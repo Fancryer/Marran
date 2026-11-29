@@ -96,6 +96,7 @@ tests:
       AvSpec
       CliSpec
       ConfigSpec
+      PhaseSpec
     ghc-options:
     - -threaded
     - -rtsopts

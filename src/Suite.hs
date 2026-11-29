@@ -16,6 +16,11 @@ module Suite (
   , runProgram
   , runProgramWithInput
   , runProgramWithArgs
+  , runProgramDetailed
+  , checkProgram
+  , dumpProgram
+  , runUntilPhase
+  , Failure(..)
   , runSource
   , runSourceWithInput
   , runSourceWithArgs
@@ -35,15 +40,22 @@ import System.Environment (setEnv)
 import System.IO
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 
+import qualified Ast
+import qualified Types
+import qualified TypedIR
+import Cli (Phase(..), OutputFormat(..))
 import Elaborator (elaborateProgram, ElabState(..))
 import ErrorContext (
     insertSource, emptySourceMap,
     renderDiagnostic, diagnostic, Severity(SevError), renderErrorWith, primaryLabel,
-    Diagnostic(..), innermost
+    Diagnostic(..), innermost, SourceMap
   )
 import Infer (inferProgram)
 import IntInterpreter (interpretProgram, InterpError(..), errorCodeOf)
+import Lexer (LToken(..))
 import Loader (LoadError(..), loadText)
+import Parser (parseTokensNamed)
+import Sexp (Sexp(..))
 import Span (isNoSpan)
 import Module (Program(..))
 import Unify (TypeCheckState(..), evalTypeCheckM, errorCode)
@@ -145,6 +157,11 @@ programPath name = do
 programFileName :: FilePath -> FilePath
 programFileName name = if ".marr" `isSuffixOf` name then name else name <> ".marr"
 
+data Failure = Failure
+  { failureCode :: Int
+  , failureText :: String
+  } deriving (Eq, Show)
+
 -- | Elaborate, type-check and interpret a program.  Everything it prints is
 --   captured and returned; the result is 'Left' on a parse, elaboration or
 --   type error.
@@ -164,12 +181,36 @@ runProgramWithInput :: FilePath -> String -> IO (Either String String)
 runProgramWithInput name input = runProgramWithInputAndArgs name input []
 
 runProgramWithInputAndArgs :: FilePath -> String -> [String] -> IO (Either String String)
-runProgramWithInputAndArgs name input args =
+runProgramWithInputAndArgs name input args = do
+  result <- runProgramDetailed name input args
+  pure (either (Left . failureText) Right result)
+
+-- | The same run, with the failure category the CLI needs for its exit code.
+runProgramDetailed :: FilePath -> String -> [String] -> IO (Either Failure String)
+runProgramDetailed name input args =
   programPath name >>= \case
-    Nothing -> pure $ Left $ "program not found: " ++ programFileName name
+    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- T.pack <$> readFile path
-      runSourceWithArgs path input args src
+      runSourceDetailed path input args src
+
+-- | Parse, elaborate and type-check without interpreting.
+checkProgram :: FilePath -> IO (Either Failure ())
+checkProgram name =
+  programPath name >>= \case
+    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Just path -> do
+      src <- T.pack <$> readFile path
+      checkSource path src
+
+-- | Run one phase and render its result.
+dumpProgram :: Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
+dumpProgram phase format name =
+  programPath name >>= \case
+    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Just path -> do
+      src <- T.pack <$> readFile path
+      runUntilPhase phase format path src
 
 -- | Interpret a source that is already a whole file.
 --
@@ -182,38 +223,106 @@ runSource path input src = runSourceWithArgs path input [] src
 
 runSourceWithArgs :: FilePath -> String -> [String] -> T.Text -> IO (Either String String)
 runSourceWithArgs path input args src = do
-  -- The source map is what lets the renderer quote the offending lines; the
-  -- name of the file in the map must match the one recorded in the spans.  The
-  -- imports add the files they were read from, so a diagnostic about an
-  -- imported module can quote it too.
-  loaded <- loadText path src
-  case loaded of
-    Left e -> pure . Left . T.unpack $
+  result <- runSourceDetailed path input args src
+  pure (either (Left . failureText) Right result)
+
+runSourceDetailed :: FilePath -> String -> [String] -> T.Text -> IO (Either Failure String)
+runSourceDetailed path input args src =
+  loadStage path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (sources, program) ->
+      elaborateStage sources program >>= \case
+        Left failure -> pure (Left failure)
+        Right elaborated ->
+          inferStage sources elaborated >>= \case
+            Left failure -> pure (Left failure)
+            Right inferred -> do
+              result <- captureStdoutWith (withStdin input (interpretProgram inferred args))
+              case result of
+                (Left err, _) -> pure (Left (interpFailure sources err))
+                (Right _, out) -> pure (Right out)
+
+checkSource :: FilePath -> T.Text -> IO (Either Failure ())
+checkSource path src = do
+  result <- runUntilPhase PhaseInfer FormatPretty path src
+  pure (() <$ result)
+
+-- | Run the front end up to and including one phase and render the result.
+--   Both @check@ and @dump@ go through here, so a phase cannot behave one way
+--   when it is checked and another when it is printed.
+runUntilPhase :: Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
+runUntilPhase phase format path src = case phase of
+  PhaseLex -> pure $ case parseTokensNamed path src of
+    Left err -> Left (Failure 3 err)
+    Right tokens -> Right (renderLex format tokens)
+  PhaseParse -> loadStage path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (_, program) -> pure (Right (renderValue format program))
+  PhaseElaborate -> loadStage path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (sources, program) ->
+      elaborateStage sources program >>= \case
+        Left failure -> pure (Left failure)
+        Right elaborated -> pure (Right (renderValue format elaborated))
+  PhaseInfer -> loadStage path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (sources, program) ->
+      elaborateStage sources program >>= \case
+        Left failure -> pure (Left failure)
+        Right elaborated ->
+          inferStage sources elaborated >>= \case
+            Left failure -> pure (Left failure)
+            Right inferred -> pure (Right (renderValue format inferred))
+  PhaseInterpret -> runSourceDetailed path "" [] src
+
+loadStage :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
+loadStage path src = loadText path src >>= \case
+  Left err -> pure (Left (loadFailure path src err))
+  Right program ->
+    let sources = foldl' (\sm (p, t) -> insertSource (T.pack p) t sm)
+                    (insertSource (T.pack path) src emptySourceMap)
+                    (progSources program)
+    in pure (Right (sources, program))
+
+loadFailure :: FilePath -> T.Text -> LoadError -> Failure
+loadFailure path src err
+  -- The parser hands back a fully rendered diagnostic; rendering it again
+  -- would repeat the `error[E0013]` header.
+  | "error" `T.isPrefixOf` leMessage err = Failure 3 (T.unpack (leMessage err))
+  | otherwise = Failure 3 . T.unpack $
       renderDiagnostic (insertSource (T.pack path) src emptySourceMap)
-        ((diagnostic SevError Nothing (leMessage e)) {
-            diagNotes = leNotes e
-          , diagLabels = [primaryLabel (leSpan e) "" | not (isNoSpan (leSpan e))]
-        })
-    Right prog -> do
-      let sources = foldl' (\sm (p, t) -> insertSource (T.pack p) t sm)
-                      (insertSource (T.pack path) src emptySourceMap)
-                      (progSources prog)
-      case evalState (runExceptT (elaborateProgram prog)) (ElabState 0) of
-        Left e -> pure . Left . T.unpack $
-          renderDiagnostic sources (diagnostic SevError Nothing (pretty e))
-        Right c' ->
-          case evalTypeCheckM (inferProgram [] c') (TypeCheckState (0, 0, 0) 0 []) of
-            Left (stack, err) ->
-              pure . Left . T.unpack $
-                renderErrorWith sources (innermost stack) (errorCode err) (pretty err) stack
-            Right ic -> do
-              r <- captureStdoutWith (withStdin input (interpretProgram ic args))
-              case r of
-                (Left err, _) -> pure . Left . T.unpack $
-                  renderDiagnostic sources ((diagnostic SevError (errorCodeOf err) (pretty err)) {
-                    diagLabels = [primaryLabel (ieSpan err) ""]
-                  })
-                (Right _, out) -> pure $ Right out
+        ((diagnostic SevError Nothing (leMessage err)) {
+            diagNotes = leNotes err
+          , diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
+          })
+
+elaborateStage :: SourceMap -> Program Ast.TopLevelStat -> IO (Either Failure (Program Types.TopLevelStat))
+elaborateStage sources program =
+  pure $ case evalState (runExceptT (elaborateProgram program)) (ElabState 0) of
+    Left err -> Left . Failure 3 . T.unpack $
+      renderDiagnostic sources (diagnostic SevError Nothing (pretty err))
+    Right elaborated -> Right elaborated
+
+inferStage :: SourceMap -> Program Types.TopLevelStat -> IO (Either Failure (Program TypedIR.TopLevelStat))
+inferStage sources elaborated =
+  pure $ case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 []) of
+    Left (stack, err) -> Left . Failure 3 . T.unpack $
+      renderErrorWith sources (innermost stack) (errorCode err) (pretty err) stack
+    Right inferred -> Right inferred
+
+interpFailure :: SourceMap -> InterpError -> Failure
+interpFailure sources err = Failure 1 . T.unpack $
+  renderDiagnostic sources ((diagnostic SevError (errorCodeOf err) (pretty err)) {
+    diagLabels = [primaryLabel (ieSpan err) ""]
+  })
+
+renderValue :: (Pretty a, Sexp a) => OutputFormat -> a -> String
+renderValue FormatPretty = T.unpack . pretty
+renderValue FormatSexp = sexp
+
+renderLex :: OutputFormat -> [LToken] -> String
+renderLex FormatPretty = T.unpack . T.unlines . map (pretty . ltToken)
+renderLex FormatSexp = show
 
 -- | 'runSource' for a program written inside a test.
 --

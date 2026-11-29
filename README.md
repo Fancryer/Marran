@@ -38,13 +38,20 @@ rejected by the type checker. A failure fails the test suite.
 The executable runs the same examples by hand:
 
 ```
-stack exec marran-exe                    # run the examples
-stack exec marran-exe -- --run NAME      # run one program
+stack exec marran-exe                          # run the examples
+stack exec marran-exe -- run NAME              # run one program
+stack exec marran-exe -- check NAME            # check without interpreting
+stack exec marran-exe -- dump infer --format sexp NAME
+                                               # print one phase
+stack exec marran-exe -- --run NAME            # the 0.2 alias for run
 stack exec marran-exe -- --bench --csv bench.csv
-                                         # the benchmark graphs
+                                               # the benchmark graphs
 stack exec marran-exe -- --bench-edges --csv bench_edges.csv
-                                         # the wider edge sweep
+                                               # the wider edge sweep
 ```
+
+`--config FILE` and `--input-file FILE` (`-i`) select the configuration and
+the source; the full CLI contract is in `docs/av-profile.md`.
 
 ## Layout
 

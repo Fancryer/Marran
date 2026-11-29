@@ -1,23 +1,41 @@
 {-# LANGUAGE LambdaCase #-}
 
--- | The command line of the executable.  The parser is deliberately tiny: the
---   full @run@/@check@/@dump@/@bench@ set arrives in 0.2.4.1, while this slice
---   needs @--config@, @--input-file@ and the existing @--run@ and benchmark
---   commands.
+-- | The command line of the executable: @run@, @check@, @dump@, @bench@,
+--   the legacy @--run@ and benchmark spellings, and the global configuration
+--   options.  The parser is deliberately tiny; it is not a general option
+--   library.
 module Cli
   ( Command(..)
+  , Phase(..)
+  , OutputFormat(..)
   , CliOptions(..)
   , parseCliOptions
   , usage
   ) where
 
+import Data.Char (toLower)
 import Data.List (isPrefixOf)
+
+data Phase
+  = PhaseLex
+  | PhaseParse
+  | PhaseElaborate
+  | PhaseInfer
+  | PhaseInterpret
+  deriving (Eq, Show)
+
+data OutputFormat
+  = FormatPretty
+  | FormatSexp
+  deriving (Eq, Show)
 
 data Command
   = CommandSuite
+  | CommandRun (Maybe FilePath) [String]
+  | CommandCheck (Maybe FilePath)
+  | CommandDump Phase OutputFormat (Maybe FilePath)
   | CommandBench [String]
   | CommandEdges [String]
-  | CommandRun (Maybe FilePath)
   deriving (Eq, Show)
 
 data CliOptions = CliOptions
@@ -35,14 +53,11 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       file : rest' -> go opts { cliConfig = Just file } rest'
     go opts ("--input-file" : rest) = inputFile opts rest
     go opts ("-i" : rest) = inputFile opts rest
-    go opts ("--run" : rest) =
-      case rest of
-        target : rest'
-          | not ("-" `isPrefixOf` target) ->
-              if null rest'
-                then setCommand opts (CommandRun (Just target))
-                else Left ("unexpected argument after `--run`: " ++ unwords rest')
-        _ -> go opts { cliCommand = CommandRun Nothing } rest
+    go opts ("run" : rest) = run opts rest
+    go opts ("--run" : rest) = run opts rest
+    go opts ("check" : rest) = check opts rest
+    go opts ("dump" : rest) = dump opts rest
+    go opts ("bench" : rest) = setCommand opts (CommandBench rest)
     go opts ("--bench" : rest) = setCommand opts (CommandBench rest)
     go opts ("--bench-edges" : rest) = setCommand opts (CommandEdges rest)
     go _ (arg : _)
@@ -53,16 +68,76 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       [] -> Left "`--input-file` needs a file"
       file : rest' -> go opts { cliInputFile = Just file } rest'
 
+    run opts rest = do
+      (target, rest') <- targetArg rest
+      let (programArgs, rest'') = case rest' of
+            "--" : xs -> (xs, [])
+            _ -> ([], rest')
+      noRest rest''
+      setCommand opts (CommandRun target programArgs)
+
+    check opts rest = do
+      (target, rest') <- targetArg rest
+      noRest rest'
+      setCommand opts (CommandCheck target)
+
+    dump opts rest = case rest of
+      [] -> Left "`dump` needs a phase: lex, parse, elaborate, infer or interpret"
+      phaseName : rest' -> case readPhase phaseName of
+        Nothing -> Left ("unknown dump phase: " ++ phaseName)
+        Just phase -> do
+          (format, rest'') <- formatArg FormatPretty rest'
+          (target, rest''') <- targetArg rest''
+          noRest rest'''
+          setCommand opts (CommandDump phase format target)
+
+    formatArg _ ("--format" : rest) = case rest of
+      [] -> Left "`--format` needs `pretty` or `sexp`"
+      name : rest' -> case readFormat name of
+        Just format' -> Right (format', rest')
+        Nothing -> Left ("unknown format: " ++ name)
+    formatArg format rest = Right (format, rest)
+
+    targetArg (arg : rest)
+      | not ("-" `isPrefixOf` arg) = Right (Just arg, rest)
+    targetArg rest = Right (Nothing, rest)
+
+    noRest [] = Right ()
+    noRest (arg : _) = Left ("unexpected argument: " ++ arg)
+
     setCommand opts command = case cliCommand opts of
       CommandSuite -> Right opts { cliCommand = command }
       _ -> Left "only one command may be given"
 
+readPhase :: String -> Maybe Phase
+readPhase name = case map toLower name of
+  "lex" -> Just PhaseLex
+  "parse" -> Just PhaseParse
+  "elaborate" -> Just PhaseElaborate
+  "infer" -> Just PhaseInfer
+  "interpret" -> Just PhaseInterpret
+  _ -> Nothing
+
+readFormat :: String -> Maybe OutputFormat
+readFormat name = case map toLower name of
+  "pretty" -> Just FormatPretty
+  "sexp" -> Just FormatSexp
+  _ -> Nothing
+
 usage :: String
 usage = unlines
-  [ "usage: marran-exe                         run the bundled example programs"
-  , "       marran-exe --bench [--csv FILE]      the benchmark graphs"
-  , "       marran-exe --bench-edges [--csv FILE] the wider edge sweep"
+  [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
-  , "                  [--run [name|path]]       run a program: a name from"
-  , "                                            app/marr, or any .marr file"
+  , "                  --run [FILE] [-- PROGRAM_ARGS...]"
+  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  check [FILE]"
+  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  dump PHASE [--format pretty|sexp] [FILE]"
+  , "       marran-exe bench [CRITERION_ARGS...]"
+  , "       marran-exe --bench [CRITERION_ARGS...]"
+  , "       marran-exe --bench-edges [CRITERION_ARGS...]"
+  , "       marran-exe                         run the bundled examples"
+  , ""
+  , "phases: lex, parse, elaborate, infer, interpret"
   ]

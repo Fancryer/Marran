@@ -127,9 +127,22 @@ affects the configuration.  It does not set individual fields.  When it is
 set, its fields override the project configuration and are overridden by the
 command line.
 
-The command line in `0.2.4.0` accepts `--config FILE` and `--input-file FILE`
-(the short form is `-i`).  The full `run`/`check`/`dump`/`bench` set is
-`0.2.4.1`.
+The command line accepts the global `--config FILE` and `--input-file FILE`
+(`-i`), then one command:
+
+- `run [FILE] [-- ARGS...]`, with `--run` as the long spelling;
+- `check [FILE]`;
+- `dump PHASE [--format pretty|sexp] [FILE]`, where the phase is `lex`,
+  `parse`, `elaborate`, `infer` or `interpret`;
+- `bench [CRITERION_ARGS...]`, with `--bench` and `--bench-edges` kept as
+  aliases.
+
+The target defaults to `inputFile`.  `--` stops option parsing; its remaining
+arguments are the program's `System.args` and override the configured `args`.
+Exit codes are 0 for success, 1 for a program error, 2 for a usage or
+configuration error, and 3 for a front-end or type error.  `runUntilPhase` is
+the shared phase runner behind `check` and `dump`; its output uses the existing
+`Pretty` and `Sexp` writers.
 
 `args` reaches the interpreter in the same slice that introduces it; it is not
 a stored-but-unused field.

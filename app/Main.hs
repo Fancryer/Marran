@@ -13,7 +13,7 @@ import System.IO (hPutStrLn, stderr)
 import Benchmark (runBenchmarks, runEdgeSweepBenchmarks)
 import Cli
 import Config
-import Suite (runProgramWithArgs, runSuite)
+import Suite (Failure(..), checkProgram, dumpProgram, runProgramDetailed, runSuite)
 
 main :: IO ()
 main = getArgs >>= \case
@@ -31,23 +31,47 @@ dispatch cli = case cliCommand cli of
     | cliConfig cli == Nothing && cliInputFile cli == Nothing ->
         runSuite >>= unlessOk
     | otherwise ->
-        runConfigured cli Nothing
-  CommandRun target ->
-    runConfigured cli target
+        runCommand cli Nothing []
+  CommandRun target args ->
+    runCommand cli target args
+  CommandCheck target ->
+    checkCommand cli target
+  CommandDump phase format target ->
+    dumpCommand cli phase format target
 
-runConfigured :: CliOptions -> Maybe FilePath -> IO ()
-runConfigured cli target = do
-  resolved <- resolveConfig cli
-  case resolved of
-    Left err -> do
-      hPutStrLn stderr (T.unpack (renderConfigError err))
-      exitWith (ExitFailure 2)
-    Right cfg -> do
-      let name = fromMaybe (cfgInputFile cfg) target
-          args = map T.unpack (cfgArgs cfg)
-      runProgramWithArgs name args >>= \case
-        Left err -> hPutStrLn stderr err >> exitWith (ExitFailure 1)
-        Right out -> putStr out >> putStrLn "(done)"
+runCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
+runCommand cli target args = withConfig cli $ \cfg -> do
+  let name = fromMaybe (cfgInputFile cfg) target
+      programArgs = if null args then map T.unpack (cfgArgs cfg) else args
+  runProgramDetailed name "" programArgs >>= \case
+    Left failure -> failFailure failure
+    Right out -> putStr out >> putStrLn "(done)"
+
+checkCommand :: CliOptions -> Maybe FilePath -> IO ()
+checkCommand cli target = withConfig cli $ \cfg -> do
+  let name = fromMaybe (cfgInputFile cfg) target
+  checkProgram name >>= \case
+    Left failure -> failFailure failure
+    Right () -> pure ()
+
+dumpCommand :: CliOptions -> Phase -> OutputFormat -> Maybe FilePath -> IO ()
+dumpCommand cli phase format target = withConfig cli $ \cfg -> do
+  let name = fromMaybe (cfgInputFile cfg) target
+  dumpProgram phase format name >>= \case
+    Left failure -> failFailure failure
+    Right out -> putStr out
+
+withConfig :: CliOptions -> (Config -> IO ()) -> IO ()
+withConfig cli action = resolveConfig cli >>= \case
+  Left err -> do
+    hPutStrLn stderr (T.unpack (renderConfigError err))
+    exitWith (ExitFailure 2)
+  Right cfg -> action cfg
+
+failFailure :: Failure -> IO ()
+failFailure failure = do
+  hPutStrLn stderr (failureText failure)
+  exitWith (ExitFailure (failureCode failure))
 
 unlessOk :: Bool -> IO ()
 unlessOk ok = unless ok exitFailure

@@ -19,6 +19,7 @@ import ConformanceSpec (conformanceSpec)
 import AvSpec (avSpec)
 import ConfigSpec (configSpec)
 import CliSpec (cliSpec)
+import PhaseSpec (phaseSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -38,5 +39,6 @@ main = hspec $ do
   describe "Av" avSpec
   describe "CLI" cliSpec
   describe "config" configSpec
+  describe "phases" phaseSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec
