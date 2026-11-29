@@ -6,7 +6,9 @@ release themes, ordering and exit criteria.
 
 ## Decisions behind the plan
 
-- The configuration file is `marr.ilyn`; `marr.av` is rejected.
+- The configuration file is `marr.av`, a permissive Av document.  `ilyn` is
+  the canonical interface format; `marr.ilyn` is the project index and
+  distribution bundle, never the configuration.
 - The user guide is English only. Russian documents are frozen as an archive;
   there will be no parallel translation.
 - `Either` replaces `Result`; `Result` is not introduced even as an alias.
@@ -52,7 +54,7 @@ release themes, ordering and exit criteria.
 - CI: Linux and Windows, `stack build`/`stack test`, `mkdocs build --strict`,
   doc-example checks, the conformance suite and a link check.
 - Every release closes the same way: tests, documentation, changelog, a
-  synchronised `marr.ilyn` reference and no dead flags.
+  synchronised reference for `marr.av`, `ilyn` and the CLI, and no dead flags.
 
 ## Release overview
 
@@ -63,9 +65,9 @@ release themes, ordering and exit criteria.
 | 0.2.3.0 | Correctness | P0: soundness of `Cell`, completeness of `freeze`, property tests | P0 closed (released) |
 | 0.2.3.1 | Names | `Name::Name` for types, effects, rows, values and enums; import/export/native; diagnostics; `Pretty` and dumps | qualified names work everywhere (released) |
 | 0.2.3.2 | Freeze | conformance suite v1; syntax freeze; documentation of names | the 0.2 syntax is frozen |
-| 0.2.4.0 | Configuration | `marr.ilyn`: schema, layers, search, errors, unknown keys, `ConfigPatch` | no dead fields |
+| 0.2.4.0 | Configuration | `marr.av`: schema, layers, search, errors, unknown keys, `ConfigPatch` | no dead fields |
 | 0.2.4.1 | CLI | `run`/`check`/`dump`/`bench`, `--config`, exit codes, `System.args`, `runUntilPhase` | `marran run` honours the configuration |
-| 0.2.4.2 | Artifacts | phase dumps, `.marr.iface` v0, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö |
+| 0.2.4.2 | Artifacts | phase dumps, `ilyn` v1 per unit and the `marr.ilyn` index/bundle, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö |
 | 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion | works in VS Code on one file |
 | 0.2.5.1 | LSP v1 | references, rename, symbols, code actions; interface cache | a multi-file project |
 | 0.2.5.2 | Guide I | installation, quickstart, the language (14 chapters) | chapters covered by doc tests |
@@ -114,24 +116,34 @@ forms are added until 0.3.0.
 
 ## 0.2.4 — configuration and artifacts
 
-**0.2.4.0. `marr.ilyn`.** A camelCase schema, a `ConfigPatch` whose fields
-are all `Maybe`, and real layers: defaults < user < project < env < CLI.
-Search order: `--config` → `./marr.ilyn` → upwards from the input file →
-`$XDG_CONFIG_HOME` → `~/.config/marr/marr.ilyn` (on Windows,
-`%APPDATA%\marr`). Unknown keys are errors; configuration errors are
-rendered as diagnostics, not `error`. Logging and limit fields appear only
+**0.2.4.0. `marr.av`.** The configuration is an Av document, using the
+permissive profile; `marr.ilyn` is not the configuration but the project index
+and bundle.  A camelCase schema, a `ConfigPatch` whose fields are all `Maybe`,
+and real layers: defaults < user < project < `MARR_CONFIG` < CLI.  The user
+layer is always loaded, from `$XDG_CONFIG_HOME/marr/marr.av` or
+`~/.config/marr/marr.av` (on Windows, `%APPDATA%\marr\marr.av`).  The project
+layer is found by `--config FILE`, then `./marr.av`, then `marr.av` in the
+input file's directory and its parents; if none exists, there is no project
+layer.  `MARR_CONFIG` names one extra file and is the only environment variable
+that affects the configuration.  Unknown keys are errors; configuration errors
+are rendered as diagnostics, not `error`.  Logging and limit fields appear only
 when they are implemented; until 0.2.8.1 they are absent from the schema.
 
 **0.2.4.1. CLI.** The commands `run`, `check`, `dump` and `bench`; `--run`
-remains an alias for `run` during the 0.2 line. `System.args` comes from the
-configuration/CLI and reaches `interpretProgram`. `runUntilPhase` writes
-dumps through the existing `Pretty`/`Sexp`. Exit codes: 0 for success, 1 for
-a program error, 2 for a usage/configuration error, 3 for a type error.
+remains an alias for `run` during the 0.2 line.  `--config FILE` and
+`--input-file FILE` (`-i`) land in 0.2.4.0; the full command set is this
+release.  `System.args` comes from the configuration/CLI and reaches
+`interpretProgram`.  `runUntilPhase` writes dumps through the existing
+`Pretty`/`Sexp`.  Exit codes: 0 for success, 1 for a program error, 2 for a
+usage/configuration error, 3 for a type error.
 
-**0.2.4.2. Interfaces.** `.marr.iface` v0: exports, schemes, module
-dependencies and a source hash. This is the foundation for the LSP, Mörkö
-and the future compiler. Plus a reference for the configuration and the CLI
-in English.
+**0.2.4.2. Interfaces.** `ilyn` v1, written per compilation unit (one strongly
+connected component; usually one module) into `.marran/ilyn`, plus the
+`marr.ilyn` project index and the distribution bundle.  A unit carries its
+exports, schemes, type/effect/row definitions, support closure, module
+dependencies and a source hash; the index maps module keys to units and public
+hashes.  This is the foundation for the LSP, Mörkö and the future compiler.
+Plus a reference for the configuration and the CLI in English.
 
 ## 0.2.5 — the LSP and the first guide
 
@@ -189,7 +201,7 @@ performance budgets for strings and containers.
 monotonic and calendar clocks and formatting.
 
 **0.2.8.1. Group 6.** `test`, `log`; the command `marran test`. Logging
-returns to the `marr.ilyn` schema as a working subsystem, not a promise.
+returns to the `marr.av` schema as a working subsystem, not a promise.
 
 **0.2.8.2. Group 7a.** `net`, `http`. Start with TCP and HTTP/1.1 without
 TLS; TLS is a separate decision (a native builtin over a Haskell library or
@@ -276,24 +288,55 @@ plan.
 - **0.3.x — concurrency**, if it slipped; formal semantics; a VM prototype;
   performance.
 - **0.4 — first-class patterns.** Patterns become runtime values: creatable
-  anywhere, passable, storable in variables and data. A pattern has the type
-  `Pattern[I, E, R, ρ]` and the erased public interface
-  `View[I, R, ρ] = I -> {ρ} Maybe R`. The stages:
-  1. named predicates: `pattern ... = ...` as a value, with statically
-     checked exhaustiveness and a mandatory syntactic catch-all `| _ =>`;
+  anywhere, passable, storable in variables and data.  A pattern has the
+  nominal type `${I; E; R}@ρ`: `I` is the input, `E` the environment it binds,
+  `R` the extracted (`then`) type and `ρ` a pending row.  It is a nominal
+  former with its own positions, written directly and never as a generic
+  application; user declarations use the grouped `vars` below, not a general
+  `Arg`.  There is no separate `View`
+  type: the erased public interface is the ordinary function type
+  `I -> ρ Maybe#[R]`, produced by a stdlib `view` function
+  (`view : ${I; E; R}@ρ -> I -> ρ Maybe#[R]`), with `E` hidden in the
+  pattern's closure, so no existentials are needed.  `R = Nothing` when there
+  is no `then`.  `pattern_def` may appear at the top level; an anonymous
+  pattern is the literal `${...}`.  The stages:
+  1. named predicates: `pattern ... = ... end` as a value, with statically
+     checked exhaustiveness and a mandatory syntactic catch-all alternative
+     `| _` when exhaustiveness cannot be proven;
   2. an explicit environment `=> { ... }` as a strict projection; arity
-     above two nests pairs;
-  3. `then` and `View`; `R = Nothing` when there is no `then`;
+     above two nests pairs; `E` defaults to the full pattern environment and
+     `_` ignores it;
+  3. `then`, and `view` as the erasure to `I -> ρ Maybe#[R]`; `R = Nothing`
+     when there is no `then`;
   4. `<-`: match the named pattern, run its `then`, then match the left
-     pattern against the result;
-  5. dispatch over lists of `View`, with each pattern's private `E` hidden
-     in its closure, so no existentials are needed;
+     pattern against the result; the right side is a name or path, not a
+     literal;
+  5. dispatch over arrays of `I -> ρ Maybe#[R]`, with each pattern's private
+     `E` hidden in the closure produced by `view`, so no existentials are
+     needed;
   6. parsers and residual input built on `<-`.
 
-  The prerequisite is shared with the deferred freeze case: `TypeArg` must
-  express effect rows, otherwise the pattern type cannot be written. A pure
-  `then` can ship first, with the effect row in the type but not yet
-  inferred.
+  `TypeArg` gains the row fields that `Typ` already has, so it becomes `Typ`
+  minus `forall`.  This is needed because the erased interface wraps `R` in
+  `Maybe#[R]`, and `R` may carry a pending row (for example `then xs` where
+  `xs : [Int]@Read`).  There is no general `Arg`: every declaration, including
+  a pattern, has `vars: {types, effects, rows}`, and a nominal application
+  supplies the same three groups (`T#[Int]{State | ρ}`).  Effect arguments are
+  `EffCons`, row arguments `EffRow`; `TEnum` and `ECons` carry three groups.
+  `forall` stays forbidden in `TypeArg`, so the predicative HRP rules are
+  unchanged.
+
+  The extension stays first-order: constructors are fully applied, type
+  arguments are `forall`-free, aliases are non-recursive, rows are ACUI sets
+  with `lacks`, the occurs check spans all sorts, and row inclusion is a
+  separate constraint.  The row solver is a prerequisite for this release; the
+  current exact-`Eq` matcher is sound but not principal.  Patterns may be
+  polymorphic in types, effects and rows through the same `vars`; the surface
+  is `[T] {E | r}`.
+  The row algebra lands here: `welds` is the plain union of effect rows
+  (total and idempotent, `unionEffRows`), `lacks` is the primitive negative
+  constraint over effect identities, and `fuses` is deferred; it is not a
+  keyword and remains an ordinary identifier.
 - **0.5.0–0.6.0 — the compiler.** `TypedIR` → ANF → CPS → bytecode VM →
   native backend. The interpreter remains the reference; `imm` is a
   `freeze(env)` primitive or a fallback to the interpreter; differential
@@ -316,9 +359,13 @@ plan.
 - **Contracts are runtime checks**, not proofs. The guide and the reference
   must say so, or `ensures` will read as a static guarantee and surprise
   users when `contracts: off` removes the check.
-- **First-class patterns** rest on `TypeArg` gaining effect rows. If that
-  lands late, the pattern work slips inside 0.4 rather than pulling the
-  compiler earlier.
+- **First-class patterns** need no general `Arg`, but they do need grouped
+  `vars` and rows in `TypeArg`: the erased interface wraps `R` in
+  `Maybe#[R]`, and `R` may carry a pending row.  The `TypeArg` change must not
+  weaken the predicative HRP rules.  The other risk is the row solver: ACUI
+  rows with `lacks` and effect labels that carry arguments need a principal
+  solver, not the current exact-`Eq` matcher.  `E` is private and hidden by
+  `view`, so the checker must not leak it into the erased type.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
   the first candidates to move to 0.3.x are 0.2.9.3 and 0.2.9.5.
 
@@ -326,12 +373,12 @@ plan.
 
 - [ ] P0 is closed (0.2.3.0) and re-checked in 0.2.9.9.
 - [x] The syntax is frozen from 0.2.3.2; the conformance suite is green.
-- [ ] The future tokens `pattern`, `demands`, `ensures`, `unwinds`, `${` and
+- [x] The future tokens `pattern`, `demands`, `ensures`, `unwinds`, `${` and
       `<-` are hard reserved at the freeze.
 - [ ] stdlib groups 1–6 and 7a are ready; 7b is ready or explicitly moved.
 - [ ] The guide and the reference manual are in English, with examples
       checked in CI.
-- [ ] `marr.ilyn` and the CLI are documented; there are no dead fields or
+- [ ] `marr.av`, `ilyn` and the CLI are documented; there are no dead fields or
       flags.
 - [ ] LSP v1 works on a multi-file project.
 - [ ] Mörkö builds a project from the registry; the stdlib installs as
