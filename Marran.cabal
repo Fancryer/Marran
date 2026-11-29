@@ -21,6 +21,9 @@ extra-source-files:
     CITATION.cff
     docs/syntax.md
     docs/names.md
+    docs/av-profile.md
+    docs/patterns.md
+    docs/ilyn-schema.md
     test/conformance/manifest.tsv
 
 source-repository head
@@ -30,8 +33,10 @@ source-repository head
 library
   exposed-modules:
       Ast
+      Av
       Benchmark
       Builtins
+      Cli
       Config
       Eff
       Elaborator
@@ -66,7 +71,6 @@ library
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints
   build-depends:
       QuickCheck
-    , aeson
     , base >=4.7 && <5
     , bytestring
     , comonad
@@ -80,7 +84,6 @@ library
     , megaparsec
     , mtl
     , numeric-limits
-    , optparse-applicative
     , os-string
     , parser-combinators
     , process
@@ -101,7 +104,6 @@ executable marran-exe
   build-depends:
       Marran
     , QuickCheck
-    , aeson
     , base >=4.7 && <5
     , bytestring
     , comonad
@@ -115,7 +117,6 @@ executable marran-exe
     , megaparsec
     , mtl
     , numeric-limits
-    , optparse-applicative
     , os-string
     , parser-combinators
     , process
@@ -128,14 +129,13 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ExamplesSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec
+      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ExamplesSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       Marran
     , QuickCheck
-    , aeson
     , base >=4.7 && <5
     , bytestring
     , comonad
@@ -149,7 +149,6 @@ test-suite marran-test
     , megaparsec
     , mtl
     , numeric-limits
-    , optparse-applicative
     , os-string
     , parser-combinators
     , process

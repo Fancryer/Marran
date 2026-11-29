@@ -109,7 +109,8 @@ The layers, from weakest to strongest:
 
 The user configuration is always loaded as its own layer.  It lives at
 `$XDG_CONFIG_HOME/marr/marr.av`, or `~/.config/marr/marr.av` when
-`XDG_CONFIG_HOME` is unset.  On Windows it is `%APPDATA%\marr\marr.av`.
+`XDG_CONFIG_HOME` is unset.  On Windows, when `XDG_CONFIG_HOME` is unset, it is
+`%APPDATA%\marr\marr.av`.
 
 The project configuration is found in this order:
 

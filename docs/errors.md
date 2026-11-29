@@ -272,6 +272,8 @@ missing, a native signature arrived as a value.
 | E0019 | the program exhausted memory (the heap or the stack), reported at the body of `main` |
 | E0020 | the program itself failed: an uncaught `error`/failed `assert` of the effect `Error`, a zero divisor in `%`, or a value that needs itself |
 | E0021 | a `match` does not cover every value of its subject's type |
+| E0022 | a configuration file is invalid: it cannot be read, is not valid Av, has an unknown or duplicate key, or a value has the wrong type |
+| E0023 | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |
 
 Errors raised by the elaborator (the phase between the parser and the type
 checker) carry a message but no code: they are about the shape of the program

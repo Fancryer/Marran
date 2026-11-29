@@ -1,0 +1,151 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module ConfigSpec (configSpec) where
+
+import Control.Exception (finally)
+import Data.Either (isLeft)
+import Data.List (isInfixOf)
+import qualified Data.Text as T
+import System.Directory
+  ( createDirectory
+  , createDirectoryIfMissing
+  , getTemporaryDirectory
+  , removeDirectoryRecursive
+  , removeFile
+  , withCurrentDirectory
+  )
+import System.Environment (lookupEnv, setEnv, unsetEnv)
+import System.FilePath ((</>), takeDirectory)
+import System.IO (hClose, openTempFile)
+import Test.Hspec
+
+import Cli (CliOptions(..), Command(..))
+import Config
+
+configSpec :: Spec
+configSpec = describe "configuration" $ do
+
+  it "defaults to main.marr and no arguments" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" Nothing $ do
+      r <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
+      fmap cfgInputFile r `shouldBe` Right "main.marr"
+      fmap cfgArgs r `shouldBe` Right []
+
+  it "reads --config and resolves inputFile next to it" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" Nothing $ do
+      let project = dir </> "proj"
+          file = project </> "marr.av"
+      writeConfig file "inputFile \"src/Main.marr\"\nargs [\"--x\", \"y\"]\n"
+      r <- resolveConfig (CliOptions (Just file) Nothing CommandSuite)
+      fmap cfgInputFile r `shouldBe` Right (project </> "src/Main.marr")
+      fmap cfgArgs r `shouldBe` Right ["--x", "y"]
+
+  it "uses the layer order user < project < MARR_CONFIG < CLI" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" (Just (dir </> "env" </> "marr.av")) $ do
+      let userFile = dir </> "xdg" </> "marr" </> "marr.av"
+          projectFile = dir </> "proj" </> "marr.av"
+          envFile = dir </> "env" </> "marr.av"
+      writeConfig userFile "inputFile \"user.marr\""
+      writeConfig projectFile "inputFile \"project.marr\""
+      writeConfig envFile "inputFile \"env.marr\""
+      cli <- resolveConfig (CliOptions (Just projectFile) (Just "cli.marr") CommandSuite)
+      fmap cfgInputFile cli `shouldBe` Right "cli.marr"
+      fromEnv <- resolveConfig (CliOptions (Just projectFile) Nothing CommandSuite)
+      fmap cfgInputFile fromEnv `shouldBe` Right (dir </> "env" </> "env.marr")
+      withEnv "MARR_CONFIG" Nothing $ do
+        fromProject <- resolveConfig (CliOptions (Just projectFile) Nothing CommandSuite)
+        fmap cfgInputFile fromProject `shouldBe` Right (dir </> "proj" </> "project.marr")
+        fromUser <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
+        fmap cfgInputFile fromUser
+          `shouldBe` Right (dir </> "xdg" </> "marr" </> "user.marr")
+
+  it "uses --input-file from the command line" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" Nothing $ do
+      r <- resolveConfig (CliOptions Nothing (Just "cli.marr") CommandSuite)
+      fmap cfgInputFile r `shouldBe` Right "cli.marr"
+
+  it "reports an unknown key with E0022" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "nope 1"
+      r <- parseConfigLayer file
+      case r of
+        Left e -> do
+          ceMessage e `shouldBe` "unknown configuration key `nope`"
+          T.unpack (renderConfigError e) `shouldSatisfy` ("E0022" `isInfixOf`)
+        Right _ -> expectationFailure "expected an unknown-key error"
+
+  it "reports a duplicate key" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "inputFile \"a\"\ninputFile \"b\""
+      r <- parseConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldBe` "duplicate configuration key `inputFile`"
+        Right _ -> expectationFailure "expected a duplicate-key error"
+
+  it "reports a wrong value type" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "args \"x\""
+      r <- parseConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldBe` "`args` must be a list of strings"
+        Right _ -> expectationFailure "expected a type error"
+
+  it "reports a missing --config file" $
+    withTempDir $ \dir -> do
+      r <- parseConfigLayer (dir </> "missing.av")
+      r `shouldSatisfy` isLeft
+
+  it "reports a missing MARR_CONFIG file" $
+    withTempDir $ \dir ->
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" (Just (dir </> "missing.av")) $ do
+      r <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
+      r `shouldSatisfy` isLeft
+
+  it "reports a relative inputFile against the configuration directory" $
+    withTempDir $ \dir -> do
+      let file = dir </> "nested" </> "marr.av"
+      writeConfig file "inputFile \"main.marr\""
+      r <- parseConfigLayer file
+      case r of
+        Left e -> expectationFailure ("unexpected error: " <> T.unpack (ceMessage e))
+        Right patch -> cpInputFile patch `shouldBe` Just (dir </> "nested" </> "main.marr")
+
+withTempDir :: (FilePath -> IO a) -> IO a
+withTempDir action = do
+  tmp <- getTemporaryDirectory
+  (path, handle) <- openTempFile tmp "marran-config-"
+  hClose handle
+  removeFile path
+  createDirectory path
+  action path `finally` removeDirectoryRecursive path
+
+withEnv :: String -> Maybe String -> IO a -> IO a
+withEnv key value action = do
+  old <- lookupEnv key
+  case value of
+    Just v -> setEnv key v
+    Nothing -> unsetEnv key
+  action `finally` case old of
+    Just v -> setEnv key v
+    Nothing -> unsetEnv key
+
+writeConfig :: FilePath -> String -> IO ()
+writeConfig path body = do
+  createDirectoryIfMissing True (takeDirectory path)
+  writeFile path body

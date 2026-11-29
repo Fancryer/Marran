@@ -15,8 +15,10 @@ module Suite (
   , runSuite
   , runProgram
   , runProgramWithInput
+  , runProgramWithArgs
   , runSource
   , runSourceWithInput
+  , runSourceWithArgs
   , withModuleHeader
   , programPath
   ) where
@@ -149,18 +151,25 @@ programFileName name = if ".marr" `isSuffixOf` name then name else name <> ".mar
 runProgram :: FilePath -> IO (Either String String)
 runProgram name = runProgramWithInput name ""
 
+-- | 'runProgram' with arguments handed to the interpreted program.
+runProgramWithArgs :: FilePath -> [String] -> IO (Either String String)
+runProgramWithArgs name args = runProgramWithInputAndArgs name "" args
+
 -- | 'runProgram' with a fixed standard input.
 --
 --   A program that reads input (such as a loop driven by @read_int@) needs a
 --   deterministic answer stream; the test harness redirects @stdin@ from a
 --   temporary file for the duration of the run.
 runProgramWithInput :: FilePath -> String -> IO (Either String String)
-runProgramWithInput name input =
+runProgramWithInput name input = runProgramWithInputAndArgs name input []
+
+runProgramWithInputAndArgs :: FilePath -> String -> [String] -> IO (Either String String)
+runProgramWithInputAndArgs name input args =
   programPath name >>= \case
     Nothing -> pure $ Left $ "program not found: " ++ programFileName name
     Just path -> do
       src <- T.pack <$> readFile path
-      runSource path input src
+      runSourceWithArgs path input args src
 
 -- | Interpret a source that is already a whole file.
 --
@@ -169,7 +178,10 @@ runProgramWithInput name input =
 --   anonymous program.  Tests build their programs differently -- see
 --   'runSourceWithInput'.
 runSource :: FilePath -> String -> T.Text -> IO (Either String String)
-runSource path input src = do
+runSource path input src = runSourceWithArgs path input [] src
+
+runSourceWithArgs :: FilePath -> String -> [String] -> T.Text -> IO (Either String String)
+runSourceWithArgs path input args src = do
   -- The source map is what lets the renderer quote the offending lines; the
   -- name of the file in the map must match the one recorded in the spans.  The
   -- imports add the files they were read from, so a diagnostic about an
@@ -195,7 +207,7 @@ runSource path input src = do
               pure . Left . T.unpack $
                 renderErrorWith sources (innermost stack) (errorCode err) (pretty err) stack
             Right ic -> do
-              r <- captureStdoutWith (withStdin input (interpretProgram ic []))
+              r <- captureStdoutWith (withStdin input (interpretProgram ic args))
               case r of
                 (Left err, _) -> pure . Left . T.unpack $
                   renderDiagnostic sources ((diagnostic SevError (errorCodeOf err) (pretty err)) {

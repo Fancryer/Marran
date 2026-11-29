@@ -16,6 +16,9 @@ import ImportSpec (iSpec)
 import QualifiedSpec (qSpec)
 import BenchmarkSpec (benchSpec)
 import ConformanceSpec (conformanceSpec)
+import AvSpec (avSpec)
+import ConfigSpec (configSpec)
+import CliSpec (cliSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -32,5 +35,8 @@ main = hspec $ do
   describe "builtins" bSpec
   describe "imports" iSpec
   describe "qualified names" qSpec
+  describe "Av" avSpec
+  describe "CLI" cliSpec
+  describe "config" configSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec

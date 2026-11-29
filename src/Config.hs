@@ -1,421 +1,288 @@
-{-# LANGUAGE DeriveGeneric #-}
-{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
 
-module Config (
-  resolveConfig,
-  parseOutputFormat
-)
-where
+-- | The configuration loader: @marr.av@, the layers, the search order and the
+--   @E0022@ diagnostics.  The Av lexer and parser live in "Av"; this module
+--   turns their values into a 'ConfigPatch' and merges the layers.
+module Config
+  ( Config(..)
+  , ConfigPatch(..)
+  , ConfigError(..)
+  , defaultConfig
+  , emptyPatch
+  , mergePatch
+  , applyPatch
+  , resolveConfig
+  , parseConfigLayer
+  , renderConfigError
+  ) where
 
+import Control.Applicative ((<|>))
+import Control.Exception (IOException, try)
+import Data.ByteString (ByteString)
+import qualified Data.ByteString as BS
+import Data.List (nub)
+import qualified Data.Map as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
-import GHC.Generics (Generic)
-import Data.Map (Map)
-import Data.Aeson (
-    FromJSON(parseJSON),
-    ToJSON(toJSON),
-    fieldLabelModifier,
-    genericParseJSON,
-    defaultOptions,
-    genericToJSON,
-    eitherDecode
-  )
-import qualified Data.ByteString.Lazy as BS
--- import Data.Aeson.Types (Parser)
-import Options.Applicative (execParser, (<|>), Alternative (many), ReadM, eitherReader, optional, option, Parser, long, metavar, help, strOption, short, value, showDefault, switch, ParserInfo, info, helper, (<**>), fullDesc, progDesc, header, auto, strArgument)
-import qualified Data.Map as Map
+import qualified Data.Text.Encoding as TE
 import System.Directory (doesFileExist, getHomeDirectory)
-import System.FilePath ((</>))
-import Text.Read (readMaybe)
-import Text.Printf (printf)
+import System.Environment (lookupEnv)
+import System.FilePath ((</>), isAbsolute, normalise, takeDirectory)
+import System.Info (os)
 
-data LogLevel = Error | Warning | Info | Debug | Trace
-  deriving (Read, Eq, Ord, Enum, Bounded, Generic)
+import Av
+import Cli (CliOptions(..))
+import ErrorContext
+  ( Severity(SevError)
+  , Diagnostic(..)
+  , diagnostic
+  , emptySourceMap
+  , insertSource
+  , primaryLabel
+  , renderDiagnostic
+  )
+import Span (Span(..))
 
-instance Show LogLevel where
-  show = \case
-    Error -> "error"
-    Warning -> "warning"
-    Info -> "info"
-    Debug -> "debug"
-    Trace -> "trace"
+data Config = Config
+  { cfgInputFile :: FilePath
+  , cfgArgs      :: [Text]
+  } deriving (Eq, Show)
 
-instance FromJSON LogLevel
-instance ToJSON LogLevel
-
-data OutputFormat = Pretty | Sexp deriving (Generic, Read, Eq)
-instance FromJSON OutputFormat
-instance ToJSON OutputFormat
-
-instance Show OutputFormat where show = \case Pretty -> "pretty"; Sexp -> "sexp"
-
-data Phase = Lex | Parse | Elaborate | Infer | Interpret
-  deriving (Read, Eq, Ord, Enum, Bounded, Generic)
-
-instance FromJSON Phase
-instance ToJSON Phase
-instance Show Phase where
-  show = \case
-    Lex -> "lex"
-    Parse -> "parse"
-    Elaborate -> "elaborate"
-    Infer -> "infer"
-    Interpret -> "interpret"
-
-data OutputTarget = OutputTarget {otFile :: FilePath, otFormat :: OutputFormat}
-  deriving (Show, Generic)
-
-instance FromJSON OutputTarget
-instance ToJSON OutputTarget
-
-data Config = Config {
-  -- source code file. if not set -> './main.marr'
-  cfgInputFile          :: Maybe FilePath,
-  -- source code file. if not set -> './'
-  cfgOutputDir          :: Maybe FilePath,
-    -- Куда и в каком формате (Pretty/Sexp) сохранять результат лексинга
-  cfgLexedFile          :: Maybe OutputTarget,
-  -- Куда и в каком формате сохранять AST
-  cfgParsedFile         :: Maybe OutputTarget,
-  -- Куда и в каком формате сохранять IR после элаборации
-  cfgElaboratedFile     :: Maybe OutputTarget,
-  -- Куда и в каком формате сохранять TypedIR после вывода типов
-  cfgInferredFile       :: Maybe OutputTarget,
-  -- global logging level (Error, Warning, Info, Debug, Trace)
-  cfgLogLevel           :: Maybe LogLevel,
-  -- Файл для логов (если не указан → stdout/stderr)
-  cfgLogFile            :: Maybe FilePath,
-  -- Тонкая настройка логирования для конкретных компонентов
-  cfgLoggingRules       :: Map Text Bool,
-  -- Отключаемые предупреждения по коду или имени
-  cfgOffWarnings        :: [Text],
-  -- Показывать прогресс выполнения (текущую фазу, количество шагов и т.д.).
-  cfgShowProgress       :: Maybe Bool,
-  -- Подавить все не-критические сообщения (работает как `--quiet`). Переопределяет `cfgLogLevel` в `Error`
-  cfgQuiet              :: Maybe Bool,
-  -- Логировать вызовы эффектов и `resume` (полезно для отладки эффектов)
-  cfgMaxRecursionDepth  :: Maybe Int,
-  -- Логировать вызовы эффектов и `resume` (полезно для отладки эффектов)
-  cfgTraceEffects       :: Maybe Bool,
-  -- Имя функции, которая считается точкой входа (по умолчанию `"main"`). Полезно для модульных тестов
-  cfgMainFunction       :: Maybe Text,
-  -- Остановка после указанной фазы (Lex, Parse, Elaborate, Infer, Interpret)
-  cfgRunUntilPhase      :: Maybe Phase,
-  -- Аргументы для программы
-  cfgArgs               :: [Text]
-} deriving (Show, Generic)
-
-instance FromJSON Config where
-  parseJSON = genericParseJSON defaultOptions {fieldLabelModifier = drop 3}  -- убираем "cfg"
-instance ToJSON Config where
-  toJSON = genericToJSON defaultOptions {fieldLabelModifier = drop 3}
+-- | One layer.  Every field is optional, so a layer only says what it changes.
+data ConfigPatch = ConfigPatch
+  { cpInputFile :: Maybe FilePath
+  , cpArgs      :: Maybe [Text]
+  } deriving (Eq, Show)
 
 defaultConfig :: Config
-defaultConfig = Config {
-  cfgInputFile          = Just "main.marr",
-  cfgOutputDir          = Just "./",
-  cfgLexedFile          = Nothing,
-  cfgParsedFile         = Nothing,
-  cfgElaboratedFile     = Nothing,
-  cfgInferredFile       = Nothing,
-  cfgLogLevel           = Just Info,
-  cfgLogFile            = Nothing,
-  cfgLoggingRules       = mempty,
-  cfgOffWarnings        = [],
-  cfgShowProgress       = Nothing,
-  cfgQuiet              = Nothing,
-  cfgMaxRecursionDepth  = Nothing,
-  cfgTraceEffects       = Nothing,
-  cfgMainFunction       = Just $ T.pack "main",
-  cfgRunUntilPhase      = Just Interpret,
-  cfgArgs               = []
-}
-
-findConfigFile :: IO (Maybe FilePath)
-findConfigFile = do
-  let local = "marr.ilyn"
-  exists <- doesFileExist local
-  if exists then pure (Just local) else do
-    home <- getHomeDirectory
-    let homeFile = home </> ".config" </> "marr" </> "marr.ilyn"
-    existsHome <- doesFileExist homeFile
-    pure $ if existsHome then Just homeFile else Nothing
-
-loadConfig :: Maybe FilePath -> IO Config
-loadConfig Nothing = pure defaultConfig
-loadConfig (Just path) = do
-  content <- BS.readFile path
-  either (error . ("Failed to parse config: " <>)) pure (eitherDecode content)
-
-mergeConfig :: Config -> Config -> Config
-mergeConfig base override = base {
-    cfgInputFile          = override.cfgInputFile         <|> base.cfgInputFile,
-    cfgOutputDir          = override.cfgOutputDir         <|> base.cfgOutputDir,
-    cfgLexedFile          = override.cfgLexedFile         <|> base.cfgLexedFile,
-    cfgParsedFile         = override.cfgParsedFile        <|> base.cfgParsedFile,
-    cfgElaboratedFile     = override.cfgElaboratedFile    <|> base.cfgElaboratedFile,
-    cfgInferredFile       = override.cfgInferredFile      <|> base.cfgInferredFile,
-    cfgLogLevel           = override.cfgLogLevel          <|> base.cfgLogLevel,
-    cfgLogFile            = override.cfgLogFile           <|> base.cfgLogFile,
-    cfgLoggingRules       = Map.union override.cfgLoggingRules base.cfgLoggingRules,
-    cfgOffWarnings        = base.cfgOffWarnings           <> override.cfgOffWarnings,
-    cfgShowProgress       = override.cfgShowProgress      <|> base.cfgShowProgress,
-    cfgQuiet              = override.cfgQuiet             <|> base.cfgQuiet,
-    cfgTraceEffects       = override.cfgTraceEffects      <|> base.cfgTraceEffects,
-    cfgMaxRecursionDepth  = override.cfgMaxRecursionDepth <|> base.cfgMaxRecursionDepth,
-    cfgRunUntilPhase      = override.cfgRunUntilPhase     <|> base.cfgRunUntilPhase,
-    cfgMainFunction       = override.cfgMainFunction      <|> base.cfgMainFunction,
-    cfgArgs               = base.cfgArgs                  <> override.cfgArgs
+defaultConfig = Config
+  { cfgInputFile = "main.marr"
+  , cfgArgs = []
   }
 
-parseLogLevel :: ReadM LogLevel
-parseLogLevel = eitherReader $ \s ->
-  maybe
-    (Left $ printf "Invalid log level: %s. Valid: Error, Warning, Info, Debug, Trace" s)
-    Right
-    $ readMaybe s
+emptyPatch :: ConfigPatch
+emptyPatch = ConfigPatch
+  { cpInputFile = Nothing
+  , cpArgs = Nothing
+  }
 
-parsePhase :: ReadM Phase
-parsePhase = eitherReader $ \s ->
-  maybe
-    (Left $ printf "Invalid phase: %s. Valid: Lex, Parse, Elaborate, Infer, Interpret" s)
-    Right
-    $ readMaybe s
+-- | The first patch wins; the second is the weaker layer.
+mergePatch :: ConfigPatch -> ConfigPatch -> ConfigPatch
+mergePatch high low = ConfigPatch
+  { cpInputFile = cpInputFile high <|> cpInputFile low
+  , cpArgs = cpArgs high <|> cpArgs low
+  }
 
-parseOutputFormat :: ReadM OutputFormat
-parseOutputFormat = eitherReader $ \s ->
-  maybe
-    (Left $ printf "Invalid format: %s. Valid: Pretty, Sexp" s)
-    Right
-    $ readMaybe s
+applyPatch :: Config -> ConfigPatch -> Config
+applyPatch c p = Config
+  { cfgInputFile = fromMaybe (cfgInputFile c) (cpInputFile p)
+  , cfgArgs = fromMaybe (cfgArgs c) (cpArgs p)
+  }
 
-parseOutputTarget :: String -> Parser (Maybe OutputTarget)
-parseOutputTarget longName = optional $ option parseTarget $
-  long longName <>
-  metavar "FILE[,FORMAT]" <>
-  help (printf "Output %s to FILE in PRETTY or SEXP format" longName)
+data ConfigError = ConfigError
+  { ceFile    :: Maybe FilePath
+  , ceSource  :: Text
+  , ceSpan    :: Maybe Span
+  , ceMessage :: Text
+  , ceNotes   :: [Text]
+  } deriving (Eq, Show)
 
+-- | Render a configuration error with the ordinary diagnostic renderer.
+renderConfigError :: ConfigError -> Text
+renderConfigError ce =
+  let base = (diagnostic SevError (Just "E0022") (ceMessage ce))
+               { diagNotes = ceNotes ce }
+      d = case ceSpan ce of
+            Just sp -> base { diagLabels = [primaryLabel sp ""] }
+            Nothing -> base
+      sm = case ceFile ce of
+        Just f -> insertSource (T.pack f) (ceSource ce) emptySourceMap
+        Nothing -> emptySourceMap
+  in renderDiagnostic sm d
+
+-- | Read one configuration file.  A missing file is an error here; the
+--   optional layers check existence before calling this.
+parseConfigLayer :: FilePath -> IO (Either ConfigError ConfigPatch)
+parseConfigLayer path = do
+  exists <- doesFileExist path
+  if not exists
+    then pure . Left $ ConfigError
+      { ceFile = Just path
+      , ceSource = ""
+      , ceSpan = Nothing
+      , ceMessage = "configuration file not found: " <> T.pack path
+      , ceNotes = []
+      }
+    else do
+      raw <- try (BS.readFile path) :: IO (Either IOException ByteString)
+      pure $ case raw of
+        Left e -> Left ConfigError
+          { ceFile = Just path
+          , ceSource = ""
+          , ceSpan = Nothing
+          , ceMessage = "cannot read the configuration file: " <> T.pack (show e)
+          , ceNotes = []
+          }
+        Right bytes -> case TE.decodeUtf8' bytes of
+          Left e -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = ""
+            , ceSpan = Nothing
+            , ceMessage = "the configuration file is not UTF-8: " <> T.pack (show e)
+            , ceNotes = []
+            }
+          Right src -> case Av.parseDocument Av.ConfigProfile path src of
+            Left ae -> Left ConfigError
+              { ceFile = Just path
+              , ceSource = src
+              , ceSpan = Just (aeSpan ae)
+              , ceMessage = aeMessage ae
+              , ceNotes = []
+              }
+            Right value -> configPatch path src value
+
+configPatch :: FilePath -> Text -> Value -> Either ConfigError ConfigPatch
+configPatch path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
   where
-    parseTarget = eitherReader $ \s ->
-      case break (== ',') s of
-        (file, ',' : format) ->
-          case readMaybe format of
-            Just fmt -> Right $ OutputTarget file fmt
-            Nothing  -> Left $ printf "Invalid format: %s. Use 'Pretty' or 'Sexp'" format
-        (file, _) -> Right $ OutputTarget file Pretty
+    go _ patch [] = Right patch
+    go seen patch (Entry key keySp value : rest) =
+      case Map.lookup key seen of
+        Just firstSp -> Left ConfigError
+          { ceFile = Just path
+          , ceSource = src
+          , ceSpan = Just keySp
+          , ceMessage = "duplicate configuration key `" <> key <> "`"
+          , ceNotes =
+              [ "first defined at line " <> tshow (spanStartLine firstSp)
+                  <> ", column " <> tshow (spanStartColumn firstSp)
+              ]
+          }
+        Nothing ->
+          let seen' = Map.insert key keySp seen
+          in case key of
+               "inputFile" -> do
+                 file <- stringValue "inputFile" value
+                 let resolved = resolveRelative path file
+                 go seen' patch { cpInputFile = Just resolved } rest
+               "args" -> do
+                 args <- stringList "args" value
+                 go seen' patch { cpArgs = Just args } rest
+               _ -> Left ConfigError
+                 { ceFile = Just path
+                 , ceSource = src
+                 , ceSpan = Just keySp
+                 , ceMessage = "unknown configuration key `" <> key <> "`"
+                 , ceNotes = ["expected `inputFile` or `args`"]
+                 }
 
-configParser :: Parser Config
-configParser = Config
-  <$> optional (strOption
-        ( long "input-file"
-       <> short 'i'
-       <> metavar "FILE"
-       <> help "Input source file (default: main.marr)" ))
-  <*> optional (strOption 
-        ( long "output-dir"
-       <> short 'o'
-       <> metavar "DIR"
-       <> help "Output directory (default: ./)" ))
-  <*> parseOutputTarget "lexed-file"
-  <*> parseOutputTarget "parsed-file"
-  <*> parseOutputTarget "elaborated-file"
-  <*> parseOutputTarget "inferred-file"
-  {-
-  cfgMainFunction       :: Maybe Text,
-  cfgRunUntilPhase      :: Maybe Phase,
-  cfgArgs               :: [Text]
-  -}
-  <*> optional (option parseLogLevel
-        ( long "log-level"
-       <> short 'l'
-       <> metavar "LEVEL"
-       <> help "Log level: LogError, LogWarning, LogInfo, LogDebug, LogTrace"
-       <> value Info
-       <> showDefault ))
-  <*> optional (strOption
-        ( long "log-file"
-       <> metavar "FILE"
-       <> help "Log file (default: stdout/stderr)" ))
-  <*> parseLoggingRules
-  <*> parseOffWarnings
-  <*> optional (switch
-        ( long "show-progress"
-       <> help "Show progress" ))
-  <*> optional (switch
-        ( long "quiet"
-       <> short 'q'
-       <> help "Suppress all non-critical messages" ))
-  <*> optional (option auto
-        ( long "max-recursion-depth"
-       <> metavar "N"
-       <> help "Maximum recursion depth" ))
-  <*> optional (switch
-        ( long "trace-effects"
-       <> help "Trace effects and resume calls" ))
-  <*> optional (strOption
-        ( long "main-function"
-       <> metavar "NAME"
-       <> help "Entry point function (default: main)" ))
-  <*> optional (option parsePhase
-        ( long "run-until"
-       <> metavar "PHASE"
-       <> help "Stop after phase: Lex, Parse, Elaborate, Infer, Interpret"
-       <> value Interpret
-       <> showDefault ))
-  <*> many (strArgument
-        ( metavar "ARGS..."
-       <> help "Program arguments" ))
+    stringValue name value = case valueNode value of
+      VString s
+        | T.null s -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just (valueSpan value)
+            , ceMessage = "`" <> name <> "` must not be empty"
+            , ceNotes = []
+            }
+        | otherwise -> Right s
+      _ -> Left (badType name "a string" value)
 
-parseLoggingRules :: Parser (Map Text Bool)
-parseLoggingRules = Map.fromList <$> many parseRule
+    stringList name value = case valueNode value of
+      VList xs -> traverse (item name) xs
+      _ -> Left (badType name "a list of strings" value)
+
+    item name value = case valueNode value of
+      VString s -> Right s
+      _ -> Left (badType name "a list of strings" value)
+
+    badType name expected value = ConfigError
+      { ceFile = Just path
+      , ceSource = src
+      , ceSpan = Just (valueSpan value)
+      , ceMessage = "`" <> name <> "` must be " <> expected
+      , ceNotes = ["found " <> valueKind value]
+      }
+configPatch path src value = Left ConfigError
+  { ceFile = Just path
+  , ceSource = src
+  , ceSpan = Just (valueSpan value)
+  , ceMessage = "the configuration must be a map or a list of entries"
+  , ceNotes = ["found " <> valueKind value]
+  }
+
+resolveRelative :: FilePath -> Text -> FilePath
+resolveRelative configPath file =
+  let raw = T.unpack file
+  in normalise $ if isAbsolute raw then raw else takeDirectory configPath </> raw
+
+tshow :: Show a => a -> Text
+tshow = T.pack . show
+
+-- Layers ------------------------------------------------------------------
+
+resolveConfig :: CliOptions -> IO (Either ConfigError Config)
+resolveConfig cli = do
+  userPath <- userConfigPath
+  user <- loadOptional userPath
+  projectPath <- findProjectConfig cli
+  project <- case projectPath of
+    Nothing -> pure (Right Nothing)
+    Just path -> fmap (fmap Just) (parseConfigLayer path)
+  envPath <- lookupEnv "MARR_CONFIG"
+  env <- case envPath of
+    Just p | not (null p) -> fmap (fmap Just) (parseConfigLayer p)
+    _ -> pure (Right Nothing)
+  pure $ do
+    u <- user
+    p <- project
+    e <- env
+    let patch =
+          mergePatch (cliPatch cli)
+            (mergePatch (fromMaybe emptyPatch e)
+              (mergePatch (fromMaybe emptyPatch p)
+                (fromMaybe emptyPatch u)))
+    pure (applyPatch defaultConfig patch)
+
+cliPatch :: CliOptions -> ConfigPatch
+cliPatch cli = emptyPatch { cpInputFile = cliInputFile cli }
+
+loadOptional :: FilePath -> IO (Either ConfigError (Maybe ConfigPatch))
+loadOptional path = do
+  exists <- doesFileExist path
+  if not exists
+    then pure (Right Nothing)
+    else fmap (fmap Just) (parseConfigLayer path)
+
+findProjectConfig :: CliOptions -> IO (Maybe FilePath)
+findProjectConfig cli = case cliConfig cli of
+  Just path -> pure (Just path)
+  Nothing -> do
+    local <- doesFileExist "marr.av"
+    if local
+      then pure (Just "marr.av")
+      else firstExisting candidates
   where
-    parseRule = option parseRule' $
-      long "log-rule" <>
-      metavar "COMPONENT=TRUE|FALSE" <>
-      help "Enable/disable logging for component"
-    
-    parseRule' = eitherReader $ \s ->
-      case break (== '=') s of
-        (key, '=' : val) ->
-          case readMaybe val of
-            Just bool -> Right (T.pack key, bool)
-            Nothing   -> Left $ "Invalid boolean: " <> val
-        _ -> Left "Expected COMPONENT=TRUE|FALSE"
+    input = fromMaybe "main.marr" (cliInputFile cli)
+    dirs = nub (take 64 (iterate takeDirectory (takeDirectory input)))
+    candidates = [ d </> "marr.av" | d <- dirs, d /= "" ]
 
-parseOffWarnings :: Parser [Text]
-parseOffWarnings = many $ strOption $
-  long "off-warning" <>
-  metavar "CODE" <>
-  help "Disable warning by code or name"
+firstExisting :: [FilePath] -> IO (Maybe FilePath)
+firstExisting [] = pure Nothing
+firstExisting (path : rest) = do
+  exists <- doesFileExist path
+  if exists then pure (Just path) else firstExisting rest
 
-configInfo :: ParserInfo Config
-configInfo = info (configParser <**> helper)
-  ( fullDesc
- <> progDesc "Mårran language interpreter"
- <> header "Mårran - A lazy language with algebraic effects and environment snapshots" )
-
-parseCommandLine :: IO Config
-parseCommandLine = execParser configInfo
-
-resolveConfig :: IO Config
-resolveConfig = do
-  cmdConfig <- parseCommandLine  -- функция с optparse-applicative
-  fileConfig <- loadConfig =<< findConfigFile
-  pure $ mergeConfig (mergeConfig defaultConfig fileConfig) cmdConfig
-
--- log :: LogLevel -> Text -> IO ()
--- log level msg = when (level <= currentLevel) $ putStrLn $ "[" ++ show level ++ "] " ++ T.unpack msg
-
-{-
-data Config = Config {
-  cfgInputFile          :: Maybe FilePath
-  cfgOutputDir          :: Maybe FilePath,
-  cfgLexedFile          :: Maybe OutputTa
-  cfgParsedFile         :: Maybe OutputTarget,
-  cfgElaboratedFile     :: Maybe OutputTarget,
-  cfgInferredFile       :: Maybe OutputTarget,
-  cfgLogLevel           :: Maybe LogLevel,
-  cfgLogFile            :: Maybe FilePath,
-  cfgLoggingRules       :: Map Text Bool,
-  cfgOffWarnings        :: [Text],
-  cfgShowProgress       :: Maybe Bool,
-  cfgQuiet              :: Maybe Bool,
-  cfgMaxRecursionDepth  :: Maybe Int,
-  cfgTraceEffects       :: Maybe Bool,
-  cfgMainFunction       :: Maybe Text,
-  cfgRunUntilPhase      :: Maybe Phase,
-  cfgArgs               :: [Text]
-} deriving (Show, Generic)
-
-{
-  "inputFile": "src/main.marr",
-  "outputDir": "build/",
-  "lexedFile": {
-    "otFile": "lexed.txt",
-    "otFormat": "Pretty"
-  },
-  "parsedFile": {
-    "otFile": "parsed.json",
-    "otFormat": "Sexp"
-  },
-  "elaboratedFile": {
-    "otFile": "elab.json",
-    "otFormat": "Sexp"
-  },
-  "inferredFile": {
-    "otFile": "inferred.json",
-    "otFormat": "Sexp"
-  },
-  "logLevel": "LogDebug",
-  "logFile": "logs/marr.log",
-  "loggingRules": {
-    "Parser": true,
-    "TypeChecker": false,
-    "CodeGen": true,
-    "Optimizer": false
-  },
-  "offWarnings": [
-    "UnusedVar",
-    "Shadowing",
-    "RedundantImport"
-  ],
-  "showProgress": true,
-  "quiet": false,
-  "maxRecursionDepth": 100,
-  "traceEffects": true,
-  "mainFunction": "myMain",
-  "runUntilPhase": "Infer",
-  "args": [
-    "--verbose",
-    "input.dat",
-    "--output",
-    "result.out"
-  ]
-}
-{
-  "inputFile": "src/main.marr",
-  "outputDir": "build/",
-  "lexedFile": {
-    "otFile": "lexed.txt",
-    "otFormat": "Pretty"
-  },
-  "parsedFile": {
-    "otFile": "parsed.json",
-    "otFormat": "Sexp"
-  },
-  "elaboratedFile": {
-    "otFile": "elab.json",
-    "otFormat": "Sexp"
-  },
-  "inferredFile": {
-    "otFile": "inferred.json",
-    "otFormat": "Sexp"
-  },
-  "logLevel": "LogDebug",
-  "logFile": "logs/marr.log",
-  "loggingRules": {
-    "Parser": true,
-    "TypeChecker": false,
-    "CodeGen": true,
-    "Optimizer": false
-  },
-  "offWarnings": [
-    "UnusedVar",
-    "Shadowing",
-    "RedundantImport"
-  ],
-  "showProgress": true,
-  "quiet": false,
-  "maxRecursionDepth": 100,
-  "traceEffects": true,
-  "mainFunction": "myMain",
-  "runUntilPhase": "Infer",
-  "args": [
-    "--verbose",
-    "input.dat",
-    "--output",
-    "result.out"
-  ]
-}
--}
+userConfigPath :: IO FilePath
+userConfigPath = do
+  xdg <- lookupEnv "XDG_CONFIG_HOME"
+  appdata <- lookupEnv "APPDATA"
+  home <- getHomeDirectory
+  pure $ case () of
+    _ | Just x <- xdg, not (null x) ->
+          x </> "marr" </> "marr.av"
+      | os == "mingw32", Just a <- appdata, not (null a) ->
+          a </> "marr" </> "marr.av"
+      | otherwise ->
+          home </> ".config" </> "marr" </> "marr.av"

@@ -12,6 +12,9 @@ extra-source-files:
 - CITATION.cff
 - docs/syntax.md
 - docs/names.md
+- docs/av-profile.md
+- docs/patterns.md
+- docs/ilyn-schema.md
 - test/conformance/manifest.tsv
 
 # Metadata used when publishing your package
@@ -38,11 +41,9 @@ dependencies:
 - scientific
 - comonad
 - lens
-- aeson
 - filepath
 - directory
 - bytestring
-- optparse-applicative
 - criterion
 - deepseq
 - process
@@ -92,6 +93,9 @@ tests:
       QualifiedSpec
       BenchmarkSpec
       ConformanceSpec
+      AvSpec
+      CliSpec
+      ConfigSpec
     ghc-options:
     - -threaded
     - -rtsopts
@@ -111,11 +115,9 @@ tests:
     - scientific
     - comonad
     - lens
-    - aeson
     - filepath
     - directory
     - bytestring
-    - optparse-applicative
     - criterion
     - deepseq
     - transformers
