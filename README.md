@@ -51,7 +51,8 @@ stack exec marran-exe -- --bench-edges --csv bench_edges.csv
 ```
 
 `--config FILE` and `--input-file FILE` (`-i`) select the configuration and
-the source; the full CLI contract is in `docs/av-profile.md`.
+the source; the full CLI contract is in `docs/cli.md`.  A successful `run` or
+`check` also writes the compiler interfaces to `.marran/ilyn`.
 
 ## Layout
 

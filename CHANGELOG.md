@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.4.2 - 2026-11-30
+
+Configuration, a command line and compiler interfaces for the 0.2.4 line.
+
+- `marr.av` is an Av configuration with `inputFile` and `args`.  The layers,
+  weakest to strongest, are the built-in defaults, the user file, the project
+  file, `MARR_CONFIG` and the command line.  The project file is `--config
+  FILE`, otherwise `./marr.av`, otherwise the nearest `marr.av` above the
+  target.  Unknown keys, duplicate keys, wrong types and profile violations
+  are `E0022`.
+- The command line is `run`, `--run`, `check`, `dump PHASE`, `bench` and
+  `--bench-edges`.  `--` passes the remaining arguments to the interpreted
+  program; `--format` selects `pretty` or `sexp` for a dump.  Exit codes are
+  `0` success, `1` program failure, `2` usage or configuration error and `3`
+  a lexer, parser, elaboration or type error.
+- `run` and `check` write compiler interfaces to `.marran/ilyn`: one `ilyn`
+  file per compilation unit and the `marr.ilyn` project index.  A unit is
+  named after its module, or `A+B-<hash>.ilyn` for a cycle.  Keys are paths
+  relative to the project root; a source outside it gets `external/<hash>`.
+- An interface records the module header, its names, schemas, type, effect,
+  row and enum declarations, the support closure of private declarations used
+  by a public scheme, source spans and hashes.  A source is hashed after BOM
+  and line-ending normalisation.  The public hash covers the interface without
+  spans, display hints, the key, the source and the dependencies; a re-export
+  from another unit also records that unit's public hash.
+- A corrupt, stale or unsupported interface is `E0023`.
+- `docs/cli.md` is the English reference for the command line and `marr.av`;
+  `docs/av-profile.md` and `docs/ilyn-schema.md` hold the formats.
+- The obsolete `app/guess.marr`, `app/infer.marr`, `app/main_ec.marr`,
+  `app/main_el.marr` and `app/main_ic.marr` scratch programs are removed.
+
+Tests: 623 examples, 0 failures.
+
 ## 0.2.3.2 - 2026-11-28
 
 Syntax freeze for the 0.2 line.  The surface is frozen: only semantics, errors,

@@ -20,6 +20,7 @@ module Suite (
   , checkProgram
   , dumpProgram
   , runUntilPhase
+  , prepareInterfaces
   , Failure(..)
   , runSource
   , runSourceWithInput
@@ -246,6 +247,24 @@ checkSource :: FilePath -> T.Text -> IO (Either Failure ())
 checkSource path src = do
   result <- runUntilPhase PhaseInfer FormatPretty path src
   pure (() <$ result)
+
+-- | Parse, elaborate and type-check a source, returning the elaborated
+--   program.  Interface emission needs exactly this stage; it is exported so
+--   the CLI and a test can reach it without duplicating the pipeline.
+prepareInterfaces ::
+     FilePath
+  -> T.Text
+  -> IO (Either Failure (Program Types.TopLevelStat))
+prepareInterfaces path src =
+  loadStage path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (sources, program) ->
+      elaborateStage sources program >>= \case
+        Left failure -> pure (Left failure)
+        Right elaborated ->
+          inferStage sources elaborated >>= \case
+            Left failure -> pure (Left failure)
+            Right _ -> pure (Right elaborated)
 
 -- | Run the front end up to and including one phase and render the result.
 --   Both @check@ and @dump@ go through here, so a phase cannot behave one way

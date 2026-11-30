@@ -3,9 +3,11 @@
 
 module Main (main) where
 
+import Control.Exception (IOException, try)
 import Control.Monad (unless)
 import Data.Maybe (fromMaybe)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
 import System.Environment (getArgs, withArgs)
 import System.Exit (ExitCode(ExitFailure), exitFailure, exitWith)
 import System.IO (hPutStrLn, stderr)
@@ -13,7 +15,9 @@ import System.IO (hPutStrLn, stderr)
 import Benchmark (runBenchmarks, runEdgeSweepBenchmarks)
 import Cli
 import Config
-import Suite (Failure(..), checkProgram, dumpProgram, runProgramDetailed, runSuite)
+import qualified Ilyn
+import Suite (Failure(..), checkProgram, dumpProgram, prepareInterfaces,
+              programPath, runProgramDetailed, runSuite)
 
 main :: IO ()
 main = getArgs >>= \case
@@ -45,14 +49,41 @@ runCommand cli target args = withConfig cli $ \cfg -> do
       programArgs = if null args then map T.unpack (cfgArgs cfg) else args
   runProgramDetailed name "" programArgs >>= \case
     Left failure -> failFailure failure
-    Right out -> putStr out >> putStrLn "(done)"
+    Right out -> do
+      putStr out >> putStrLn "(done)"
+      writeIlyn name
 
 checkCommand :: CliOptions -> Maybe FilePath -> IO ()
 checkCommand cli target = withConfig cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
   checkProgram name >>= \case
     Left failure -> failFailure failure
-    Right () -> pure ()
+    Right () -> writeIlyn name
+
+-- | Write the @ilyn@ interfaces of a program that the front end accepted.
+--   The command has already loaded it once; reloading keeps the emission out
+--   of the interpreter's hot path and out of the test suite's synthetic
+--   programs.
+writeIlyn :: FilePath -> IO ()
+writeIlyn name = programPath name >>= \case
+  Nothing -> pure ()
+  Just path -> do
+    src <- TIO.readFile path
+    prepareInterfaces path src >>= \case
+      Left failure -> failFailure failure
+      Right program -> do
+        result <- try (Ilyn.emitProgram options program) :: IO (Either IOException ())
+        case result of
+          Left err -> failFailure (Failure 2 (T.unpack (renderIlynFailure err)))
+          Right () -> pure ()
+  where
+    options = Ilyn.EmitOptions
+      { Ilyn.emitCompilerVersion = Ilyn.defaultCompilerVersion
+      , Ilyn.emitRoot = "."
+      , Ilyn.emitBundle = False
+      }
+    renderIlynFailure err =
+      "error[E0023] cannot write the ilyn interfaces\n  " <> T.pack (show err)
 
 dumpCommand :: CliOptions -> Phase -> OutputFormat -> Maybe FilePath -> IO ()
 dumpCommand cli phase format target = withConfig cli $ \cfg -> do

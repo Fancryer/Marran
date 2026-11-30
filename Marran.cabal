@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.2.3.2
+version:        0.2.4.2
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://github.com/Fancryer/Marran#readme
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -24,6 +24,7 @@ extra-source-files:
     docs/av-profile.md
     docs/patterns.md
     docs/ilyn-schema.md
+    docs/cli.md
     test/conformance/manifest.tsv
 
 source-repository head
@@ -41,6 +42,7 @@ library
       Eff
       Elaborator
       ErrorContext
+      Ilyn
       Infer
       Interpreter
       IntInterpreter
@@ -71,6 +73,7 @@ library
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints
   build-depends:
       QuickCheck
+    , SHA
     , base >=4.7 && <5
     , bytestring
     , comonad
@@ -104,6 +107,7 @@ executable marran-exe
   build-depends:
       Marran
     , QuickCheck
+    , SHA
     , base >=4.7 && <5
     , bytestring
     , comonad
@@ -129,13 +133,14 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ExamplesSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec PhaseSpec
+      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ExamplesSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec PhaseSpec
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       Marran
     , QuickCheck
+    , SHA
     , base >=4.7 && <5
     , bytestring
     , comonad

@@ -65,9 +65,9 @@ release themes, ordering and exit criteria.
 | 0.2.3.0 | Correctness | P0: soundness of `Cell`, completeness of `freeze`, property tests | P0 closed (released) |
 | 0.2.3.1 | Names | `Name::Name` for types, effects, rows, values and enums; import/export/native; diagnostics; `Pretty` and dumps | qualified names work everywhere (released) |
 | 0.2.3.2 | Freeze | conformance suite v1; syntax freeze; documentation of names | the 0.2 syntax is frozen |
-| 0.2.4.0 | Configuration | `marr.av`: schema, layers, search, errors, unknown keys, `ConfigPatch` | no dead fields |
-| 0.2.4.1 | CLI | `run`/`check`/`dump`/`bench`, `--config`, exit codes, `System.args`, `runUntilPhase` | `marran run` honours the configuration |
-| 0.2.4.2 | Artifacts | phase dumps, `ilyn` v1 per unit and the `marr.ilyn` index/bundle, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö |
+| 0.2.4.0 | Configuration | `marr.av`: schema, layers, search, errors, unknown keys, `ConfigPatch` | no dead fields (released) |
+| 0.2.4.1 | CLI | `run`/`check`/`dump`/`bench`, `--config`, exit codes, `System.args`, `runUntilPhase` | `marran run` honours the configuration (released) |
+| 0.2.4.2 | Artifacts | phase dumps, `ilyn` v1 per unit and the `marr.ilyn` index/bundle, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö (released) |
 | 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion | works in VS Code on one file |
 | 0.2.5.1 | LSP v1 | references, rename, symbols, code actions; interface cache | a multi-file project |
 | 0.2.5.2 | Guide I | installation, quickstart, the language (14 chapters) | chapters covered by doc tests |
@@ -378,7 +378,7 @@ plan.
 - [ ] stdlib groups 1–6 and 7a are ready; 7b is ready or explicitly moved.
 - [ ] The guide and the reference manual are in English, with examples
       checked in CI.
-- [ ] `marr.av`, `ilyn` and the CLI are documented; there are no dead fields or
+- [x] `marr.av`, `ilyn` and the CLI are documented; there are no dead fields or
       flags.
 - [ ] LSP v1 works on a multi-file project.
 - [ ] Mörkö builds a project from the registry; the stdlib installs as

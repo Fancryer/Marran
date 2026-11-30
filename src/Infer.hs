@@ -16,6 +16,8 @@ module Infer (
   inferBlock,
   inferChunk,
   inferProgram,
+  Interface(..),
+  declaredInterface,
   freezeMutability,
   touches,
   freeze,

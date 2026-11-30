@@ -18,6 +18,7 @@ import BenchmarkSpec (benchSpec)
 import ConformanceSpec (conformanceSpec)
 import AvSpec (avSpec)
 import ConfigSpec (configSpec)
+import IlynSpec (ilynSpec)
 import CliSpec (cliSpec)
 import PhaseSpec (phaseSpec)
 
@@ -39,6 +40,7 @@ main = hspec $ do
   describe "Av" avSpec
   describe "CLI" cliSpec
   describe "config" configSpec
+  describe "ilyn" ilynSpec
   describe "phases" phaseSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec

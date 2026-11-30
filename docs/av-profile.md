@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: design draft for `0.2.4.0` (configuration) and `0.2.4.2` (interfaces).
+Status: current for `0.2.4.2`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -61,6 +61,9 @@ word (`true`, `false`, `nil`, `null`, `overlay`, `unite`, `default`,
 `intersect`, `differ`, `either`, `push`), write it as a string.
 
 ## 2. `marr.av`: the configuration profile
+
+The user-facing reference for the configuration and the command line is
+[`cli.md`](cli.md); this section records the design rules behind it.
 
 ### 2.1. Shape
 

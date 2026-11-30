@@ -1,0 +1,175 @@
+# Command line and configuration
+
+Status: reference for `0.2.4.2`.  The Av profile itself is described in
+[`av-profile.md`](av-profile.md); this page is the user-facing reference.
+
+The executable is `marran-exe`.  It accepts an optional configuration, one
+command, and (for `run`) the program's own arguments.
+
+```text
+marran-exe [--config FILE] [--input-file FILE | -i FILE] COMMAND ...
+```
+
+## 1. Commands
+
+| Command | Meaning |
+|---|---|
+| *(no command)* | run the bundled example suite |
+| `run [FILE] [-- ARGS...]` | elaborate, type-check and interpret a program |
+| `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
+| `check [FILE]` | elaborate and type-check without running |
+| `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
+| `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
+| `--bench [CRITERION_ARGS...]` | the long spelling of `bench` |
+| `--bench-edges [CRITERION_ARGS...]` | run the edge-sweep benchmarks |
+
+The target is `FILE` when given, otherwise the configured `inputFile`, and
+otherwise `main.marr`.  A bare name is tried as written and then under the
+bundled example directories (`app/marr`, `../app/marr`, `../../app/marr`); a
+name that contains a path separator is used exactly as written.  The `.marr`
+suffix is added when the target omits it.
+
+`--` ends option parsing.  Everything after it is passed to the interpreted
+program as `System.args`; it overrides the configured `args` for this run.
+
+### `dump` phases
+
+| Phase | Stops after |
+|---|---|
+| `lex` | tokenisation |
+| `parse` | parsing |
+| `elaborate` | name resolution and elaboration |
+| `infer` | type checking |
+| `interpret` | parsing, checking and interpretation (the same as `run`, without program arguments) |
+
+`--format` selects `pretty` (the default) or `sexp`.  Both writers are the
+ones the compiler uses internally; a dump is meant for debugging and for
+tests, not as a stable machine format.
+
+## 2. Interfaces written by `run` and `check`
+
+When `run` or `check` accepts a program, the compiler writes its interfaces to
+`.marran/ilyn` relative to the working directory:
+
+- one file per compilation unit, usually one module;
+- `marr.ilyn`, the project index.
+
+The directory is generated and is not committed.  `dump` and the bundled
+example suite do not write interfaces.  A write failure is reported as
+`E0023`; the file format and hashing rules are in
+[`av-profile.md`](av-profile.md) §3 and [`ilyn-schema.md`](ilyn-schema.md).
+
+## 3. Options
+
+| Option | Meaning |
+|---|---|
+| `--config FILE` | use `FILE` as the project configuration |
+| `--input-file FILE`, `-i FILE` | set the source file when the command names no target |
+
+Options are global: they may appear before the command.  A command may appear
+only once.  An unknown option, an unknown dump phase or a missing option
+argument is a usage error.
+
+## 4. Configuration: `marr.av`
+
+### 4.1. Schema
+
+A configuration file is an Av document with bare entries at the top level, or
+one map:
+
+```av
+; Mårran project
+inputFile "src/Main.marr"
+args ["--verbose", "input.dat"]
+```
+
+The colon and the comma between entries are optional.  A value is one atom,
+string, integer, list or map; there is no application.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `inputFile` | string | `main.marr` | the source file a command starts from |
+| `args` | list of strings | `[]` | arguments passed to the interpreted program |
+
+`inputFile` must not be empty.  Unknown keys, duplicate keys and values of the
+wrong type are configuration errors (`E0022`).
+
+Relative paths in a configuration file are resolved against the directory of
+that file, not against the working directory.  A path on the command line is
+resolved against the working directory.
+
+### 4.2. Search order
+
+The project configuration is the first of:
+
+1. `--config FILE`, when given;
+2. `./marr.av`;
+3. `marr.av` in the directory of the target, then in each parent directory.
+
+If none exists, there is no project layer.
+
+The user configuration is always loaded on its own:
+
+| Platform | Location |
+|---|---|
+| Unix | `$XDG_CONFIG_HOME/marr/marr.av`, or `~/.config/marr/marr.av` |
+| Windows | `%APPDATA%\marr\marr.av` when `XDG_CONFIG_HOME` is unset |
+
+### 4.3. Layers
+
+From weakest to strongest:
+
+1. built-in defaults;
+2. the user configuration;
+3. the project configuration;
+4. the file named by `MARR_CONFIG`;
+5. the command line.
+
+A layer only states the fields it changes.  `MARR_CONFIG` names one extra
+file; it is the only environment variable that affects the configuration.
+
+### 4.4. Errors
+
+A configuration problem is reported with the ordinary diagnostic renderer and
+exit code `2`.  It never aborts through a Haskell exception.
+
+## 5. Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | success |
+| `1` | the interpreted program failed |
+| `2` | a usage or configuration error |
+| `3` | a lexer, parser, elaboration or type error |
+
+## 6. Examples
+
+Run the configured program with its configured arguments:
+
+```sh
+marran-exe run
+```
+
+Check a single file, ignoring the configured `inputFile`:
+
+```sh
+marran-exe check src/Main.marr
+```
+
+Print the typed program:
+
+```sh
+marran-exe dump infer --format pretty src/Main.marr
+```
+
+Pass arguments to the program:
+
+```sh
+marran-exe run src/Main.marr -- --verbose input.dat
+```
+
+Use a project configuration explicitly:
+
+```sh
+marran-exe --config tools/marr.av check src/Main.marr
+```

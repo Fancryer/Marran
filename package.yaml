@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.2.3.2
+version:             0.2.4.2
 github:              "Fancryer/Marran"
 license:             BSD-3-Clause
 author:              "Alice Eve Liddell"
@@ -15,6 +15,7 @@ extra-source-files:
 - docs/av-profile.md
 - docs/patterns.md
 - docs/ilyn-schema.md
+- docs/cli.md
 - test/conformance/manifest.tsv
 
 # Metadata used when publishing your package
@@ -47,6 +48,7 @@ dependencies:
 - criterion
 - deepseq
 - process
+- SHA
 
 ghc-options:
 - -Wall
@@ -96,6 +98,7 @@ tests:
       AvSpec
       CliSpec
       ConfigSpec
+      IlynSpec
       PhaseSpec
     ghc-options:
     - -threaded

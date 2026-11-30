@@ -1,6 +1,6 @@
 # The `ilyn` type schema
 
-Status: design for `0.2.4.2`.  The document envelope, the file layout, the
+Status: current for `0.2.4.2`.  The document envelope, the file layout, the
 canonical writer and the incremental rule live in `docs/av-profile.md` §3.
 This document fixes the payload: how a module's public surface and the types,
 effects and rows it mentions are encoded, canonicalised and hashed.
