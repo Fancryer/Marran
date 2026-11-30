@@ -1,20 +1,39 @@
 {
-  "name": "marr-lsp",
-  "displayName": "Mårran Language Client",
-  "description": "Language client for the Mårran language server (`marran lsp`).",
+  "name": "marr",
+  "displayName": "Mårran Language Support",
+  "description": "Mårran syntax highlighting and a language server client (marran lsp): diagnostics, hover, go to definition, completion and document symbols.",
   "version": "0.1.0",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fancryer/Marran",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/Fancryer/Marran",
+  "bugs": {
+    "url": "https://github.com/Fancryer/Marran/issues"
+  },
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.82.0"
   },
   "categories": [
     "Programming Languages"
   ],
+  "keywords": [
+    "marran",
+    "marr",
+    "language-server",
+    "lsp",
+    "syntax-highlighting"
+  ],
   "activationEvents": [
     "onLanguage:marr"
   ],
-  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/extension.js",
   "contributes": {
     "languages": [
       {
@@ -27,6 +46,13 @@
           ".marr"
         ],
         "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "marr",
+        "scopeName": "source.marr",
+        "path": "./syntaxes/marr.tmLanguage.json"
       }
     ],
     "configuration": {
@@ -54,9 +80,14 @@
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
-    "@types/vscode": "^1.80.0"
+    "@types/vscode": "^1.82.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2"
   },
   "scripts": {
-    "package": "vsce package"
+    "build": "esbuild extension.js --bundle --platform=node --format=cjs --minify --external:vscode --outfile=dist/extension.js",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package",
+    "publish": "vsce publish"
   }
 }

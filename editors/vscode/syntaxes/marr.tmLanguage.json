@@ -1,0 +1,507 @@
+{
+  "name": "Mårran",
+  "scopeName": "source.marr",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#import" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#application" },
+    { "include": "#constructors" },
+    { "include": "#operators" },
+    { "include": "#backtick-name" },
+    { "include": "#meta-variable" },
+    { "include": "#qualified" },
+    { "include": "#types" },
+    { "include": "#names" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "comment": "`//|` is the only line comment; the pipe marks it as prose about the program.",
+          "name": "comment.line.double-slash.pipe.marr",
+          "match": "//\\|.*$"
+        },
+        {
+          "comment": "Block comments do not nest: the first `|\\` closes the comment, as in the lexer.",
+          "name": "comment.block.marr",
+          "begin": "/\\|",
+          "end": "\\|\\\\"
+        }
+      ]
+    },
+
+    "strings": {
+      "name": "string.quoted.single.marr",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape.marr",
+          "match": "\\\\(?:[nrt\\\\'])"
+        }
+      ]
+    },
+
+    "numbers": {
+      "patterns": [
+        {
+          "comment": "Hexadecimal float: `0x1.8p3`, `0x1p3` and `0x.8p3`.  The fraction is optional, the `p` exponent is not, and only decimal digits may follow it.",
+          "name": "constant.numeric.hex.float.marr",
+          "match": "0[xX](?:[0-9a-fA-F](?:_?[0-9a-fA-F])*(?:\\.[0-9a-fA-F](?:_?[0-9a-fA-F])*)?|\\.[0-9a-fA-F](?:_?[0-9a-fA-F])*)[pP][+-]?\\d(?:_?\\d)*"
+        },
+        {
+          "comment": "A decimal float needs either a fraction or an exponent; `1e3` is a float, but `1` is not.",
+          "name": "constant.numeric.float.marr",
+          "match": "\\d(?:_?\\d)*(?:\\.\\d(?:_?\\d)*(?:[eE][+-]?\\d(?:_?\\d)*)?|[eE][+-]?\\d(?:_?\\d)*)"
+        },
+        {
+          "name": "constant.numeric.hex.integer.marr",
+          "match": "0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*"
+        },
+        {
+          "name": "constant.numeric.integer.marr",
+          "match": "\\d(?:_?\\d)*"
+        }
+      ]
+    },
+
+    "import": {
+      "comment": "`module Main [exports]` and `import a`, `import @native Numbers`, `import a#f`, `import a [funct f type T g as h]`.  The export list gets a block of its own, so a multi-line list is read as names and never opens a declaration that swallows the file.",
+      "patterns": [
+        {
+          "begin": "^[ \\t]*(module)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)(?=[ \\t]*\\[)",
+          "beginCaptures": {
+            "1": { "name": "keyword.declaration.module.marr" },
+            "2": { "name": "entity.name.namespace.marr" }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": { "name": "punctuation.section.brackets.end.marr" }
+          },
+          "patterns": [
+            {
+              "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(funct)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+              "captures": {
+                "1": { "name": "keyword.declaration.funct.marr" },
+                "2": { "name": "entity.name.function.marr" }
+              }
+            },
+            {
+              "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(effect)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+              "captures": {
+                "1": { "name": "keyword.declaration.effect.marr" },
+                "2": { "name": "entity.name.type.effect.marr" }
+              }
+            },
+            {
+              "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(enum)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+              "captures": {
+                "1": { "name": "keyword.declaration.enum.marr" },
+                "2": { "name": "entity.name.type.enum.marr" }
+              }
+            },
+            {
+              "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(type|row)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+              "captures": {
+                "1": { "name": "keyword.declaration.marr" },
+                "2": { "name": "entity.name.type.marr" }
+              }
+            },
+            { "include": "#comments" },
+            { "include": "#keywords" },
+            {
+              "comment": "A name written without a kind may be either a function or a type.  Mårran spells types with a capital, so the case of the first letter is the best guess available.",
+              "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(\\p{Lu}[\\p{L}\\p{N}_]*)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])",
+              "captures": {
+                "1": { "name": "entity.name.type.marr" }
+              }
+            },
+            {
+              "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])([\\p{L}_][\\p{L}\\p{N}_]*)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])",
+              "captures": {
+                "1": { "name": "entity.name.function.marr" }
+              }
+            },
+            { "include": "#operators" },
+            {
+              "comment": "Operators are names too, and a module may export `+` or `==`; they are left as names, like everywhere else.",
+              "include": "#names"
+            }
+          ]
+        },
+        {
+          "match": "^[ \\t]*(module)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "captures": {
+            "1": { "name": "keyword.declaration.module.marr" },
+            "2": { "name": "entity.name.namespace.marr" }
+          }
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])",
+          "beginCaptures": {
+            "1": { "name": "keyword.declaration.import.marr" }
+          },
+          "end": "\\n",
+          "patterns": [
+            {
+              "name": "variable.language.native.marr",
+              "match": "@native(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+            },
+            { "include": "#comments" },
+            { "include": "#strings" },
+            {
+              "comment": "A list of names may be wrapped over several lines, so the brackets are a block of their own: inside it the end of the line is just a character, and only `]` closes it.",
+              "begin": "\\[",
+              "beginCaptures": {
+                "0": { "name": "punctuation.section.brackets.begin.marr" }
+              },
+              "end": "\\]",
+              "endCaptures": {
+                "0": { "name": "punctuation.section.brackets.end.marr" }
+              },
+              "patterns": [
+                {
+                  "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(funct)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+                  "captures": {
+                    "1": { "name": "keyword.declaration.funct.marr" },
+                    "2": { "name": "entity.name.function.marr" }
+                  }
+                },
+                {
+                  "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(effect)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+                  "captures": {
+                    "1": { "name": "keyword.declaration.effect.marr" },
+                    "2": { "name": "entity.name.type.effect.marr" }
+                  }
+                },
+                {
+                  "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(enum)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+                  "captures": {
+                    "1": { "name": "keyword.declaration.enum.marr" },
+                    "2": { "name": "entity.name.type.enum.marr" }
+                  }
+                },
+                {
+                  "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(type|row)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+                  "captures": {
+                    "1": { "name": "keyword.declaration.marr" },
+                    "2": { "name": "entity.name.type.marr" }
+                  }
+                },
+                { "include": "#comments" },
+                { "include": "#keywords" },
+                {
+                  "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(\\p{Lu}[\\p{L}\\p{N}_]*)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])",
+                  "captures": {
+                    "1": { "name": "entity.name.type.marr" }
+                  }
+                },
+                {
+                  "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])([\\p{L}_][\\p{L}\\p{N}_]*)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])",
+                  "captures": {
+                    "1": { "name": "entity.name.function.marr" }
+                  }
+                },
+                { "include": "#operators" },
+                {
+                  "comment": "A module may export an operator, and `[+ ==]` lists one; operators stay names.",
+                  "include": "#names"
+                }
+              ]
+            },
+            {
+              "comment": "`a#f` selects one name; the hash is not a constructor here.",
+              "name": "punctuation.separator.selector.marr",
+              "match": "#"
+            },
+            {
+              "comment": "The name after `#` in `a#f` is the selected name.",
+              "match": "(?<=#)([\\p{L}_][\\p{L}\\p{N}_]*)",
+              "captures": {
+                "1": { "name": "entity.name.function.marr" }
+              }
+            },
+            {
+              "comment": "The module part of an import is a namespace name, not a declaration of this file.",
+              "name": "entity.name.namespace.marr",
+              "match": "[\\p{L}][\\p{L}\\p{N}_]*"
+            },
+            { "include": "#operators" }
+          ]
+        }
+      ]
+    },
+
+    "declarations": {
+      "patterns": [
+        {
+          "comment": "An effect block declares its operations, `ask : Int -> Int`, and ends at `end`.  An operation is a name a call applies, so it is coloured as a function.",
+          "begin": "^[ \\t]*(effect)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "beginCaptures": {
+            "1": { "name": "keyword.declaration.effect.marr" },
+            "2": { "name": "entity.name.type.effect.marr" }
+          },
+          "end": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])|(?=^[ \\t]*(?:funct|type|enum|row|effect|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+          "endCaptures": {
+            "1": { "name": "keyword.control.marr" }
+          },
+          "patterns": [
+            {
+              "match": "^[ \\t]*([\\p{L}_][\\p{L}\\p{N}_]*)(?=[ \\t]*:)",
+              "captures": {
+                "1": { "name": "entity.name.function.operation.marr" }
+              }
+            },
+            { "include": "#comments" },
+            { "include": "#strings" },
+            { "include": "#keywords" },
+            { "include": "#application" },
+            { "include": "#constructors" },
+            { "include": "#operators" },
+            { "include": "#backtick-name" },
+            { "include": "#meta-variable" },
+            { "include": "#qualified" },
+            { "include": "#types" },
+            { "include": "#names" }
+          ]
+        },
+        {
+          "comment": "The cases of an enumeration are constructors, and they are ordinary functions: `Some 5` applies one.  The block ends where the next top-level declaration begins.",
+          "begin": "^[ \\t]*(enum)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "beginCaptures": {
+            "1": { "name": "keyword.declaration.enum.marr" },
+            "2": { "name": "entity.name.type.enum.marr" }
+          },
+          "end": "(?=^[ \\t]*(?:funct|type|enum|row|effect|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+          "patterns": [
+            {
+              "comment": "A case is `| Name (field : T)`.  The lookahead keeps a row tail, `{A | e}`, from being read as a case: a tail name is followed by `}`, a case by `(`, `|` or the end of its line.",
+              "match": "(?<=\\|)[ \\t]*([\\p{L}_][\\p{L}\\p{N}_]*)(?=[ \\t]*(?:\\(|\\||$|//))",
+              "captures": {
+                "1": { "name": "entity.name.function.constructor.marr" }
+              }
+            },
+            { "include": "#comments" },
+            { "include": "#strings" },
+            { "include": "#keywords" },
+            { "include": "#application" },
+            { "include": "#constructors" },
+            { "include": "#operators" },
+            { "include": "#backtick-name" },
+            { "include": "#meta-variable" },
+            { "include": "#qualified" },
+            { "include": "#types" },
+            { "include": "#names" }
+          ]
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(funct)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "captures": {
+            "1": { "name": "keyword.declaration.funct.marr" },
+            "2": { "name": "entity.name.function.marr" }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(type|row)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "captures": {
+            "1": { "name": "keyword.declaration.marr" },
+            "2": { "name": "entity.name.type.marr" }
+          }
+        },
+        {
+          "comment": "An `effect` or an `enum` that is not at the start of a line names a declaration without opening its block, which is how an export list writes it: `module M [effect Ask enum Maybe]`.",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(effect|enum)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "captures": {
+            "1": { "name": "keyword.declaration.marr" },
+            "2": { "name": "entity.name.type.marr" }
+          }
+        }
+      ]
+    },
+
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(if|then|else|match|with|handle|resume|under|to|in|∈|end|let)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        },
+        {
+          "name": "keyword.declaration.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(effect|row|funct|type|enum|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        },
+        {
+          "name": "storage.modifier.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(val|var|imm)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        },
+        {
+          "name": "keyword.quantifier.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(forall|∀)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        },
+        {
+          "comment": "Reserved words with no production yet, plus `as`, which aliases a pattern and renames an import.",
+          "name": "keyword.other.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(as|pattern|demands|ensures|unwinds)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        },
+        {
+          "name": "constant.language.boolean.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(true|false|⊤|⊥)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        },
+        {
+          "name": "variable.language.wildcard.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])_(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+        }
+      ]
+    },
+
+    "application": {
+      "comment": "`#[...]` applies, `#{...}` builds a record and `${...}` is reserved; each is one token, and none is a constructor pattern.",
+      "patterns": [
+        {
+          "comment": "The name being applied is a type, a row alias or an effect: `Maybe#[Int]`, `Asking#[T]`, `Loop#[`T]`.",
+          "name": "entity.name.type.marr",
+          "match": "[\\p{L}_][\\p{L}\\p{N}_]*(?=#\\[)"
+        },
+        {
+          "name": "punctuation.section.record.begin.marr",
+          "match": "#\\{"
+        },
+        {
+          "name": "punctuation.section.application.begin.marr",
+          "match": "#\\["
+        },
+        {
+          "name": "punctuation.section.dollar-brace.begin.marr",
+          "match": "\\$\\{"
+        }
+      ]
+    },
+
+    "constructors": {
+      "comment": "`#Some x` is a pattern; the constructor itself is an ordinary function, so `Some 5` builds the value.",
+      "match": "(#)([\\p{L}_][\\p{L}\\p{N}_]*)",
+      "captures": {
+        "1": { "name": "punctuation.definition.constructor.marr" },
+        "2": { "name": "entity.name.function.constructor.marr" }
+      }
+    },
+
+    "operators": {
+      "patterns": [
+        {
+          "comment": "`|->` and `<-|` are single pattern tokens and must win over the plain arrows.",
+          "name": "keyword.operator.pattern.marr",
+          "match": "\\|->|<-\\|"
+        },
+        {
+          "name": "keyword.operator.arrow.marr",
+          "match": "==>|=>|->|<-"
+        },
+        {
+          "name": "keyword.operator.assignment.marr",
+          "match": ":="
+        },
+        {
+          "comment": "`::` qualifies a reference; it must be matched before the plain colon.",
+          "name": "punctuation.separator.qualifier.marr",
+          "match": "::"
+        },
+        {
+          "comment": "`=` alone.  `==`, `===`, `=>` and `==>` are other tokens.  A `=` next to a name character belongs to that name, because a name may contain operator characters: `x=1` is one name, while `x = 1` is an assignment.",
+          "name": "keyword.operator.assignment.marr",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])=(?![=>])"
+        },
+        {
+          "name": "punctuation.separator.statement.marr",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.marr",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.colon.marr",
+          "match": ":"
+        },
+        {
+          "name": "keyword.operator.spread.marr",
+          "match": "\\.\\.\\."
+        },
+        {
+          "name": "keyword.operator.dollar.marr",
+          "match": "\\$"
+        },
+        {
+          "name": "keyword.operator.at.marr",
+          "match": "@"
+        },
+        {
+          "comment": "A lone `|` separates a record from its base and a row from its tail.  A `|` next to another operator character belongs to an operator name, so `||`, `|>` and `-|` are left to `#names`.",
+          "name": "keyword.operator.pipe.marr",
+          "match": "(?<![+/%|&^~<=>.*!?-])\\|(?![+/%|&^~<=>.*!?-])"
+        },
+        {
+          "comment": "A hash that is neither `#[`, `#{` nor `#Name` (an import selector, already taken) still needs a home; it comes after `#constructors`, so `#Some` is read as a pattern.",
+          "name": "punctuation.definition.constructor.marr",
+          "match": "#"
+        },
+        {
+          "name": "punctuation.section.braces.begin.marr",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.brackets.begin.marr",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.parens.begin.marr",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.braces.end.marr",
+          "match": "\\}"
+        },
+        {
+          "name": "punctuation.section.brackets.end.marr",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.section.parens.end.marr",
+          "match": "\\)"
+        }
+      ]
+    },
+
+    "backtick-name": {
+      "name": "entity.name.function.infix.marr",
+      "match": "`[\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+`"
+    },
+
+    "meta-variable": {
+      "name": "variable.language.meta.marr",
+      "match": "`[\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+"
+    },
+
+    "qualified": {
+      "comment": "`M::name` names an imported module; the module part is a namespace, not a local variable.",
+      "match": "([\\p{L}_][\\p{L}\\p{N}_]*)(?=::)",
+      "captures": {
+        "1": { "name": "entity.name.namespace.marr" }
+      }
+    },
+
+    "types": {
+      "comment": "The type names the language provides.  A program may shadow one with `type`, and then this is the wrong colour, but the declaration is the rarer of the two.",
+      "name": "support.type.marr",
+      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(Int|Float|Boolean|String|Nil|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+    },
+
+    "names": {
+      "name": "variable.other.marr",
+      "match": "[\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+"
+    }
+  }
+}

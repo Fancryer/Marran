@@ -7,14 +7,12 @@ const { LanguageClient } = require('vscode-languageclient/node');
 let client;
 
 /**
- * Start `marran lsp` for `.marr` files.
+ * Build a client for `marran lsp`.
  *
- * The workspace folder becomes the server's project root; the server resolves
- * `marr.av` and the bundled modules from there.
- *
- * @param {vscode.ExtensionContext} context
+ * The first workspace folder becomes the server's project root; the server
+ * resolves `marr.av` and the bundled modules from there.
  */
-function activate(context) {
+function createClient() {
   const configuration = vscode.workspace.getConfiguration('marr');
   const command = configuration.get('serverExecutable', 'marran-exe');
   const args = configuration.get('serverArguments', ['lsp']);
@@ -30,13 +28,60 @@ function activate(context) {
     documentSelector: [{ scheme: 'file', language: 'marr' }],
   };
 
-  client = new LanguageClient(
+  return new LanguageClient(
     'marr',
     'Mårran Language Server',
     serverOptions,
     clientOptions,
   );
-  context.subscriptions.push(client.start());
+}
+
+async function startClient(context) {
+  client = createClient();
+  context.subscriptions.push(client);
+  try {
+    await client.start();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    vscode.window.showErrorMessage(
+      `Mårran: could not start the language server (${message}). ` +
+        'Install marran-exe or set "marr.serverExecutable" to its full path.',
+    );
+  }
+}
+
+async function restartClient(context) {
+  const old = client;
+  client = undefined;
+  if (old) {
+    await old.stop();
+    old.dispose();
+  }
+  await startClient(context);
+}
+
+/**
+ * @param {vscode.ExtensionContext} context
+ */
+function activate(context) {
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration('marr.serverExecutable') ||
+        event.affectsConfiguration('marr.serverArguments')
+      ) {
+        vscode.window
+          .showInformationMessage('Mårran: restart the language server?', 'Restart')
+          .then((choice) => {
+            if (choice === 'Restart') {
+              return restartClient(context);
+            }
+            return undefined;
+          });
+      }
+    }),
+  );
+  return startClient(context);
 }
 
 function deactivate() {

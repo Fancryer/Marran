@@ -1,27 +1,33 @@
-# Mårran for VS Code
+# Mårran Language Support
 
-A minimal client for the Mårran language server.  It starts `marran-exe lsp`
-over stdio and connects diagnostics, hover, go to definition, completion and
-document symbols for files with the `marr` language id.
+Editor support for [Mårran](https://github.com/Fancryer/Marran): syntax
+highlighting for `.marr` files and a client for the `marran lsp` language
+server.
 
-Syntax highlighting is not part of this client; install the existing
-`fancryer.marr` grammar next to it if you want it.
+## Features
+
+- Syntax highlighting for modules, declarations, effects, rows, enums,
+  patterns, comments, strings, numbers and built-in types.
+- Diagnostics for the open document and the files it imports.
+- Hover with the inferred type.
+- Go to definition for resolved names.
+- Completion for declarations and built-ins.
+- Document symbols for top-level declarations.
+
+Semantic tokens (LSP semantic highlighting) are not implemented yet; the
+colours come from the TextMate grammar.
 
 ## Requirements
 
-- VS Code 1.80 or newer;
-- a `marran-exe` that contains the `lsp` command on `PATH`, or an absolute
-  path in the `marr.serverExecutable` setting.
-
-## Build and run
+The language server is part of the Mårran compiler, not of this extension.
+Install `marran-exe` and make sure it provides the `lsp` command:
 
 ```sh
-cd editors/vscode
-npm install
+marran-exe lsp
 ```
 
-Then open this directory in VS Code and press <kbd>F5</kbd> to start an
-Extension Development Host, or package it with `npm run package`.
+If `marran-exe` is not on `PATH`, set its absolute path in
+`marr.serverExecutable`.
 
 ## Settings
 
@@ -32,3 +38,30 @@ Extension Development Host, or package it with `npm run package`.
 
 The first workspace folder is the server's project root, so `marr.av` and the
 bundled modules are resolved from there.
+
+## Building
+
+Node.js 22 or newer is required by the current `@vscode/vsce`.
+
+```sh
+cd editors/vscode
+npm install
+npm run package
+```
+
+This writes a `.vsix` file. To publish it, use a Marketplace personal access
+token for the publisher account:
+
+```sh
+npm run publish -- -p <personal-access-token>
+```
+
+## Development
+
+Run `npm install` once, then `npm run build`. The extension entry point is the
+bundled `dist/extension.js`, and `npm run package` rebuilds it through the
+`vscode:prepublish` script.
+
+Open this directory in VS Code and press <kbd>F5</kbd> to start an Extension
+Development Host. Open the project folder in the new window and set
+`marr.serverExecutable` if the executable is not on `PATH`.
