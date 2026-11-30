@@ -62,7 +62,7 @@ use `|->` and `<-|`.
 
 A pattern uses the same three parameter groups as every other declaration:
 `[T1 ... Tn]` for types and `{E1 ... En | R1 ... Rn}` for effects and rows.
-In the `ilyn` schema these are `vars: {types, effects, rows}`; the 0.2.4.2
+In the `ilyn` schema these are `vars: {types, effects, rows}`; the 0.2.5.0
 schema has no pattern declarations yet, while a value scheme may already bind
 effects and rows.  The forms are
 

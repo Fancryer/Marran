@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.4.2`.  The Av profile itself is described in
+Status: reference for `0.2.5.0`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -71,7 +71,8 @@ This first release (`0.2.5.0`) provides:
 
 References, rename, code actions, interface caching and incremental rebuilds
 are planned for `0.2.5.1`.  A minimal VS Code client lives in
-[`editors/vscode`](../editors/vscode).
+[`editors/vscode`](../editors/vscode) and is published as `Fancryer.marr` on the
+Visual Studio Marketplace.
 
 ## 2. Interfaces written by `run` and `check`
 

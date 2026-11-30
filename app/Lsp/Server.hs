@@ -129,6 +129,11 @@ handlers = mconcat
   , requestHandler M.SMethod_TextDocumentDefinition definitionHandler
   , requestHandler M.SMethod_TextDocumentCompletion completionHandler
   , requestHandler M.SMethod_TextDocumentDocumentSymbol symbolsHandler
+  , requestHandler M.SMethod_TextDocumentSemanticTokensFull $ \_ respond ->
+      -- The `lsp` package always advertises semantic tokens.  Until the
+      -- analysis produces them, answer with an empty set instead of letting
+      -- the request fall through to "no handler" (-32601).
+      respond (Right (L.InL (L.SemanticTokens Nothing [])))
   ]
 
 withNotification

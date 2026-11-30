@@ -100,8 +100,12 @@ smoke executable = do
       symbols <- waitFor hout 60 (has "\"id\":5" .&&. has "\"name\"")
       symbols `shouldSatisfy` isJust
 
-      send hin "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"shutdown\",\"params\":null}"
-      _ <- waitFor hout 20 (has "\"id\":6")
+      send hin (semanticTokensRequest uri 6)
+      semanticTokens <- waitFor hout 60 (has "\"id\":6" .&&. has "\"data\":[]")
+      semanticTokens `shouldSatisfy` isJust
+
+      send hin "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"shutdown\",\"params\":null}"
+      _ <- waitFor hout 20 (has "\"id\":7")
       send hin "{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}"
       exit <- timeout 20000000 (waitForProcess process)
       exit `shouldBe` Just ExitSuccess
@@ -245,6 +249,12 @@ completionRequest uri ident line character = concat
 documentSymbolRequest :: String -> Int -> String
 documentSymbolRequest uri ident = concat
   [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/documentSymbol\",\"params\":{"
+  , "\"textDocument\":{\"uri\":\"", escape uri, "\"}}}"
+  ]
+
+semanticTokensRequest :: String -> Int -> String
+semanticTokensRequest uri ident = concat
+  [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/semanticTokens/full\",\"params\":{"
   , "\"textDocument\":{\"uri\":\"", escape uri, "\"}}}"
   ]
 

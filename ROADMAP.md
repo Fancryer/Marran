@@ -1,6 +1,6 @@
 # Roadmap: the 0.2 line
 
-State as of 26 November 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
+State as of 30 November 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
 list and implementation details live in `TODO.md`; this file records only
 release themes, ordering and exit criteria.
 
@@ -68,8 +68,8 @@ release themes, ordering and exit criteria.
 | 0.2.4.0 | Configuration | `marr.av`: schema, layers, search, errors, unknown keys, `ConfigPatch` | no dead fields (released) |
 | 0.2.4.1 | CLI | `run`/`check`/`dump`/`bench`, `--config`, exit codes, `System.args`, `runUntilPhase` | `marran run` honours the configuration (released) |
 | 0.2.4.2 | Artifacts | phase dumps, `ilyn` v1 per unit and the `marr.ilyn` index/bundle, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö (released) |
-| 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion | works in VS Code on one file |
-| 0.2.5.1 | LSP v1 | references, rename, symbols, code actions; interface cache | a multi-file project |
+| 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion, document symbols | works in VS Code on one file (released) |
+| 0.2.5.1 | LSP v1 | references, rename, code actions; interface cache | a multi-file project |
 | 0.2.5.2 | Guide I | installation, quickstart, the language (14 chapters) | chapters covered by doc tests |
 | 0.2.6.0 | stdlib: core | group 1: `prelude`, `maybe`, `either`, `ordering` | group 1 is stable |
 | 0.2.6.1 | stdlib: containers | group 2: `array`, `list`, `map`, `set`, `iter` | group 2 is stable |
@@ -153,12 +153,13 @@ examples. It already has the frozen syntax, `Name::Name`, the configuration
 and interfaces.
 
 **0.2.5.0.** `marran lsp` over stdio: diagnostics (through the same
-renderer), hover with the type and effects, go-to-definition, completion.
-Start with a full recheck of the file; the interface cache is 0.2.5.1.
+renderer), hover with the type and effects, go-to-definition, completion and
+document symbols.  Start with a full recheck of the file; the interface cache
+is 0.2.5.1.
 
-**0.2.5.1.** References, rename, document symbols, code actions (imports and
-hints). Latency target: a file of 1–2 thousand lines under 300 ms per
-change; if that fails, cache interfaces and rebuild modules incrementally.
+**0.2.5.1.** References, rename, code actions (imports and hints). Latency
+target: a file of 1–2 thousand lines under 300 ms per change; if that fails,
+cache interfaces and rebuild modules incrementally.
 
 **0.2.5.2.** Guide, part I: installation, quickstart, CLI, the language
 (14 chapters). MkDocs Material, English, GitHub Pages, doc examples in the

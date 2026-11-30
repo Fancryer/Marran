@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.5.0 - 2026-11-30
+
+The language server MVP and the first editor client.
+
+- `marran-exe lsp` speaks the Language Server Protocol over stdin/stdout.  It
+  takes no arguments, switches to the workspace folder from `initialize`, and
+  keeps the compiler's tracing on stderr so the protocol stream stays clean.
+- Diagnostics cover the open document and the files it imports.  A change
+  rechecks the whole program after a short delay, a newer change cancels a
+  pending check, and a check that has been overtaken is not published.
+- Hover shows the inferred type; go to definition returns the declaration the
+  elaborator resolved; completion offers declarations and builtins; document
+  symbols list the top-level declarations.
+- Positions are converted between the compiler's character columns and the
+  protocol's UTF-16 code units, including non-BMP characters and CRLF input.
+- The server answers `textDocument/semanticTokens/full` with an empty token
+  set, because the `lsp` package advertises the capability unconditionally.
+  Semantic highlighting itself is not implemented; the TextMate grammar
+  remains the source of colours.
+- The VS Code extension `Fancryer.marr` 0.1.0 bundles the TextMate grammar and
+  a client for `marran lsp`.  It is published from GitHub Actions with
+  Marketplace Trusted Publishing, without a long-lived personal access token.
+- `docs/cli.md` documents `marran lsp` and the scope of this release.
+
+Tests: 642 examples, 0 failures.
+
 ## 0.2.4.2 - 2026-11-30
 
 Configuration, a command line and compiler interfaces for the 0.2.4 line.

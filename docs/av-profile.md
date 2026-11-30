@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: current for `0.2.4.2`; the configuration and the interfaces are implemented.
+Status: current for `0.2.5.0`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -210,7 +210,7 @@ from module keys and aliases to unit files.
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.4.2"
+  compilerVersion: "0.2.5.0"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -393,7 +393,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.4.2"
+  compilerVersion: "0.2.5.0"
   units: [
     {
       key: "src/Base.marr"
@@ -427,7 +427,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.4.2"
+  compilerVersion: "0.2.5.0"
   index: [
     {
       module: "src/Base.marr"
@@ -472,7 +472,7 @@ Settled:
   supplies the same three groups.  Effect arguments are `EffCons`, row
   arguments `EffRow`; `TEnum` and `ECons` carry three groups.  The surface
   `{E|r}` on `type`/`enum`/`effect`/`row`/`pattern` declarations is `0.4`; in
-  `0.2.4.2` those declarations have type parameters only, while a value scheme
+  `0.2.5.0` those declarations have type parameters only, while a value scheme
   may already bind effects and rows.  Constructors are fully applied: no
   partial application;
 - the first-order discipline keeps unification decidable: no partial

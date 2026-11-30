@@ -54,6 +54,13 @@ stack exec marran-exe -- --bench-edges --csv bench_edges.csv
 the source; the full CLI contract is in `docs/cli.md`.  A successful `run` or
 `check` also writes the compiler interfaces to `.marran/ilyn`.
 
+## Editor support
+
+The `Fancryer.marr` extension for VS Code is published on the [Visual Studio
+Marketplace](https://marketplace.visualstudio.com/items?itemName=Fancryer.marr).
+It provides syntax highlighting for `.marr` files and a client for
+`marran-exe lsp`; the extension source is in [`editors/vscode`](editors/vscode).
+
 ## Layout
 
 - `src/` — the implementation: lexer, parser, elaborator, type-and-effect
