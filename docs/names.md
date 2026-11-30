@@ -87,6 +87,12 @@ the base name of its file.  `Lib` and `lib` both name `lib.marr` when that is
 the file's base name.  Qualification is disambiguation, not a way around the
 module system: the name must be exported and brought in by the import list.
 
+A declaration of the importing module takes only the unqualified spelling.  If
+`Lib` exports `identify` and the file declares its own `identify`, then
+`identify` is the local declaration and `Lib::identify` is still the import.
+The same holds for type, effect, row and constructor names; a local `let` does
+not affect a qualified name either.
+
 An import may rename a name:
 
 ```marr

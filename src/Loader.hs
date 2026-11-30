@@ -38,7 +38,7 @@ import Data.Map (Map)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import Data.Text (Text)
-import Data.List (nub)
+import Data.List (find, nub)
 import Data.Maybe (fromMaybe)
 import qualified Data.Graph as Graph
 import Data.Graph (SCC(..))
@@ -434,10 +434,10 @@ resolveUse info visible imports sources sp kind q = do
   case target of
     TableTarget imp
       | kind == UseValue -> do
-          local <- localSpelling info visible imports src sp m x x imp
+          local <- localSpelling visible sp m x imp
           pure $ Decision Nothing (Just $ alias local Nothing imp)
       | kind == UseCtor -> do
-          local <- localSpelling info visible imports src sp m x x imp
+          local <- localSpelling visible sp m x imp
           en <- constructorEnum info visible sp m x imp
           -- A pattern is matched against the constructor's declared name, so
           -- the spelling is rewritten rather than aliased: the tag a value
@@ -445,12 +445,12 @@ resolveUse info visible imports sources sp kind q = do
           -- under.
           pure $ Decision (Just (imName imp)) (Just $ alias local en imp)
       | otherwise -> do
-          local <- localSpelling info visible imports src sp m x x imp
+          local <- localSpelling visible sp m x imp
           pure $ Decision (Just local) Nothing
     OpTarget offered imp -> do
       -- An operation keeps its name; the effect is what an import brings and
       -- what makes the operation reachable.
-      _ <- localSpelling info visible imports src sp m offered offered imp
+      _ <- localSpelling visible sp m offered imp
       pure $ Decision (Just x) Nothing
   where
     findSource m =
@@ -547,48 +547,30 @@ resolveUse info visible imports sources sp kind q = do
                   "`", x, "` is an operation of more than one effect of `", m, "`"
                 ]) ["name the effect in a row, or handle it"]
 
--- | The local spelling of a declaration an import brought, or why it did not.
+-- | The spelling under which an import is reachable in this file, or why it is
+--   not.  A shadowed import is reachable under the internal spelling
+--   'hiddenImportName' chose for it.
 localSpelling ::
-     ModuleInfo
-  -> Table
-  -> [Import]
-  -> Source
+     Table
   -> Span
-  -> Text
   -> Text
   -> Text
   -> Imported
   -> Either LoadError Text
-localSpelling info visible imports src sp m written offered imp =
+localSpelling visible sp m written imp =
   case nub present of
-    [] -> case nub reconstructed of
-      [] -> qualError sp (T.concat [
-          "`", written, "` is offered by `", m, "` but not imported here"
-        ]) [T.concat ["name it in the import list of `", m, "`"]]
-      locals -> qualError sp (T.concat [
-          "`", written, "` from `", m, "` is shadowed by a declaration of ",
-          T.intercalate " or " [T.concat ["`", l, "`"] | l <- locals], " here"
-        ]) [ "a qualified name does not reach an import that a declaration shadows"
-             , "rename the import with `as`, or use the declaration's own spelling" ]
+    [] -> qualError sp (T.concat [
+        "`", written, "` is offered by `", m, "` but not imported here"
+      ]) [T.concat ["name it in the import list of `", m, "`"]]
     [local] -> pure local
-    locals
-      | offered `elem` locals -> pure offered
-      | otherwise -> qualError sp (T.concat [
-          "`", written, "` from `", m, "` is imported under more than one name: ",
-          T.intercalate ", " locals
-        ]) ["keep one spelling in the import list"]
+    (local : rest) ->
+      -- The same declaration may be imported under several spellings, and one
+      -- of them may be the hidden spelling of a shadowed import.  Every entry
+      -- names the same declaration, so any visible spelling will do.
+      pure $ fromMaybe local (find (not . hiddenLocal) rest)
   where
     present = [local | (local, i) <- tableEntries visible, i == imp]
-    -- What the imports would have brought, had nothing shadowed it.  Running
-    -- the same resolution the visible table was built from says which local
-    -- name the declaration had in mind.
-    reconstructed =
-      [ local
-      | i <- imports
-      , iSource i == src
-      , (local, Just imp') <- resolveImport (miEnums info) (miTables info) i
-      , imp' == imp
-      ]
+    hiddenLocal local = "$" `T.isPrefixOf` local
 
 -- | The enumeration a constructor belongs to, as this file spells it.
 --
@@ -855,7 +837,7 @@ localOf ed = fromMaybe (edName ed) (edAlias ed)
 --   importer to see a native name writes an export list and names it there --
 --   which is also the moment the rest of its interface becomes explicit.
 offerByDefault :: Table -> Table -> Table
-offerByDefault own imported = mergeTables own (Map.mapMaybe keep imported)
+offerByDefault own imported = ownOver own (Map.mapMaybe keep imported)
   where
     keep imps = case filter (not . native) imps of
       [] -> Nothing
@@ -863,6 +845,27 @@ offerByDefault own imported = mergeTables own (Map.mapMaybe keep imported)
 
     native (Imported (FromNative _) _ _) = True
     native _ = False
+
+-- | The table a module has of its own declarations and its imports, with a
+--   declaration winning over an import of the same name in the same namespace.
+--
+--   This is the table an export list resolves against, so a module that
+--   declares `concat` and also imports `Arrays[concat]` exports its own
+--   declaration and does not re-export the import beside it.  The other
+--   namespace of the same spelling stays: `funct f` and an imported `type f`
+--   are two names.
+ownOver :: Table -> Table -> Table
+ownOver own imported = mergeTables own (Map.mapWithKey dropShadowed imported)
+  where
+    dropShadowed name imps =
+      [ imp | imp <- imps, not (shadowedBy own name imp) ]
+
+-- | Does a declaration in @own@ take this import's unqualified spelling in its
+--   namespace?
+shadowedBy :: Table -> Text -> Imported -> Bool
+shadowedBy own name imp =
+  any ((== namespaceOf (imKind imp)) . namespaceOf . imKind)
+      (Map.findWithDefault [] name own)
 
 -- | The table a module offers, as far as the tables known so far allow.  A name
 --   its export list asks for and nothing provides is dropped, not reported: the
@@ -880,7 +883,7 @@ publishOf nodes tables p = case mhExports (Ast.modHeader (nChunk n)) of
     n = nodes Map.! p
     own = declaredTable nodes p
     spelled = map edName (fromMaybe [] (mhExports (Ast.modHeader (nChunk n))))
-    visible = mergeTables own imported
+    visible = ownOver own imported
     imported = importedOf (enumsOf nodes) tables (nImports n)
 
 -- | The table a module offers, once its component has settled: an export list
@@ -893,7 +896,7 @@ strictPublish nodes tables p = case mhExports (Ast.modHeader (nChunk n)) of
     n = nodes Map.! p
     own = declaredTable nodes p
     spelled = map edName (fromMaybe [] (mhExports (Ast.modHeader (nChunk n))))
-    visible = mergeTables own imported
+    visible = ownOver own imported
     imported = importedOf (enumsOf nodes) tables (nImports n)
 
     select ed = case namedEntries visible ed of
@@ -949,32 +952,43 @@ addEntry local imp acc = case Map.lookup local acc of
 --   name reported.
 --
 --   A declaration of the module itself wins over an import of the same name, so
---   a shadowed import is dropped rather than reported: a module that redefines
---   `+` still sees its own `+`, and the reader does not have to rename the
---   import to say so.  The tables of the module's own declarations are kept
---   apart ('declaredTable'), because the checker registers them itself; this
---   table is only what came from outside.
+--   a module that redefines `+` still sees its own `+` unqualified.  The import
+--   is not lost, though: it stays in the table under an internal spelling that
+--   no source can write, and a qualified use reaches it through that spelling.
+--   The tables of the module's own declarations are kept apart
+--   ('declaredTable'), because the checker registers them itself; this table is
+--   only what came from outside.
 strictVisible :: Map FilePath Node -> Map FilePath Table -> FilePath -> Either LoadError Table
 strictVisible nodes tables p = do
   imported <- foldlM add Map.empty (nImports n)
-  pure $ Map.filter (not . null) $ Map.mapWithKey shadowed imported
+  pure $ tableFromList
+    [ (reachable name imp, imp)
+    | (name, imps) <- Map.toList imported
+    , imp <- imps
+    ]
   where
     n = nodes Map.! p
     own = declaredTable nodes p
 
-    -- A declaration of the module wins over an import of the same name -- but
-    -- only in its own namespace: a file that declares `funct f` may still
-    -- import `type f`, because a use tells the two apart by position.
-    shadowed name imps =
-      [ imp
-      | imp <- imps
-      , not (any ((== namespaceOf (imKind imp)) . namespaceOf . imKind)
-                 (Map.findWithDefault [] name own))
-      ]
+    -- A declaration of the module wins over the unqualified spelling of an
+    -- import of the same name -- but only in its own namespace: a file that
+    -- declares `funct f` may still import `type f`, because a use tells the two
+    -- apart by position.
+    reachable name imp
+      | shadowedBy own name imp = hiddenImportName imp
+      | otherwise = name
 
     add acc i = do
       names <- strictImport nodes tables i
       foldlM (insertImport (iSpan i)) acc names
+
+-- | The spelling under which an import that a declaration shadows stays
+--   reachable to a qualified use.  `$` cannot begin a source name, so no
+--   declaration or import list can collide with it.
+hiddenImportName :: Imported -> Text
+hiddenImportName imp = case imOrigin imp of
+  FromModule path -> T.concat ["$", T.pack path, "::", imName imp]
+  FromNative m -> T.concat ["$@", m, "::", imName imp]
 
 -- | The strict form of 'resolveImport': every name an import names must be one
 --   the source offers.

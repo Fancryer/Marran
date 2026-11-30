@@ -310,6 +310,26 @@ iSpec = describe "imports" $ do
       ]
     printed r `shouldBe` Right ["1"]
 
+  it "exports its own name, not a shadowed import the export list names" $ do
+    -- The module declares `concat` and imports the native one of the same
+    -- name.  Its export list asks for `concat`: that is the declaration, and
+    -- the import must not be published beside it.
+    let shadowing = T.unlines
+          [ "module Shadow [funct concat]"
+          , "import @native Arrays [concat]"
+          , "import @native Numbers [+]"
+          , ""
+          , "funct concat (x Int) : Int = + x 1"
+          ]
+    r <- runFiles [("shadow.marr", shadowing)] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import shadow [funct concat]"
+      , ""
+      , "funct main () : {Output} () = sayn (concat 1)"
+      ]
+    printed r `shouldBe` Right ["2"]
+
   it "keeps two private helpers of two modules apart" $ do
     let left = T.unlines
           [ "module Left [funct left]"

@@ -193,24 +193,42 @@ qSpec = describe "qualified names" $ do
         err `shouldSatisfy` ("name it in the import list of `Lib`" `isInfixOf`)
       Right _ -> expectationFailure "an unimported name must be a diagnostic"
 
-  it "reports a top-level declaration that shadows the import" $ do
-    -- A module-level declaration is not a local variable: it really does take
-    -- the spelling `identify` away, and reaching through `Lib` would be a way
-    -- around the shadowing the loader reports everywhere else.
+  it "lets a qualified name reach an import a declaration shadows" $ do
+    -- A module-level declaration takes the unqualified spelling, but it does
+    -- not take the qualified one: `identify` is the local declaration and
+    -- `Lib::identify` is the import.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
       , "import @native"
       , "import lib"
       , ""
-      , "funct identify (x Int) : Int = x"
+      , "funct identify (x Int) : Int = + x 100"
       , ""
-      , "funct main () : {Output} () = sayn (Lib::identify 1)"
+      , "funct main () : {Output} () ="
+      , "  sayn (Lib::identify 1);"
+      , "  sayn (identify 1)"
       ]
-    case r of
-      Left err -> do
-        err `shouldSatisfy` ("is shadowed by a declaration of `identify` here" `isInfixOf`)
-        err `shouldSatisfy` ("rename the import with `as`" `isInfixOf`)
-      Right _ -> expectationFailure "a shadowed import must not be reachable"
+    printed r `shouldBe` Right ["1", "101"]
+
+  it "lets a qualified type reach an import a declaration shadows" $ do
+    let aliases = T.unlines
+          [ "module Aliases [type Count]"
+          , "import @native"
+          , ""
+          , "type Count = Int"
+          ]
+    r <- runFiles [("aliases.marr", aliases)] $ T.unlines
+      [ "module Main"
+      , "import @native"
+      , "import aliases [type Count]"
+      , ""
+      , "type Count = String"
+      , ""
+      , "funct count (x Aliases::Count) : Count = show x"
+      , ""
+      , "funct main () : {Output} () = sayn (count 3)"
+      ]
+    printed r `shouldBe` Right ["3"]
 
   it "resolves the qualified spelling of a renamed import" $ do
     -- `as inc` renames the local spelling, and the qualified spelling still

@@ -80,7 +80,10 @@ instance Pretty d => Pretty (Module d) where
 --   printer shows and the loader reads) and as they resolve ('mhResolved', for
 --   everything after loading).  A resolved name maps the local name a file
 --   writes to the module that declares it and the name it is declared under, so
---   a chain of re-exports always points at the declaration itself.
+--   a chain of re-exports always points at the declaration itself.  An import
+--   that a declaration of the module shadows stays in the table under an
+--   internal spelling, so a qualified use can still reach it; that spelling is
+--   never written in source.
 --
 --   'mhPublished' is the other direction -- the names this module offers to an
 --   importer -- in the same form.  Both tables are keyed by the name a use
