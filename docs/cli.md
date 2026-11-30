@@ -19,6 +19,7 @@ marran-exe [--config FILE] [--input-file FILE | -i FILE] COMMAND ...
 | `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
 | `check [FILE]` | elaborate and type-check without running |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
+| `lsp` | run the language server on stdin/stdout |
 | `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
 | `--bench [CRITERION_ARGS...]` | the long spelling of `bench` |
 | `--bench-edges [CRITERION_ARGS...]` | run the edge-sweep benchmarks |
@@ -45,6 +46,32 @@ program as `System.args`; it overrides the configured `args` for this run.
 `--format` selects `pretty` (the default) or `sexp`.  Both writers are the
 ones the compiler uses internally; a dump is meant for debugging and for
 tests, not as a stable machine format.
+
+### `lsp`
+
+`marran-exe lsp` speaks the Language Server Protocol over stdin/stdout.  It
+takes no arguments and is meant to be started by an editor, not by hand; the
+process reads JSON-RPC frames from stdin and must not print anything else
+there.  Diagnostics and log messages reach the editor through the protocol,
+and the server's own tracing goes to stderr.
+
+The workspace folder sent in `initialize` is the project root: the server
+changes to that directory, so bundled modules and `marr.av` are found the same
+way as for `run` and `check`.  Every change rechecks the whole program after a
+short delay; a newer change cancels a pending check, and a check that is
+already running is not published if the document has moved on.
+
+This first release (`0.2.5.0`) provides:
+
+- diagnostics for open documents and the files they import;
+- hover with the inferred type;
+- go to definition for names the elaborator resolved;
+- completion for declarations and builtins;
+- document symbols for top-level declarations.
+
+References, rename, code actions, interface caching and incremental rebuilds
+are planned for `0.2.5.1`.  A minimal VS Code client lives in
+[`editors/vscode`](../editors/vscode).
 
 ## 2. Interfaces written by `run` and `check`
 
@@ -172,4 +199,10 @@ Use a project configuration explicitly:
 
 ```sh
 marran-exe --config tools/marr.av check src/Main.marr
+```
+
+Start the language server over stdio (normally done by an editor):
+
+```sh
+marran-exe lsp
 ```

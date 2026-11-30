@@ -1,0 +1,494 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | The wire adapter: @marran lsp@ speaks JSON-RPC on stdin and stdout, and
+--   every question is answered from the pure layer in "Lsp.Analysis".
+--
+--   A change notification schedules a check on a short timer.  A newer change
+--   cancels the pending one, and a generation number makes a check that has
+--   already started publish nothing when its document has moved on.  The
+--   compiler is run on the whole program every time, which is the honest
+--   answer for a language whose type checking is not incremental yet.
+module Lsp.Server (runLanguageServer) where
+
+import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
+import Control.Concurrent.STM
+import Control.Exception (AsyncException, SomeException, fromException, throwIO, try)
+import Control.Monad (forM, forM_, join, when)
+import Control.Monad.IO.Class (liftIO)
+import qualified Data.Map.Strict as Map
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import qualified Data.Text as T
+import Data.Version (showVersion)
+import System.Directory (makeAbsolute, setCurrentDirectory)
+import System.FilePath (isAbsolute, normalise)
+
+import qualified Language.LSP.Diagnostics as Diagnostics
+import qualified Language.LSP.Protocol.Message as M
+import qualified Language.LSP.Protocol.Types as L
+import Language.LSP.Server
+import Language.LSP.VFS (virtualFileText)
+
+import ErrorContext (Diagnostic(..))
+import qualified Lsp.Analysis as A
+import qualified Lsp.Position as P
+import Paths_Marran (version)
+import Suite (Frontend(..), FrontendFailure(..), frontendSource)
+
+-- ---------------------------------------------------------------------------
+-- State
+
+-- | What the server knows about one open document.
+data DocState = DocState
+  { docPath      :: FilePath
+  , docAnalysis  :: Maybe A.Analysis
+  , docPublished :: [L.NormalizedUri]
+  }
+
+-- | The server's own state.  It lives in the config so every handler reaches
+--   it with 'getConfig'; the config is never sent by the client, so
+--   'parseConfig' keeps the old value.
+data ServerConfig = ServerConfig
+  { serverDocs        :: TVar (Map.Map FilePath DocState)
+  , serverJobs        :: TVar (Map.Map FilePath ThreadId)
+  , serverGenerations :: TVar (Map.Map FilePath Int)
+  , serverRoot        :: TVar (Maybe FilePath)
+  }
+
+-- ---------------------------------------------------------------------------
+-- Running
+
+runLanguageServer :: IO Int
+runLanguageServer = do
+  docs <- newTVarIO Map.empty
+  jobs <- newTVarIO Map.empty
+  generations <- newTVarIO Map.empty
+  root <- newTVarIO Nothing
+  runServer (definition (ServerConfig docs jobs generations root))
+
+definition :: ServerConfig -> ServerDefinition ServerConfig
+definition config = ServerDefinition
+  { defaultConfig = config
+  , configSection = "marr"
+  , parseConfig = \old _ -> Right old
+  , onConfigChange = \_ -> pure ()
+  , doInitialize = initialize
+  , staticHandlers = \_capabilities -> handlers
+  , interpretHandler = \env -> Iso (runLspT env) liftIO
+  , options = defaultOptions
+      { optTextDocumentSync = Just syncOptions
+      , optServerInfo = Just (L.ServerInfo "marran" (Just (T.pack (showVersion version))))
+      }
+  }
+  where
+    syncOptions = L.TextDocumentSyncOptions
+      { L._openClose = Just True
+      , L._change = Just L.TextDocumentSyncKind_Full
+      , L._willSave = Just False
+      , L._willSaveWaitUntil = Just False
+      , L._save = Just (L.InL True)
+      }
+
+initialize :: LanguageContextEnv ServerConfig -> M.TMessage M.Method_Initialize
+           -> IO (Either (M.TResponseError M.Method_Initialize) (LanguageContextEnv ServerConfig))
+initialize env _request = do
+  root <- runLspT env getRootPath
+  case root of
+    Nothing -> pure ()
+    Just dir -> do
+      config <- runLspT env getConfig
+      atomically $ writeTVar (serverRoot config) (Just dir)
+      -- The loader looks for bundled modules and `marr.av` relative to the
+      -- process, so the process should stand where the project is.
+      setCurrentDirectory dir
+  pure (Right env)
+
+-- ---------------------------------------------------------------------------
+-- Handlers
+
+handlers :: Handlers (LspM ServerConfig)
+handlers = mconcat
+  [ notificationHandler M.SMethod_TextDocumentDidOpen $ \note ->
+      withNotification note $ \case
+        L.DidOpenTextDocumentParams item -> scheduleUri (itemUri item)
+  , notificationHandler M.SMethod_TextDocumentDidChange $ \note ->
+      withNotification note $ \case
+        L.DidChangeTextDocumentParams document _ -> scheduleUri (versionedUri document)
+  , notificationHandler M.SMethod_TextDocumentDidSave $ \note ->
+      withNotification note $ \case
+        L.DidSaveTextDocumentParams document _ -> scheduleUri (identifierUri document)
+  , notificationHandler M.SMethod_TextDocumentDidClose $ \note ->
+      withNotification note $ \case
+        L.DidCloseTextDocumentParams document -> closeUri (identifierUri document)
+  , notificationHandler M.SMethod_CancelRequest $ \_ -> cancelPending
+  , requestHandler M.SMethod_TextDocumentHover hoverHandler
+  , requestHandler M.SMethod_TextDocumentDefinition definitionHandler
+  , requestHandler M.SMethod_TextDocumentCompletion completionHandler
+  , requestHandler M.SMethod_TextDocumentDocumentSymbol symbolsHandler
+  ]
+
+withNotification
+  :: M.TNotificationMessage (m :: M.Method M.ClientToServer M.Notification)
+  -> (M.MessageParams m -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+withNotification (M.TNotificationMessage _ _ params) action = action params
+
+-- ---------------------------------------------------------------------------
+-- Scheduling
+
+scheduleUri :: L.Uri -> LspM ServerConfig ()
+scheduleUri uri = case L.uriToFilePath uri of
+  Nothing -> pure ()
+  Just path -> scheduleDocument (L.toNormalizedUri uri) (normalise path)
+
+scheduleDocument :: L.NormalizedUri -> FilePath -> LspM ServerConfig ()
+scheduleDocument uri path = do
+  config <- getConfig
+  env <- getLspEnv
+  liftIO $ do
+    (old, generation) <- atomically $ do
+      jobs <- readTVar (serverJobs config)
+      gens <- readTVar (serverGenerations config)
+      let generation' = Map.findWithDefault 0 path gens + 1
+      writeTVar (serverJobs config) (Map.delete path jobs)
+      writeTVar (serverGenerations config) (Map.insert path generation' gens)
+      pure (Map.lookup path jobs, generation')
+    forM_ old killThread
+    thread <- forkIO $ do
+      threadDelay 250000
+      runLspT env (checkDocument config uri path generation)
+    atomically $ modifyTVar' (serverJobs config) (Map.insert path thread)
+
+cancelPending :: LspM ServerConfig ()
+cancelPending = do
+  config <- getConfig
+  liftIO $ do
+    jobs <- atomically $ do
+      jobs <- readTVar (serverJobs config)
+      writeTVar (serverJobs config) Map.empty
+      -- A check that is already past the delay must not publish either.
+      modifyTVar' (serverGenerations config) (Map.map (+ 1))
+      pure jobs
+    mapM_ killThread (Map.elems jobs)
+
+closeUri :: L.Uri -> LspM ServerConfig ()
+closeUri uri = case L.uriToFilePath uri of
+  Nothing -> pure ()
+  Just raw -> do
+    config <- getConfig
+    let path = normalise raw
+    (old, published) <- liftIO . atomically $ do
+      jobs <- readTVar (serverJobs config)
+      docs <- readTVar (serverDocs config)
+      writeTVar (serverJobs config) (Map.delete path jobs)
+      writeTVar (serverDocs config) (Map.delete path docs)
+      modifyTVar' (serverGenerations config) (Map.insert path 0)
+      pure (Map.lookup path jobs, maybe [] docPublished (Map.lookup path docs))
+    liftIO $ forM_ old killThread
+    forM_ published $ \publishedUri ->
+      publishDiagnostics 100 publishedUri Nothing noDiagnostics
+
+checkDocument :: ServerConfig -> L.NormalizedUri -> FilePath -> Int -> LspM ServerConfig ()
+checkDocument config uri path generation = do
+  virtual <- getVirtualFile uri
+  case virtual of
+    Nothing -> pure ()
+    Just file -> do
+      let source = virtualFileText file
+      result <- liftIO $ frontendSource path source
+      current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
+      when (current == generation) $ do
+        previous <- liftIO $
+          maybe [] docPublished . Map.lookup path <$> readTVarIO (serverDocs config)
+        case result of
+          Right front -> do
+            let analysis = A.analysisOf (frontElaborated front) (frontTyped front)
+            -- Clear diagnostics this document had elsewhere, then this file's
+            -- own list: a clean check still tells the editor about the file,
+            -- so a diagnostic from the previous version disappears at once.
+            published <- publishDocuments (filter (/= uri) previous) Map.empty
+            publishDiagnostics 100 uri Nothing noDiagnostics
+            storeDocument config path (Just analysis) (uri : published)
+          Left failure -> do
+            published <- publishFailure config previous path (frontFailureSources failure)
+              (frontFailureDiagnostics failure)
+            storeDocument config path Nothing published
+
+storeDocument :: ServerConfig -> FilePath -> Maybe A.Analysis -> [L.NormalizedUri] -> LspM ServerConfig ()
+storeDocument config path analysis published =
+  liftIO . atomically $ modifyTVar' (serverDocs config) $ Map.insert path DocState
+    { docPath = path
+    , docAnalysis = analysis
+    , docPublished = published
+    }
+
+-- ---------------------------------------------------------------------------
+-- Publishing
+
+publishFailure
+  :: ServerConfig -> [L.NormalizedUri] -> FilePath -> [(FilePath, Text)] -> [Diagnostic]
+  -> LspM ServerConfig [L.NormalizedUri]
+publishFailure _config previous fallback sources diagnostics = do
+  pairs <- liftIO . forM (Map.toList groupsFor) $ \(file, values) -> do
+    absolute <- absolutePath file
+    pure (absolute, values)
+  publishDocuments previous (Map.fromListWith (<>) pairs)
+  where
+    groupsFor = Map.fromListWith (<>)
+      [ (file, [toDiagnostic diagnostic range])
+      | diagnostic <- diagnostics
+      , (file, range) <- A.diagnosticRanges fallback sources diagnostic
+      ]
+    toDiagnostic diagnostic range = L.Diagnostic
+      { L._range = toLspRange range
+      , L._severity = Just L.DiagnosticSeverity_Error
+      , L._code = fmap L.InR (diagCode diagnostic)
+      , L._codeDescription = Nothing
+      , L._source = Just "marran"
+      , L._message = messageOf diagnostic
+      , L._tags = Nothing
+      , L._relatedInformation = Nothing
+      , L._data_ = Nothing
+      }
+    messageOf diagnostic =
+      T.intercalate "\n" (diagMessage diagnostic : map ("note: " <>) (diagNotes diagnostic))
+
+-- | Publish a group of diagnostics per file and clear anything published for
+--   the document before that is no longer there.
+publishDocuments
+  :: [L.NormalizedUri] -> Map.Map FilePath [L.Diagnostic]
+  -> LspM ServerConfig [L.NormalizedUri]
+publishDocuments previous groups = do
+  let current =
+        [ (L.toNormalizedUri (L.filePathToUri file), diagnostics)
+        | (file, diagnostics) <- Map.toList groups
+        , not (null diagnostics)
+        ]
+      nowPublished = map fst current
+      stale = filter (`notElem` nowPublished) previous
+  forM_ current $ \(uri, diagnostics) ->
+    publishDiagnostics 100 uri Nothing (Diagnostics.partitionBySource diagnostics)
+  forM_ stale $ \uri ->
+    publishDiagnostics 100 uri Nothing noDiagnostics
+  pure nowPublished
+
+-- | The diagnostics of the server's only source, cleared.  'partitionBySource'
+--   of an empty list is an empty map, and the client-side store unions maps by
+--   source, so an empty map would leave the old diagnostics in place; an
+--   explicit empty entry for @marran@ really removes them.
+noDiagnostics :: Diagnostics.DiagnosticsBySource
+noDiagnostics = Map.singleton (Just "marran") mempty
+
+-- ---------------------------------------------------------------------------
+-- Requests
+
+hoverHandler
+  :: M.TRequestMessage M.Method_TextDocumentHover
+  -> (Either (M.TResponseError M.Method_TextDocumentHover) (M.MessageResult M.Method_TextDocumentHover) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+hoverHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (hoverResult params)
+  respond . Right $ case outcome of
+    Right (Just hover) -> L.InL $ L.Hover
+      { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown (A.hoverText hover))
+      , L._range = fmap toLspRange (A.hoverRange hover)
+      }
+    _ -> L.InR L.Null
+
+hoverResult :: L.HoverParams -> LspM ServerConfig (Maybe A.Hover)
+hoverResult params = case params of
+  L.HoverParams { L._textDocument = document, L._position = position } ->
+    join <$> withAnalysis document (\path analysis ->
+      pure $ A.hoverAt analysis path (toAnalysisPosition position))
+
+definitionHandler
+  :: M.TRequestMessage M.Method_TextDocumentDefinition
+  -> (Either (M.TResponseError M.Method_TextDocumentDefinition) (M.MessageResult M.Method_TextDocumentDefinition) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+definitionHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (definitionResult params)
+  respond (Right (either (const (L.InR (L.InR L.Null))) id outcome))
+
+definitionResult
+  :: L.DefinitionParams
+  -> LspM ServerConfig (M.MessageResult M.Method_TextDocumentDefinition)
+definitionResult params = case params of
+  L.DefinitionParams { L._textDocument = document, L._position = position } -> do
+    result <- withAnalysis document $ \path analysis ->
+      case A.definitionAt analysis path (toAnalysisPosition position) of
+        Nothing -> pure (L.InR (L.InR L.Null))
+        Just location -> do
+          file <- liftIO (absolutePath (A.locationFile location))
+          pure . L.InL . L.Definition . L.InL $ L.Location
+            { L._uri = L.filePathToUri file
+            , L._range = toLspRange (A.locationRange location)
+            }
+    pure (fromMaybe (L.InR (L.InR L.Null)) result)
+
+completionHandler
+  :: M.TRequestMessage M.Method_TextDocumentCompletion
+  -> (Either (M.TResponseError M.Method_TextDocumentCompletion) (M.MessageResult M.Method_TextDocumentCompletion) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+completionHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (completionResult params)
+  respond (Right (either (const (L.InL [])) id outcome))
+
+completionResult
+  :: L.CompletionParams
+  -> LspM ServerConfig (M.MessageResult M.Method_TextDocumentCompletion)
+completionResult params = case params of
+  L.CompletionParams { L._textDocument = document } -> do
+    result <- withAnalysis document $ \path analysis ->
+      pure (maybe [] (map toCompletionItem) (A.completionsAt analysis path))
+    pure (L.InL (fromMaybe [] result))
+
+symbolsHandler
+  :: M.TRequestMessage M.Method_TextDocumentDocumentSymbol
+  -> (Either (M.TResponseError M.Method_TextDocumentDocumentSymbol) (M.MessageResult M.Method_TextDocumentDocumentSymbol) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+symbolsHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (symbolsResult params)
+  respond (Right (either (const emptySymbols) id outcome))
+  where
+    emptySymbols = L.InR (L.InL [])
+
+symbolsResult
+  :: L.DocumentSymbolParams
+  -> LspM ServerConfig (M.MessageResult M.Method_TextDocumentDocumentSymbol)
+symbolsResult params = case params of
+  L.DocumentSymbolParams { L._textDocument = document } -> do
+    result <- withAnalysis document $ \path analysis ->
+      pure (map toDocumentSymbol (A.documentSymbols analysis path))
+    pure (L.InR (L.InL (fromMaybe [] result)))
+
+-- | The checked analysis for a document, or an empty answer when the document
+--   has not been checked yet.
+withAnalysis
+  :: L.TextDocumentIdentifier
+  -> (FilePath -> A.Analysis -> LspM ServerConfig a)
+  -> LspM ServerConfig (Maybe a)
+withAnalysis document action = case L.uriToFilePath (identifierUri document) of
+  Nothing -> pure Nothing
+  Just raw -> do
+    path <- liftIO (absolutePath raw)
+    config <- getConfig
+    docs <- liftIO $ readTVarIO (serverDocs config)
+    case Map.lookup (normalise path) docs >>= docAnalysis of
+      Nothing -> pure Nothing
+      Just analysis -> Just <$> action (normalise path) analysis
+
+-- ---------------------------------------------------------------------------
+-- Conversions
+
+toAnalysisPosition :: L.Position -> P.Position
+toAnalysisPosition position = P.Position
+  { P.posLine = positionLine position
+  , P.posCharacter = positionCharacter position
+  }
+
+positionLine :: L.Position -> Int
+positionLine L.Position { L._line = line } = fromIntegral line
+
+positionCharacter :: L.Position -> Int
+positionCharacter L.Position { L._character = character } = fromIntegral character
+
+toLspRange :: P.Range -> L.Range
+toLspRange (P.Range start end) = L.Range (toLspPosition start) (toLspPosition end)
+
+toLspPosition :: P.Position -> L.Position
+toLspPosition position = L.Position
+  { L._line = fromIntegral (P.posLine position)
+  , L._character = fromIntegral (P.posCharacter position)
+  }
+
+toCompletionItem :: A.Completion -> L.CompletionItem
+toCompletionItem completion = L.CompletionItem
+  { L._label = A.completionLabel completion
+  , L._labelDetails = Nothing
+  , L._kind = Just (completionKind (A.completionKind completion))
+  , L._tags = Nothing
+  , L._detail = A.completionDetail completion
+  , L._documentation = Nothing
+  , L._deprecated = Nothing
+  , L._preselect = Nothing
+  , L._sortText = Nothing
+  , L._filterText = Nothing
+  , L._insertText = Nothing
+  , L._insertTextFormat = Nothing
+  , L._insertTextMode = Nothing
+  , L._textEdit = Nothing
+  , L._textEditText = Nothing
+  , L._additionalTextEdits = Nothing
+  , L._commitCharacters = Nothing
+  , L._command = Nothing
+  , L._data_ = Nothing
+  }
+
+completionKind :: A.CompletionKind -> L.CompletionItemKind
+completionKind = \case
+  A.CompletionFunction -> L.CompletionItemKind_Function
+  A.CompletionConstructor -> L.CompletionItemKind_Constructor
+  A.CompletionType -> L.CompletionItemKind_Struct
+  A.CompletionEffect -> L.CompletionItemKind_Interface
+  A.CompletionRow -> L.CompletionItemKind_Struct
+  A.CompletionEnum -> L.CompletionItemKind_Enum
+  A.CompletionBuiltin -> L.CompletionItemKind_Function
+
+toDocumentSymbol :: A.DocumentSymbol -> L.DocumentSymbol
+toDocumentSymbol symbol = L.DocumentSymbol
+  { L._name = A.symbolName symbol
+  , L._detail = A.symbolDetail symbol
+  , L._kind = symbolKind (A.symbolKind symbol)
+  , L._tags = Nothing
+  , L._deprecated = Nothing
+  , L._range = toLspRange (A.symbolRange symbol)
+  , L._selectionRange = toLspRange (A.symbolRange symbol)
+  , L._children = case A.symbolChildren symbol of
+      [] -> Nothing
+      children -> Just (map toDocumentSymbol children)
+  }
+
+symbolKind :: A.SymbolKind -> L.SymbolKind
+symbolKind = \case
+  A.SymbolFunction -> L.SymbolKind_Function
+  A.SymbolType -> L.SymbolKind_Struct
+  A.SymbolEnum -> L.SymbolKind_Enum
+  A.SymbolEffect -> L.SymbolKind_Interface
+  A.SymbolRow -> L.SymbolKind_Object
+  A.SymbolConstructor -> L.SymbolKind_Constructor
+
+-- ---------------------------------------------------------------------------
+-- Document fields
+
+itemUri :: L.TextDocumentItem -> L.Uri
+itemUri L.TextDocumentItem { L._uri = uri } = uri
+
+identifierUri :: L.TextDocumentIdentifier -> L.Uri
+identifierUri L.TextDocumentIdentifier { L._uri = uri } = uri
+
+versionedUri :: L.VersionedTextDocumentIdentifier -> L.Uri
+versionedUri L.VersionedTextDocumentIdentifier { L._uri = uri } = uri
+
+absolutePath :: FilePath -> IO FilePath
+absolutePath file
+  | isAbsolute file = pure (normalise file)
+  | otherwise = makeAbsolute file
+
+-- ---------------------------------------------------------------------------
+-- Failure isolation
+
+-- | Run an action, turning a synchronous exception into 'Left'.  An
+--   asynchronous exception (shutdown, cancellation) is rethrown: swallowing it
+--   would break the runtime's own control flow.
+trySync :: LspM ServerConfig a -> LspM ServerConfig (Either SomeException a)
+trySync action = do
+  env <- getLspEnv
+  liftIO $ try (runLspT env action) >>= \case
+    Right value -> pure (Right value)
+    Left exception -> case fromException exception :: Maybe AsyncException of
+      Just _ -> throwIO exception
+      Nothing -> pure (Left exception)

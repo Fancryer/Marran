@@ -21,6 +21,9 @@ module Suite (
   , dumpProgram
   , runUntilPhase
   , prepareInterfaces
+  , frontendSource
+  , Frontend(..)
+  , FrontendFailure(..)
   , Failure(..)
   , runSource
   , runSourceWithInput
@@ -48,7 +51,8 @@ import Cli (Phase(..), OutputFormat(..))
 import Elaborator (elaborateProgram, ElabState(..))
 import ErrorContext (
     insertSource, emptySourceMap,
-    renderDiagnostic, diagnostic, Severity(SevError), renderErrorWith, primaryLabel,
+    renderDiagnostic, renderDiagnostics, diagnostic, Severity(SevError),
+    errorDiagnosticWith, primaryLabel,
     Diagnostic(..), innermost, SourceMap
   )
 import Infer (inferProgram)
@@ -297,11 +301,20 @@ runUntilPhase phase format path src = case phase of
 loadStage :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
 loadStage path src = loadText path src >>= \case
   Left err -> pure (Left (loadFailure path src err))
-  Right program ->
-    let sources = foldl' (\sm (p, t) -> insertSource (T.pack p) t sm)
-                    (insertSource (T.pack path) src emptySourceMap)
-                    (progSources program)
-    in pure (Right (sources, program))
+  Right program -> pure (Right (sourcesFor path src program, program))
+
+-- | Every file of a loaded program, with the entry source the loader was
+--   handed, so a diagnostic can quote any of them.
+sourcesFor :: FilePath -> T.Text -> Program Ast.TopLevelStat -> SourceMap
+sourcesFor path src program =
+  foldl' (\sm (p, t) -> insertSource (T.pack p) t sm)
+    (insertSource (T.pack path) src emptySourceMap)
+    (fileSources path src program)
+
+-- | The same files as pairs, for a caller that has to hand the text back to an
+--   editor rather than render it.
+fileSources :: FilePath -> T.Text -> Program Ast.TopLevelStat -> [(FilePath, T.Text)]
+fileSources path src program = (path, src) : progSources program
 
 loadFailure :: FilePath -> T.Text -> LoadError -> Failure
 loadFailure path src err
@@ -324,9 +337,77 @@ elaborateStage sources program =
 
 inferStage :: SourceMap -> Program Types.TopLevelStat -> IO (Either Failure (Program TypedIR.TopLevelStat))
 inferStage sources elaborated =
-  pure $ case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 []) of
-    Left (stack, err) -> Left . Failure 3 . T.unpack $
-      renderErrorWith sources (innermost stack) (errorCode err) (pretty err) stack
+  pure $ case inferStageDiagnostics elaborated of
+    Left ds -> Left . Failure 3 . T.unpack $ renderDiagnostics sources ds
+    Right inferred -> Right inferred
+
+-- | One front end run, keeping the checked programs so an editor can walk
+--   them.  The server needs the same pipeline the CLI uses; this is that
+--   pipeline without the interpretation and without rendering failures into
+--   text first.
+data Frontend = Frontend
+  { frontElaborated :: Program Types.TopLevelStat
+  , frontTyped      :: Program TypedIR.TopLevelStat
+  }
+
+-- | A front end failure as structured diagnostics, with the rendered text the
+--   command line would print kept alongside for @check@ and @run@.
+data FrontendFailure = FrontendFailure
+  { frontFailureCode        :: Int
+  , frontFailureDiagnostics :: [Diagnostic]
+  , frontFailureText        :: String
+  , frontFailureSources     :: [(FilePath, T.Text)]
+  }
+
+frontendSource :: FilePath -> T.Text -> IO (Either FrontendFailure Frontend)
+frontendSource path src = loadText path src >>= \case
+  Left err -> pure $ Left $ frontLoadFailure path src err
+  Right program ->
+    let sources = sourcesFor path src program
+        sourcePairs = fileSources path src program
+        failWith ds = Left $ FrontendFailure 3 ds (T.unpack (renderDiagnostics sources ds)) sourcePairs
+    in case elaborateProgramDiagnostics program of
+      Left ds -> pure (failWith ds)
+      Right elaborated -> case inferStageDiagnostics elaborated of
+        Left ds -> pure (failWith ds)
+        Right typed -> pure $ Right $ Frontend elaborated typed
+
+frontLoadFailure :: FilePath -> T.Text -> LoadError -> FrontendFailure
+frontLoadFailure path src err =
+  FrontendFailure 3 (loadDiagnostics err) (failureText (loadFailure path src err))
+    [(path, src)]
+
+loadDiagnostics :: LoadError -> [Diagnostic]
+loadDiagnostics err
+  -- The parser already rendered a full diagnostic.  Keep its first line as
+  -- the message and the quoted source under it as notes, so a client shows the
+  -- same text without the server having to parse the rendering back apart.
+  | "error" `T.isPrefixOf` leMessage err =
+      case T.lines (leMessage err) of
+        [] -> [diagnostic SevError Nothing ""]
+        (header : rest) ->
+          [(diagnostic SevError Nothing header) {diagNotes = rest}]
+  | otherwise =
+      [(diagnostic SevError Nothing (leMessage err)) {
+          diagNotes = leNotes err
+        , diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
+        }]
+
+elaborateProgramDiagnostics ::
+     Program Ast.TopLevelStat
+  -> Either [Diagnostic] (Program Types.TopLevelStat)
+elaborateProgramDiagnostics program =
+  case evalState (runExceptT (elaborateProgram program)) (ElabState 0) of
+    Left err -> Left [diagnostic SevError Nothing (pretty err)]
+    Right elaborated -> Right elaborated
+
+inferStageDiagnostics ::
+     Program Types.TopLevelStat
+  -> Either [Diagnostic] (Program TypedIR.TopLevelStat)
+inferStageDiagnostics elaborated =
+  case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 []) of
+    Left (stack, err) ->
+      Left [errorDiagnosticWith (innermost stack) (errorCode err) (pretty err) stack]
     Right inferred -> Right inferred
 
 interpFailure :: SourceMap -> InterpError -> Failure

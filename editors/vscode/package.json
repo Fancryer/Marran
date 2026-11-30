@@ -1,0 +1,62 @@
+{
+  "name": "marr-lsp",
+  "displayName": "Mårran Language Client",
+  "description": "Language client for the Mårran language server (`marran lsp`).",
+  "version": "0.1.0",
+  "publisher": "Fancryer",
+  "license": "BSD-3-Clause",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:marr"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "marr",
+        "aliases": [
+          "Mårran",
+          "marr"
+        ],
+        "extensions": [
+          ".marr"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configuration": {
+      "title": "Mårran",
+      "properties": {
+        "marr.serverExecutable": {
+          "type": "string",
+          "default": "marran-exe",
+          "description": "Path to the Mårran executable that provides the `lsp` command. A relative name is looked up on PATH."
+        },
+        "marr.serverArguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "description": "Arguments passed to the server executable."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0"
+  },
+  "scripts": {
+    "package": "vsce package"
+  }
+}

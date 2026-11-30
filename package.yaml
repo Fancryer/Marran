@@ -74,6 +74,9 @@ executables:
     - -with-rtsopts=-N
     dependencies:
     - Marran
+    - lsp
+    - lsp-types
+    - stm
 
 tests:
   marran-test:
@@ -99,6 +102,9 @@ tests:
       CliSpec
       ConfigSpec
       IlynSpec
+      LspPositionSpec
+      LspAnalysisSpec
+      LspServerSpec
       PhaseSpec
     ghc-options:
     - -threaded

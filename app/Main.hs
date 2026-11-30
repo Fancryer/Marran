@@ -9,13 +9,14 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import System.Environment (getArgs, withArgs)
-import System.Exit (ExitCode(ExitFailure), exitFailure, exitWith)
+import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitFailure, exitWith)
 import System.IO (hPutStrLn, stderr)
 
 import Benchmark (runBenchmarks, runEdgeSweepBenchmarks)
 import Cli
 import Config
 import qualified Ilyn
+import Lsp.Server (runLanguageServer)
 import Suite (Failure(..), checkProgram, dumpProgram, prepareInterfaces,
               programPath, runProgramDetailed, runSuite)
 
@@ -42,6 +43,9 @@ dispatch cli = case cliCommand cli of
     checkCommand cli target
   CommandDump phase format target ->
     dumpCommand cli phase format target
+  CommandLsp ->
+    runLanguageServer >>= \code ->
+      exitWith (if code == 0 then ExitSuccess else ExitFailure code)
 
 runCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
 runCommand cli target args = withConfig cli $ \cfg -> do

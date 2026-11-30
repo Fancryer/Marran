@@ -41,6 +41,7 @@ module ErrorContext (
   sourceOf,
   renderDiagnostic,
   renderDiagnostics,
+  errorDiagnosticWith,
   renderError,
   renderErrorWith,
   renderErrorStack,
@@ -313,14 +314,19 @@ renderError sm topFrame message stack = renderErrorWith sm topFrame Nothing mess
 --   searchable identifier.
 renderErrorWith :: SourceMap -> ErrorFrame -> Maybe Text -> Text -> ErrorStack -> Text
 renderErrorWith sm topFrame code message stack =
-  renderDiagnostic sm d
-  where
-    d = (diagnostic SevError code message) {
-          diagLabels = case frameSpan topFrame of
-            s | isNoSpan s -> []
-              | otherwise -> [primaryLabel s ""]
-        , diagNotes = notesOf (frameSpan topFrame) stack
-        }
+  renderDiagnostic sm (errorDiagnosticWith topFrame code message stack)
+
+-- | The structured form of a rendered error.  The LSP server sends the
+--   diagnostic itself rather than its text, so it needs the same labels and
+--   notes the renderer would print.
+errorDiagnosticWith :: ErrorFrame -> Maybe Text -> Text -> ErrorStack -> Diagnostic
+errorDiagnosticWith topFrame code message stack =
+  (diagnostic SevError code message) {
+      diagLabels = case frameSpan topFrame of
+        s | isNoSpan s -> []
+          | otherwise -> [primaryLabel s ""]
+    , diagNotes = notesOf (frameSpan topFrame) stack
+    }
 
 -- | Render a plain stack as one indented block, for the callers that do not
 --   build a 'Diagnostic' of their own.

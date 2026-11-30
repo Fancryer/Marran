@@ -36,6 +36,7 @@ data Command
   | CommandDump Phase OutputFormat (Maybe FilePath)
   | CommandBench [String]
   | CommandEdges [String]
+  | CommandLsp
   deriving (Eq, Show)
 
 data CliOptions = CliOptions
@@ -57,6 +58,7 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
     go opts ("--run" : rest) = run opts rest
     go opts ("check" : rest) = check opts rest
     go opts ("dump" : rest) = dump opts rest
+    go opts ("lsp" : rest) = lsp opts rest
     go opts ("bench" : rest) = setCommand opts (CommandBench rest)
     go opts ("--bench" : rest) = setCommand opts (CommandBench rest)
     go opts ("--bench-edges" : rest) = setCommand opts (CommandEdges rest)
@@ -98,6 +100,10 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
         Nothing -> Left ("unknown format: " ++ name)
     formatArg format rest = Right (format, rest)
 
+    lsp opts rest = do
+      noRest rest
+      setCommand opts CommandLsp
+
     targetArg (arg : rest)
       | not ("-" `isPrefixOf` arg) = Right (Just arg, rest)
     targetArg rest = Right (Nothing, rest)
@@ -134,6 +140,7 @@ usage = unlines
   , "                  check [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
+  , "       marran-exe lsp"
   , "       marran-exe bench [CRITERION_ARGS...]"
   , "       marran-exe --bench [CRITERION_ARGS...]"
   , "       marran-exe --bench-edges [CRITERION_ARGS...]"
