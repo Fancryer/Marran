@@ -17,7 +17,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Stack
         uses: haskell-actions/setup@v2
@@ -29,7 +29,7 @@ jobs:
           stack-setup-ghc: true
 
       - name: Cache Stack root and build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ${{ steps.setup.outputs.stack-root }}
