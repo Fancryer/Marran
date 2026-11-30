@@ -10,6 +10,8 @@
   completion and document symbols.
 - Report a missing `marran-exe` with an actionable message instead of failing
   silently.
+- Publish through GitHub Actions Trusted Publishing instead of a long-lived
+  Marketplace personal access token.
 
 Semantic tokens are not implemented yet; highlighting comes from the TextMate
 grammar.

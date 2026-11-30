@@ -49,12 +49,38 @@ npm install
 npm run package
 ```
 
-This writes a `.vsix` file. To publish it, use a Marketplace personal access
-token for the publisher account:
+This writes a `.vsix` file.
+
+## Publishing
+
+Marketplace personal access tokens are retired on 1 December 2026. This
+extension publishes through [Trusted
+Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing):
+GitHub Actions exchanges a short-lived OpenID Connect token for a Marketplace
+session, so no long-lived secret is stored.
+
+The workflow is `.github/workflows/publish-vscode.yml`. Configure the policy
+once on the [publisher management page](https://marketplace.visualstudio.com/manage):
+
+- open the `Fancryer` publisher and select **Trusted Publishing**;
+- create a policy with repository owner `Fancryer`, repository `Marran`,
+  workflow `publish-vscode.yml`, and an empty environment.
+
+Then tag the release commit whose `editors/vscode/package.json` version is
+`0.1.0`:
 
 ```sh
-npm run publish -- -p <personal-access-token>
+git tag vscode-v0.1.0
+git push origin vscode-v0.1.0
 ```
+
+The tag starts the workflow, which verifies the tag against `package.json`,
+installs the locked dependencies, and runs `vsce publish --oidc`. The workflow
+can also be started from the Actions tab after it reaches the default branch.
+
+Alternatively, `npm run package` writes a `.vsix` file that you can upload
+through **New extension** or **Update** on the publisher management page. This
+needs no token at all and is the quickest way to publish the first version.
 
 ## Development
 

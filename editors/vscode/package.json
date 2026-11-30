@@ -88,6 +88,6 @@
     "build": "esbuild extension.js --bundle --platform=node --format=cjs --minify --external:vscode --outfile=dist/extension.js",
     "vscode:prepublish": "npm run build",
     "package": "vsce package",
-    "publish": "vsce publish"
+    "publish:oidc": "vsce publish --oidc"
   }
 }

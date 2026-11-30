@@ -1,0 +1,54 @@
+name: Publish VS Code extension
+
+on:
+  push:
+    tags:
+      - "vscode-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: vscode-marketplace
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to Visual Studio Marketplace
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+
+      - name: Check the tag against package.json
+        working-directory: editors/vscode
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "Extension version: $version"
+          if [ "$REF_TYPE" = "tag" ]; then
+            tag_version="${REF_NAME#vscode-v}"
+            if [ "$tag_version" != "$version" ]; then
+              echo "::error::Tag $REF_NAME does not match editors/vscode/package.json version $version"
+              exit 1
+            fi
+          fi
+
+      - name: Install locked dependencies
+        working-directory: editors/vscode
+        run: npm ci
+
+      - name: Publish with GitHub OIDC
+        working-directory: editors/vscode
+        run: ./node_modules/.bin/vsce publish --oidc
