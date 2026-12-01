@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: ["0.2.3", "main"]
+    branches: ["0.2", "main"]
   pull_request:
-    branches: ["0.2.3", "main"]
+    branches: ["0.2", "main"]
   workflow_dispatch:
 
 jobs:

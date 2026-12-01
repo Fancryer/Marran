@@ -2,7 +2,7 @@ name: Docs
 
 on:
   push:
-    branches: ["0.2.3"]
+    branches: ["0.2"]
     paths:
       - "docs/**"
       - "app/marr/guide/**"
@@ -10,7 +10,7 @@ on:
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
   pull_request:
-    branches: ["0.2.3"]
+    branches: ["0.2"]
     paths:
       - "docs/**"
       - "app/marr/guide/**"

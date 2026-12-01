@@ -111,7 +111,7 @@ are not cached and modules are not rebuilt incrementally, because the measured
 latency did not call for it.
 
 A minimal VS Code client lives in
-[`editors/vscode`](https://github.com/Fancryer/Marran/tree/0.2.3/editors/vscode) and is
+[`editors/vscode`](https://github.com/Fancryer/Marran/tree/0.2/editors/vscode) and is
 published as `Fancryer.marr` on the Visual Studio Marketplace.
 
 ## 2. Interfaces written by `run` and `check`

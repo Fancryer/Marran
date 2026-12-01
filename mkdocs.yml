@@ -3,7 +3,7 @@ site_description: The Mårran programming language
 site_url: https://fancryer.github.io/Marran/
 repo_url: https://github.com/Fancryer/Marran
 repo_name: Fancryer/Marran
-edit_uri: edit/0.2.3/docs/
+edit_uri: edit/0.2/docs/
 
 docs_dir: docs
 

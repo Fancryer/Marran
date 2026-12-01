@@ -44,7 +44,7 @@ release themes, ordering and exit criteria.
 5. **No dead options.** A configuration field exists only when something
    reads it; a flag exists only when it changes something.
 6. **One trunk, tags on releases.** After 0.2.2, releases come from one
-   integration branch (`0.2-beta`) rather than a branch per version number.
+   integration branch (`0.2`) rather than a branch per version number.
 
 ## Versions, branches and CI
 

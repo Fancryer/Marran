@@ -30,5 +30,5 @@ language server.
 
 - [GitHub repository](https://github.com/Fancryer/Marran)
 - [Compiler releases and server downloads](https://github.com/Fancryer/Marran/releases)
-- [Roadmap](https://github.com/Fancryer/Marran/blob/0.2.3/ROADMAP.md)
-- [Changelog](https://github.com/Fancryer/Marran/blob/0.2.3/CHANGELOG.md)
+- [Roadmap](https://github.com/Fancryer/Marran/blob/0.2/ROADMAP.md)
+- [Changelog](https://github.com/Fancryer/Marran/blob/0.2/CHANGELOG.md)
