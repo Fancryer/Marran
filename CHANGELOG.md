@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.5.3 - 2026-12-02
+
+The first part of the guide, an English standard-library reference, and a fix
+to the scope of a `forall` binder.
+
+- The guide now follows the language from installation to a worked program:
+  installation, quickstart, the command line, the editor, modules, values,
+  bindings, functions, mutation, records, enumerations, arrays, generics,
+  effects, handlers, the standard library, diagnostics and one complete
+  program.  It is written in English, built with MkDocs Material and deployed
+  to GitHub Pages from the integration branch.  The pages use a locale suffix
+  (`page.md`, later `page.ru.md`), so adding a translation does not move the
+  English source.
+- The programs in the chapters are runnable examples under `app/marr/guide`.
+  The test suite runs each one and compares its standard output, its
+  diagnostic, its standard input and its arguments with the sidecar files, so a
+  documented result cannot drift from the compiler.
+- `docs/stdlib.md` replaces the Russian standard-library page with an English
+  reference.  Its signatures use capital letters for metavariables, not literal
+  source; the guide says so where the reference is introduced.
+- `TForall` now binds every group it lists.  A row variable in the body is the
+  quantified variable instead of a fresh meta, and a backticked effect
+  parameter resolves to its binder.  The surface syntax is unchanged: a bare
+  name in a row is still a row alias, so a quantified effect or row that
+  appears inside a row is written with a backtick.  The examples in
+  `docs/syntax.md`, `docs/names.md` and the generics chapter that showed the
+  wrong spelling are corrected.
+- CI runs on `0.2` and `main`; the integration branch is renamed from `0.2.3`
+  to `0.2`, and the release, documentation and CI workflows follow the new
+  name.
+
+Tests: 695 examples, 0 failures.
+
 ## 0.2.5.2 - 2026-12-01
 
 Fixes to the language server and the editor grammar reported after `0.2.5.1`,

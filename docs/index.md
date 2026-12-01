@@ -21,7 +21,7 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The current compiler release is `0.2.5.2`; the guide is written for the
+The current compiler release is `0.2.5.3`; the guide is written for the
 `0.2.5` language.  The editor extension does not implement semantic
 highlighting yet: its colours come from the TextMate grammar, not from the
 language server.
