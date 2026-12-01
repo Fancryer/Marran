@@ -24,9 +24,17 @@ Fixes to the language server and the editor grammar reported after `0.2.5.1`.
   string and is not part of a name.
 - A parse failure keeps the span of the token that caused it, so the editor
   marks that token instead of the start of the file.
-- Unresolved metas and generated skolems print as a hole `_` (with the type
-  variable sigil, ``` `_ ```) instead of an internal name such as `` `m476``; a
-  named variable keeps its spelling.
+- An inferred type variable keeps the spelling the source wrote, and a
+  declaration's parameters stay in the order it names them: `funct either
+  [A B C] ...` reads `forall [A B C] ==> ...`, not `forall A C B`.  Only an
+  internal checker meta or generated skolem, which has no source name, prints
+  as a hole `_` (with the type variable sigil, ``` `_ ```).
+- Hovering a module's own name in `module Either` describes the module, not the
+  `enum Either` of the same spelling, and go to definition does not jump to the
+  enum.
+- A hover is wrapped in a Markdown code span whose delimiter is longer than any
+  backtick run in the type, so the type variable sigil appears literally and a
+  trailing backtick no longer leaks out or breaks selecting the text.
 - A handler type prints its real clauses without the synthetic identity `then`
   clause, and a clause lambda is flattened: `under Math to add 5 (sub 3 2)
   handle  | add x y => true`.
@@ -42,7 +50,7 @@ Fixes to the language server and the editor grammar reported after `0.2.5.1`.
   selection follows the lexer's names, including names made of operator
   characters.
 
-Tests: 665 examples, 0 failures.
+Tests: 669 examples, 0 failures.
 
 ## 0.2.5.1 - 2026-12-01
 

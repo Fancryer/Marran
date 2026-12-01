@@ -56,6 +56,7 @@ import Types(
     Taste(..),
     Mutability(..),
     tasteDisplay,
+    tasteName,
     EffCons(..),
     TypeScheme,
     Scheme(..),
@@ -536,13 +537,35 @@ functScheme :: Types.FunctDecl -> TypeScheme
 functScheme functDecl =
   let (retFxs, retTyp) = functDecl.fRet
       fullTyp = buildCurried (map snd functDecl.fArgs) retFxs retTyp
-      tvars = uniqPreserveOrder $
-        map (`Bound` 0) functDecl.fTvars <> collectTvarsFromType [] fullTyp
-      evars = uniqPreserveOrder $
-        map (`Bound` 0) functDecl.fEvars <> collectEvarsFromType [] fullTyp
-      rvars = uniqPreserveOrder $
-        map (`Bound` 0) functDecl.fRvars <> collectRvarsFromType [] fullTyp
-  in Scheme tvars evars rvars Map.empty Map.empty fullTyp
+  in Scheme
+       (declaredTastes functDecl.fTvars (collectTvarsFromType [] fullTyp))
+       (declaredTastes functDecl.fEvars (collectEvarsFromType [] fullTyp))
+       (declaredTastes functDecl.fRvars (collectRvarsFromType [] fullTyp))
+       Map.empty
+       Map.empty
+       fullTyp
+
+-- | Put the variables a declaration names first, in the order it names them.
+--
+--   'Taste' equality compares the number, so a made-up @Bound name 0@ for each
+--   declared name would make all of them the same variable: only the first
+--   survived and a scheme read @forall A C B@ in whatever order the body
+--   happened to mention them.  The elaborated type already holds one distinct
+--   variable per name; this only orders the list as the source wrote it.
+declaredTastes :: [Text] -> [Taste] -> [Taste]
+declaredTastes names vars =
+  uniqueByName $
+    [ v | n <- names, v <- vars, tasteName v == n ]
+      <> [ v | v <- vars, tasteName v `notElem` names ]
+  where
+    -- The elaborate pass can mint two variables with the same source spelling
+    -- (one for a parameter, one for the result).  They denote the same variable
+    -- to the reader, so the scheme names it once, where it first appears.
+    uniqueByName = go []
+    go _ [] = []
+    go seen (v : vs)
+      | tasteName v `elem` seen = go seen vs
+      | otherwise = v : go (tasteName v : seen) vs
 
 -- | The scope a module starts from: the native names it imported, and the
 --   names its imports bring under the local spelling this file writes.
@@ -719,22 +742,11 @@ inferModule globalScope (Module header chunk) = do
             -- rvars = map (`Bound` 0) functDecl.fRvars
             -- scheme = Scheme tvars evars rvars fullTyp
         let fullTyp = buildCurried argTypes retFxs retTyp
-        let allTvars = collectTvarsFromType [] fullTyp
-        let allEvars = collectEvarsFromType [] fullTyp
-        let allRvars = collectRvarsFromType [] fullTyp
+            tvars = declaredTastes functDecl.fTvars (collectTvarsFromType [] fullTyp)
+            evars = declaredTastes functDecl.fEvars (collectEvarsFromType [] fullTyp)
+            rvars = declaredTastes functDecl.fRvars (collectRvarsFromType [] fullTyp)
 
-        -- Превращаем все собранные переменные в параметры схемы (Bound)
-        -- Но мы должны сохранить явные параметры, если они есть, и объединить с неявными, убрав дубликаты.
-        let explicitTvars = map (`Bound` 0) functDecl.fTvars
-        let explicitEvars = map (`Bound` 0) functDecl.fEvars
-        let explicitRvars = map (`Bound` 0) functDecl.fRvars
-
-        -- Убираем дубликаты по идентификатору
-        let tvars = uniqPreserveOrder $ explicitTvars <> allTvars
-        let evars = uniqPreserveOrder $ explicitEvars <> allEvars
-        let rvars = uniqPreserveOrder $ explicitRvars <> allRvars
-
-        let scheme =
+            scheme =
               Scheme tvars evars rvars Map.empty Map.empty fullTyp
 
         when (Scope.hasBinding False sc functDecl.fName) $
@@ -792,14 +804,10 @@ inferModule globalScope (Module header chunk) = do
       fullTypFinal' <-
         applyTypeSubst scopeUnified' fullTypFinal
 
-      -- Собираем свободные переменные.
-      let implicitTvars = collectTvarsFromType (map (`Bound` 0) functDecl.fTvars) fullTypFinal'
-          implicitEvars = collectEvarsFromType (map (`Bound` 0) functDecl.fEvars) fullTypFinal'
-          implicitRvars = collectRvarsFromType (map (`Bound` 0) functDecl.fRvars) fullTypFinal'
-
-          tvars = uniqPreserveOrder $ map (`Bound` 0) functDecl.fTvars <> implicitTvars
-          evars = uniqPreserveOrder $ map (`Bound` 0) functDecl.fEvars <> implicitEvars
-          rvars = uniqPreserveOrder $ map (`Bound` 0) functDecl.fRvars <> implicitRvars
+      -- Collect the free variables, keeping the order the declaration wrote.
+      let tvars = declaredTastes functDecl.fTvars (collectTvarsFromType [] fullTypFinal')
+          evars = declaredTastes functDecl.fEvars (collectEvarsFromType [] fullTypFinal')
+          rvars = declaredTastes functDecl.fRvars (collectRvarsFromType [] fullTypFinal')
 
           finalRowLacks = Map.filterWithKey (\k _ -> k `elem` rvars) (rowLacks scopeUnified')
           finalEffLacks = Map.filterWithKey (\k _ -> k `elem` evars) (effLacks scopeUnified')

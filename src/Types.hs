@@ -127,22 +127,30 @@ instance Sexp Taste
 
 -- | The spelling to show a reader.
 --
---   Metas are inference state, not source names; printing the internal counter
---   (`m476`) tells the reader nothing and makes a hover look broken.  An
---   unsolved meta is shown as `_`, the usual notation for a hole.  A generated
---   skolem is hidden the same way; a named, bound variable keeps the spelling
---   the program wrote.
+--   The elaborator invents a 'Meta' for every type variable the program writes
+--   without declaring it, and gives it a negative number so it cannot collide
+--   with a checker meta.  Such a meta is a variable the reader named: showing
+--   `_` would erase the name from every signature that relies on inference.
+--   The checker's own metas and skolems are inference state, and printing their
+--   counters (`m476`) tells the reader nothing, so an unsolved one stays a
+--   hole.  Named bound variables keep the spelling the program wrote.
 tasteDisplay :: Taste -> Text
 tasteDisplay = \case
-  Meta _ _ _ -> "_"
+  Meta name ident _
+    | ident < 0 -> name
+    | generated name -> "_"
+    | otherwise -> name
   Skolem s _ _
     | generated s -> "_"
     | otherwise -> s
-  Bound b _ -> b
+  Bound b ident
+    | ident < 0 -> b
+    | generated b -> "_"
+    | otherwise -> b
   where
     generated name = case T.uncons name of
       Just (prefix, rest) ->
-        prefix `elem` ("ms" :: String) && not (T.null rest) && T.all isDigit rest
+        prefix `elem` ("msb" :: String) && not (T.null rest) && T.all isDigit rest
       Nothing -> False
 
 instance Pretty Taste where
@@ -207,13 +215,19 @@ instance Pretty Typ where
       "#{" <> T.intercalate "; " (map pretty props) <>  "}" <> prettyPending r
     TEnum n args ->
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
-    TForall ts es rs els rls t -> T.concat [
-        "forall ",
-        "[", T.unwords $ map tasteDisplay ts, "]",
-        "{", T.unwords $ map tasteDisplay es, if null rs then "" else " | " <> T.unwords (map tasteDisplay rs), "}",
-        lacks,
-        " ==> ", pretty t
-      ]
+    TForall ts es rs els rls t
+      | null ts && null es && null rs && Map.null els && Map.null rls -> pretty t
+      | otherwise -> T.concat [
+          "forall ",
+          if null ts then "" else "[" <> T.unwords (map tasteDisplay ts) <> "]",
+          if null es && null rs then "" else T.concat [
+              "{", T.unwords (map tasteDisplay es),
+              if null rs then "" else " | " <> T.unwords (map tasteDisplay rs),
+              "}"
+            ],
+          lacks,
+          " ==> ", pretty t
+        ]
       where
         lacks = case (Map.elems els, Map.elems rls) of
           ([], []) -> ""
@@ -572,7 +586,7 @@ instance Pretty TypeArg where
       ]
     TAEnum n args ->
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
-    TAVar v -> tasteDisplay v
+    TAVar v -> "`" <> tasteDisplay v
 
 data TARecordProp = TARecordProp Mutability Text TypeArg deriving (Eq, Ord, Show, Generic)
 instance Sexp TARecordProp

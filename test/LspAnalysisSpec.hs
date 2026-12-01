@@ -141,6 +141,46 @@ lspAnalysisSpec = describe "lsp analysis" $ do
           && "builtin" `T.isInfixOf` hoverText hover
       Nothing -> False
 
+  it "keeps the variables a signature writes" $ do
+    -- The elaborator gives an inferred type variable a negative number and
+    -- the spelling the source wrote.  It used to be printed as a hole, so a
+    -- signature read `Either#[_; _]` and a quantifier lost every name.
+    analysis <- successfulAnalysis polymorphicSource
+    let declaration = positionAfter "funct is_left" 6 polymorphicSource
+        binder = positionAfter "(e " 1 polymorphicSource
+        use = positionAfter "match e" 6 polymorphicSource
+    hoverTextOf analysis declaration `shouldBe`
+      Just "forall [L R] ==> Either#[`L; `R] -> Boolean"
+    hoverTextOf analysis binder `shouldBe` Just "Either#[`L; `R]"
+    hoverTextOf analysis use `shouldBe` Just "Either#[`L; `R]"
+
+  it "keeps the order a declaration gives its type parameters" $ do
+    -- `Bound name 0` made every declared parameter the same variable, so the
+    -- quantifier kept one name and read the rest in the order the body
+    -- happened to mention them (`forall A C B`).
+    analysis <- successfulAnalysis polymorphicSource
+    let position = positionAfter "funct pick" 6 polymorphicSource
+    hoverTextOf analysis position `shouldSatisfy` \case
+      Just text -> "forall [A B C] ==>" `T.isPrefixOf` text
+      Nothing -> False
+
+  it "hovers a module name as the module, not as a declaration" $ do
+    -- `module Either` is a header, not the enum of the same spelling.
+    analysis <- successfulAnalysis polymorphicSource
+    let position = positionAfter "module Either" 7 polymorphicSource
+    hoverAt analysis "main.marr" position `shouldSatisfy` \case
+      Just hover ->
+        hoverText hover == "module Either"
+          && hoverRange hover == Just (Range (Position 0 7) (Position 0 13))
+      Nothing -> False
+    definitionAt analysis "main.marr" position `shouldBe` Nothing
+
+  it "wraps a hover in a code span that keeps backticks literal" $ do
+    -- Markdown would read the backtick of `L as the start of a code span.
+    hoverMarkdown (Hover "Either#[`L; `R]" Nothing)
+      `shouldBe` "`` Either#[`L; `R] ``"
+    hoverMarkdown (Hover "Int" Nothing) `shouldBe` "` Int `"
+
   it "does not read a name out of a comment" $ do
     -- A comment is text.  The hover fallback used to scan the line and find a
     -- function name there, and go-to-definition would jump to the declaration.
@@ -437,6 +477,28 @@ polySource = T.unlines
   , "funct use (x Int) : Int = id x"
   ]
 
+-- | A module whose name is also a type it declares, with signatures that
+--   depend on inferred type variables.
+polymorphicSource :: T.Text
+polymorphicSource = T.unlines
+  [ "module Either ["
+  , "  Either"
+  , "  is_left"
+  , "  pick"
+  , "]"
+  , ""
+  , "import @native"
+  , ""
+  , "enum Either[L R]"
+  , "| Left (val l `L)"
+  , "| Right (val r `R)"
+  , ""
+  , "funct is_left (e Either#[`L; `R]) : Boolean ="
+  , "  match e to | #Left _ => true | _ => false"
+  , ""
+  , "funct pick [A B C] (a `A) (b `B) (c `C) : `C = c"
+  ]
+
 -- | A parameter named after a builtin.  The body uses the parameter, so the
 --   builtin `pred` must not win the hover or the rename.
 shadowBuiltinSource :: T.Text
@@ -520,6 +582,17 @@ positionOf needle src = go 0 (T.lines src)
       (before, rest)
         | not (T.null rest) -> Position line (utf16Length before)
         | otherwise -> go (line + 1) ls
+
+-- | A position inside the first occurrence of a substring.
+positionAfter :: T.Text -> Int -> T.Text -> Position
+positionAfter needle offset src =
+  let Position line column = positionOf needle src
+  in Position line (column + offset)
+
+-- | The hover text with the surrounding whitespace removed.
+hoverTextOf :: Analysis -> Position -> Maybe T.Text
+hoverTextOf analysis position =
+  fmap (T.strip . hoverText) (hoverAt analysis "main.marr" position)
 
 -- | The source map a failure diagnostic needs to turn a span into a range.
 failureAnalysisFor :: FilePath -> T.Text -> Analysis

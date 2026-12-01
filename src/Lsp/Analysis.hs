@@ -16,6 +16,7 @@ module Lsp.Analysis
   , sourceFor
   , Hover(..)
   , hoverAt
+  , hoverMarkdown
   , Location(..)
   , definitionAt
   , Completion(..)
@@ -42,6 +43,7 @@ module Lsp.Analysis
   ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Char (isAlpha, isAlphaNum)
 import Data.List (find, minimumBy, nub)
 import Data.Map.Strict (Map)
@@ -197,10 +199,9 @@ interfaceAt :: Program Types.TopLevelStat -> FilePath -> Maybe Interface
 interfaceAt program file = declaredInterface <$> moduleAt program file
 
 schemeText :: Types.TypeScheme -> Text
-schemeText (Types.Scheme ts es rs _ _ typ) =
-  let vars = nub (map Types.tasteDisplay (ts <> es <> rs))
-      quantifier = if null vars then "" else "forall " <> T.unwords vars <> ". "
-  in quantifier <> pretty typ
+schemeText (Types.Scheme ts es rs _ _ typ)
+  | null ts && null es && null rs = pretty typ
+  | otherwise = pretty (Types.TForall ts es rs Map.empty Map.empty typ)
 
 valueSchemeText :: Program Types.TopLevelStat -> FilePath -> Text -> Maybe Text
 valueSchemeText program file name = do
@@ -282,22 +283,68 @@ identifierAt src (Position line column)
 
 hoverAt :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverAt analysis file position =
-  case occurrenceAtCursor analysis file position of
-    Just occurrence ->
-      case R.occurrenceSymbol occurrence of
-        R.Local {} -> hoverLocalOccurrence analysis file position occurrence
-        _ ->
-          -- The name of a declaration or an import is best described by its
-          -- declared scheme, not by the type the checker instantiated at this
-          -- particular use: `id` is `forall T. T -> T` even though the use
-          -- here picked `Int`.
-          fmap (\hover -> hover {hoverRange = occurrenceRange occurrence})
-            (hoverName analysis file position <|> hoverTyped analysis file position)
-    Nothing -> hoverTyped analysis file position <|> hoverName analysis file position
+  moduleNameHover analysis file position <|>
+    case occurrenceAtCursor analysis file position of
+      Just occurrence ->
+        case R.occurrenceSymbol occurrence of
+          R.Local {} -> hoverLocalOccurrence analysis file position occurrence
+          _ ->
+            -- The name of a declaration or an import is best described by its
+            -- declared scheme, not by the type the checker instantiated at this
+            -- particular use: `id` is `forall T. T -> T` even though the use
+            -- here picked `Int`.
+            fmap (\hover -> hover {hoverRange = occurrenceRange occurrence})
+              (hoverName analysis file position <|> hoverTyped analysis file position)
+      Nothing -> do
+        hover <- hoverTyped analysis file position <|> hoverName analysis file position
+        src <- sourceFor analysis file
+        case R.nameTokenAt file src position of
+          Just token ->
+            pure hover {hoverRange = Just (rangeOfSpan src (R.nameTokenSpan token))}
+          Nothing -> pure hover
   where
     occurrenceRange occurrence = do
       src <- sourceFor analysis (occurrenceFile occurrence)
       pure (rangeOfSpan src (R.occurrenceSpan occurrence))
+
+-- | Hover on a module's own name.
+--
+--   The header is not a declaration, but it writes an ordinary name, so the
+--   local lookup used to find a declaration of the same spelling: `module
+--   Either` showed the `enum Either`, and go to definition jumped there.  The
+--   first name token in the header is the module name; an export list may
+--   spell the same word again a line later.
+moduleNameHover :: Analysis -> FilePath -> Position -> Maybe Hover
+moduleNameHover analysis file position = do
+  src <- sourceFor analysis file
+  m <- moduleAt (analysisElaborated analysis) file
+  let header = modHeader m
+      headerRange = rangeOfSpan src (mhSpan header)
+      name = mhName header
+  token <- R.nameTokenAt file src position
+  guard (R.nameTokenText token == name)
+  first <- R.nameTokenInRange file src name headerRange
+  guard (R.nameTokenSpan first == R.nameTokenSpan token)
+  pure Hover
+    { hoverText = "module " <> name
+    , hoverRange = Just (rangeOfSpan src (R.nameTokenSpan token))
+    }
+
+-- | The wording to put in the editor's hover.
+--
+--   Mårran writes a type variable with a backtick, which Markdown would read
+--   as the start of an inline code span: half the type turns into code, the
+--   rest leaks out, and a trailing backtick is left over.  A code span whose
+--   delimiter is longer than every run of backticks in the text keeps the
+--   spelling literal, so the reader can select the type as it was written.
+hoverMarkdown :: Hover -> Text
+hoverMarkdown = codeSpan . hoverText
+
+codeSpan :: Text -> Text
+codeSpan text =
+  let longest = maximum (0 : map T.length (T.split (/= '`') text))
+      fence = T.replicate (longest + 1) "`"
+  in fence <> " " <> text <> " " <> fence
 
 -- | Hover for a local binder or a use of one.
 --
@@ -324,7 +371,7 @@ hoverLocalOccurrence analysis file position occurrence =
             hover <- hoverTyped analysis (occurrenceFile use) start
             pure Hover {hoverText = hoverText hover, hoverRange = here}
           fromDecl = do
-            typ <- binderDeclType analysis occurrence
+            typ <- declaredBinderType analysis occurrence
             here' <- here
             pure Hover {hoverText = pretty typ, hoverRange = Just here'}
           fromBind = do
@@ -336,14 +383,26 @@ hoverLocalOccurrence analysis file position occurrence =
             here' <- here
             pure Hover {hoverText = pretty typ, hoverRange = Just here'}
       in if R.occurrenceDefinition occurrence
-           then fromUse <|> fromDecl <|> fromBind <|> fromLet <|> typedHere
-           else typedHere <|> fromUse
+           then fromDecl <|> fromUse <|> fromBind <|> fromLet <|> typedHere
+           else fromDecl <|> typedHere <|> fromUse
     _ -> Nothing
   where
     here = rangeAt file (R.occurrenceSpan occurrence)
     rangeAt path span' = do
       src <- sourceFor analysis path
       pure (rangeOfSpan src span')
+
+-- | The declared type of the parameter an occurrence belongs to.
+--
+--   The occurrence may be the binder itself or any use of it.  The argument
+--   list belongs to the binder, so the search starts from the definition
+--   occurrence of the same symbol rather than from the use, whose span is in
+--   the body and would not look like a parameter.
+declaredBinderType :: Analysis -> R.Occurrence -> Maybe Types.Typ
+declaredBinderType analysis occurrence = do
+  binder <- find R.occurrenceDefinition
+    (R.occurrencesOf (R.occurrenceSymbol occurrence) (allOccurrences analysis))
+  binderDeclType analysis binder
 
 -- | The declared type of a top-level function parameter, when the binder is one.
 --
@@ -605,9 +664,15 @@ hoverOrigin analysis source name = case source of
 -- Definition
 
 definitionAt :: Analysis -> FilePath -> Position -> Maybe Location
-definitionAt analysis file position =
-  occurrenceDefinition <|> interfaceDefinition
+definitionAt analysis file position
+  | onModuleName = Nothing
+  | otherwise = occurrenceDefinition <|> interfaceDefinition
   where
+    -- A module's own name is not a declaration, even when the file declares a
+    -- type or a function of the same spelling.
+    onModuleName = case moduleNameHover analysis file position of
+      Just _ -> True
+      Nothing -> False
     -- A local binder shadows a top-level name, so the occurrence table is the
     -- only source that knows where a use of it was declared.  A native name
     -- has no declaration in the program at all.

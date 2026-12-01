@@ -385,7 +385,7 @@ hoverHandler (M.TRequestMessage _ _ _ params) respond = do
   outcome <- trySync (hoverResult params)
   respond . Right $ case outcome of
     Right (Just hover) -> L.InL $ L.Hover
-      { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown (A.hoverText hover))
+      { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown (A.hoverMarkdown hover))
       , L._range = fmap toLspRange (A.hoverRange hover)
       }
     _ -> L.InR L.Null
