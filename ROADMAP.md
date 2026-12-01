@@ -73,7 +73,7 @@ release themes, ordering and exit criteria.
 | 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion, document symbols | works in VS Code on one file (released) |
 | 0.2.5.1 | LSP v1 | references, rename, code actions; bounded analysis cache | a multi-file project |
 | 0.2.5.2 | LSP fixes | post-`0.2.5.1` hover, grammar and range fixes; released server assets and extension updates | the extension installs a released server |
-| 0.2.5.3 | Guide I | installation, quickstart, the language | chapters covered by doc tests |
+| 0.2.5.3 | Guide I | installation, quickstart, the language | chapters covered by doc tests (released) |
 | 0.2.6.0 | stdlib: core | group 1: `prelude`, `maybe`, `either`, `ordering` | group 1 is stable |
 | 0.2.6.1 | stdlib: containers | group 2: `array`, `list`, `map`, `set`, `iter` | group 2 is stable |
 | 0.2.6.2 | stdlib: docs | reference, guide chapters, benchmarks | signatures and examples checked |
