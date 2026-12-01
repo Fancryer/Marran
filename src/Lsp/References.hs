@@ -693,7 +693,7 @@ validName name
         | operatorChar first -> all operatorChar rest
       _ -> False
   where
-    wordChar c = isAlphaNum c || c == '_' || c == '\''
+    wordChar c = isAlphaNum c || c == '_'
     operatorChar c = c `elem` ("+/%|&^~<=>.*!?-" :: String)
 
 reserved :: [Text]

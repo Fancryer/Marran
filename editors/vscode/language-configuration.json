@@ -25,7 +25,7 @@
     ["'", "'"],
     ["`", "`"]
   ],
-  "wordPattern": "[A-Za-z_À-ÿ\\u0370-\\u03FF\\u0400-\\u04FF][A-Za-z0-9_À-ÿ\\u0370-\\u03FF\\u0400-\\u04FF+/%|&^~<=>.*!?-]*",
+  "wordPattern": "(?:[A-Za-z0-9_À-ÿ\\u0370-\\u03FF\\u0400-\\u04FF][A-Za-z0-9_À-ÿ\\u0370-\\u03FF\\u0400-\\u04FF+/%|&^~<=>.*!?-]*|[+/%|&^~<=>.*!?-]+)",
   "indentationRules": {
     "increaseIndentPattern": "^.*(=\\s*|->\\s*)$",
     "decreaseIndentPattern": "^\\s*[}\\]\\)]"

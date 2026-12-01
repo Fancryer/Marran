@@ -85,6 +85,7 @@ module Types (
   constructorTyp,
   TasteMap,
   tasteName,
+  tasteDisplay,
   metaLevel,
   isSkolem,
   tfunc,
@@ -97,6 +98,7 @@ module Types (
   typeArgToTyp,
   typToTypeArg
 ) where
+import Data.Char (isDigit)
 import Data.List (intercalate)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -123,11 +125,28 @@ data Taste =
 
 instance Sexp Taste
 
+-- | The spelling to show a reader.
+--
+--   Metas are inference state, not source names; printing the internal counter
+--   (`m476`) tells the reader nothing and makes a hover look broken.  An
+--   unsolved meta is shown as `_`, the usual notation for a hole.  A generated
+--   skolem is hidden the same way; a named, bound variable keeps the spelling
+--   the program wrote.
+tasteDisplay :: Taste -> Text
+tasteDisplay = \case
+  Meta _ _ _ -> "_"
+  Skolem s _ _
+    | generated s -> "_"
+    | otherwise -> s
+  Bound b _ -> b
+  where
+    generated name = case T.uncons name of
+      Just (prefix, rest) ->
+        prefix `elem` ("ms" :: String) && not (T.null rest) && T.all isDigit rest
+      Nothing -> False
+
 instance Pretty Taste where
-  pretty = \case
-    Meta m _ _ -> "`" <> m
-    Skolem s _ _ -> "`" <> s
-    Bound b _ -> "`" <> b
+  pretty t = "`" <> tasteDisplay t
 
 instance Eq Taste where
   Meta _ lid _ == Meta _ rid _ = lid == rid
@@ -190,8 +209,8 @@ instance Pretty Typ where
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
     TForall ts es rs els rls t -> T.concat [
         "forall ",
-        "[", T.unwords $ map tasteName ts, "]",
-        "{", T.unwords $ map tasteName es, if null rs then "" else " | " <> T.unwords (map tasteName rs), "}",
+        "[", T.unwords $ map tasteDisplay ts, "]",
+        "{", T.unwords $ map tasteDisplay es, if null rs then "" else " | " <> T.unwords (map tasteDisplay rs), "}",
         lacks,
         " ==> ", pretty t
       ]
@@ -202,7 +221,7 @@ instance Pretty Typ where
           ([], rls') -> T.concat [" to {|", T.pack $ show rls', "}"]
           (els', rls') -> T.concat [" to {|", T.pack $ show els', " | ", T.pack $ show rls', "}"]
 
-    TVar n -> "`" <> tasteName n
+    TVar n -> "`" <> tasteDisplay n
 
 -- | The pending row of an aggregate type, printed only when it is not empty.
 --
@@ -216,7 +235,7 @@ prettyPending = \case
 
 data Funct = Funct Typ Typ EffRow deriving (Show, Ord, Eq)
 instance Pretty Funct where
-  pretty (Funct i o fxs) = pretty i <> " -> " <> pretty fxs <> " " <> pretty o
+  pretty (Funct i o fxs) = pretty i <> " -> " <> prettyFxs fxs <> pretty o
 
 data RowLacks = RowLacks {
   rowVariable :: Taste,
@@ -261,8 +280,8 @@ instance Sexp EffRow
 instance Pretty EffRow where
   pretty = \case
     RClosed cons -> "{" <> T.intercalate "; " (map pretty cons) <> "}"
-    ROpen cons t -> "{" <> T.intercalate "; " (map pretty cons) <> " | `" <> tasteName t <> "}"
-    RVar n -> "`" <> tasteName n
+    ROpen cons t -> "{" <> T.intercalate "; " (map pretty cons) <> " | `" <> tasteDisplay t <> "}"
+    RVar n -> "`" <> tasteDisplay n
 
 data EffCons = EffCons ECons | EVar Taste deriving (Ord, Eq, Generic)
 
@@ -289,7 +308,7 @@ instance Show EffCons where
 instance Pretty EffCons where
   pretty = \case
     EffCons e -> pretty e
-    EVar n -> "`" <> tasteName n
+    EVar n -> "`" <> tasteDisplay n
 
 -- | A declared effect: its name, the type parameters it abstracts over, and
 --   its operations.
@@ -553,7 +572,7 @@ instance Pretty TypeArg where
       ]
     TAEnum n args ->
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
-    TAVar v -> tasteName v
+    TAVar v -> tasteDisplay v
 
 data TARecordProp = TARecordProp Mutability Text TypeArg deriving (Eq, Ord, Show, Generic)
 instance Sexp TARecordProp
@@ -585,7 +604,7 @@ prettyTvars ts skipBrackets =
   if null ts then
     if skipBrackets then "" else "[]"
   else
-    "[" <> T.intercalate "; " (map tasteName ts) <> "] "
+    "[" <> T.intercalate "; " (map tasteDisplay ts) <> "] "
 
 data Lambda = Lambda {
   lTvars :: [Taste],
@@ -601,15 +620,34 @@ instance Pretty Lambda where
   pretty (Lambda ts es n t r fxs b) = T.concat [
       "{",
       prettyTvars ts True,
-      if null es then "" else "{" <> T.intercalate "; " (map tasteName es) <> "} ",
+      if null es then "" else "{" <> T.intercalate "; " (map tasteDisplay es) <> "} ",
       "(", n, maybe "" ((" : " <>) . pretty) t, ")",
-      " : ",
-      prettyFxs fxs,
-      maybe "" pretty r,
+      signature,
       " = ",
       pretty b,
       "}"
     ]
+    where
+      -- A binder with no annotation has no type to show; a bare ` : ` before
+      -- the body reads like a missing word in a diagnostic.
+      signature = case (fxs, r) of
+        (RClosed [], Nothing) -> ""
+        (RClosed [], Just retT) -> " : " <> pretty retT
+        (_, Nothing) -> " : " <> pretty fxs
+        (_, Just retT) -> " : " <> prettyFxs fxs <> pretty retT
+
+-- | The binders of a chain of plain lambdas and the block at the end.
+--
+--   The elaborator encodes a multi-parameter handler clause as one lambda per
+--   parameter.  Printing that nesting literally turns a clause into a stack of
+--   braces; flattening the unannotated chain gives back the clause the reader
+--   wrote.
+lambdaParts :: Lambda -> ([Text], Block)
+lambdaParts (Lambda _ _ n _ _ _ b) =
+  case b of
+    ([], MkExpr _ (XLambdaNode inner@(Lambda [] [] _ Nothing Nothing (RClosed []) _))) ->
+      let (ns, body) = lambdaParts inner in (n : ns, body)
+    _ -> ([n], b)
 
 -- | A latent effect row in a function type: compact, and omitted when empty,
 --   because @{}Int@ reads as if the type were mangled.
@@ -887,21 +925,31 @@ data Handler = Handler EffCons Block [HandlerClause] Lambda
   deriving (Eq, Ord, Show)
 
 instance Pretty Handler where
-  pretty = \case
-    -- NativeHandler _eff _block _clauses _then -> ""
-    Handler eff block clauses _then -> T.concat [
-        "under ", pretty eff, " to ", pretty block,
-        " handle ", T.unwords $ map pretty clauses,
-        pretty _then
-      ]
+  pretty (Handler eff block clauses thenLam) = T.concat [
+      "under ", pretty eff, " to ", pretty block,
+      " handle ", T.unwords $ map pretty clauses,
+      thenText
+    ]
+    where
+      -- An absent `then` is represented by a synthetic identity with the
+      -- placeholder name `.`.  Showing it as a clause would invent syntax the
+      -- reader did not write.
+      thenText = case thenLam of
+        Lambda _ _ "." _ _ _ _ -> ""
+        Lambda _ _ n _ _ _ _ ->
+          let (ns, body) = lambdaParts thenLam
+          in " | then " <> T.unwords (n : ns) <> " => " <> pretty body
 
 -- type NativeHandlerClause  = (Text, NativeLambdaSign)
 type HandlerClause = (Text, Lambda)
 
 instance Pretty HandlerClause where
-  pretty (n, Lambda _ _ n' _ _ _ b) = T.concat [
-      " | ", n, " ", n', " => ", pretty b
-    ]
+  pretty (n, lam) =
+    let (params, body) = lambdaParts lam
+        args = case params of
+          ["."] -> ""
+          _ -> " " <> T.unwords params
+    in T.concat [" | ", n, args, " => ", pretty body]
 
 
 -- eff clauses

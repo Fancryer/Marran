@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## Unreleased
+
+Fixes to the language server and the editor grammar reported after `0.2.5.1`.
+
+- The server checks a module whose header is not `module Main` and follows its
+  imports, so a library file no longer fails with "a file that is run must say
+  `module Main`".  `run` still requires `Main`; the rule belongs to running a
+  file, not to reading it.
+- Hover resolves a local binder or use through the value scope, so a parameter
+  named `pred` no longer shows the built-in `pred`.  A top-level name shows its
+  declared scheme instead of the type the checker instantiated at that use, so
+  a polymorphic built-in such as `id` no longer reads as a row of internal
+  metas.  A `val` or `let` binder with no typed use takes its type from the
+  bound expression.  The reported range is the exact name token.
+- A name is scanned up to a following string quote: an apostrophe starts a
+  string and is not part of a name.
+- A parse failure keeps the span of the token that caused it, so the editor
+  marks that token instead of the start of the file.
+- Unresolved metas and generated skolems print as a hole `_` (with the type
+  variable sigil, ``` `_ ```) instead of an internal name such as `` `m476``; a
+  named variable keeps its spelling.
+- A handler type prints its real clauses without the synthetic identity `then`
+  clause, and a clause lambda is flattened: `under Math to add 5 (sub 3 2)
+  handle  | add x y => true`.
+- Hover and go to definition ignore a word inside a comment or a string; only a
+  lexer name token is a name.  A string literal still hovers as its own type.
+- A document symbol's range is the whole declaration and its selection range is
+  the name token; go to definition returns the name token too, so choosing
+  either lands on the name rather than highlighting the whole declaration.
+- The VS Code grammar highlights the built-in types (`Int`, `Float`,
+  `Boolean`, `String`, `Nothing`), effect and row constructors, and the
+  operation at the head of a handler clause.  `Nil` is a constructor of the
+  list enum, not a built-in type, and is no longer coloured as one.  Word-based
+  selection follows the lexer's names, including names made of operator
+  characters.
+
+Tests: 665 examples, 0 failures.
+
 ## 0.2.5.1 - 2026-12-01
 
 References, rename, code actions and a bounded analysis cache.

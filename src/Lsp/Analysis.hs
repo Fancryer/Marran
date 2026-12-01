@@ -153,11 +153,14 @@ data SymbolKind
   deriving (Eq, Ord, Show)
 
 data DocumentSymbol = DocumentSymbol
-  { symbolName     :: Text
-  , symbolDetail   :: Maybe Text
-  , symbolKind     :: SymbolKind
-  , symbolRange    :: Range
-  , symbolChildren :: [DocumentSymbol]
+  { symbolName      :: Text
+  , symbolDetail    :: Maybe Text
+  , symbolKind      :: SymbolKind
+  -- | The whole declaration, which the outline nests its children under.
+  , symbolRange     :: Range
+  -- | The name token, which the editor selects when the symbol is chosen.
+  , symbolSelection :: Range
+  , symbolChildren  :: [DocumentSymbol]
   } deriving (Eq, Show)
 
 -- ---------------------------------------------------------------------------
@@ -195,7 +198,7 @@ interfaceAt program file = declaredInterface <$> moduleAt program file
 
 schemeText :: Types.TypeScheme -> Text
 schemeText (Types.Scheme ts es rs _ _ typ) =
-  let vars = map Types.tasteName (ts <> es <> rs)
+  let vars = nub (map Types.tasteDisplay (ts <> es <> rs))
       quantifier = if null vars then "" else "forall " <> T.unwords vars <> ". "
   in quantifier <> pretty typ
 
@@ -224,8 +227,11 @@ identifierAt src (Position line column)
            then raw
            else raw - 1
 
-    start = walkBack (at - 1)
-    end = walkForward (at + 1)
+    -- The lexical rule: a name that starts with an operator character is made
+    -- only of operator characters, while a name that starts with a letter,
+    -- digit or `_` may continue with either.  The maximal run of name
+    -- characters is not always one name: in `+x` the `+` and the `x` are two.
+    (start, end) = tokenAround at (walkBack (at - 1)) (walkForward (at + 1))
     before = take start chars
     qualifier = case reverse before of
       (':' : ':' : _) ->
@@ -236,7 +242,11 @@ identifierAt src (Position line column)
              else Nothing
       _ -> Nothing
 
-    wordChar c = isAlphaNum c || c == '_' || c == '\''
+    -- The lexer's name characters: an apostrophe is not part of a Marran name;
+    -- it delimits a string.
+    wordChar c = isAlphaNum c || c == '_' || operatorChar c
+
+    operatorChar c = c `elem` ("+/%|&^~<=>.*!?-" :: String)
 
     walkBack i
       | i >= 0 && i < length chars && wordChar (chars !! i) = walkBack (i - 1)
@@ -250,12 +260,165 @@ identifierAt src (Position line column)
       | i > 0 && i <= length chars && wordChar (chars !! (i - 1)) = walkBackFrom (i - 1)
       | otherwise = i
 
+    tokenAround i lo hi
+      | not (operatorChar (chars !! lo)) = (lo, hi)
+      | otherwise = segments lo
+      where
+        segments segStart
+          | segStart >= hi = (lo, hi)
+          | operatorChar (chars !! segStart) =
+              let segEnd = advance operatorChar (segStart + 1)
+              in if i < segEnd
+                   then (segStart, segEnd)
+                   else segments segEnd
+          | otherwise = (segStart, hi)
+
+        advance step j
+          | j < hi && step (chars !! j) = advance step (j + 1)
+          | otherwise = j
+
 -- ---------------------------------------------------------------------------
 -- Hover
 
 hoverAt :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverAt analysis file position =
-  hoverTyped analysis file position <|> hoverName analysis file position
+  case occurrenceAtCursor analysis file position of
+    Just occurrence ->
+      case R.occurrenceSymbol occurrence of
+        R.Local {} -> hoverLocalOccurrence analysis file position occurrence
+        _ ->
+          -- The name of a declaration or an import is best described by its
+          -- declared scheme, not by the type the checker instantiated at this
+          -- particular use: `id` is `forall T. T -> T` even though the use
+          -- here picked `Int`.
+          fmap (\hover -> hover {hoverRange = occurrenceRange occurrence})
+            (hoverName analysis file position <|> hoverTyped analysis file position)
+    Nothing -> hoverTyped analysis file position <|> hoverName analysis file position
+  where
+    occurrenceRange occurrence = do
+      src <- sourceFor analysis (occurrenceFile occurrence)
+      pure (rangeOfSpan src (R.occurrenceSpan occurrence))
+
+-- | Hover for a local binder or a use of one.
+--
+--   A local name shadows whatever the same spelling means at the top level, so
+--   the answer must come from the occurrence table rather than from the
+--   module's resolved imports.  A use has a typed expression of its own; a
+--   binder does not, because the typed IR stores the parameter name without a
+--   span.  For a binder, borrow the type from the first use of the same binder
+--   in the typed program, and show it on the binder token.
+hoverLocalOccurrence :: Analysis -> FilePath -> Position -> R.Occurrence -> Maybe Hover
+hoverLocalOccurrence analysis file position occurrence =
+  case R.occurrenceSymbol occurrence of
+    R.Local {} ->
+      let here = rangeAt file (R.occurrenceSpan occurrence)
+          typedHere = hoverTyped analysis file position
+          fromUse = do
+            use <- listToMaybe
+              [ other
+              | other <- R.occurrencesOf (R.occurrenceSymbol occurrence) (allOccurrences analysis)
+              , not (R.occurrenceDefinition other)
+              ]
+            src <- sourceFor analysis (occurrenceFile use)
+            let start = rangeStart (rangeOfSpan src (R.occurrenceSpan use))
+            hover <- hoverTyped analysis (occurrenceFile use) start
+            pure Hover {hoverText = hoverText hover, hoverRange = here}
+          fromDecl = do
+            typ <- binderDeclType analysis occurrence
+            here' <- here
+            pure Hover {hoverText = pretty typ, hoverRange = Just here'}
+          fromBind = do
+            typ <- binderBindType analysis occurrence
+            here' <- here
+            pure Hover {hoverText = pretty typ, hoverRange = Just here'}
+          fromLet = do
+            typ <- binderLetType analysis occurrence
+            here' <- here
+            pure Hover {hoverText = pretty typ, hoverRange = Just here'}
+      in if R.occurrenceDefinition occurrence
+           then fromUse <|> fromDecl <|> fromBind <|> fromLet <|> typedHere
+           else typedHere <|> fromUse
+    _ -> Nothing
+  where
+    here = rangeAt file (R.occurrenceSpan occurrence)
+    rangeAt path span' = do
+      src <- sourceFor analysis path
+      pure (rangeOfSpan src span')
+
+-- | The declared type of a top-level function parameter, when the binder is one.
+--
+--   This is the fallback for a parameter the body never uses: there is no
+--   typed use to borrow the type from, but the elaborated declaration still
+--   records the parameter list.  The position has to be outside the body,
+--   because a @let@ inside the body may reuse the parameter's spelling.
+binderDeclType :: Analysis -> R.Occurrence -> Maybe Types.Typ
+binderDeclType analysis occurrence = do
+  m <- moduleAt (analysisElaborated analysis) (occurrenceFile occurrence)
+  let binderSpan = R.occurrenceSpan occurrence
+      binderStart = spanStartOf binderSpan
+  firstOf
+    [ typ
+    | Types.SFunctDef declSpan decl <- modDecls m
+    , withinSpan declSpan binderSpan
+    , binderStart < spanStartOf (Types.blockSpan (Types.fBlock decl))
+    , Just typ <- [lookup (R.occurrenceText occurrence) (Types.fArgs decl)]
+    ]
+  where
+    firstOf [] = Nothing
+    firstOf (x : _) = Just x
+
+-- | The type a block binding gives its name, from the typed statement.
+--
+--   A @val@ or @var@ that nothing later uses has no typed use to borrow from,
+--   and it is not a function parameter, so both other sources are empty.  The
+--   typed statement still records the bound expression, and its type is the
+--   binder's type.
+binderBindType :: Analysis -> R.Occurrence -> Maybe Types.Typ
+binderBindType analysis occurrence = do
+  typed <- analysisTyped analysis
+  m <- moduleAt typed (occurrenceFile occurrence)
+  let binderSpan = R.occurrenceSpan occurrence
+  firstOf
+    [ typ
+    | stat <- typedStats m
+    , withinSpan (TypedIR.tStatSpan stat) binderSpan
+    , TypedIR.BindNode _ name expr <- [TypedIR.tStatNode stat]
+    , name == R.occurrenceText occurrence
+    , Right typ <- [TypedIR.typeOfTypedExpr expr]
+    ]
+  where
+    firstOf [] = Nothing
+    firstOf (x : _) = Just x
+
+-- | The type a @let@ binding gives a simple name, when nothing uses it.
+binderLetType :: Analysis -> R.Occurrence -> Maybe Types.Typ
+binderLetType analysis occurrence = do
+  typed <- analysisTyped analysis
+  m <- moduleAt typed (occurrenceFile occurrence)
+  let binderSpan = R.occurrenceSpan occurrence
+      wanted = R.occurrenceText occurrence
+  firstOf
+    [ typ
+    | expr <- typedExprs m
+    , let TypedIR.MkTypedExpr sp node = expr
+    , withinSpan sp binderSpan
+    , TypedIR.TELetNode pattern' bound _ <- [node]
+    , Types.LPParam (Types.LambdaParam name _) <- [pattern']
+    , name == wanted
+    , Right typ <- [TypedIR.typeOfTypedExpr bound]
+    ]
+  where
+    firstOf [] = Nothing
+    firstOf (x : _) = Just x
+
+spanStartOf :: Span -> (Int, Int)
+spanStartOf sp = (spanStartLine sp, spanStartColumn sp)
+
+withinSpan :: Span -> Span -> Bool
+withinSpan outer inner =
+  spanStartOf outer <= spanStartOf inner
+    && (spanEndLine inner, spanEndColumn inner)
+         <= (spanEndLine outer, spanEndColumn outer)
 
 hoverTyped :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverTyped analysis file position = do
@@ -327,9 +490,57 @@ typedExpr expr@(TypedIR.MkTypedExpr _ node) = expr : case node of
             maybe [] typedExpr guard <> typedBlock block) clauses
   _ -> []
 
+-- | Every statement in the typed program, including the ones inside a block
+--   expression, a lambda, a handler clause or a @match@ arm.
+typedStats :: TypedIR.Chunk -> [TypedIR.Stat]
+typedStats = concatMap fst . typedBlocks
+
+typedBlocks :: TypedIR.Chunk -> [TypedIR.Block]
+typedBlocks (Module _ stats) = concatMap top stats
+  where
+    top = \case
+      TypedIR.SFunctDef d -> blockAndNested (TypedIR.fBlock d)
+      _ -> []
+
+    blockAndNested block@(stats', result) =
+      block : (concatMap (exprBlocks . statExpr) stats' <> exprBlocks result)
+
+    statExpr (TypedIR.MkStat _ node) = case node of
+      TypedIR.BindNode _ _ expr -> expr
+      TypedIR.RebindNode _ _ expr -> expr
+      TypedIR.ExprNode expr -> expr
+
+    exprBlocks (TypedIR.MkTypedExpr _ node) = case node of
+      TypedIR.TEArrayNode _ _ es -> concatMap exprBlocks es
+      TypedIR.TEPairNode _ a b -> exprBlocks a <> exprBlocks b
+      TypedIR.TEXLambdaNode lam -> blockAndNested (TypedIR.lBlock lam)
+      TypedIR.TENLambdaNode _ -> []
+      TypedIR.TEApplyNode f x -> exprBlocks f <> exprBlocks x
+      TypedIR.TERecordNode parent props _ ->
+        maybe [] exprBlocks parent <> concatMap (exprBlocks . TypedIR.terExpr) props
+      TypedIR.TEHandleNode (TypedIR.Handler _ block clauses thenLam) _ ->
+        blockAndNested block
+          <> concatMap (\(_, lam, _, _) -> blockAndNested (TypedIR.lBlock lam)) clauses
+          <> blockAndNested (TypedIR.lBlock thenLam)
+      TypedIR.TEParenNode block -> blockAndNested block
+      TypedIR.TEResumeNode x _ -> exprBlocks x
+      TypedIR.TELetNode _ a b -> exprBlocks a <> exprBlocks b
+      TypedIR.TEPropAccessNode x _ -> exprBlocks x
+      TypedIR.TEIfElseNode c t f -> exprBlocks c <> exprBlocks t <> exprBlocks f
+      TypedIR.TEAnnotNode x _ -> exprBlocks x
+      TypedIR.TEWithNode x _ _ -> exprBlocks x
+      TypedIR.TEMatchNode subject _ clauses ->
+        exprBlocks subject
+          <> concatMap (\(TypedIR.TMatchClause _ guard block) ->
+                maybe [] exprBlocks guard <> blockAndNested block) clauses
+      _ -> []
+
 hoverName :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverName analysis file position = do
   src <- sourceFor analysis file
+  -- Only a lexer name token is a name.  A word inside a comment or a string is
+  -- part of that comment or string, even when it spells a function's name.
+  _ <- R.nameTokenAt file src position
   (qualifier, name) <- identifierAt src position
   m <- moduleAt (analysisElaborated analysis) file
   let header = modHeader m
@@ -394,26 +605,60 @@ hoverOrigin analysis source name = case source of
 -- Definition
 
 definitionAt :: Analysis -> FilePath -> Position -> Maybe Location
-definitionAt analysis file position = do
+definitionAt analysis file position =
+  occurrenceDefinition <|> interfaceDefinition
+  where
+    -- A local binder shadows a top-level name, so the occurrence table is the
+    -- only source that knows where a use of it was declared.  A native name
+    -- has no declaration in the program at all.
+    occurrenceDefinition = do
+      occurrence <- occurrenceAtCursor analysis file position
+      symbol <- case R.occurrenceSymbol occurrence of
+        R.Native {} -> Nothing
+        other -> Just other
+      definition <- find R.occurrenceDefinition
+        (R.occurrencesOf symbol (allOccurrences analysis))
+      src <- sourceFor analysis (occurrenceFile definition)
+      pure Location {
+          locationFile = occurrenceFile definition
+        , locationRange = rangeOfSpan src (R.occurrenceSpan definition)
+        }
+
+    interfaceDefinition = do
+      src <- sourceFor analysis file
+      -- The fallback finds a name by its spelling, which is only meaningful on
+      -- a real name token; inside a comment or a string the word is text.
+      _ <- R.nameTokenAt file src position
+      (qualifier, name) <- identifierAt src position
+      m <- moduleAt (analysisElaborated analysis) file
+      let header = modHeader m
+          local = do
+            decl <- declFor (analysisElaborated analysis) file name
+            declarationLocation analysis file name (declSpan decl)
+      case qualifier of
+        Just q -> do
+          aliases <- Map.lookup (q <> "::" <> name) (mhQualified header)
+          alias <- listToMaybe aliases
+          definitionOfOrigin analysis (qaOrigin alias) (qaKind alias) (qaName alias)
+        Nothing ->
+          local
+            <|> (listToMaybe
+                  [ loc
+                  | imported <- Map.findWithDefault [] name (mhResolved header)
+                  , Just loc <- [definitionOfOrigin analysis (imOrigin imported) (imKind imported) (imName imported)]
+                  ])
+
+-- | The name token of a declaration, which is what an editor should select
+--   after a go-to-definition.  A declaration's span also covers its body;
+--   returning that would highlight the whole declaration instead of the name.
+declarationLocation :: Analysis -> FilePath -> Text -> Span -> Maybe Location
+declarationLocation analysis file name sp = do
   src <- sourceFor analysis file
-  (qualifier, name) <- identifierAt src position
-  m <- moduleAt (analysisElaborated analysis) file
-  let header = modHeader m
-      local = do
-        decl <- declFor (analysisElaborated analysis) file name
-        pure Location {locationFile = file, locationRange = rangeOfSpan src (declSpan decl)}
-  case qualifier of
-    Just q -> do
-      aliases <- Map.lookup (q <> "::" <> name) (mhQualified header)
-      alias <- listToMaybe aliases
-      definitionOfOrigin analysis (qaOrigin alias) (qaKind alias) (qaName alias)
-    Nothing ->
-      local
-        <|> (listToMaybe
-              [ loc
-              | imported <- Map.findWithDefault [] name (mhResolved header)
-              , Just loc <- [definitionOfOrigin analysis (imOrigin imported) (imKind imported) (imName imported)]
-              ])
+  let full = rangeOfSpan src sp
+      range = case R.nameTokenInRange file src name full of
+        Just token -> rangeOfSpan src (R.nameTokenSpan token)
+        Nothing -> full
+  pure Location {locationFile = file, locationRange = range}
 
 definitionOfOrigin :: Analysis -> ImportOrigin -> DeclKind -> Text -> Maybe Location
 definitionOfOrigin analysis source kind name = case source of
@@ -423,8 +668,7 @@ definitionOfOrigin analysis source kind name = case source of
     let candidates = filter ((name ==) . declName) (declsOf m)
         sameNamespace d = namespaceOf (declKind d) == namespaceOf kind
     decl <- find sameNamespace candidates <|> listToMaybe candidates
-    src <- sourceFor analysis path
-    pure Location {locationFile = path, locationRange = rangeOfSpan src (declSpan decl)}
+    declarationLocation analysis path name (declSpan decl)
 
 -- ---------------------------------------------------------------------------
 -- Completion
@@ -441,7 +685,7 @@ completionsAt analysis file = do
       detailFor d
         | declKind d == KindFunct =
             valueSchemeText (analysisElaborated analysis) file (declName d)
-        | otherwise = Just (T.pack (show (declKind d)))
+        | otherwise = Just (pretty (declKind d))
       imported =
         [ Completion name (completionKindOf (imKind entry))
             (Just (pretty (imOrigin entry)))
@@ -490,29 +734,44 @@ documentSymbols analysis file = case moduleAt (analysisElaborated analysis) file
 symbolOf :: Analysis -> FilePath -> Module Types.TopLevelStat -> Types.TopLevelStat -> [DocumentSymbol]
 symbolOf analysis file _ stat = case stat of
   Types.SFunctDef sp d ->
-    [symbol (Types.fName d) SymbolFunction
+    [symbol (Types.fName d) KindFunct SymbolFunction
         (valueSchemeText (analysisElaborated analysis) file (Types.fName d)) sp []]
   Types.STypeDef sp n _ _ ->
-    [symbol n SymbolType Nothing sp []]
+    [symbol n KindType SymbolType Nothing sp []]
   Types.SEffDef sp d ->
-    [symbol (Types.effName d) SymbolEffect (Just (pretty d)) sp []]
+    [symbol (Types.effName d) KindEffect SymbolEffect (Just (pretty d)) sp []]
   Types.SRowDef sp d@(Types.RowDef n _ _) ->
-    [symbol n SymbolRow (Just (pretty d)) sp []]
+    [symbol n KindRow SymbolRow (Just (pretty d)) sp []]
   Types.SEnumDef sp d ->
-    [symbol (Types.enumName d) SymbolEnum (Just (pretty d)) sp
-       [ symbol (Types.enumCaseName c) SymbolConstructor
+    [symbol (Types.enumName d) KindEnum SymbolEnum (Just (pretty d)) sp
+       [ symbol (Types.enumCaseName c) KindFunct SymbolConstructor
            (Just (caseFields c)) sp []
        | c <- Types.enumCases d ]]
   where
-    symbol name kind detail sp children = DocumentSymbol
+    symbol name declKind kind detail sp children = DocumentSymbol
       { symbolName = name
       , symbolDetail = detail
       , symbolKind = kind
       , symbolRange = rangeFor sp
+      , symbolSelection = selectionFor name declKind sp
       , symbolChildren = children
       }
     rangeFor sp = maybe (Range origin origin) (`rangeOfSpan` sp)
       (sourceFor analysis file)
+    -- The declaration occurrence carries the exact name token; the editor
+    -- selects that token when the reader picks the symbol from the outline.
+    selectionFor name declKind sp =
+      case listToMaybe
+        [ rangeOfSpan src (R.occurrenceSpan occurrence)
+        | Just src <- [sourceFor analysis file]
+        , occurrence <- allOccurrences analysis
+        , R.occurrenceDefinition occurrence
+        , R.occurrenceText occurrence == name
+        , R.occurrenceSymbol occurrence == R.TopLevel file name declKind
+        , withinSpan sp (R.occurrenceSpan occurrence)
+        ] of
+        Just range -> range
+        Nothing -> rangeFor sp
     caseFields c = T.intercalate ", "
       [ name <> " : " <> pretty typ
       | (_, name, typ) <- Types.enumCaseFields c
@@ -794,7 +1053,7 @@ simpleModuleName name = case T.uncons name of
   Nothing -> False
   Just (first, rest) -> isAlpha first && T.all wordChar rest
   where
-    wordChar c = isAlphaNum c || c == '_' || c == '\''
+    wordChar c = isAlphaNum c || c == '_'
 
 -- | Where a new import goes: after the last import line, or after the module
 --   line when there are none.  The header's span ends at the first declaration,

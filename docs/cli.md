@@ -61,13 +61,14 @@ way as for `run` and `check`.  Every change rechecks the whole program after a
 short delay; a newer change cancels a pending check, and a check that is
 already running is not published if the document has moved on.
 
-This release (`0.2.5.1`) provides:
+This release provides:
 
 - diagnostics for open documents and the files they import;
-- hover with the inferred type;
+- hover with the inferred type, with the exact name token as its range;
 - go to definition for names the elaborator resolved;
 - completion for declarations and builtins;
-- document symbols for top-level declarations;
+- document symbols for top-level declarations, with the name token as the
+  selection range;
 - references to a top-level or local name, with and without the declaration;
 - rename of a top-level or local value or type, and prepare-rename, which
   refuses a built-in.  Only the name token is edited; in an import that renames
@@ -77,6 +78,19 @@ This release (`0.2.5.1`) provides:
   and an `import` of a name another module in the checked program declares.
   A module reached under another directory is not suggested, because its import
   needs the directory form.
+
+The server opens any module, not only `module Main`: it checks the file and the
+imports it reaches, which is what a multi-file project needs.  `run` still
+requires a `Main` module, because that is a rule about running a file rather
+than about reading it.
+
+Hover uses the value scope, so a parameter, `val`, `let`, match pattern or
+handler argument describes itself and not a built-in of the same spelling.  A
+top-level name shows its declared scheme rather than the type instantiated at
+that use; a binder that no expression uses takes its type from the bound
+expression.  Hover and go to definition only answer on a lexer name token, so a
+word inside a comment or a string is not mistaken for a name.  A parse failure
+is reported at the token that caused it, not at the start of the parse.
 
 Names are resolved from the parsed syntax and the loader's tables.  Value
 scopes are precise: a parameter, a `val`, a match pattern or a handler argument

@@ -38,7 +38,7 @@ import Language.LSP.VFS (virtualFileText)
 import ErrorContext (Diagnostic(..))
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
-import Loader (loadText)
+import Loader (loadModuleText)
 import Paths_Marran (version)
 import Suite (
     Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource
@@ -303,7 +303,7 @@ rememberAnalysis config path source analysis = atomically $
 -- | The elaborated program, even when type checking failed.  A loader or
 --   elaboration failure has no program to keep.
 partialAnalysis :: FilePath -> Text -> IO (Maybe A.Analysis)
-partialAnalysis path source = loadText path source >>= \case
+partialAnalysis path source = loadModuleText path source >>= \case
   Left _ -> pure Nothing
   Right program -> case elaborateProgramDiagnostics program of
     Left _ -> pure Nothing
@@ -638,7 +638,7 @@ toDocumentSymbol symbol = L.DocumentSymbol
   , L._tags = Nothing
   , L._deprecated = Nothing
   , L._range = toLspRange (A.symbolRange symbol)
-  , L._selectionRange = toLspRange (A.symbolRange symbol)
+  , L._selectionRange = toLspRange (A.symbolSelection symbol)
   , L._children = case A.symbolChildren symbol of
       [] -> Nothing
       children -> Just (map toDocumentSymbol children)

@@ -7,16 +7,22 @@ server.
 ## Features
 
 - Syntax highlighting for modules, declarations, effects, rows, enums,
-  patterns, comments, strings, numbers and built-in types.
-- Diagnostics for the open document and the files it imports.
-- Hover with the inferred type.
-- Go to definition for resolved names.
+  patterns, comments, strings, numbers and built-in types.  Effect and row
+  constructors and the operation at the head of a handler clause are
+  highlighted too.
+- Diagnostics for the open document and the files it imports, reported at the
+  token that caused them.
+- Hover with the type of the expression, the declared scheme of a top-level
+  name, or the type of a local binding.  A name that shadows a built-in
+  describes itself, and the hover covers the exact name token.
+- Go to definition for resolved names, selecting the declaration's name token.
 - References to a name, and rename of a value or type, across the whole
   checked program.
 - Code actions for an undefined name: the did-you-mean replacement and an
   import of a name another module publishes.
 - Completion for declarations and built-ins.
-- Document symbols for top-level declarations.
+- Document symbols for top-level declarations, with the name token as the
+  selection range.
 
 Semantic tokens (LSP semantic highlighting) are not implemented yet; the
 colours come from the TextMate grammar.

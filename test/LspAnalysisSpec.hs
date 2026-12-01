@@ -4,6 +4,7 @@
 module LspAnalysisSpec (lspAnalysisSpec) where
 
 import Control.Monad (forM_)
+import Data.Either (isLeft)
 import qualified Data.Map.Strict as Map
 import Data.List (sort)
 import qualified Data.Text as T
@@ -39,6 +40,115 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Just hover -> "Int" `T.isInfixOf` hoverText hover
       Nothing -> False
 
+  it "hovers a local binder instead of the builtin it shadows" $ do
+    analysis <- successfulAnalysis shadowBuiltinSource
+    let open = positionOf "(pred" shadowBuiltinSource
+        binder = Position (posLine open) (posCharacter open + 1)
+        equals = positionOf "= pred" shadowBuiltinSource
+        use = Position (posLine equals) (posCharacter equals + 2)
+        binderToken = Range binder (Position (posLine binder) (posCharacter binder + 4))
+        useToken = Range use (Position (posLine use) (posCharacter use + 4))
+    hoverAt analysis "main.marr" binder `shouldSatisfy` \case
+      Just hover -> T.strip (hoverText hover) == "Int" && hoverRange hover == Just binderToken
+      Nothing -> False
+    hoverAt analysis "main.marr" use `shouldSatisfy` \case
+      Just hover -> T.strip (hoverText hover) == "Int" && hoverRange hover == Just useToken
+      Nothing -> False
+
+  it "hovers only the token under the cursor" $ do
+    -- A single-name body used to report the whole rest of the declaration,
+    -- because the parser ended an expression at the next token instead of at
+    -- the last character it had consumed.
+    analysis <- successfulAnalysis goodSource
+    let position = positionOf "add 1 2" goodSource
+        expected = Range position (Position (posLine position) (posCharacter position + 3))
+    hoverAt analysis "main.marr" position `shouldSatisfy` \case
+      Just hover -> hoverRange hover == Just expected
+      Nothing -> False
+
+  it "reads a name up to a string, not into it" $ do
+    -- A quote starts a string.  The scanner used to treat an apostrophe as a
+    -- name character, so `sayn'hi'` read as one name and a hover or a rename
+    -- covered the string as well.
+    identifierAt "sayn'hi'" (Position 0 3) `shouldBe` Just (Nothing, "sayn")
+
+  it "keeps the operator characters that belong to a name" $ do
+    -- An alphanumeric name may contain operator characters, as in the lexer.
+    -- Only a quote ends one.
+    identifierAt "x+1" (Position 0 0) `shouldBe` Just (Nothing, "x+1")
+
+  it "splits an operator run from a following alphanumeric name" $ do
+    -- `+x` is two tokens: the operator name `+` and the name `x`.  Treating
+    -- the whole run of name characters as one name would make a hover or a
+    -- rename cover both.
+    identifierAt "+x" (Position 0 0) `shouldBe` Just (Nothing, "+")
+    identifierAt "+x" (Position 0 1) `shouldBe` Just (Nothing, "x")
+    identifierAt "++x" (Position 0 1) `shouldBe` Just (Nothing, "++")
+
+  it "selects the name token of a document symbol" $ do
+    analysis <- successfulAnalysis goodSource
+    case [ symbol | symbol <- documentSymbols analysis "main.marr"
+                  , symbolName symbol == "add" ] of
+      [symbol] -> do
+        symbolSelection symbol `shouldBe`
+          Range (Position 3 6) (Position 3 9)
+        let Range start end = symbolRange symbol
+        (start <= Position 3 6 && Position 3 9 <= end) `shouldBe` True
+      _ -> expectationFailure "expected one symbol named add"
+
+  it "checks a module that is not Main, while a run still refuses it" $ do
+    result <- frontendSource "list.marr" librarySource
+    case result of
+      Left failure -> expectationFailure (frontFailureText failure)
+      Right _ -> pure ()
+    -- The library rule belongs to running a file, not to reading it.
+    loadText "list.marr" librarySource >>= (`shouldSatisfy` isLeft)
+
+  it "publishes a syntax error at the token that caused it" $ do
+    result <- frontendSource "bad.marr" syntaxErrorSource
+    case result of
+      Right _ -> expectationFailure "the syntax error was accepted"
+      Left failure -> do
+        let analysis = failureAnalysisFor "bad.marr" syntaxErrorSource
+            locations = [ loc | d <- frontFailureDiagnostics failure
+                             , Just loc <- [diagnosticLocation analysis d] ]
+        locations `shouldSatisfy` (not . null)
+        map (posLine . rangeStart . locationRange) locations `shouldBe` [3]
+        map (posCharacter . rangeStart . locationRange) locations `shouldBe` [26]
+
+  it "hovers a binding that nothing uses" $ do
+    -- A `val` and a `let` binder have no typed use to borrow from, and the
+    -- function-parameter table does not know them.  Their typed statement still
+    -- carries the bound expression, whose type is the binder's type.
+    analysis <- successfulAnalysis unusedBindingSource
+    let valPosition = positionOf "unused" unusedBindingSource
+        letPosition = positionOf "temporary" unusedBindingSource
+    hoverAt analysis "main.marr" valPosition `shouldSatisfy` \case
+      Just hover -> T.strip (hoverText hover) == "Int"
+      Nothing -> False
+    hoverAt analysis "main.marr" letPosition `shouldSatisfy` \case
+      Just hover -> T.strip (hoverText hover) == "Int"
+      Nothing -> False
+
+  it "describes a top-level name by its scheme, not by an instantiated meta" $ do
+    -- A hover used to show the type the checker picked at this use, which for
+    -- a polymorphic name is a row of internal metas (`_ -> { | `_}`).
+    analysis <- successfulAnalysis polySource
+    let position = positionOf "id x" polySource
+    hoverAt analysis "main.marr" position `shouldSatisfy` \case
+      Just hover ->
+        not ("`_" `T.isInfixOf` hoverText hover)
+          && "builtin" `T.isInfixOf` hoverText hover
+      Nothing -> False
+
+  it "does not read a name out of a comment" $ do
+    -- A comment is text.  The hover fallback used to scan the line and find a
+    -- function name there, and go-to-definition would jump to the declaration.
+    analysis <- successfulAnalysis commentedSource
+    let position = positionOf "add is" commentedSource
+    hoverAt analysis "main.marr" position `shouldBe` Nothing
+    definitionAt analysis "main.marr" position `shouldBe` Nothing
+
   it "finds the declaration a name refers to" $ do
     analysis <- successfulAnalysis goodSource
     let position = positionOf "add 1 2" goodSource
@@ -46,7 +156,14 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Nothing -> expectationFailure "no definition"
       Just loc -> do
         locationFile loc `shouldBe` "main.marr"
-        posLine (rangeStart (locationRange loc)) `shouldBe` 3
+        locationRange loc `shouldBe` Range (Position 3 6) (Position 3 9)
+
+  it "labels a type completion with its kind, not with a Haskell name" $ do
+    analysis <- successfulAnalysis completionSource
+    [ (completionLabel item, completionDetail item)
+      | item <- maybe [] id (completionsAt analysis "main.marr")
+      , completionLabel item == "Colour"
+      ] `shouldBe` [("Colour", Just "enum")]
 
   it "offers the declarations and builtins a file can see" $ do
     analysis <- successfulAnalysis goodSource
@@ -175,6 +292,15 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Left _ -> True
       Right _ -> False
 
+  it "refuses a rename the lexer cannot read" $ do
+    -- An apostrophe delimits a string; a name may not contain one, so renaming
+    -- to `x'` would produce a file that no longer parses.
+    analysis <- successfulAnalysis goodSource
+    let position = positionOf "add 1 2" goodSource
+    renameAt analysis "main.marr" position "x'" `shouldSatisfy` \case
+      Left _ -> True
+      Right _ -> False
+
   it "offers the did-you-mean replacement as a quick fix" $ do
     analysis <- elaboratedAnalysis "main.marr" typoSource
     let position = positionOf "addd 1 2" typoSource
@@ -290,6 +416,79 @@ localSource = T.unlines
   , "funct f (x Int) (y Int) : Int = + x x"
   ]
 
+-- | Bindings whose names are never read.  There is no typed use to take a
+--   type from, so the hover has to read the binding itself.
+unusedBindingSource :: T.Text
+unusedBindingSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : Int ="
+  , "  val unused = 7;"
+  , "  let temporary = 8 in 0"
+  ]
+
+-- | A use of a polymorphic builtin, whose instantiated type is a bag of metas.
+polySource :: T.Text
+polySource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct use (x Int) : Int = id x"
+  ]
+
+-- | A parameter named after a builtin.  The body uses the parameter, so the
+--   builtin `pred` must not win the hover or the rename.
+shadowBuiltinSource :: T.Text
+shadowBuiltinSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct shadow (pred Int) : Int = pred"
+  ]
+
+-- | A module of the standard-library shape: it has declarations and is meant
+--   to be imported, so it does not say `module Main`.
+librarySource :: T.Text
+librarySource = T.unlines
+  [ "module List"
+  , "import @native"
+  , ""
+  , "funct first (x Int) : Int = x"
+  ]
+
+-- | A function name mentioned in a comment.
+commentedSource :: T.Text
+commentedSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "//| add is mentioned in this comment"
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct main () : Int = add 1 2"
+  ]
+
+-- | An enum, whose completion detail must name its kind in Marran's words.
+completionSource :: T.Text
+completionSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Colour | Red | Green"
+  , ""
+  , "funct main () : Int = 1"
+  ]
+
+-- | A stray `)` after a complete expression.
+syntaxErrorSource :: T.Text
+syntaxErrorSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : Int = + 1 )"
+  ]
+
 -- | A directory of its own, removed by the caller.
 freshDirectory :: IO FilePath
 freshDirectory = do
@@ -321,3 +520,11 @@ positionOf needle src = go 0 (T.lines src)
       (before, rest)
         | not (T.null rest) -> Position line (utf16Length before)
         | otherwise -> go (line + 1) ls
+
+-- | The source map a failure diagnostic needs to turn a span into a range.
+failureAnalysisFor :: FilePath -> T.Text -> Analysis
+failureAnalysisFor path src = Analysis
+  (Program [] [(path, src)] path)
+  Nothing
+  (Map.singleton path src)
+  Map.empty

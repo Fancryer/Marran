@@ -386,7 +386,7 @@ plan.
       checked in CI.
 - [x] `marr.av`, `ilyn` and the CLI are documented; there are no dead fields or
       flags.
-- [ ] LSP v1 works on a multi-file project.
+- [x] LSP v1 works on a multi-file project.
 - [ ] Mörkö builds a project from the registry; the stdlib installs as
       packages.
 - [ ] The TUI installs through Mörkö; graphics if it made it.

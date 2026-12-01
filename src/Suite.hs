@@ -59,7 +59,7 @@ import ErrorContext (
 import Infer (inferProgram)
 import IntInterpreter (interpretProgram, InterpError(..), errorCodeOf)
 import Lexer (LToken(..))
-import Loader (LoadError(..), loadText)
+import Loader (LoadError(..), loadModuleText, loadText)
 import Parser (parseTokensNamed)
 import Sexp (Sexp(..))
 import Span (isNoSpan)
@@ -361,7 +361,7 @@ data FrontendFailure = FrontendFailure
   }
 
 frontendSource :: FilePath -> T.Text -> IO (Either FrontendFailure Frontend)
-frontendSource path src = loadText path src >>= \case
+frontendSource path src = loadModuleText path src >>= \case
   Left err -> pure $ Left $ frontLoadFailure path src err
   Right program ->
     let sources = sourcesFor path src program
@@ -380,19 +380,35 @@ frontLoadFailure path src err =
 
 loadDiagnostics :: LoadError -> [Diagnostic]
 loadDiagnostics err
-  -- The parser already rendered a full diagnostic.  Keep its first line as
-  -- the message and the quoted source under it as notes, so a client shows the
-  -- same text without the server having to parse the rendering back apart.
+  -- The parser rendered a full diagnostic for the command line.  Split its
+  -- header back into code and message; the editor draws the source line and
+  -- the caret itself, from the label below.
   | "error" `T.isPrefixOf` leMessage err =
-      case T.lines (leMessage err) of
-        [] -> [diagnostic SevError Nothing ""]
-        (header : rest) ->
-          [(diagnostic SevError Nothing header) {diagNotes = rest}]
+      let header = T.takeWhile (/= '\n') (leMessage err)
+          (code, message) = parseHeader header
+      in [(diagnostic SevError code message) {
+            diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
+          }]
   | otherwise =
       [(diagnostic SevError Nothing (leMessage err)) {
           diagNotes = leNotes err
         , diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
         }]
+  where
+    -- The parser renders `error[E0013]: message`; the editor shows the code
+    -- and the message in its own fields and draws the caret from the label, so
+    -- the quoted source below the header is redundant here.
+    parseHeader header =
+      case T.breakOn "]" header of
+        (before, rest)
+          | "[" `T.isInfixOf` before
+          , "error[" `T.isPrefixOf` before ->
+              let code = T.drop 1 (T.dropWhile (/= '[') before)
+                  message = T.dropWhile (\c -> c == ']' || c == ':' || c == ' ') rest
+              in (Just code, message)
+        _ -> case T.breakOn ":" header of
+          (_, rest) | T.null rest -> (Nothing, header)
+          (_, rest) -> (Nothing, T.strip (T.drop 1 rest))
 
 elaborateProgramDiagnostics ::
      Program Ast.TopLevelStat

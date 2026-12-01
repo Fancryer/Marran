@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Highlight built-in types (`Int`, `Float`, `Boolean`, `String`, `Nothing`),
+  effect and row constructors, and the operation at the head of a handler
+  clause.
+- Stop colouring `Nil` as a built-in type; it is a constructor of the list
+  enum.
+- Make word-based selection follow the lexer's names, including names made of
+  operator characters.
+- Follow `marran lsp` fixes: hover for local bindings and shadowed built-ins,
+  a declared scheme for a top-level name, exact hover and definition ranges,
+  parse errors at the token that caused them, and readable handler types in
+  diagnostics.
+- Do not treat a word inside a comment or a string as a name when hovering or
+  going to definition.
+
+Semantic tokens are not implemented yet; highlighting comes from the TextMate
+grammar.
+
 ## 0.1.1
 
 - Follow `marran lsp` 0.2.5.1: references, rename, code actions for undefined

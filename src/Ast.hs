@@ -769,8 +769,15 @@ instance Pretty Under where
       pretty b,
       " handle ",
       T.unwords $ map pretty hcs,
-      T.concat [" | then ", n, " => ", pretty t]
+      thenText
     ]
+    where
+      -- The parser supplies a synthetic identity when the source has no
+      -- `then` clause; `| then . => .` is an internal placeholder, not text
+      -- the reader wrote.
+      thenText
+        | n == "." = ""
+        | otherwise = T.concat [" | then ", n, " => ", pretty t]
   -- pretty (UThen ec b hcs n t) =
   --   T.concat [
   --     "under ", pretty ec, " to ",
@@ -789,8 +796,7 @@ instance Pretty HandlerClause where
     T.concat [
       " | ",
       op,
-      " ",
-      T.unwords ns,
+      if null ns then "" else " " <> T.unwords ns,
       " => ",
       pretty b
     ]

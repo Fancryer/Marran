@@ -64,7 +64,7 @@ import Types (
     TypeArg(..),
     typeArgToTyp,
     typToTypeArg,
-    TARecordProp(TARecordProp), ECons (..), tasteName
+    TARecordProp(TARecordProp), ECons (..), tasteName, tasteDisplay
   )
 import qualified Data.Map as Map hiding (map)
 import qualified Data.IntMap ()
@@ -291,7 +291,7 @@ bindMetaType scope m@(Meta _ _ lvlM) t = do
   else pure scope{typeSubst = Map.insert m t' $ typeSubst scope}
 bindMetaType _ Skolem{} _ = throwTypeCheckError $ InferenceError "this type involves a rigid type variable and cannot be inferred; add a type annotation"
 bindMetaType _ b@Bound{} _ =
-  throwTypeCheckError $ InferenceError $ "bindMetaType | Cannot solve a bound variable " <> tasteName b
+  throwTypeCheckError $ InferenceError $ "bindMetaType | Cannot solve a bound variable " <> tasteDisplay b
 
 bindMetaTypeArg :: Scope -> Taste -> TypeArg -> TypeCheckM Scope
 bindMetaTypeArg scope m@(Meta _ _ lvlM) t = do
@@ -301,7 +301,7 @@ bindMetaTypeArg scope m@(Meta _ _ lvlM) t = do
   else pure scope{typeArgSubst = Map.insert m t' $ typeArgSubst scope}
 bindMetaTypeArg _ Skolem{} _ = throwTypeCheckError $ InferenceError "Cannot solve a skolem variable"
 bindMetaTypeArg _ b@Bound{} _ =
-  throwTypeCheckError $ InferenceError $ "bindMetaTypeArg | Cannot solve a bound variable " <> tasteName b
+  throwTypeCheckError $ InferenceError $ "bindMetaTypeArg | Cannot solve a bound variable " <> tasteDisplay b
 
 bindRowVar :: Scope -> Taste -> EffRow -> TypeCheckM Scope
 bindRowVar scope m@(Meta _ _ lvlM) row = do
@@ -325,11 +325,11 @@ bindRowVar scope m@(Meta _ _ lvlM) row = do
 
 bindRowVar _ s@Skolem{} _ =
   throwTypeCheckError $
-    InferenceError $ "Cannot solve a skolem variable " <> tasteName s
+    InferenceError $ "Cannot solve a skolem variable " <> tasteDisplay s
 
 bindRowVar _ b@Bound{} _ =
   throwTypeCheckError $
-    InferenceError $ "Cannot solve a bound variable " <> tasteName b
+    InferenceError $ "Cannot solve a bound variable " <> tasteDisplay b
 
 bindEffVar :: Scope -> Taste -> EffCons -> TypeCheckM Scope
 bindEffVar scope m@(Meta _ _ lvlM) e = do
@@ -351,11 +351,11 @@ bindEffVar scope m@(Meta _ _ lvlM) e = do
 
 bindEffVar _ s@Skolem{} _ =
   throwTypeCheckError $
-    InferenceError $ "Cannot solve a skolem variable " <> tasteName s
+    InferenceError $ "Cannot solve a skolem variable " <> tasteDisplay s
 
 bindEffVar _ b@Bound{} _ =
   throwTypeCheckError $
-    InferenceError $ "Cannot solve a bound variable " <> tasteName b
+    InferenceError $ "Cannot solve a bound variable " <> tasteDisplay b
 
 -- | Resolve a type through the current substitution.
 --
@@ -379,7 +379,7 @@ applyTypeSubst scope = go (0 :: Int)
     case resolved of
       Just t' -> if fuel > 200
         then throwTypeCheckError $ InferenceError
-            (T.concat ["the type substitution does not terminate at `", tasteName m, "`"])
+            (T.concat ["the type substitution does not terminate at `", tasteDisplay m, "`"])
         else go (fuel + 1) t'
       Nothing -> pure ty
    TArray t r -> do

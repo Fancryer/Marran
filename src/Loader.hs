@@ -30,9 +30,11 @@ module Loader (
     LoadError(..)
   , loadProgram
   , loadText
+  , loadModuleText
   , searchCandidates
   ) where
 
+import Control.Monad (when)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import qualified Data.Text as T
@@ -49,7 +51,7 @@ import qualified Ast
 import Ast (Chunk)
 import Builtins (Builtin(..), BuiltinKind(..), builtins, moduleNames)
 import Module
-import Parser (chunk, parseFromTextNamed)
+import Parser (chunk, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn, sourceMapFor)
 import Qualified (UseKind(..), QualUse(..), qualUses, mapQualified)
 import Span (Span, noSpan)
 import Utils (splitQualified, qualifyName)
@@ -109,12 +111,39 @@ loadProgram path = do
 --   from disk, because a program that imports a module must see the same file a
 --   reader would.
 loadText :: FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
-loadText path src =
-  case parseFromTextNamed path chunk src of
-    Left e -> pure $ Left $ LoadError noSpan (T.pack e) []
+loadText = loadTextWith True
+
+-- | Read one module of a project as the root of the graph.
+--
+--   An editor opens whichever file the reader is looking at, and that file is
+--   usually a library: `module List`, `module Maybe`.  Checking it is the same
+--   work as checking a program, but the `module Main` rule belongs to running a
+--   file, not to reading it.  Keeping the two paths separate means a stray
+--   `check` still says why a library cannot be run while the language server
+--   can answer questions about every module.
+loadModuleText :: FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
+loadModuleText = loadTextWith False
+
+loadTextWith :: Bool -> FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
+loadTextWith requireMain path src =
+  case parseSource path src of
+    Left e -> pure $ Left e
     Right c -> do
       graph <- readGraph (normalise path) src c
-      pure $ graph >>= resolveGraph (normalise path)
+      pure $ graph >>= resolveGraph requireMain (normalise path)
+
+-- | Parse one file, keeping the location of a syntax error.
+--
+--   The message is still the rendered diagnostic: the command line prints it
+--   as it always did.  The span is now carried alongside so a caller that
+--   publishes diagnostics can attach the error to the token that caused it
+--   rather than to the first character of the file.
+parseSource :: FilePath -> Text -> Either LoadError Chunk
+parseSource path src =
+  case parseFromTextInfo path chunk src of
+    Left info -> Left $ LoadError (peSpan info)
+      (renderParseErrorIn (sourceMapFor path src) info) (peNotes info)
+    Right c -> Right c
 
 -- | The files an import may mean, in the order they are tried.
 --
@@ -210,8 +239,8 @@ readGraph mainPath mainSource mainChunk =
       | Map.member p nodes = loadAll nodes ps
       | otherwise = do
           src <- TIO.readFile p
-          case parseFromTextNamed p chunk src of
-            Left e -> pure $ Left $ LoadError noSpan (T.pack e) []
+          case parseSource p src of
+            Left e -> pure $ Left e
             Right c -> do
               let chunkSource = src
               step <- loadAll (Map.insert p (Node p chunkSource c [] Map.empty Map.empty) nodes) ps
@@ -232,18 +261,21 @@ firstExisting (p : ps) = do
 --   `stronglyConnComp` answers in dependency order, so a component comes after
 --   everything it imports; that is the order the tables are settled in and the
 --   order the front end checks them in.
-resolveGraph :: FilePath -> Map FilePath Node -> Either LoadError (Program Ast.TopLevelStat)
-resolveGraph entry nodes = do
+resolveGraph :: Bool -> FilePath -> Map FilePath Node -> Either LoadError (Program Ast.TopLevelStat)
+resolveGraph requireMain entry nodes = do
   -- Only `module Main` is a program.  A file that names itself otherwise is a
   -- library, and running it would mean running something the writer wrote to be
   -- imported; saying so is better than finding no `main` and starting anyway.
-  case Map.lookup entry nodes of
-    Just n | Ast.mhName (Ast.modHeader (nChunk n)) /= "Main" ->
-      Left $ LoadError (Ast.mhSpan (Ast.modHeader (nChunk n))) (T.concat [
-          "`", Ast.mhName (Ast.modHeader (nChunk n)),
-          "` is a library, not a program: a file that is run must say `module Main`"
-        ]) []
-    _ -> pure ()
+  -- An editor is not running the file, so 'loadModuleText' turns this check
+  -- off and every module can be checked where it is written.
+  when requireMain $
+    case Map.lookup entry nodes of
+      Just n | Ast.mhName (Ast.modHeader (nChunk n)) /= "Main" ->
+        Left $ LoadError (Ast.mhSpan (Ast.modHeader (nChunk n))) (T.concat [
+            "`", Ast.mhName (Ast.modHeader (nChunk n)),
+            "` is a library, not a program: a file that is run must say `module Main`"
+          ]) []
+      _ -> pure ()
   settled <- foldlM settleComponent nodes comps
   pure $ Program
     (map (unitOf settled) comps)

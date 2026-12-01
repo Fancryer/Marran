@@ -7,6 +7,8 @@
     { "include": "#numbers" },
     { "include": "#import" },
     { "include": "#declarations" },
+    { "include": "#handler" },
+    { "include": "#effects" },
     { "include": "#keywords" },
     { "include": "#application" },
     { "include": "#constructors" },
@@ -15,6 +17,7 @@
     { "include": "#meta-variable" },
     { "include": "#qualified" },
     { "include": "#types" },
+    { "include": "#type-usage" },
     { "include": "#names" }
   ],
   "repository": {
@@ -266,6 +269,7 @@
             { "include": "#meta-variable" },
             { "include": "#qualified" },
             { "include": "#types" },
+            { "include": "#type-usage" },
             { "include": "#names" }
           ]
         },
@@ -295,6 +299,7 @@
             { "include": "#meta-variable" },
             { "include": "#qualified" },
             { "include": "#types" },
+            { "include": "#type-usage" },
             { "include": "#names" }
           ]
         },
@@ -475,6 +480,65 @@
       ]
     },
 
+    "effects": {
+      "comment": "Effect and row names.  `under Math` names an effect, and inside a braced row `{Var; Cell | `R}` each constructor is an effect; neither is a value, so neither should look like one.",
+      "patterns": [
+        {
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(under)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])[ \\t]+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.marr" },
+            "2": { "name": "entity.name.type.effect.marr" }
+          }
+        },
+        {
+          "comment": "A name inside a braced row is an effect constructor: `{Var; Cell | `R}`, `{...Mutation}`.  The lookbehind keeps a value followed by `;` or `}` (`None;`) from being read as an effect; only a name that follows `{`, `;`, `|` or a spread can be one.  Only the name is captured, so the separator keeps its own colour.",
+          "match": "(?<=[{;|])[ \\t]*(\\p{Lu}[\\p{L}\\p{N}_]*)(?=[ \\t]*(?:[;}|]|\\.\\.\\.))",
+          "captures": {
+            "1": { "name": "entity.name.type.effect.marr" }
+          }
+        },
+        {
+          "comment": "The right-hand side of a spread is a row that is being extended: `{... Mutation}`.",
+          "match": "(?<=\\.\\.\\.)[ \\t]*(\\p{Lu}[\\p{L}\\p{N}_]*)(?=[ \\t]*(?:[;}|]|\\.\\.\\.))",
+          "captures": {
+            "1": { "name": "entity.name.type.effect.marr" }
+          }
+        }
+      ]
+    },
+
+    "handler": {
+      "comment": "A handler clause starts with the operation it intercepts.  The region begins at `handle` and ends at the end of the handler expression, so `| add a b =>` colours `add` as an operation while a `match` clause `| x =>` keeps its pattern colour.",
+      "begin": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(handle)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.marr" }
+      },
+      "end": "(?=;[ \\t]*$)|(?=^[ \\t]*(?:funct|type|enum|row|effect|module|import|end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "include": "#handler" },
+        { "include": "#effects" },
+        { "include": "#keywords" },
+        {
+          "match": "(?<=\\|)[ \\t]*(?!(?:then|resume|if|else|match|let|in|handle|under|to|with|val|var|imm|true|false)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))([\\p{Ll}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "entity.name.function.operation.marr" }
+          }
+        },
+        { "include": "#application" },
+        { "include": "#constructors" },
+        { "include": "#operators" },
+        { "include": "#backtick-name" },
+        { "include": "#meta-variable" },
+        { "include": "#qualified" },
+        { "include": "#types" },
+        { "include": "#type-usage" },
+        { "include": "#names" }
+      ]
+    },
+
     "backtick-name": {
       "name": "entity.name.function.infix.marr",
       "match": "`[\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+`"
@@ -493,10 +557,28 @@
       }
     },
 
+    "type-usage": {
+      "comment": "A capitalised name after `:` or `->` is a type, row or effect the program names itself: `funct main () : Main ()`, `(x Int) -> Output Int`.  The built-in spellings are taken by `#types` first.  Only the name is captured, so the space before it keeps its own colour.",
+      "patterns": [
+        {
+          "match": "(?<=:[ \\t]*)(\\p{Lu}[\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "entity.name.type.marr" }
+          }
+        },
+        {
+          "match": "(?<=->[ \\t]*)(\\p{Lu}[\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "entity.name.type.marr" }
+          }
+        }
+      ]
+    },
+
     "types": {
       "comment": "The type names the language provides.  A program may shadow one with `type`, and then this is the wrong colour, but the declaration is the rarer of the two.",
       "name": "support.type.marr",
-      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(Int|Float|Boolean|String|Nil|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(Int|Float|Boolean|String|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
     },
 
     "names": {

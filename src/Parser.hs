@@ -18,6 +18,7 @@ module Parser(
   parseExp,
   parseFromText,
   parseFromTextNamed,
+  parseFromTextInfo,
   parseTokensNamed,
   parseTokNamed,
   ParseErrorInfo(..),
@@ -256,11 +257,35 @@ parseFromText = parseFromTextNamed "<test>"
 
 -- | Like 'parseFromText', but records the given name in every 'Span'.
 parseFromTextNamed :: FilePath -> Parser a -> Text -> Either String a
-parseFromTextNamed file parser txt = do
-  let sources = sourceMapFor file txt
-  case parseTokensIn sources file txt of
+parseFromTextNamed file parser txt =
+  either (Left . T.unpack . renderParseErrorIn sources) Right $
+    parseFromTextInfo file parser txt
+  where
+    sources = sourceMapFor file txt
+
+-- | Parse a file and keep the structured parse failure.
+--
+--   The renderer is handy for a command line that only prints the error, but a
+--   caller that publishes diagnostics needs the span as well.  Returning
+--   'ParseErrorInfo' lets the loader keep the location instead of throwing it
+--   away and reporting the failure at the start of the file.
+parseFromTextInfo :: FilePath -> Parser a -> Text -> Either ParseErrorInfo a
+parseFromTextInfo file parser txt =
+  case parseTokensInfo file txt of
     Left err -> Left err
-    Right ts -> parseTokIn sources file parser ts
+    Right ts -> parseTokInfo file parser ts
+
+parseTokensInfo :: FilePath -> Text -> Either ParseErrorInfo [LToken]
+parseTokensInfo file input =
+  case runParser tokens file input of
+    Left err -> Left (fromBundle T.singleton file err)
+    Right ts -> Right ts
+
+parseTokInfo :: FilePath -> Parser a -> [LToken] -> Either ParseErrorInfo a
+parseTokInfo file p toks =
+  case runParser (p <* eof) file toks of
+    Left err -> Left (fromBundle renderLToken file err)
+    Right e -> Right e
 
 parseTokensNamed :: FilePath -> Text -> Either String [LToken]
 parseTokensNamed file input = parseTokensIn (sourceMapFor file input) file input
@@ -334,10 +359,16 @@ spanFromPositions a b =
     lb = unPos $ sourceLine b
     cb = unPos $ sourceColumn b
 
--- | Extend a span up to the current position.
+-- | Extend a span up to the end of the last token this parser consumed.
+--
+--   The next token's start is not the end of this node: a node that stops
+--   before a `)` or an operator would otherwise own that character, and an
+--   editor hovering the node would get a range that covers the following
+--   token.  'lastConsumedEnd' is the position just after the last token `tok`
+--   accepted.
 spanUpToHere :: Span -> Parser Span
 spanUpToHere start = do
-  end <- currentPos
+  end <- lastConsumedEnd
   pure $ mergeSpan start (spanFromPositions end end)
 
 -- | Run a node parser and attach the span covering exactly what it consumed.

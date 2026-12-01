@@ -55,7 +55,7 @@ import Types(
     Lambda(..),
     Taste(..),
     Mutability(..),
-    tasteName,
+    tasteDisplay,
     EffCons(..),
     TypeScheme,
     Scheme(..),
@@ -304,7 +304,7 @@ substituteHandler scope = \case
     eff' <- applyEffConsSubst scope (EffCons eff)
     case eff' of
       EVar e -> throwTypeCheckError $
-        EffectError $ "Handler cannot handle effect variable `" <> tasteName e <> "`"
+        EffectError $ "Handler cannot handle effect variable `" <> tasteDisplay e <> "`"
       EffCons e@ECons{} -> do
         block' <- substituteBlock scope block
         clauses' <-
@@ -1790,7 +1790,7 @@ inferHandler scope handler = withNewLevel $
     EVar v ->
       throwTypeCheckError $
         HandlerError $
-          T.concat ["`", tasteName v, "` is an effect variable, not an effect, so it cannot be handled"]
+          T.concat ["`", tasteDisplay v, "` is an effect variable, not an effect, so it cannot be handled"]
     eff@(EffCons eff'@(ECons n effArgs)) -> do
       -- `Var`, `Read`, `Rebind` and `Cell` are not declarations: the checker
       -- adds them when a mutable binding is created, read or rebound, and no
