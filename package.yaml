@@ -88,6 +88,7 @@ tests:
       FreezePropertySpec
       GeneralizeSpec
       FreezeSpec
+      ForallSpec
       ExamplesSpec
       GuideSpec
       SpanSpec

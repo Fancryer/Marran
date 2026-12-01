@@ -121,12 +121,15 @@ reports a failed condition through the same effect.
 
 ## 5. Reading a signature
 
-The reference writes a type as `A -> B`, with an effect row before the result:
+The reference writes a type as `A -> B`, with an effect row before the result.
+The capital letters are metavariables, not literal source: a type variable
+with no binder is written with a backtick in a program, and an effect or row
+variable is backticked in a row.
 
 ```text
 map    : (A -> {R} B) -> [A] -> {R} [B]
 at     : [A] -> Int -> {Error} A
-try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
+try    : (() -> {Error | R} A) -> (String -> R A) -> R A
 ```
 
 The first arrow's row is what calling the function costs.  `map` charges the

@@ -29,8 +29,11 @@ map     : (A -> B) -> [A] -> [B]
 
 `Int`, `Float`, `String`, `Boolean` and `()` are the base types.  `[A]` is an
 array of `A`, `(A, B)` is a pair, and `A -> B` is a function.  A capital letter
-is a type parameter; the same letter in two positions is the same type.  A row
-in braces is the set of effects the call may perform.
+is a metavariable in this reference, not literal source; the same letter in two
+positions is the same type, and the signatures omit their binder lists for
+brevity.  In a program, a type variable with no binder is written with a
+backtick (`` `A ``), and an effect or row variable is backticked in a row.  A
+row in braces is the set of effects the call may perform.
 
 An operation of an effect is a function whose result row names the effect:
 `sayn : A -> {Output} ()`.  A caller names `Output` in its own row, or handles
@@ -401,7 +404,7 @@ is success, and any other code is a failure as far as a shell is concerned.
 ```text
 error  : String -> {Error} A
 assert : Boolean -> String -> {Error} ()
-try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
+try    : (() -> {Error | R} A) -> (String -> R A) -> R A
 ```
 
 `error message` abandons the computation and performs `Error`.  Its result can

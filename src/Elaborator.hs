@@ -819,7 +819,11 @@ elaborateType' renv tenv env visiting = \case
     ts' <- traverse (\n -> (n, ) <$> freshBound n) ts
     es' <- traverse (\n -> (n, ) <$> freshBound n) es
     rs' <- traverse (\n -> (n, ) <$> freshBound n) rs
-    let env' = extendEff es' $ extendTyp ts' env
+    -- Every group a `forall` binds must be visible in its body.  Without the
+    -- row group, a body that mentions `` `R `` invents a fresh meta instead
+    -- of using the bound variable, and the type quantifies over a variable
+    -- its own body does not contain.
+    let env' = extendRow rs' $ extendEff es' $ extendTyp ts' env
     Types.TForall
       (map snd ts') (map snd es') (map snd rs')
       Map.empty
@@ -1183,12 +1187,8 @@ elaborateEffCons renv tenv env = \case
                (T.unpack n) k supplied
       [] -> pure ()
     Types.EffCons . Types.ECons n <$> maybe (pure []) (mapM (elaborateTypeArg tenv env) . coerce) apps
-  Ast.EVar n -> Types.EVar <$> getBoundOrMakeMeta rowBounds iRowVars env n
-    -- case lookupEff env n of
-    --   Just n' -> pure $ Types.EVar n'
-    --   _ -> case lookupIEff env n of
-    --     Just n' -> pure $ Types.EVar n'
-    --     _ -> do
-    --       meta <- freshMeta n
-    --       let _ = extendIEff [(n, meta)] env
-    --       pure $ Types.EVar meta
+  -- An entry of a row is an effect constructor; a variable in that position
+  -- is an effect variable.  A bare name is an effect (`EffCons`), so this
+  -- branch only sees the backticked spelling, and its binder lives in the
+  -- effect group rather than the row group.
+  Ast.EVar n -> Types.EVar <$> getBoundOrMakeMeta effBounds iEffVars env n

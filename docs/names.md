@@ -65,14 +65,23 @@ These are conventions, not parser rules:
 | function | lower case, `snake_case` for phrases | `map`, `sum_nats` |
 | value | lower case | `x`, `result` |
 | type parameter | short, usually uppercase | `[T]`, `[a]` |
-| type variable at a use | backticked, usually uppercase | `` `T `` |
+| bound type variable at a use | plain, like its binder | `T` |
+| unbound type variable at a use | backticked, usually uppercase | `` `T `` |
 | operator | symbolic | `+`, `<=`, `|>` |
 
-A type parameter is written plain in its declaration and backticked at a use:
+A type parameter is plain in its declaration and plain at a use that the
+declaration covers.  A type variable with no binder is backticked at every
+use:
 
 ```marr
-funct id[T] (x `T) : `T = x
+funct id[T] (x T) : T = x
+
+funct apply (f `A -> `R `B) (x `A) : `R `B = f x
 ```
+
+The same distinction applies to effect and row variables.  They are plain in a
+binder such as `{E | R}`, but a use in a row is backticked: a bare name there
+is an effect constructor or a row alias.
 
 ## 4. Qualification and imports
 

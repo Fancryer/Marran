@@ -293,7 +293,7 @@ rules = [
           "module Main"
         , "import @native"
         , ""
-        , "funct map[T]{E | R} (f T -> {E | `R} T) (xs [T]) : [T] = xs"
+        , "funct map[T]{E | R} (f T -> {`E | `R} T) (xs [T]) : [T] = xs"
         , ""
         , "funct main () : () = ()"
         ])

@@ -370,8 +370,13 @@ At least one of the type or effect parameter groups is required.
 
 ```marr
 forall [T] ==> T -> T
-forall [T]{E | R} ==> T -> {E | R} T
+forall [T]{E | R} ==> T -> {`E | `R} T
 ```
+
+The names in `[...]` and `{...}` are binders and stay bare.  A bound type
+parameter is written plain at a use in type position; an effect or row variable
+is written with a backtick in a row, because a bare name there is an effect
+constructor or a row alias.
 
 ### 4.5 Type arguments
 

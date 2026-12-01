@@ -106,14 +106,20 @@ The type grammar also has an explicit `forall` form:
 
 ```marr
 type Endo = forall [T] ==> T -> T
+type Logger = forall [T] {E | R} ==> T -> {`E | `R} T
 ```
 
-It states that a value is polymorphic in `T`.  The 0.2.5 checker accepts the
-form in a type, but does not yet use such a type to type a higher-rank value;
-a `val` whose annotation is `forall` cannot be inferred from an ordinary
-lambda.  The guide therefore writes parametric functions and row-polymorphic
-functions, which are fully supported, and treats `forall` as a declaration
-form for later work rather than as a tool in this chapter.
+It states that a value is polymorphic in the variables it binds.  The binder
+lists are plain; in the body a type parameter stays plain, while an effect or
+row variable is backticked, because a bare name in a row is an effect or a row
+alias.
+
+The 0.2.5 checker binds all three groups and accepts the form in a type, but it
+does not yet use such a type to type a higher-rank value; a `val` whose
+annotation is `forall` cannot be inferred from an ordinary lambda.  The guide
+therefore writes parametric functions and row-polymorphic functions, which are
+fully supported, and treats `forall` as a declaration form for later work
+rather than as a tool in this chapter.
 
 ## 6. Next
 

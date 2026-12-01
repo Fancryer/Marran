@@ -6,6 +6,7 @@ import UnifyPropertySpec (uPropSpec)
 import FreezePropertySpec (fPropSpec)
 import GeneralizeSpec (gSpec)
 import FreezeSpec (fSpec)
+import ForallSpec (forallSpec)
 import ExamplesSpec (eSpec)
 import GuideSpec (guideSpec)
 import SpanSpec (spanSpec)
@@ -33,6 +34,7 @@ main = hspec $ do
   describe "freezing properties" fPropSpec
   describe "generalisation" gSpec
   describe "freezing" fSpec
+  describe "forall" forallSpec
   describe "examples" eSpec
   describe "guide" guideSpec
   describe "spans" spanSpec
