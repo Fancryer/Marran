@@ -11,6 +11,10 @@ server.
 - Diagnostics for the open document and the files it imports.
 - Hover with the inferred type.
 - Go to definition for resolved names.
+- References to a name, and rename of a value or type, across the whole
+  checked program.
+- Code actions for an undefined name: the did-you-mean replacement and an
+  import of a name another module publishes.
 - Completion for declarations and built-ins.
 - Document symbols for top-level declarations.
 
@@ -67,11 +71,11 @@ once on the [publisher management page](https://marketplace.visualstudio.com/man
   workflow `publish-vscode.yml`, and an empty environment.
 
 Then tag the release commit whose `editors/vscode/package.json` version is
-`0.1.0`:
+`0.1.1`:
 
 ```sh
-git tag vscode-v0.1.0
-git push origin vscode-v0.1.0
+git tag vscode-v0.1.1
+git push origin vscode-v0.1.1
 ```
 
 The tag starts the workflow, which verifies the tag against `package.json`,
