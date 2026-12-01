@@ -1,6 +1,6 @@
 # Roadmap: the 0.2 line
 
-State as of 30 November 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
+State as of 1 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
 list and implementation details live in `TODO.md`; this file records only
 release themes, ordering and exit criteria.
 
@@ -70,7 +70,8 @@ release themes, ordering and exit criteria.
 | 0.2.4.2 | Artifacts | phase dumps, `ilyn` v1 per unit and the `marr.ilyn` index/bundle, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö (released) |
 | 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion, document symbols | works in VS Code on one file (released) |
 | 0.2.5.1 | LSP v1 | references, rename, code actions; bounded analysis cache | a multi-file project |
-| 0.2.5.2 | Guide I | installation, quickstart, the language (14 chapters) | chapters covered by doc tests |
+| 0.2.5.2 | LSP fixes | post-`0.2.5.1` hover, grammar and range fixes; released server assets and extension updates | the extension installs a released server |
+| 0.2.5.3 | Guide I | installation, quickstart, the language | chapters covered by doc tests |
 | 0.2.6.0 | stdlib: core | group 1: `prelude`, `maybe`, `either`, `ordering` | group 1 is stable |
 | 0.2.6.1 | stdlib: containers | group 2: `array`, `list`, `map`, `set`, `iter` | group 2 is stable |
 | 0.2.6.2 | stdlib: docs | reference, guide chapters, benchmarks | signatures and examples checked |
@@ -166,9 +167,20 @@ file, so the 300 ms target is met at one thousand lines and reached at two.
 Interfaces are not cached and modules are not rebuilt incrementally, because
 the measured latency did not call for it.
 
-**0.2.5.2.** Guide, part I: installation, quickstart, CLI, the language
-(14 chapters). MkDocs Material, English, GitHub Pages, doc examples in the
-tests.
+**0.2.5.2.** The fixes reported after `0.2.5.1`: hovers keep their names,
+parameter order and literal backticks, module headers are not declarations,
+and the range of a hover, definition or document symbol is the name token.
+The release pipeline also starts here: a compiler release attaches one
+`marran-exe` per platform and a `server-manifest.json` to the GitHub release,
+and a development-branch push refreshes the rolling `server-latest`
+prerelease.  The VS Code extension installs the matching server into its
+global storage, verifies the SHA-256 and offers to restart when a newer build
+arrives.  Linux builds cover x86-64 and ARM64; `marran-exe --version` reports
+the compiler version.
+
+**0.2.5.3.** Guide, part I: installation, quickstart, CLI, the language,
+MkDocs Material, English, GitHub Pages, doc examples in the tests, with a
+layout that can take translations later.
 
 ## 0.2.6 — stdlib: core and containers
 
