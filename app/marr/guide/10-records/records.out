@@ -1,0 +1,5 @@
+#{val x = 1; val y = 2}
+1
+#{val x = 11; val y = 2}
+1
+#{val n = 1}

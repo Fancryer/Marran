@@ -1,0 +1,6 @@
+module Main
+import @native
+
+funct main () : {Output; System} () =
+  sayn $ args ();
+  sayn $ alen $ args ()

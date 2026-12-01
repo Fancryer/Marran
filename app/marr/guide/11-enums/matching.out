@@ -1,0 +1,11 @@
+zero
+small: 2
+big
+negative
+seven 7
+empty
+one: 1
+two: 3
+first: 1, rest: [2, 3]
+true
+false

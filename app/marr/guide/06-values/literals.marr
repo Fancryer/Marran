@@ -1,0 +1,17 @@
+module Main
+import @native
+
+//| Integers, floats, text, booleans, the unit value and a pair.
+funct main () : {Output} () =
+  sayn 5;
+  sayn 1_000;
+  sayn 0xCAFEBABE;
+  sayn 5.324;
+  sayn 3512e-7;
+  sayn 'tab:\there';
+  sayn 'quote: \' done';
+  sayn true;
+  sayn false;
+  sayn ();
+  sayn (1, 2);
+  ()

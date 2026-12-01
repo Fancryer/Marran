@@ -1,139 +1,467 @@
-# Нативная стандартная библиотека
+# The standard library
 
-Нативная библиотека — это не файл на Mårran, а набор **нативных модулей**,
-которые ввозятся через `import`. До импорта ни одного нативного имени не
-видно: `+`, `say`, `map` — такие же имена из модуля, как и объявленные в
-файле, и без `import` проверка типов ответит `E0007`.
+The standard library is a set of native modules.  A module is imported by name
+and gives a program the names listed below; an unimported name is not in scope,
+including the arithmetic and the output operations.
 
-```
+```marr
 module Main
-import @native Numbers
+import @native             // every module
+import @native Numbers     // or one at a time
 import @native Output
-
-funct main () : {Output} () =
-  sayn (+ 1 2)
 ```
 
-`import @native` без имени модуля ввозит весь нативный скоуп сразу. Так
-пишутся преамбулы тестов и небольшие программы; в остальном лучше называть
-модули поимённо, потому что это и есть интерфейс файла.
+The names are checked against `src/Builtins.hs`; a name added to the
+interpreter and forgotten in the type table, or the other way around, is a
+build error rather than a surprise for a reader.  This page documents the
+interface of release `0.2.5`.
 
-Список ниже — единственный источник истины: его проверяет `BuiltinSpec`,
-сверяя с `Builtins.builtins`. Имя, добавленное в интерпретатор и забытое в
-таблице типов (или наоборот), — ошибка сборки, а не сюрприз для читателя.
+## Reading a signature
 
-## Значения
+A signature is written as a curried type.  The last arrow's result may carry
+an effect row.
 
-### `Numbers`
+```text
++       : Int -> Int -> Int
+at      : [A] -> Int -> {Error} A
+map     : (A -> B) -> [A] -> [B]
+```
 
-Целые: `pred`, `+`, `-`, `*`, `/`, `%`, `neg`, `abs`, `max`, `min`,
-`ieq`, `ineq`, `>`, `<`, `<=`, `>=`.
-Вещественные: `+.`, `-.`, `*.`, `/.`, `%.`, `fneg`, `fabs`, `fmax`, `fmin`,
-`feq`, `fneq`, `<.`, `>.`, `<=.`, `>=.`.
-Преобразования: `to_int`, `to_float`.
+`Int`, `Float`, `String`, `Boolean` and `()` are the base types.  `[A]` is an
+array of `A`, `(A, B)` is a pair, and `A -> B` is a function.  A capital letter
+is a type parameter; the same letter in two positions is the same type.  A row
+in braces is the set of effects the call may perform.
 
-`/` и `%.` называют `Error` в своём ряду: нулевой делитель — это ошибка,
-которую можно поймать обработчиком, а не падение интерпретатора. `%` —
-остаток целых, он объявлен чистым, поэтому нулевой делитель у него —
-`E0020`.
+An operation of an effect is a function whose result row names the effect:
+`sayn : A -> {Output} ()`.  A caller names `Output` in its own row, or handles
+it with `under Output to ... handle ...`.  The exception is the bottom handler
+of `Error`, which turns an uncaught failure into a diagnostic.
 
-### `Strings`
+## Numbers
 
-`++`, `slen`, `sub`, `split`, `join`, `trim`, `upper`, `lower`, `contains`,
-`replace`, `seq`, `sneq`.
+Integer arithmetic:
 
-`sub` берёт начало, длину и строку; срез за концами строки обрезается, а не
-падает. `seq` и `sneq` — сравнение строк; `==` из `Conv` сравнивает
-структурно и работает для строк тоже.
+```text
+pred  : Int -> Int
++     : Int -> Int -> Int
+-     : Int -> Int -> Int
+*     : Int -> Int -> Int
+/     : Int -> Int -> {Error} Int
+%     : Int -> Int -> Int
+neg   : Int -> Int
+abs   : Int -> Int
+max   : Int -> Int -> Int
+min   : Int -> Int -> Int
+ieq   : Int -> Int -> Boolean
+ineq  : Int -> Int -> Boolean
+>     : Int -> Int -> Boolean
+<     : Int -> Int -> Boolean
+<=    : Int -> Int -> Boolean
+>=    : Int -> Int -> Boolean
+```
 
-### `Booleans`
+`Int` is arbitrary precision; it does not wrap.  `pred n` is `n - 1`.  `/`
+truncates toward zero (`quot`), so `-7 / 2` is `-3`, and `%` is the matching
+remainder (`rem`), so `-7 % 2` is `-1`.  A zero divisor of `/` performs `Error`
+and can be caught; a zero divisor of `%` is `E0020`, because `%` is declared
+pure and must not turn a program mistake into a catchable effect.
 
-`not`, `||`, `&&`, `^`, `nor`, `nand`, `and`.
+Float arithmetic:
 
-`||`, `&&` и `and` ленивы во втором аргументе: `and false x` не трогает `x`.
+```text
++.    : Float -> Float -> Float
+-.    : Float -> Float -> Float
+*.    : Float -> Float -> Float
+/.    : Float -> Float -> Float
+%.    : Float -> Float -> Float
+fneg  : Float -> Float
+fabs  : Float -> Float
+fmax  : Float -> Float -> Float
+fmin  : Float -> Float -> Float
+feq   : Float -> Float -> Boolean
+fneq  : Float -> Float -> Boolean
+<.    : Float -> Float -> Boolean
+>.    : Float -> Float -> Boolean
+<=.   : Float -> Float -> Boolean
+>=.   : Float -> Float -> Boolean
+to_int   : Float -> Int
+to_float : Int -> Float
+```
 
-### `Functions`
+A `Float` is a decimal value, not binary IEEE 754: `+. 0.1 0.2` prints `0.3`.
+`/.` rounds its quotient to fifteen decimal places.  `%.` is the truncated
+remainder `x - y * truncate (x / y)`.  A zero divisor of `%.` is `E0020`; `/.`
+currently returns `0.0` for a zero divisor, which a program should not rely on.
+`to_int` truncates toward zero (`3.9` becomes `3`, `-3.9` becomes `-3`).
+There is no implicit conversion: use `to_int` or `to_float`.
 
-`id`, `const`, `flip`, `compose`, `apply`, `curry`, `uncurry`.
+## Strings
 
-Все они полиморфны, включая ряд эффектов аргумента: `apply` применяет
-функцию и платит ровно тот ряд, который та объявляет.
+```text
+++       : String -> String -> String
+slen     : String -> Int
+sub      : Int -> Int -> String -> String
+split    : String -> String -> [String]
+join     : String -> [String] -> String
+trim     : String -> String
+upper    : String -> String
+lower    : String -> String
+contains : String -> String -> Boolean
+replace  : String -> String -> String -> String
+seq      : String -> String -> Boolean
+sneq     : String -> String -> Boolean
+```
 
-### `Arrays`
+`++` concatenates.  `slen` counts characters.  `sub start length s` drops
+`start` characters and takes at most `length`; both numbers are clamped at
+zero and a slice past either end is shorter rather than a failure.
 
-`head`, `tail`, `empty`, `alen`, `map`, `filter`, `any`, `all`, `foldl`,
-`foldr`, `concat`, `zip`, `at`, `take`, `drop`.
+`split separator s` splits on a literal separator; an empty separator returns
+`[s]` rather than splitting into characters.  `join separator parts` is the
+inverse.  `trim` removes leading and trailing whitespace.  `upper` and `lower`
+are Unicode case mappings.
 
-`head` и `tail` пустого массива — `E0020` (они объявлены чистыми). `at` за
-границами — эффект `Error`, поэтому его можно поймать `try` или `under
-Error`.
+`contains needle haystack` tests for a substring.  `replace from to s`
+replaces every occurrence; an empty `from` returns `s` unchanged.  `seq` and
+`sneq` compare text; `==` and `!=` from `Conv` also work on strings.
 
-### `Pairs`
+## Booleans
 
-`fst`, `snd`.
+```text
+not  : Boolean -> Boolean
+||   : Boolean -> Boolean -> Boolean
+&&   : Boolean -> Boolean -> Boolean
+and  : Boolean -> Boolean -> Boolean
+^    : Boolean -> Boolean -> Boolean
+nor  : Boolean -> Boolean -> Boolean
+nand : Boolean -> Boolean -> Boolean
+```
 
-### `Conv`
+`||` and `&&` short-circuit: the second argument is not forced when the first
+decides the result.  `and` is the same operation as `&&` under the spelling
+used by the paper's examples.  `^` is exclusive or, and `nor`/`nand` are the
+negated connectives.  `nor` and `nand` are not short-circuiting.
 
-`show`, `parse`, `==`, `===`, `!=`, `!==`.
+## Functions
 
-`==` сравнивает содержимое, `===` — сами значения: `1 === 1` ложно, потому
-что две единицы — два значения. `show` превращает значение в текст;
-`say`/`sayn` пользуются им же.
+```text
+id      : A -> A
+const   : A -> B -> A
+flip    : (A -> B -> C) -> B -> A -> C
+compose : (B -> C) -> (A -> B) -> A -> C
+apply   : (A -> B) -> A -> B
+curry   : ((A, B) -> C) -> A -> B -> C
+uncurry : (A -> B -> C) -> (A, B) -> C
+```
 
-`parse` читает значение из текста и требует `with`: `parse with [Int] '42'`
-даёт `42`, а `parse '42'` — ошибка, потому что без типа нечего строить.
-Поддерживаются `Int`, `Float`, `Boolean`, `String`, `()`, массивы, пары,
-записи и энумы; функция и любой незнакомый тип отвергаются ещё проверкой
-типов, а поле энума проверяется тогда, когда текст называет конструктор.
-Текст пишется как литерал значения:
-`[1, 2]`, `(1, "one")`, `#{x = 1; y = 2}`, `Some 5`. На верхнем уровне
-`String` — это сам текст, поэтому `parse with [String] 'hello'` возвращает
-`'hello'`; внутри агрегата строка в кавычках. Неразобранный текст и
-отсутствующее поле записи поднимают `Error` (`E0020`).
+`id x` is `x`; `const a b` is `a` and does not force `b`.  `flip f b a` is
+`f a b`.  `compose g f x` is `g (f x)`.  `apply f x` is `f x`, which is useful
+when a function is a value in a pipeline.  `curry` turns a pair-taking
+function into two arguments and `uncurry` does the reverse.
 
-Переменная типа во время выполнения неизвестна: `parse with [a] s` внутри
-`funct f[a]` — это ошибка `E0020`, а не молчаливое значение.
+All of these preserve the effect row of the function they are given: a
+function that prints stays effectful when passed to `flip` or `apply`, and a
+pure function stays pure.
 
-### `Memory`
+## Arrays
 
-`force`, `whnf`. `force` доводит отложенное вычисление до значения, `whnf` —
-до слабой головной нормальной формы.
+```text
+head   : [A] -> A
+tail   : [A] -> [A]
+empty  : [A] -> Boolean
+alen   : [A] -> Int
+map    : (A -> B) -> [A] -> [B]
+filter : (A -> Boolean) -> [A] -> [A]
+any    : (A -> Boolean) -> [A] -> Boolean
+all    : (A -> Boolean) -> [A] -> Boolean
+foldl  : (B -> A -> B) -> B -> [A] -> B
+foldr  : (A -> B -> B) -> B -> [A] -> B
+concat : [[A]] -> [A]
+zip    : [A] -> [B] -> [(A, B)]
+at     : [A] -> Int -> {Error} A
+take   : Int -> [A] -> [A]
+drop   : Int -> [A] -> [A]
+```
 
-### `Error`
+`head` and `tail` are partial on an empty array, and because they are declared
+pure the failure is the diagnostic `E0020`, not a catchable `Error`.  Test
+with `empty` or match on `[]` when the array may be empty.
 
-`assert`, `try`. `assert условие 'сообщение'` ничего не делает, если условие
-истинно, и поднимает `error` иначе. `try тело on_error` выполняет тело под
-обработчиком `Error`: сообщение уходит в `on_error`, нормальное завершение
-возвращает значение как есть.
+`map` preserves order and applies the function eagerly.  `filter` keeps the
+elements for which the predicate is `true`.  `any` is `false` and `all` is
+`true` on an empty array; both still apply the predicate to every element in
+this release.  `foldl f z xs` is `f (... (f z x1) x2) ...`; `foldr` associates
+from the right.  `concat` flattens one level.  `zip` stops at the shorter
+array.
 
-## Эффекты
+`at xs i` is zero-based.  An index outside the array performs `Error` with
+the message `` `at`: index I is out of range for an array of N element(s) ``.
+`take n` and `drop n` clamp a negative count to zero and a count past the end
+to the array's length.
 
-Эффект и его операции приезжают одним модулем: `import @native Output`
-приносит и имя эффекта `Output` для ряда, и операции `say`, `sayn`, `trace`.
+An array is a value: these functions return new arrays and never change the
+argument.  There is no in-place append or update.
 
-| Модуль | Операции | Что делает |
-|--------|----------|------------|
-| `Output` | `say`, `sayn`, `trace` | печать; `trace` показывает значение и возвращает его |
-| `Input` | `read_string`, `read_int`, `read_float`, `read_boolean` | чтение строки ввода |
-| `Random` | `random_int`, `random_float`, `random_boolean`, `random_string` | случайные значения |
-| `Time` | `time_ms`, `sleep` | время и пауза |
-| `Env` | `get_env`, `set_env` | переменные окружения |
-| `File` | `read_file`, `write_file`, `append_file`, `file_exists`, `delete_file`, `list_directory` | файлы; операции, которые могут не сработать, называют ещё и `Error` |
-| `System` | `args`, `hostname`, `system`, `exit` | аргументы командной строки, хост, внешняя команда, выход |
-| `Error` | `error` | отказ программы; его ловит `under Error` или `try` |
+## Pairs
 
-`Error` — единственный эффект, который существует без объявления: у
-интерпретатора есть нижний обработчик, превращающий непойманный `error` в
-диагностику `E0020`. Объявить собственный `effect Error` всё равно можно —
-объявление перекрывает встроенное.
+```text
+fst : (A, B) -> A
+snd : (A, B) -> B
+```
 
-## Как это устроено
+A pair is written `(a, b)` and its type `(A, B)`.  A tuple pattern in `match`
+or `let` destructures it; `fst` and `snd` are the function forms.
 
-- `src/Builtins.hs` — список всех имён и модулей. Это единственная таблица;
-  `Scope` (типы) и `IntInterpreter` (значения) сверяются с ней при старте.
-- `Scope.nativeScope` собирает скоуп из имён тех модулей, которые файл
-  импортировал. Нативные значения интерпретатора лежат в корневом окружении
-  ниже окружения программы, поэтому имя, которое не импортировали, просто не
-  попадает в скоуп проверки типов.
-- Записи библиотеки (`Numbers@+`, `Strings@slen`) удалены: у модуля нет
-  полиморфного поля, поэтому все имена плоские.
+## Conversions and comparisons
+
+```text
+show  : A -> String
+parse : String -> {Error} A          // requires `with [A]`
+==    : A -> A -> Boolean
+!=    : A -> A -> Boolean
+===   : A -> A -> Boolean
+!==   : A -> A -> Boolean
+```
+
+`show` returns the text `say`/`sayn` would print for the value.  A string is
+shown without quotes, so `show 'abc'` is `abc`; an array is `[1, 2]`, a pair
+is `(1, one)`, a record is `#{val x = 1; val y = 2}`, and an enumeration is
+`Some 5`.
+
+`parse with [T] text` builds a `T` from text.  The type argument is mandatory;
+without it the checker does not know what to build.  The supported types are
+`Int`, `Float`, `Boolean`, `String`, `()`, arrays, pairs, records and
+enumerations.  Text at the top level is read as a value literal:
+
+```marr
+parse with [Int] '42'                 // 42
+parse with [Float] '2.5'              // 2.5
+parse with [Boolean] 'true'           // true
+parse with [[Int]] '[1, 2]'           // [1, 2]
+parse with [(Int, String)] '(1, "one")'  // (1, one)
+parse with [P] '#{x = 1; y = "one"}'  // a record
+parse with [Maybe#[Int]] 'Some 5'     // Some 5
+```
+
+A top-level `String` is special: unquoted text is trimmed and returned as the
+string, so `parse with [String] '  hello  '` is `hello`.  Inside an aggregate a
+string is quoted.  A record accepts both `x = 1` and `val x = 1`; its field
+set must match the type exactly, and a missing or extra field is `Error`.  An
+enumeration writes its constructor without `#`: `Some 5`, `None`.  Malformed
+text, an unknown constructor, the wrong number of fields and a type variable
+whose representation is unavailable all perform `Error` (`E0020` when
+uncaught).
+
+`==` compares structure: two separately built `Some 5` values are equal, and
+two records with equal fields are equal.  `===` compares the values themselves,
+so `=== 1 1` is `false`: the two `1` literals are two values even though they
+are equal.  `!=` and `!==` are the corresponding negations.  Use `==` unless
+identity is really what the program means.
+
+## Memory
+
+```text
+force : A -> A
+whnf  : A -> A
+```
+
+Mårran evaluates arguments lazily.  `force` follows a value to its complete
+value, including the components of arrays, pairs, records and enumerations.
+`whnf` follows only the outermost thunk, leaving the components lazy.  Both
+return the same value they were given; a program needs them only when it must
+control when a computation happens.
+
+## Output
+
+These are operations of the effect `Output`:
+
+```text
+say   : A -> {Output} ()
+sayn  : A -> {Output} ()
+trace : String -> A -> {Output} A
+```
+
+`say` writes the value and `sayn` writes it followed by a newline.  Both use
+the same renderer as `show`: a string is written without quotes, an array as
+`[1, 2]`, a pair as `(1, one)`, and an enumeration as `Some 5`.
+
+`trace label value` writes `label: value` and returns `value` unchanged.  It
+is a debugging aid; the label is ordinary text and the printed value is the
+forced value, not a thunk.
+
+A program that prints names `Output` in its row.  `main` is no exception.
+
+## Input
+
+These are operations of the effect `Input`:
+
+```text
+read_string  : () -> {Input} String
+read_int     : () -> {Input} Int
+read_float   : () -> {Input} Float
+read_boolean : () -> {Input} Boolean
+```
+
+Each operation consumes one line of standard input.  `read_string` returns the
+line as text, without interpreting quotes; `read_int`, `read_float` and
+`read_boolean` parse the line as the corresponding literal and report a
+malformed line as a run-time diagnostic.  Reading past the end of the input is
+also a diagnostic (`E0020` at the program level), not an empty value.
+
+## Random
+
+These are operations of the effect `Random`:
+
+```text
+random_int     : Int -> Int -> {Random} Int
+random_float   : () -> {Random} Float
+random_boolean : () -> {Random} Boolean
+random_string  : Int -> {Random} String
+```
+
+`random_int low high` is inclusive of both bounds.  `random_float` is in
+`[0, 1]`.  `random_string n` returns `n` printable ASCII characters (codes 32
+to 126); a non-positive length returns `""`.  The values are not reproducible
+across runs; a program that needs a fixed sequence should carry its own state.
+
+## Time
+
+These are operations of the effect `Time`:
+
+```text
+time_ms : () -> {Time} Int
+sleep   : Int -> {Time} ()
+```
+
+`time_ms` returns CPU time in milliseconds, not wall-clock time.  `sleep n`
+pauses for `n` microseconds.
+
+## Environment
+
+These are operations of the effect `Env`:
+
+```text
+get_env : String -> {Env} String
+set_env : String -> String -> {Env} ()
+```
+
+`get_env name` returns the process environment variable, or the empty string
+when it is not set.  `set_env name value` changes the process environment for
+the rest of the run.
+
+## Files
+
+These are operations of the effect `File`:
+
+```text
+read_file      : String -> {File; Error} String
+write_file     : String -> String -> {File; Error} ()
+append_file    : String -> String -> {File; Error} ()
+file_exists    : String -> {File} Boolean
+delete_file    : String -> {File; Error} ()
+list_directory : String -> {File; Error} [String]
+```
+
+Paths are ordinary `String`s and are resolved by the host against the current
+working directory.  `read_file` returns the whole file as text; `write_file`
+replaces it; `append_file` adds to the end.  `file_exists` is total and returns
+`false` for a path the system cannot inspect.  `delete_file` removes a file,
+and `list_directory` returns its entries in the order the host reports.
+
+Every operation that can fail performs `Error` as well as `File`, so a program
+can catch a missing file with `try` or `under Error`.  `file_exists` and
+`File` itself stay in the row even when the operation succeeds.
+
+## System
+
+These are operations of the effect `System`:
+
+```text
+args     : () -> {System} [String]
+hostname : () -> {System} String
+system   : String -> {System} Int
+exit     : Int -> {System} A
+```
+
+`args ()` returns the program arguments after `--`, as an array; it is an
+operation, not a constant, because reading the command line is something the
+program does.  `hostname ()` returns the host name reported by the platform.
+
+`system command` runs the command through the host shell and returns its exit
+code (`0` for success).  Its standard output and standard error are captured
+and discarded; only the code comes back, so use it for a command whose effect
+is on the filesystem rather than for one whose text the program needs.
+
+`exit n` ends the process immediately with code `n`.  It never returns; the
+result type is the bottom type and stands for any expected result.  Code `0`
+is success, and any other code is a failure as far as a shell is concerned.
+
+## Error
+
+```text
+error  : String -> {Error} A
+assert : Boolean -> String -> {Error} ()
+try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
+```
+
+`error message` abandons the computation and performs `Error`.  Its result can
+stand for any type, because it never returns.  `assert condition message`
+returns `()` when the condition is true and performs `error message` when it is
+false; the type charges `Error` even on the success path, because the checker
+does not know the condition's value.
+
+`try body on_error` installs a handler for `Error` around `body`.  `body` is a
+function of unit returning `A`; `on_error` is a function from the message to
+`A`.  A normal result comes back unchanged, and an `error` goes to `on_error`.
+The `Error` label is removed from the result's row; the rest of `body`'s row
+is charged to `on_error` and to the caller.  A named function of one unit
+argument is the convenient body:
+
+```marr
+funct risky () : {Error} Int = / 1 0
+
+val answer = try risky {msg = slen msg};
+```
+
+A program that writes a handler with `under Error to ... handle | error msg =>
+...` gets the same effect, with the operation syntax of chapter 15.
+
+`Error` is the only built-in effect with a bottom handler: an uncaught `error`
+becomes diagnostic `E0020` and stops the program.  A program may declare its
+own `effect Error`, which shadows the built-in declaration for its scope.
+
+## Effects and modules at a glance
+
+| Module | Values or operations | Effect |
+|---|---|---|
+| `Numbers` | arithmetic, comparisons, conversions | `/` may perform `Error` |
+| `Strings` | text operations | none |
+| `Booleans` | connectives | none |
+| `Functions` | combinators | row-polymorphic |
+| `Arrays` | collection functions | `at` may perform `Error` |
+| `Pairs` | `fst`, `snd` | none |
+| `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
+| `Memory` | `force`, `whnf` | none |
+| `Output` | `say`, `sayn`, `trace` | `Output` |
+| `Input` | `read_*` | `Input` |
+| `Random` | `random_*` | `Random` |
+| `Time` | `time_ms`, `sleep` | `Time` |
+| `Env` | `get_env`, `set_env` | `Env` |
+| `File` | file operations | `File`, failures also `Error` |
+| `System` | `args`, `hostname`, `system`, `exit` | `System` |
+| `Error` | `error`, `assert`, `try` | `Error` |
+
+Importing a module of operations brings its effect name and its operations
+together.  Importing a value module brings only names.  A selective
+`import @native Numbers` is the whole module; `import @native` is every module,
+which is convenient in a small program and hides the interface in a large one.
+
+## Implementation note
+
+`src/Builtins.hs` is the single list of names and modules.  `src/Scope.hs`
+turns it into the type scheme a file sees, and `src/IntInterpreter.hs` gives
+the same names their values and effect operations.  `Scope.nativeScope`
+filters the list by the modules a file imported, so a name that was not
+imported is simply not in scope for the checker; the interpreter's native
+bindings sit below the program's environment and are not reachable without the
+checker's permission.

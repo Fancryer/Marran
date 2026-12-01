@@ -1,0 +1,27 @@
+module Main
+import @native
+
+//| Generic functions, a generic enum, row polymorphism and `parse`.
+enum Box[a]
+  | Empty
+  | Full (val value a)
+
+funct identity[T] (x T) : T = x
+
+funct pair_of[T] (x T) : (T, T) = (x, x)
+
+funct apply (f `A -> `R `B) (x `A) : `R `B = f x
+
+funct unwrap_or (b Box#[Int]) (fallback Int) : Int =
+  match (b) to
+  | #Full x => x
+  | #Empty => fallback
+
+funct main () : {Output; Error} () =
+  sayn (identity 5);
+  sayn (identity 'text');
+  sayn (pair_of true);
+  sayn (Full 7);
+  sayn (unwrap_or Empty 0);
+  sayn (apply {x = + x 1} 41);
+  sayn (parse with [Int] '42')

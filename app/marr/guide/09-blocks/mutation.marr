@@ -1,0 +1,12 @@
+module Main
+import @native
+
+//| Mutable bindings, assignment and a block as a value.
+funct main () : {Output; Var; Read; Rebind} () =
+  var x = 1;
+  sayn x;
+  x := + x 1;
+  sayn x;
+  sayn (val y = * x 3; + y 1);
+  x := * x 10;
+  sayn x

@@ -9,8 +9,10 @@ release themes, ordering and exit criteria.
 - The configuration file is `marr.av`, a permissive Av document.  `ilyn` is
   the canonical interface format; `marr.ilyn` is the project index and
   distribution bundle, never the configuration.
-- The user guide is English only. Russian documents are frozen as an archive;
-  there will be no parallel translation.
+- The user guide is English first.  The English page is the default file
+  (`docs/page.md`); a translation is added next to it with a locale suffix
+  (`docs/page.ru.md`), so the sources do not move when a language is added.
+  The Russian reference pages are translated as they move into the guide.
 - `Either` replaces `Result`; `Result` is not introduced even as an alias.
 - The full standard library is seven groups:
   1. `prelude`, `maybe`, `either`, `ordering`;

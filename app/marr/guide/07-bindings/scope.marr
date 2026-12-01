@@ -1,0 +1,15 @@
+module Main
+import @native
+
+//| Lexical scope, shadowing, let and block values.
+funct double (x Int) : Int = * x 2
+
+funct main () : {Output} () =
+  val x = 1;
+  val y = + x 1;
+  sayn (+ x y);
+  if true then (val x = 100; sayn x) else ();
+  sayn x;
+  sayn (double x);
+  sayn (let x = 20 in + x 1);
+  sayn x

@@ -1,0 +1,124 @@
+# Command line and configuration
+
+The quickstart used one command and one file.  This chapter passes arguments
+and standard input to a program, then stores the defaults in a project
+configuration.  The complete reference is
+[Command line and configuration](../cli.md).
+
+## 1. Two programs
+
+The argument example prints what it received:
+
+```marr
+--8<-- "app/marr/guide/03-cli/echo_args.marr"
+```
+
+`System` in the effect row is what provides `args`: `args ()` returns the
+program's own arguments as `[String]` and `alen` returns the length of an
+array.  `$` applies a function to everything on its right, so
+`sayn $ alen $ args ()` is `sayn (alen (args ()))`.
+
+Run it with two arguments.  Everything after `--` goes to the program and not
+to the compiler:
+
+```sh
+marran-exe run echo_args.marr -- alpha beta
+```
+
+```text
+[alpha, beta]
+2
+(done)
+```
+
+The standard-input example reads one integer and doubles it:
+
+```marr
+--8<-- "app/marr/guide/03-cli/read_int.marr"
+```
+
+`Input` is the effect behind `read_int`.  The program does not open a file;
+it reads the process's standard input, so the usual shell redirection works:
+
+```sh
+printf '21\n' | marran-exe run read_int.marr
+```
+
+```text
+42
+(done)
+```
+
+A backtick pair turns a function into an infix operator: `` `*` `` is
+multiplication.  Chapter 8 covers `$` and operators in more detail.
+
+## 2. Choosing the file
+
+A command takes one target.  The `.marr` suffix is optional, and with no
+target the compiler runs the configured `inputFile`, which defaults to
+`main.marr`:
+
+```sh
+marran-exe run hello          # the same as hello.marr
+marran-exe run                # inputFile, normally main.marr
+marran-exe check hello.marr   # type-check only
+```
+
+A target that contains a path separator is used exactly as written.  A bare
+name is also looked up in the bundled example directories (`app/marr` and its
+neighbours); that is how the compiler's own examples run, and a project
+normally uses explicit file names.
+
+The other commands are listed in the reference: `dump` stops after one phase,
+`lsp` starts the language server for an editor, and `--version` prints the
+compiler version.
+
+## 3. Project configuration
+
+A file named `marr.av` in the project directory supplies defaults:
+
+```av
+; marr.av
+inputFile "echo_args.marr"
+args ["alpha", "beta"]
+```
+
+With that file in the current directory, `marran-exe run` prints the same two
+lines as the explicit command.  Relative paths inside a configuration are
+resolved against the configuration file's directory, so a project that keeps
+its sources in `src/` writes:
+
+```av
+inputFile "src/Main.marr"
+args ["--verbose", "input.dat"]
+```
+
+The configuration is merged in layers, weakest first: built-in defaults, the
+user configuration in `~/.config/marr/marr.av`, the project `marr.av`, the
+file named by the `MARR_CONFIG` environment variable, and the command line.
+A layer only states the fields it changes.  `--config FILE` reads a specific
+project file and `--input-file FILE` (or `-i`) overrides the target:
+
+```sh
+marran-exe --config ci.marr.av run
+marran-exe -i src/Other.marr check
+```
+
+Unknown keys, duplicate keys and values of the wrong type are configuration
+errors (`E0022`), reported like any other diagnostic.
+
+## 4. Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | success |
+| `1` | the interpreted program failed |
+| `2` | a usage or configuration error |
+| `3` | a lexer, parser, elaboration or type error |
+
+The exit code is what a script or a continuous-integration job sees; the
+diagnostics on stderr are for the person reading the log.
+
+## 5. Next
+
+Chapter 6, *Values, literals and types*, starts the language proper.

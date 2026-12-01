@@ -7,6 +7,7 @@ import FreezePropertySpec (fPropSpec)
 import GeneralizeSpec (gSpec)
 import FreezeSpec (fSpec)
 import ExamplesSpec (eSpec)
+import GuideSpec (guideSpec)
 import SpanSpec (spanSpec)
 import DiagnosticSpec (dSpec)
 import ParserSpec (pSpec)
@@ -33,6 +34,7 @@ main = hspec $ do
   describe "generalisation" gSpec
   describe "freezing" fSpec
   describe "examples" eSpec
+  describe "guide" guideSpec
   describe "spans" spanSpec
   describe "diagnostics" dSpec
   describe "syntax" pSpec

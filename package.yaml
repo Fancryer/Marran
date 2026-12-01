@@ -89,6 +89,7 @@ tests:
       GeneralizeSpec
       FreezeSpec
       ExamplesSpec
+      GuideSpec
       SpanSpec
       DiagnosticSpec
       ParserSpec

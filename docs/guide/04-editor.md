@@ -1,0 +1,116 @@
+# The editor and the language server
+
+The compiler contains its own language server.  The VS Code extension is a
+client for it; any editor that speaks the Language Server Protocol can use the
+same server, and the command line works on its own.
+
+## 1. What runs where
+
+`marran-exe lsp` is the server.  It reads JSON-RPC frames from standard input
+and writes them to standard output, and it writes its own tracing to standard
+error, so it must be started by an editor rather than used from a terminal.
+
+The workspace folder the editor announces is the project root: the server
+changes to that directory, so imports and `marr.av` are found the same way as
+for `run` and `check`.  A check covers the open document and everything it
+imports, and the server keeps a bounded cache of whole-program analyses; a
+change still rechecks the whole program after a short delay.
+
+## 2. Install and start
+
+Install **Mårran Language Support** (`Fancryer.marr`) from the Marketplace, or
+from a terminal:
+
+```sh
+code --install-extension Fancryer.marr
+```
+
+Then open a folder that contains `.marr` files.  The extension starts the
+server on demand, and the first start downloads the matching server build into
+VS Code's global storage if it is not there yet (see
+[Installation §5](01-installation.md#5-install-the-editor-extension)).  The
+**Mårran** output channel in the panel shows what the client and the server
+did.
+
+## 3. What the editor gives you
+
+| Feature | Behaviour |
+|---|---|
+| Diagnostics | errors and warnings for the open document and the files it imports, placed at the token that caused them |
+| Hover | the inferred type of an expression, the declared scheme of a top-level name, or the type of a local binding |
+| Go to definition | jumps to the declaration's name token |
+| References | every use of a top-level or local name, with or without its declaration |
+| Rename | renames a value or a type; a built-in is refused and an `import ... as` renames the imported spelling, not the alias |
+| Code actions | for `E0007`, the did-you-mean replacement and an import of a name another module publishes |
+| Completion | declarations in scope and built-ins |
+| Document symbols | top-level declarations, with the name token as the selection |
+
+Hover and go to definition answer only on a name token, so a word inside a
+comment or a string is not mistaken for a name.  A parameter, `val`, match
+pattern or handler argument shadows a top-level name of the same spelling, and
+hover describes the local binding.
+
+!!! note "Highlighting is not semantic tokens"
+
+    The colours come from the TextMate grammar that ships with the extension.
+    Semantic tokens (LSP semantic highlighting) are not implemented, so the
+    server does not recolour an identifier by its resolved kind.
+
+## 4. Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `marr.serverExecutable` | `marran-exe` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
+| `marr.serverArguments` | `["lsp"]` | arguments passed to the server |
+| `marr.serverChannel` | `stable` | `stable` follows compiler releases; `nightly` follows the rolling development build |
+| `marr.serverAutoUpdate` | `true` | download the managed server and check for updates |
+
+Setting `marr.serverExecutable` at any scope turns the managed download off.
+That is the right choice when you built the compiler yourself:
+
+```json
+{
+  "marr.serverExecutable": "/home/you/.local/bin/marran-exe"
+}
+```
+
+## 5. Channels and updates
+
+The `stable` channel reads the server manifest attached to the latest compiler
+release.  The `nightly` channel reads the `server-latest` prerelease, which is
+rebuilt from the development branch.  The manifest lists the version, the
+commit, the archive for each platform, and its SHA-256.
+
+The extension verifies the checksum before unpacking and installs the new
+server atomically, so an interrupted download cannot leave a half-installed
+binary.  It checks for a newer build in the background and offers a
+**Restart** button when one is ready.  Turning `marr.serverAutoUpdate` off
+keeps whatever server is already installed and stops the background check.
+
+If no managed server and no configured executable are available, the extension
+falls back to `marran-exe` on `PATH`.
+
+## 6. Troubleshooting
+
+**The editor shows no diagnostics.**  Open the **Mårran** output channel and
+**Developer: Show Logs → Extension Host**.  Check that `marran-exe lsp` starts
+by hand and waits for input; a server that exits immediately explains an empty
+problem list.
+
+**The extension cannot download a server.**  The `stable` channel is empty
+until a compiler release publishes server assets.  In that case install a
+server manually, point `marr.serverExecutable` at it, or switch to `nightly`.
+Check that the machine can reach `github.com` and
+`objects.githubusercontent.com`.
+
+**A new server was installed but the old one is still running.**  Accept the
+restart prompt, or reload the window.  A running server keeps the executable
+it was started with.
+
+**The server does not start on Linux.**  The prebuilt executable needs glibc
+2.35 or newer and `libgmp10`; build from source on an older distribution.
+
+## 7. Next
+
+Chapter 5, *Programs, modules and imports*, leaves the editor and starts the
+language.

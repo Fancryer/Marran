@@ -1,0 +1,144 @@
+# The standard library
+
+The standard library is a set of native modules, not a file written in
+Mårran.  An import brings their names into scope; without an import even `+`
+and `sayn` are unknown.  The complete signatures and behaviour are on the
+[standard library reference](../stdlib.md); this chapter is the map and one
+worked example.
+
+## 1. Importing
+
+`import @native` imports every module.  Naming a module imports only that
+module:
+
+```marr
+module Main
+import @native Numbers
+import @native Output
+
+funct main () : {Output} () =
+  sayn (+ 1 2)
+```
+
+A native name resolves like a declared one: `Output::sayn` is the qualified
+spelling, and a local binding may shadow it.  The qualified form is useful in a
+file that imports several modules with a name in common.
+
+`@native` also marks the namespace so it cannot be confused with a user
+module.  `import Numbers` looks for `Numbers.marr`; `import @native Numbers`
+looks for the native module.
+
+## 2. The modules
+
+| Module | What it provides | Effects |
+|---|---|---|
+| `Numbers` | integer and float arithmetic, comparisons, conversions | `/` may perform `Error` |
+| `Strings` | concatenation, length, slicing, case, search | none |
+| `Booleans` | negation, conjunction, disjunction, xor | none |
+| `Functions` | `id`, `const`, `flip`, `compose`, `apply`, `curry`, `uncurry` | row-polymorphic |
+| `Arrays` | head/tail, map/filter, folds, zip, indexing | `at` may perform `Error` |
+| `Pairs` | `fst`, `snd` | none |
+| `Conv` | `show`, `parse`, structural and identity comparison | `parse` may perform `Error` |
+| `Memory` | `force`, `whnf` | none |
+| `Output` | `say`, `sayn`, `trace` | `Output` |
+| `Input` | `read_string`, `read_int`, `read_float`, `read_boolean` | `Input` |
+| `Random` | `random_int`, `random_float`, `random_boolean`, `random_string` | `Random` |
+| `Time` | `time_ms`, `sleep` | `Time` |
+| `Env` | `get_env`, `set_env` | `Env` |
+| `File` | read, write, append, delete, exists, list | `File`; failures also `Error` |
+| `System` | `args`, `hostname`, `system`, `exit` | `System` |
+| `Error` | `error`, `assert`, `try` | `Error` |
+
+A module of operations is named after its effect: importing `Output` brings
+the effect name `Output` (for a row) and the operations `say`, `sayn` and
+`trace`.  The value modules have no effect of their own.
+
+## 3. A tour through the values
+
+The example uses the pure modules:
+
+```marr
+--8<-- "app/marr/guide/16-stdlib/stdlib.marr"
+```
+
+```text
+--8<-- "app/marr/guide/16-stdlib/stdlib.out"
+```
+
+The groups are:
+
+- **Numbers.**  `+`, `-`, `*` are integer operations; `/.` and the other
+  dotted names are float operations.  `/` truncates toward zero and may perform
+  `Error`; `%` is the integer remainder and reports a zero divisor as `E0020`.
+  `to_int` truncates a `Float` toward zero, and `to_float` widens an `Int`.
+- **Strings.**  `++` concatenates, `slen` counts characters, `sub` takes a
+  start and a length, `split` and `join` convert between text and arrays, and
+  `trim`, `upper`, `lower`, `contains` and `replace` are the usual text
+  operations.  Slicing outside the string is clamped rather than failing.
+- **Booleans.**  `||` and `&&` short-circuit; `and` is the same short-circuit
+  conjunction under the name used in the examples.  `^` is exclusive or.
+- **Functions.**  `id`, `const`, `flip`, `compose`, `apply`, `curry` and
+  `uncurry` are the small combinators.  They are row-polymorphic, so a
+  function passed to `apply` keeps its effects.
+- **Arrays.**  The example shows `any`, `foldl`, `zip`, `fst`, `show` and
+  `parse`; chapter 12 covers the rest.  `at` is zero-based and raises `Error`
+  outside the array.
+- **Conv.**  `show` is the text form used by `sayn`; `parse with [T]` builds a
+  value of a type from text.  `==` compares structure, while `===` compares the
+  values themselves and is therefore `false` for two separately written `1`s.
+  `!=` and `!==` are the negations.
+
+## 4. The effect modules
+
+The effect modules are ordinary operations with a row:
+
+```marr
+funct ask_name () : {Input; Output} () =
+  say 'name? ';
+  sayn (read_string ())
+```
+
+`read_string` consumes one line, without interpreting quotes; `read_int`,
+`read_float` and `read_boolean` parse the line and report a malformed line as a
+runtime diagnostic.  Reaching the end of the input is a diagnostic, not an
+empty string.
+
+`Random` produces values on demand.  `random_int low high` is inclusive,
+`random_float` is in `[0, 1]`, and `random_string n` uses printable ASCII.
+These are not reproducible across runs; a program that needs a fixed sequence
+should thread its own state instead.
+
+`Time` gives the CPU time in milliseconds and sleeps for a number of
+microseconds.  `Env`, `File` and `System` are the host interface:
+`get_env` returns the empty string for a missing variable, `set_env` changes the
+process environment, and the file operations report failures through `Error`.
+`system command` runs a shell command and returns its exit code; `exit n` ends
+the process with that code without running the rest of the program.
+
+`Error` is the one effect with a bottom handler, so an uncaught `error` becomes
+diagnostic `E0020`.  `try body on_error` is the in-language handler; `assert`
+reports a failed condition through the same effect.
+
+## 5. Reading a signature
+
+The reference writes a type as `A -> B`, with an effect row before the result:
+
+```text
+map    : (A -> {R} B) -> [A] -> {R} [B]
+at     : [A] -> Int -> {Error} A
+try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
+```
+
+The first arrow's row is what calling the function costs.  `map` charges the
+row `R` of the function it applies; `at` always charges `Error`, even when the
+index happens to be valid, because the type cannot depend on the value of the
+index.  `try` removes `Error` from the body's row and charges the rest to the
+handler.
+
+The reference also marks the operations that need `with` at the call, which is
+only `parse`: its type argument is the type of the value it builds.
+
+## 6. Next
+
+Chapter 17, *Diagnostics*, reads the error format and the codes the checker
+uses.

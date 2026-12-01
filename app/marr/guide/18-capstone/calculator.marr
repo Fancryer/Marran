@@ -1,0 +1,42 @@
+module Main
+import @native
+
+//| A small expression evaluator: an enum, records, arrays, recursion,
+//| `Error`, `try` and the collection functions working together.
+enum Expr
+  | Lit (val value Int)
+  | Add (val left Expr) (val right Expr)
+  | Mul (val left Expr) (val right Expr)
+  | Div (val left Expr) (val right Expr)
+
+type Report = #{val source String; val result String}
+
+funct render (e Expr) : String =
+  match (e) to
+  | #Lit n => show n
+  | #Add l r => '(' `++` render l `++` ' + ' `++` render r `++` ')'
+  | #Mul l r => '(' `++` render l `++` ' * ' `++` render r `++` ')'
+  | #Div l r => '(' `++` render l `++` ' / ' `++` render r `++` ')'
+
+funct eval (e Expr) : {Error} Int =
+  match (e) to
+  | #Lit n => n
+  | #Add l r => + (eval l) (eval r)
+  | #Mul l r => * (eval l) (eval r)
+  | #Div l r => / (eval l) (eval r)
+
+funct eval_text (e Expr) () : {Error} String = show (eval e)
+
+funct report (e Expr) : Report =
+  #{val source = render e;
+    val result = try (eval_text e) {msg = 'error: ' `++` msg}}
+
+funct main () : {Output} () =
+  val exprs = [
+    Add (Lit 2) (Mul (Lit 3) (Lit 4)),
+    Div (Add (Lit 10) (Lit 5)) (Lit 3),
+    Div (Lit 1) (Lit 0)
+  ];
+  val reports = map report exprs;
+  map {r = sayn (r@source `++` ' = ' `++` r@result)} reports;
+  sayn ('total expressions: ' `++` show (alen reports))

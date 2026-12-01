@@ -1,0 +1,33 @@
+module Main
+import @native
+
+//| resume transforms an operation, a clause without resume aborts and `then`
+//| post-processes the value of the handled block.
+effect Ask
+  ask : String -> Int;
+  abort : Int -> Int
+end
+
+funct sum_asked () : {Ask} Int =
+  + (ask 'first') (ask 'second')
+
+funct guarded () : {Ask} Int =
+  val n = ask 'only';
+  val never = abort 0;
+  + n never
+
+funct main () : {Output} () =
+  sayn (under Ask to sum_asked ()
+    handle
+    | ask label => resume (slen label)
+    | abort n => n
+    | then x => x);
+  sayn (under Ask to guarded ()
+    handle
+    | ask label => resume 4
+    | abort n => n);
+  sayn (under Ask to sum_asked ()
+    handle
+    | ask label => resume 1
+    | abort n => n
+    | then x => * x 100)

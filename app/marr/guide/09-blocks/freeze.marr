@@ -1,0 +1,16 @@
+module Main
+import @native
+
+//| imm snapshots a mutable binding and a closure over one.
+funct main () : {Output; Var; Read; Rebind; Cell} () =
+  var n = 1;
+  imm frozen = n;
+  n := 2;
+  sayn frozen;
+  sayn n;
+  var count = 0;
+  val bump = {(x Int) = count := + count x; count};
+  imm snapshot = bump;
+  sayn (bump 1);
+  sayn (snapshot 10);
+  sayn (bump 1)

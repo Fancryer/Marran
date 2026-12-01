@@ -1,0 +1,26 @@
+module Main
+import @native
+
+//| An effect, its operations, a row alias and one handler.
+effect Math
+  add : Int -> Int -> Int;
+  scale : Int -> Int -> Int
+end
+
+row Console = {Output}
+
+funct pure_add (a Int) (b Int) : Int = + a b
+
+funct calc (n Int) : {Math} Int =
+  + (add n 3) (scale 2 n)
+
+funct report (label String) : Console () =
+  sayn label
+
+funct main () : {Output} () =
+  report 'before';
+  sayn (under Math to calc 4
+    handle
+    | add a b => resume (pure_add a b)
+    | scale a b => resume (* a b));
+  report 'after'

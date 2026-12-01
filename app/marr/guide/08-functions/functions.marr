@@ -1,0 +1,23 @@
+module Main
+import @native
+
+//| Declarations, recursion, lambdas, closures and partial application.
+funct fact (n Int) : Int =
+  if < n 1 then 1 else * n (fact (- n 1))
+
+funct add (a Int) (b Int) : Int = + a b
+
+funct main () : {Output} () =
+  sayn (fact 5);
+  sayn (add 2 3);
+  val twice = {x = * 2 x};
+  sayn (twice 21);
+  val inc = {(x Int) : Int = + x 1};
+  sayn (inc 1);
+  val base = 10;
+  val offset = {x = + x base};
+  sayn (offset 5);
+  val add_two = add 2;
+  sayn (add_two 40);
+  sayn $ add_two 41;
+  ()

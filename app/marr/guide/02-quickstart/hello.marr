@@ -1,0 +1,5 @@
+module Main
+import @native
+
+funct main () : {Output} () =
+  sayn 'Hello, world!'

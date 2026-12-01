@@ -1,0 +1,34 @@
+# Mårran
+
+Mårran is a statically typed programming language with effect rows,
+first-class handlers, mutable records and arrays, and a compiler that can emit
+the `ilyn` interface format.  This site is the guide; the reference pages
+under **Reference** describe the frozen surface and the configuration files.
+
+<div class="grid cards" markdown>
+
+-   **New here?** Start with [Installation](guide/01-installation.md) and work
+    through the guide to the [worked program](guide/18-capstone.md).
+
+-   **Looking for syntax?** The [syntax reference](syntax.md) is the complete
+    surface that the compiler accepts.
+
+-   **Working on an editor?** The
+    [VS Code extension](guide/01-installation.md#5-install-the-editor-extension)
+    installs the language server for you.
+
+</div>
+
+## Status
+
+The current compiler release is `0.2.5.2`; the guide is written for the
+`0.2.5` language.  The editor extension does not implement semantic
+highlighting yet: its colours come from the TextMate grammar, not from the
+language server.
+
+## Where the code lives
+
+- [GitHub repository](https://github.com/Fancryer/Marran)
+- [Compiler releases and server downloads](https://github.com/Fancryer/Marran/releases)
+- [Roadmap](https://github.com/Fancryer/Marran/blob/0.2.3/ROADMAP.md)
+- [Changelog](https://github.com/Fancryer/Marran/blob/0.2.3/CHANGELOG.md)

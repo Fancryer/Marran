@@ -1,0 +1,110 @@
+site_name: Mårran
+site_description: The Mårran programming language
+site_url: https://fancryer.github.io/Marran/
+repo_url: https://github.com/Fancryer/Marran
+repo_name: Fancryer/Marran
+edit_uri: edit/0.2.3/docs/
+
+docs_dir: docs
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      languages:
+        - locale: en
+          default: true
+          name: English
+          build: true
+        # A translation is one more entry plus `<page>.<locale>.md` files:
+        #
+        # - locale: ru
+        #   name: Русский
+        #   build: true
+        #   nav_translations:
+        #     Home: Главная
+        #     Guide: Руководство
+        #     Reference: Справочник
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+# Russian working notes stay out of the site.
+exclude_docs: |
+  todo.md
+
+# A design note for 0.4 is linked from the reference but does not need a nav
+# entry of its own yet.
+not_in_nav: |
+  patterns.md
+
+nav:
+  - Home: index.md
+  - Guide:
+      - Installation: guide/01-installation.md
+      - Quickstart: guide/02-quickstart.md
+      - Command line: guide/03-cli.md
+      - Editor: guide/04-editor.md
+      - Modules: guide/05-modules.md
+      - Values: guide/06-values.md
+      - Bindings: guide/07-bindings.md
+      - Functions: guide/08-functions.md
+      - Mutation: guide/09-blocks.md
+      - Records: guide/10-records.md
+      - Enumerations: guide/11-enums.md
+      - Arrays: guide/12-arrays.md
+      - Generics: guide/13-generics.md
+      - Effects: guide/14-effects.md
+      - Handlers: guide/15-handlers.md
+      - Standard library: guide/16-stdlib.md
+      - Diagnostics: guide/17-diagnostics.md
+      - A worked program: guide/18-capstone.md
+  - Reference:
+      - Syntax: syntax.md
+      - Names: names.md
+      - Standard library: stdlib.md
+      - Diagnostics: errors.md
+      - Command line: cli.md
+      - Av profile: av-profile.md
+      - Ilyn schema: ilyn-schema.md

@@ -1,0 +1,8 @@
+module Main
+import @native
+
+//| A missing effect: a mutable binding reads and writes state, so `main`
+//| must declare `Read`, `Var` and `Rebind` besides `Output`.
+funct main () : {Output} () =
+  var x = 1;
+  sayn x

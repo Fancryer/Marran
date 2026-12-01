@@ -1,0 +1,22 @@
+module Main
+import @native
+
+//| Array literals, the array functions, pairs and zip.
+funct main () : {Output; Error} () =
+  val xs = [1, 2, 3, 4];
+  sayn xs;
+  sayn (alen xs);
+  sayn (at xs 1);
+  sayn (map {x = * x 2} xs);
+  sayn (filter {x = == 0 (% x 2)} xs);
+  sayn (foldl {(acc Int) (x Int) = + acc x} 0 xs);
+  sayn (foldr {(x Int) (acc Int) = + x acc} 0 xs);
+  sayn (zip xs ['a', 'b']);
+  sayn (fst (1, 'one'));
+  sayn (snd (1, 'one'));
+  sayn (take 2 xs);
+  sayn (drop 2 xs);
+  sayn (concat [[1], [2, 3]]);
+  sayn (head xs);
+  sayn (tail xs);
+  sayn (empty [])

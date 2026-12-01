@@ -1,0 +1,17 @@
+module Main
+import @native
+
+enum Maybe[a]
+  | None
+  | Some (val value a)
+
+funct from_default (m Maybe#[Int]) (d Int) : Int =
+  match (m) to
+  | #Some x => x
+  | #None => d
+
+funct main () : {Output} () =
+  sayn (Some 5);
+  sayn None;
+  sayn (from_default (Some 7) 0);
+  sayn (from_default None 0)

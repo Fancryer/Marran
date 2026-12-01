@@ -1,0 +1,38 @@
+module Main
+import @native
+
+funct describe (n Int) : String =
+  match (n) to
+  | 0 => 'zero'
+  | 1 2 3 as small => 'small: ' `++` show small
+  | n if < n 0 => 'negative'
+  | _ => 'big'
+
+funct pair_label (p (Int, String)) : String =
+  match (p) to
+  | (n, label) => label `++` ' ' `++` show n
+
+funct array_kind (xs [Int]) : String =
+  match (xs) to
+  | [] => 'empty'
+  | [x] => 'one: ' `++` show x
+  | [x y] => 'two: ' `++` show (+ x y)
+  | [x; rest] => 'first: ' `++` show x `++` ', rest: ' `++` show rest
+
+funct same_as (expected Int) (n Int) : Boolean =
+  match (n) to
+  | val expected => true
+  | _ => false
+
+funct main () : {Output} () =
+  sayn (describe 0);
+  sayn (describe 2);
+  sayn (describe 99);
+  sayn (describe (- 0 1));
+  sayn (pair_label (7, 'seven'));
+  sayn (array_kind []);
+  sayn (array_kind [1]);
+  sayn (array_kind [1, 2]);
+  sayn (array_kind [1, 2, 3]);
+  sayn (same_as 4 4);
+  sayn (same_as 4 5)

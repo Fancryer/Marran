@@ -1,0 +1,19 @@
+module Main
+import @native
+
+//| Record types, literals, field access, update and a mutable field.
+type Point = #{val x Int; val y Int}
+type Counter = #{var n Int}
+
+funct shifted (p Point) (dx Int) : Point =
+  #{p | val x = + p@x dx}
+
+funct main () : {Output; Var; Read; Rebind; Cell} () =
+  val p = #{val x = 1; val y = 2};
+  sayn p;
+  sayn p@x;
+  sayn (shifted p 10);
+  var c = #{var n = 0};
+  c@n := + c@n 1;
+  sayn c@n;
+  sayn #{val n = c@n}

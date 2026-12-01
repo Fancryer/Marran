@@ -1,6 +1,7 @@
 dist-newstyle/
 .stack-work/
 .marran/
+site/
 *.hi
 *.o
 .VSCodeCounter/
