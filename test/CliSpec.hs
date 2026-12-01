@@ -38,6 +38,17 @@ cliSpec = describe "CLI options" $ do
     parseCliOptions ["check", "file.marr"]
       `shouldBe` Right (CliOptions Nothing Nothing (CommandCheck (Just "file.marr")))
 
+  it "reads --version" $
+    parseCliOptions ["--version"]
+      `shouldBe` Right (CliOptions Nothing Nothing CommandVersion)
+
+  it "reads -V" $
+    parseCliOptions ["-V"]
+      `shouldBe` Right (CliOptions Nothing Nothing CommandVersion)
+
+  it "rejects arguments after --version" $
+    parseCliOptions ["--version", "extra"] `shouldSatisfy` isLeft
+
   it "reads dump with a phase and a target" $
     parseCliOptions ["dump", "infer", "file.marr"]
       `shouldBe`

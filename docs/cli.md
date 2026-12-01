@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.5.1`.  The Av profile itself is described in
+Status: reference for `0.2.5.2`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -8,6 +8,7 @@ command, and (for `run`) the program's own arguments.
 
 ```text
 marran-exe [--config FILE] [--input-file FILE | -i FILE] COMMAND ...
+marran-exe --version | -V
 ```
 
 ## 1. Commands
@@ -20,6 +21,7 @@ marran-exe [--config FILE] [--input-file FILE | -i FILE] COMMAND ...
 | `check [FILE]` | elaborate and type-check without running |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `lsp` | run the language server on stdin/stdout |
+| `--version`, `-V` | print the compiler version and exit |
 | `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
 | `--bench [CRITERION_ARGS...]` | the long spelling of `bench` |
 | `--bench-edges [CRITERION_ARGS...]` | run the edge-sweep benchmarks |

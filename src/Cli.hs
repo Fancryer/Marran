@@ -37,6 +37,7 @@ data Command
   | CommandBench [String]
   | CommandEdges [String]
   | CommandLsp
+  | CommandVersion
   deriving (Eq, Show)
 
 data CliOptions = CliOptions
@@ -59,6 +60,8 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
     go opts ("check" : rest) = check opts rest
     go opts ("dump" : rest) = dump opts rest
     go opts ("lsp" : rest) = lsp opts rest
+    go opts ("--version" : rest) = versionCommand opts rest
+    go opts ("-V" : rest) = versionCommand opts rest
     go opts ("bench" : rest) = setCommand opts (CommandBench rest)
     go opts ("--bench" : rest) = setCommand opts (CommandBench rest)
     go opts ("--bench-edges" : rest) = setCommand opts (CommandEdges rest)
@@ -104,6 +107,10 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       noRest rest
       setCommand opts CommandLsp
 
+    versionCommand opts rest = do
+      noRest rest
+      setCommand opts CommandVersion
+
     targetArg (arg : rest)
       | not ("-" `isPrefixOf` arg) = Right (Just arg, rest)
     targetArg rest = Right (Nothing, rest)
@@ -141,6 +148,7 @@ usage = unlines
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
   , "       marran-exe lsp"
+  , "       marran-exe --version | -V"
   , "       marran-exe bench [CRITERION_ARGS...]"
   , "       marran-exe --bench [CRITERION_ARGS...]"
   , "       marran-exe --bench-edges [CRITERION_ARGS...]"
