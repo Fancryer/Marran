@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 - 2026-12-01
 
 - Highlight built-in types (`Int`, `Float`, `Boolean`, `String`, `Nothing`),
   effect and row constructors, and the operation at the head of a handler
