@@ -6,10 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
-## Unreleased
+## 0.2.5.2 - 2026-12-01
 
 Fixes to the language server and the editor grammar reported after `0.2.5.1`,
-and release tooling that keeps the extension's language server current.
+the release pipeline that ships the server, and the `--version` flag.
 
 - The server checks a module whose header is not `module Main` and follows its
   imports, so a library file no longer fails with "a file that is run must say
@@ -44,6 +44,11 @@ and release tooling that keeps the extension's language server current.
   its global storage, checks the SHA-256, installs it atomically, and offers to
   restart when a newer build is ready.  `marr.serverExecutable` still overrides
   the managed server, and `marr.serverChannel` selects `stable` or `nightly`.
+- `marran-exe --version` and `-V` print the compiler version, so an installed
+  server can be identified without starting it.
+- The server workflow also builds `linux-arm64` and, after publishing, runs a
+  smoke test that downloads the published manifest, checks the SHA-256 and
+  executes `--version` on the released Linux server.
 - A handler type prints its real clauses without the synthetic identity `then`
   clause, and a clause lambda is flattened: `under Math to add 5 (sub 3 2)
   handle  | add x y => true`.
@@ -59,7 +64,7 @@ and release tooling that keeps the extension's language server current.
   selection follows the lexer's names, including names made of operator
   characters.
 
-Tests: 669 examples, 0 failures.
+Tests: 672 examples, 0 failures.
 
 ## 0.2.5.1 - 2026-12-01
 
