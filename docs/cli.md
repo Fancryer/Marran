@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.5.0`.  The Av profile itself is described in
+Status: reference for `0.2.5.1`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -61,18 +61,41 @@ way as for `run` and `check`.  Every change rechecks the whole program after a
 short delay; a newer change cancels a pending check, and a check that is
 already running is not published if the document has moved on.
 
-This first release (`0.2.5.0`) provides:
+This release (`0.2.5.1`) provides:
 
 - diagnostics for open documents and the files they import;
 - hover with the inferred type;
 - go to definition for names the elaborator resolved;
 - completion for declarations and builtins;
-- document symbols for top-level declarations.
+- document symbols for top-level declarations;
+- references to a top-level or local name, with and without the declaration;
+- rename of a top-level or local value or type, and prepare-rename, which
+  refuses a built-in.  Only the name token is edited; in an import that renames
+  the name with `as`, the imported spelling is renamed and the local alias is
+  left alone;
+- code actions for `E0007`: the did-you-mean replacement the diagnostic carries
+  and an `import` of a name another module in the checked program declares.
+  A module reached under another directory is not suggested, because its import
+  needs the directory form.
 
-References, rename, code actions, interface caching and incremental rebuilds
-are planned for `0.2.5.1`.  A minimal VS Code client lives in
-[`editors/vscode`](../editors/vscode) and is published as `Fancryer.marr` on the
-Visual Studio Marketplace.
+Names are resolved from the parsed syntax and the loader's tables.  Value
+scopes are precise: a parameter, a `val`, a match pattern or a handler argument
+shadows a top-level name of the same spelling, and a rename does not touch the
+shadowed declaration.  Type and effect parameters are local binders too, so
+they do not resolve to a top-level type of the same spelling.
+
+The server keeps a bounded cache of whole-program analyses.  A hit requires the
+document text and every imported file to be unchanged, so the cache cannot
+serve a stale program; it avoids checking the same text twice after a save or a
+reopen.  It does not make a change cheaper: the checker rechecks the whole
+program.  Measured in-process with an optimised build, a change takes about
+0.10–0.12 s on a 1,000-line file and about 0.28–0.32 s on a 2,000-line file, so
+the 300 ms target is met at one thousand lines and reached at two.  Interfaces
+are not cached and modules are not rebuilt incrementally, because the measured
+latency did not call for it.
+
+A minimal VS Code client lives in [`editors/vscode`](../editors/vscode) and is
+published as `Fancryer.marr` on the Visual Studio Marketplace.
 
 ## 2. Interfaces written by `run` and `check`
 

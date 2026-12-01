@@ -22,6 +22,7 @@ module Suite (
   , runUntilPhase
   , prepareInterfaces
   , frontendSource
+  , elaborateProgramDiagnostics
   , Frontend(..)
   , FrontendFailure(..)
   , Failure(..)

@@ -68,6 +68,15 @@ smoke executable = do
         , "funct main () : {} Int =\n"
         , "  make ()\n"
         ]
+      typo = concat
+        [ "module Main\n"
+        , "\n"
+        , "funct make () : {} Int =\n"
+        , "  1\n"
+        , "\n"
+        , "funct main () : {} Int =\n"
+        , "  mkae ()\n"
+        ]
   bracket (createDirectory dir >> pure dir) removeDirectoryRecursive $ \_ -> do
     writeFile file broken
     bracket (start executable dir) stop $ \(hin, hout, process) -> do
@@ -104,8 +113,34 @@ smoke executable = do
       semanticTokens <- waitFor hout 60 (has "\"id\":6" .&&. has "\"data\":[]")
       semanticTokens `shouldSatisfy` isJust
 
-      send hin "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"shutdown\",\"params\":null}"
-      _ <- waitFor hout 20 (has "\"id\":7")
+      send hin (referencesRequest uri 7 6 2 True)
+      references <- waitFor hout 60 (has "\"id\":7" .&&. has "\"uri\"")
+      references `shouldSatisfy` isJust
+
+      send hin (prepareRenameRequest uri 8 6 2)
+      prepareRename <- waitFor hout 60 (has "\"id\":8" .&&. has "\"start\"")
+      prepareRename `shouldSatisfy` isJust
+
+      send hin (renameRequest uri 9 6 2 "build")
+      rename <- waitFor hout 60
+        (has "\"id\":9" .&&. has "\"changes\"" .&&. has "\"newText\":\"build\"")
+      rename `shouldSatisfy` isJust
+
+      -- The partial analysis kept from a failed check still answers a quick
+      -- fix: the undefined name is one transposition away from `make`.
+      send hin (didChange uri typo)
+      typed <- waitFor hout 120
+        (has "textDocument/publishDiagnostics" .&&. has "E0007")
+      typed `shouldSatisfy` isJust
+
+      send hin (codeActionRequest uri 10 (6, 2) (6, 6)
+        "`mkae` is not in scope\nnote: did you mean `make`?")
+      quickFix <- waitFor hout 60
+        (has "\"id\":10" .&&. has "Change to `make`")
+      quickFix `shouldSatisfy` isJust
+
+      send hin "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"shutdown\",\"params\":null}"
+      _ <- waitFor hout 20 (has "\"id\":11")
       send hin "{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}"
       exit <- timeout 20000000 (waitForProcess process)
       exit `shouldBe` Just ExitSuccess
@@ -256,6 +291,43 @@ semanticTokensRequest :: String -> Int -> String
 semanticTokensRequest uri ident = concat
   [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/semanticTokens/full\",\"params\":{"
   , "\"textDocument\":{\"uri\":\"", escape uri, "\"}}}"
+  ]
+
+referencesRequest :: String -> Int -> Int -> Int -> Bool -> String
+referencesRequest uri ident line character includeDeclaration = concat
+  [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/references\",\"params\":{"
+  , "\"textDocument\":{\"uri\":\"", escape uri, "\"},"
+  , "\"position\":{\"line\":", show line, ",\"character\":", show character, "},"
+  , "\"context\":{\"includeDeclaration\":", if includeDeclaration then "true" else "false", "}}}"
+  ]
+
+prepareRenameRequest :: String -> Int -> Int -> Int -> String
+prepareRenameRequest uri ident line character = concat
+  [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/prepareRename\",\"params\":{"
+  , "\"textDocument\":{\"uri\":\"", escape uri, "\"},"
+  , "\"position\":{\"line\":", show line, ",\"character\":", show character, "}}}"
+  ]
+
+renameRequest :: String -> Int -> Int -> Int -> String -> String
+renameRequest uri ident line character newName = concat
+  [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/rename\",\"params\":{"
+  , "\"textDocument\":{\"uri\":\"", escape uri, "\"},"
+  , "\"position\":{\"line\":", show line, ",\"character\":", show character, "},"
+  , "\"newName\":\"", escape newName, "\"}}"
+  ]
+
+codeActionRequest
+  :: String -> Int -> (Int, Int) -> (Int, Int) -> String -> String
+codeActionRequest uri ident (line, character) (endLine, endCharacter) message = concat
+  [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/codeAction\",\"params\":{"
+  , "\"textDocument\":{\"uri\":\"", escape uri, "\"},"
+  , "\"range\":{\"start\":{\"line\":", show line, ",\"character\":", show character, "},"
+  , "\"end\":{\"line\":", show endLine, ",\"character\":", show endCharacter, "}},"
+  , "\"context\":{\"diagnostics\":[{"
+  , "\"range\":{\"start\":{\"line\":", show line, ",\"character\":", show character, "},"
+  , "\"end\":{\"line\":", show endLine, ",\"character\":", show endCharacter, "}},"
+  , "\"severity\":1,\"code\":\"E0007\",\"source\":\"marran\","
+  , "\"message\":\"", escape message, "\"}]}}}"
   ]
 
 escape :: String -> String

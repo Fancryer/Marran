@@ -3,12 +3,19 @@
 
 module LspAnalysisSpec (lspAnalysisSpec) where
 
+import Control.Monad (forM_)
 import qualified Data.Map.Strict as Map
+import Data.List (sort)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory,
+                         removePathForcibly)
+import System.FilePath (takeFileName, (</>))
 import Test.Hspec
 
 import Module (Program(..))
-import Suite (Frontend(..), FrontendFailure(..), frontendSource)
+import Loader (loadText)
+import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
 import Lsp.Position
 
@@ -53,6 +60,173 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     map symbolName (documentSymbols analysis "main.marr")
       `shouldBe` ["add", "main"]
 
+  it "finds the declaration and every use of a top-level name" $ do
+    analysis <- successfulAnalysis goodSource
+    let position = positionOf "add 1 2" goodSource
+    case referencesAt analysis "main.marr" position True of
+      Just references -> do
+        map (posLine . rangeStart . referenceRange) references `shouldBe` [3, 5]
+        map referenceIsDefinition references `shouldBe` [True, False]
+      Nothing -> expectationFailure "no references"
+
+  it "leaves the declaration out when includeDeclaration is false" $ do
+    analysis <- successfulAnalysis goodSource
+    let position = positionOf "add 1 2" goodSource
+        references = referencesAt analysis "main.marr" position False
+    fmap (map (posLine . rangeStart . referenceRange)) references
+      `shouldBe` Just [5]
+
+  it "renames the declaration and every use" $ do
+    analysis <- successfulAnalysis goodSource
+    let position = positionOf "add 1 2" goodSource
+    case renameAt analysis "main.marr" position "plus" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        map (posLine . rangeStart . renameRange) edits `shouldBe` [3, 5]
+        map renameNewText edits `shouldBe` ["plus", "plus"]
+
+  it "does not touch a parameter that shadows a top-level name" $ do
+    analysis <- successfulAnalysis shadowSource
+    let position = positionOf "add 1 2" shadowSource
+    case renameAt analysis "main.marr" position "plus" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits ->
+        map (posLine . rangeStart . renameRange) edits `shouldBe` [3, 7]
+
+  it "renames a local parameter and its uses" $ do
+    analysis <- successfulAnalysis localSource
+    let position = positionOf "x x" localSource
+    case renameAt analysis "main.marr" position "z" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        length edits `shouldBe` 3
+        map renameNewText edits `shouldBe` ["z", "z", "z"]
+
+  it "renames across files in the same program" $ do
+    let mainFile = T.unlines
+          [ "module Main"
+          , "import @native"
+          , "import a"
+          , ""
+          , "funct main () : Int = helper 1"
+          ]
+        files =
+          [ ("a.marr", T.unlines
+              [ "module A"
+              , "import @native"
+              , ""
+              , "funct helper (x Int) : Int = + x 1"
+              ])
+          , ("main.marr", mainFile)
+          ]
+    dir <- freshDirectory
+    forM_ files $ \(name, source) ->
+      TIO.writeFile (dir </> name) source
+    result <- frontendSource (dir </> "main.marr") mainFile
+    analysis <- case result of
+      Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
+      Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
+    let position = positionOf "helper 1" mainFile
+    case renameAt analysis (dir </> "main.marr") position "assist" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        sort (map (takeFileName . renameFile) edits) `shouldBe` ["a.marr", "main.marr"]
+        map (posLine . rangeStart . renameRange) edits `shouldBe` [3, 4]
+    removePathForcibly dir
+
+  it "renames an explicit import entry with the declaration" $ do
+    let mainFile = T.unlines
+          [ "module Main"
+          , "import @native"
+          , "import a [helper]"
+          , ""
+          , "funct main () : Int = helper 1"
+          ]
+        files =
+          [ ("a.marr", T.unlines
+              [ "module A"
+              , "import @native"
+              , ""
+              , "funct helper (x Int) : Int = + x 1"
+              ])
+          , ("main.marr", mainFile)
+          ]
+    dir <- freshDirectory
+    forM_ files $ \(name, source) ->
+      TIO.writeFile (dir </> name) source
+    result <- frontendSource (dir </> "main.marr") mainFile
+    analysis <- case result of
+      Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
+      Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
+    let position = positionOf "helper 1" mainFile
+    case renameAt analysis (dir </> "main.marr") position "assist" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        length edits `shouldBe` 3
+        sort (map (takeFileName . renameFile) edits)
+          `shouldBe` ["a.marr", "main.marr", "main.marr"]
+        sort (map (posLine . rangeStart . renameRange) edits) `shouldBe` [2, 3, 4]
+    removePathForcibly dir
+
+  it "refuses to rename to a reserved word" $ do
+    analysis <- successfulAnalysis goodSource
+    let position = positionOf "add 1 2" goodSource
+    renameAt analysis "main.marr" position "type" `shouldSatisfy` \case
+      Left _ -> True
+      Right _ -> False
+
+  it "offers the did-you-mean replacement as a quick fix" $ do
+    analysis <- elaboratedAnalysis "main.marr" typoSource
+    let position = positionOf "addd 1 2" typoSource
+    case identifierRangeAt analysis "main.marr" position of
+      Nothing -> expectationFailure "no identifier"
+      Just range -> do
+        let message = "`addd` is not in scope\nnote: did you mean `add`?"
+        codeActionsFor analysis "main.marr" message range
+          `shouldBe` [RenameQuickFix "Change to `add`" range "add"]
+
+  it "offers an import for a name another module declares" $ do
+    let mainFile = T.unlines
+          [ "module Main"
+          , "import @native"
+          , "import b"
+          , ""
+          , "funct main () : Int = helper 1"
+          ]
+        files =
+          [ ("a.marr", T.unlines
+              [ "module A"
+              , "import @native"
+              , ""
+              , "funct helper (x Int) : Int = + x 1"
+              ])
+          , ("b.marr", T.unlines
+              [ "module B [bee]"
+              , "import @native"
+              , "import a"
+              , ""
+              , "funct bee () : Int = 1"
+              ])
+          , ("main.marr", mainFile)
+          ]
+    dir <- freshDirectory
+    forM_ files $ \(name, source) ->
+      TIO.writeFile (dir </> name) source
+    analysis <- elaboratedAnalysis (dir </> "main.marr") mainFile
+    let position = positionOf "helper 1" mainFile
+    case identifierRangeAt analysis (dir </> "main.marr") position of
+      Nothing -> expectationFailure "no identifier"
+      Just range -> case
+          codeActionsFor analysis (dir </> "main.marr")
+            "`helper` is not in scope" range of
+        [ImportQuickFix title suggestion] -> do
+          title `shouldBe` "Import `helper` from `a`"
+          importModuleName suggestion `shouldBe` "a"
+          importText suggestion `shouldBe` "import a [helper]\n"
+          importPosition suggestion `shouldBe` Position 3 0
+        actions -> expectationFailure ("unexpected actions: " <> show actions)
+    removePathForcibly dir
+
 -- The error is about `+`: its first argument is Int and the second Boolean.
 errorSource :: T.Text
 errorSource = T.unlines
@@ -77,13 +251,66 @@ successfulAnalysis src = frontendSource "main.marr" src >>= \case
   Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
   Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
 
+-- | The analysis of a program the checker rejects.  The elaborated program is
+--   enough for references, rename and code actions.
+elaboratedAnalysis :: FilePath -> T.Text -> IO Analysis
+elaboratedAnalysis path src = loadText path src >>= \case
+  Left err -> expectationFailure (show err) >> fail "no program"
+  Right program -> case elaborateProgramDiagnostics program of
+    Left ds -> expectationFailure (show ds) >> fail "no program"
+    Right elaborated -> pure (analysisOfElaborated elaborated Nothing)
+
+typoSource :: T.Text
+typoSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct main () : Int = addd 1 2"
+  ]
+
+shadowSource :: T.Text
+shadowSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct shadow (add Int) : Int = add"
+  , ""
+  , "funct main () : Int = add 1 2"
+  ]
+
+localSource :: T.Text
+localSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct f (x Int) (y Int) : Int = + x x"
+  ]
+
+-- | A directory of its own, removed by the caller.
+freshDirectory :: IO FilePath
+freshDirectory = do
+  tmp <- getTemporaryDirectory
+  go tmp (0 :: Int)
+  where
+    go tmp n = do
+      let dir = tmp </> ("marran-lsp-" <> show n)
+      exists <- doesDirectoryExist dir
+      if exists then go tmp (n + 1) else do
+        createDirectoryIfMissing True dir
+        pure dir
+
 -- | A failure has no checked programs, but its diagnostic still needs the
 --   source map to turn a compiler span into a range.
 failureAnalysis :: Analysis
 failureAnalysis = Analysis
   (Program [] [("main.marr", errorSource)] "main.marr")
-  (Program [] [("main.marr", errorSource)] "main.marr")
+  Nothing
   (Map.singleton "main.marr" errorSource)
+  Map.empty
 
 -- | The zero-based position of the first occurrence of a substring.
 positionOf :: T.Text -> T.Text -> Position

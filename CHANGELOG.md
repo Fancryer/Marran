@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.5.1 - 2026-12-01
+
+References, rename, code actions and a bounded analysis cache.
+
+- `textDocument/references` finds every use of the top-level or local name under
+  the cursor and includes the declaration only when the client asks for it.
+- `textDocument/prepareRename` returns the exact name token, and
+  `textDocument/rename` edits only that token in every file of the checked
+  program.  A parameter, `val`, match pattern or handler argument shadows a
+  top-level name of the same spelling, and a rename respects that scope.  In an
+  import that renames the name with `as`, the imported spelling is renamed and
+  the local alias is left alone.  A built-in has no editable declaration and is
+  refused.
+- Code actions for `E0007` offer the did-you-mean replacement the diagnostic
+  already carries, and an import of a name that another module in the checked
+  program publishes.  The import names the single declaration and is inserted
+  after the last import line.  A module reached under another directory is not
+  offered, because its import needs the directory form.
+- A program that fails type checking keeps its elaborated declarations, so
+  references, rename and code actions still work on the file being edited.
+- The server keeps up to eight whole-program analyses.  A hit requires the
+  document text and every imported source to be unchanged, so a stale program
+  is never served; a save or a reopen of the same text skips the check.
+- Latency was measured in-process with an optimised build: about 0.10–0.12 s
+  for a 1,000-line file and about 0.28–0.32 s for a 2,000-line file.  The
+  300 ms target is met at one thousand lines and reached at two, so interfaces
+  are not cached and modules are not rebuilt incrementally in this release.
+  Lexing a file once for both the parse and the name index cut the cost of the
+  occurrence table by about a third.
+- `docs/cli.md` describes the new requests, the cache and the measured latency.
+
+Tests: 652 examples, 0 failures.
+
 ## 0.2.5.0 - 2026-11-30
 
 The language server MVP and the first editor client.

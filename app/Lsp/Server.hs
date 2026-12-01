@@ -3,6 +3,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeOperators #-}
 
 -- | The wire adapter: @marran lsp@ speaks JSON-RPC on stdin and stdout, and
 --   every question is answered from the pure layer in "Lsp.Analysis".
@@ -23,8 +24,9 @@ import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
 import Data.Version (showVersion)
-import System.Directory (makeAbsolute, setCurrentDirectory)
+import System.Directory (doesFileExist, makeAbsolute, setCurrentDirectory)
 import System.FilePath (isAbsolute, normalise)
 
 import qualified Language.LSP.Diagnostics as Diagnostics
@@ -36,8 +38,11 @@ import Language.LSP.VFS (virtualFileText)
 import ErrorContext (Diagnostic(..))
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
+import Loader (loadText)
 import Paths_Marran (version)
-import Suite (Frontend(..), FrontendFailure(..), frontendSource)
+import Suite (
+    Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource
+  )
 
 -- ---------------------------------------------------------------------------
 -- State
@@ -57,7 +62,24 @@ data ServerConfig = ServerConfig
   , serverJobs        :: TVar (Map.Map FilePath ThreadId)
   , serverGenerations :: TVar (Map.Map FilePath Int)
   , serverRoot        :: TVar (Maybe FilePath)
+  , serverCache       :: TVar (Map.Map FilePath CachedAnalysis)
   }
+
+-- | One whole-program result kept for a document whose text and imports have
+--   not changed.  The checker is not incremental, so this only avoids checking
+--   the same text twice (a save, a revert, a reopen); it does not make a change
+--   cheaper.  Every imported source is stored so a lookup can verify that the
+--   program it was computed from is still the program on disk.
+data CachedAnalysis = CachedAnalysis
+  { cachedSource   :: Text
+  , cachedImports  :: [(FilePath, Text)]
+  , cachedAnalysis :: A.Analysis
+  }
+
+-- | How many documents the cache keeps.  An editor has only a few files open,
+--   and a stale entry is worse than a miss.
+cacheSize :: Int
+cacheSize = 8
 
 -- ---------------------------------------------------------------------------
 -- Running
@@ -68,7 +90,8 @@ runLanguageServer = do
   jobs <- newTVarIO Map.empty
   generations <- newTVarIO Map.empty
   root <- newTVarIO Nothing
-  runServer (definition (ServerConfig docs jobs generations root))
+  cache <- newTVarIO Map.empty
+  runServer (definition (ServerConfig docs jobs generations root cache))
 
 definition :: ServerConfig -> ServerDefinition ServerConfig
 definition config = ServerDefinition
@@ -129,6 +152,10 @@ handlers = mconcat
   , requestHandler M.SMethod_TextDocumentDefinition definitionHandler
   , requestHandler M.SMethod_TextDocumentCompletion completionHandler
   , requestHandler M.SMethod_TextDocumentDocumentSymbol symbolsHandler
+  , requestHandler M.SMethod_TextDocumentReferences referencesHandler
+  , requestHandler M.SMethod_TextDocumentPrepareRename prepareRenameHandler
+  , requestHandler M.SMethod_TextDocumentRename renameHandler
+  , requestHandler M.SMethod_TextDocumentCodeAction codeActionHandler
   , requestHandler M.SMethod_TextDocumentSemanticTokensFull $ \_ respond ->
       -- The `lsp` package always advertises semantic tokens.  Until the
       -- analysis produces them, answer with an empty set instead of letting
@@ -204,24 +231,83 @@ checkDocument config uri path generation = do
     Nothing -> pure ()
     Just file -> do
       let source = virtualFileText file
-      result <- liftIO $ frontendSource path source
-      current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
-      when (current == generation) $ do
-        previous <- liftIO $
-          maybe [] docPublished . Map.lookup path <$> readTVarIO (serverDocs config)
-        case result of
-          Right front -> do
-            let analysis = A.analysisOf (frontElaborated front) (frontTyped front)
-            -- Clear diagnostics this document had elsewhere, then this file's
-            -- own list: a clean check still tells the editor about the file,
-            -- so a diagnostic from the previous version disappears at once.
-            published <- publishDocuments (filter (/= uri) previous) Map.empty
-            publishDiagnostics 100 uri Nothing noDiagnostics
-            storeDocument config path (Just analysis) (uri : published)
-          Left failure -> do
-            published <- publishFailure config previous path (frontFailureSources failure)
-              (frontFailureDiagnostics failure)
-            storeDocument config path Nothing published
+      cached <- liftIO (lookupCachedAnalysis config path source)
+      case cached of
+        Just analysis -> do
+          current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
+          when (current == generation) $ do
+            previous <- previousDiagnostics config path
+            publishClean config uri path analysis previous
+        Nothing -> do
+          result <- liftIO $ frontendSource path source
+          current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
+          when (current == generation) $ do
+            previous <- previousDiagnostics config path
+            case result of
+              Right front -> do
+                let analysis = A.analysisOf (frontElaborated front) (frontTyped front)
+                liftIO (rememberAnalysis config path source analysis)
+                publishClean config uri path analysis previous
+              Left failure -> do
+                -- The checker rejected the program, but its declarations still
+                -- exist.  Keep them so references, rename and code actions work
+                -- on a file that does not type-check yet.
+                partial <- liftIO (partialAnalysis path source)
+                published <- publishFailure config previous path (frontFailureSources failure)
+                  (frontFailureDiagnostics failure)
+                storeDocument config path partial published
+
+previousDiagnostics :: ServerConfig -> FilePath -> LspM ServerConfig [L.NormalizedUri]
+previousDiagnostics config path =
+  liftIO $ maybe [] docPublished . Map.lookup path <$> readTVarIO (serverDocs config)
+
+-- | A clean check still tells the editor about the file, so a diagnostic from
+--   the previous version disappears at once.
+publishClean
+  :: ServerConfig -> L.NormalizedUri -> FilePath -> A.Analysis -> [L.NormalizedUri]
+  -> LspM ServerConfig ()
+publishClean config uri path analysis previous = do
+  published <- publishDocuments (filter (/= uri) previous) Map.empty
+  publishDiagnostics 100 uri Nothing noDiagnostics
+  storeDocument config path (Just analysis) (uri : published)
+
+-- | The cached whole-program result for this document, if its text and every
+--   imported file are unchanged.  Reading the imports again is cheaper than
+--   checking the program, and it makes a stale entry impossible to serve.
+lookupCachedAnalysis :: ServerConfig -> FilePath -> Text -> IO (Maybe A.Analysis)
+lookupCachedAnalysis config path source = do
+  cache <- readTVarIO (serverCache config)
+  case Map.lookup path cache of
+    Just entry
+      | cachedSource entry == source -> do
+          valid <- and <$> mapM importsMatch (cachedImports entry)
+          pure (if valid then Just (cachedAnalysis entry) else Nothing)
+    _ -> pure Nothing
+  where
+    importsMatch (file, text) = do
+      exists <- doesFileExist file
+      if not exists then pure False else (== text) <$> TIO.readFile file
+
+rememberAnalysis :: ServerConfig -> FilePath -> Text -> A.Analysis -> IO ()
+rememberAnalysis config path source analysis = atomically $
+  modifyTVar' (serverCache config) $ \cache ->
+    let imports =
+          [ (file, text)
+          | (file, text) <- Map.toList (A.analysisSources analysis)
+          , normalise file /= normalise path
+          ]
+        entry = CachedAnalysis source imports analysis
+        cache' = Map.insert path entry cache
+    in if Map.size cache' > cacheSize then Map.deleteMin cache' else cache'
+
+-- | The elaborated program, even when type checking failed.  A loader or
+--   elaboration failure has no program to keep.
+partialAnalysis :: FilePath -> Text -> IO (Maybe A.Analysis)
+partialAnalysis path source = loadText path source >>= \case
+  Left _ -> pure Nothing
+  Right program -> case elaborateProgramDiagnostics program of
+    Left _ -> pure Nothing
+    Right elaborated -> pure (Just (A.analysisOfElaborated elaborated Nothing))
 
 storeDocument :: ServerConfig -> FilePath -> Maybe A.Analysis -> [L.NormalizedUri] -> LspM ServerConfig ()
 storeDocument config path analysis published =
@@ -370,6 +456,107 @@ symbolsResult params = case params of
       pure (map toDocumentSymbol (A.documentSymbols analysis path))
     pure (L.InR (L.InL (fromMaybe [] result)))
 
+referencesHandler
+  :: M.TRequestMessage M.Method_TextDocumentReferences
+  -> (Either (M.TResponseError M.Method_TextDocumentReferences) (M.MessageResult M.Method_TextDocumentReferences) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+referencesHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (referencesResult params)
+  respond $ Right $ either (const (L.InR L.Null)) id outcome
+
+referencesResult
+  :: L.ReferenceParams
+  -> LspM ServerConfig (M.MessageResult M.Method_TextDocumentReferences)
+referencesResult params = case params of
+  L.ReferenceParams
+    { L._textDocument = document
+    , L._position = position
+    , L._context = context
+    } -> do
+      let includeDeclaration = referenceIncludeDeclaration context
+      result <- withAnalysis document $ \path analysis ->
+        case A.referencesAt analysis path (toAnalysisPosition position) includeDeclaration of
+          Nothing -> pure (L.InR L.Null)
+          Just references -> do
+            locations <- liftIO . forM references $ \reference -> do
+              file <- absolutePath (A.referenceFile reference)
+              pure L.Location
+                { L._uri = L.filePathToUri file
+                , L._range = toLspRange (A.referenceRange reference)
+                }
+            pure (L.InL locations)
+      pure (fromMaybe (L.InR L.Null) result)
+
+referenceIncludeDeclaration :: L.ReferenceContext -> Bool
+referenceIncludeDeclaration L.ReferenceContext {L._includeDeclaration = include} = include
+
+prepareRenameHandler
+  :: M.TRequestMessage M.Method_TextDocumentPrepareRename
+  -> (Either (M.TResponseError M.Method_TextDocumentPrepareRename) (M.MessageResult M.Method_TextDocumentPrepareRename) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+prepareRenameHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (prepareRenameResult params)
+  respond $ Right $ either (const (L.InR L.Null)) id outcome
+
+prepareRenameResult
+  :: L.PrepareRenameParams
+  -> LspM ServerConfig (M.MessageResult M.Method_TextDocumentPrepareRename)
+prepareRenameResult params = case params of
+  L.PrepareRenameParams {L._textDocument = document, L._position = position} -> do
+    result <- withAnalysis document $ \path analysis ->
+      case A.prepareRenameAt analysis path (toAnalysisPosition position) of
+        Nothing -> pure (L.InR L.Null)
+        Just (range, _) -> pure . L.InL . L.PrepareRenameResult . L.InL $
+          toLspRange range
+    pure (fromMaybe (L.InR L.Null) result)
+
+renameHandler
+  :: M.TRequestMessage M.Method_TextDocumentRename
+  -> (Either (M.TResponseError M.Method_TextDocumentRename) (M.MessageResult M.Method_TextDocumentRename) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+renameHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (renameResult params)
+  respond $ case outcome of
+    Left _ -> Left (responseError "rename failed")
+    Right (Left message) -> Left (responseError message)
+    Right (Right edit) -> Right (L.InL edit)
+  where
+    responseError :: Text -> M.TResponseError M.Method_TextDocumentRename
+    responseError detail = M.TResponseError
+      (L.InR L.ErrorCodes_InvalidParams)
+      detail
+      Nothing
+
+renameResult
+  :: L.RenameParams
+  -> LspM ServerConfig (Either Text L.WorkspaceEdit)
+renameResult params = case params of
+  L.RenameParams
+    { L._textDocument = document
+    , L._position = position
+    , L._newName = newName
+    } -> do
+      result <- withAnalysis document $ \path analysis ->
+        case A.renameAt analysis path (toAnalysisPosition position) newName of
+          Left message -> pure (Left message)
+          Right edits -> do
+            changes <- liftIO . forM edits $ \edit -> do
+              file <- absolutePath (A.renameFile edit)
+              pure
+                ( L.filePathToUri file
+                , [ L.TextEdit
+                      { L._range = toLspRange (A.renameRange edit)
+                      , L._newText = A.renameNewText edit
+                      }
+                  ]
+                )
+            pure . Right $ L.WorkspaceEdit
+              { L._changes = Just (Map.fromListWith (<>) changes)
+              , L._documentChanges = Nothing
+              , L._changeAnnotations = Nothing
+              }
+      pure (fromMaybe (Left "the document has not been checked yet") result)
+
 -- | The checked analysis for a document, or an empty answer when the document
 --   has not been checked yet.
 withAnalysis
@@ -497,3 +684,92 @@ trySync action = do
     Left exception -> case fromException exception :: Maybe AsyncException of
       Just _ -> throwIO exception
       Nothing -> pure (Left exception)
+
+-- ---------------------------------------------------------------------------
+-- Code actions
+
+codeActionHandler
+  :: M.TRequestMessage M.Method_TextDocumentCodeAction
+  -> (Either (M.TResponseError M.Method_TextDocumentCodeAction) (M.MessageResult M.Method_TextDocumentCodeAction) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+codeActionHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (codeActionResult params)
+  respond (Right (either (const (L.InL [])) id outcome))
+
+codeActionResult
+  :: L.CodeActionParams
+  -> LspM ServerConfig (M.MessageResult M.Method_TextDocumentCodeAction)
+codeActionResult params = case params of
+  L.CodeActionParams
+    { L._textDocument = document
+    , L._context = context
+    } -> do
+      result <- withAnalysis document $ \path analysis ->
+        case L.uriToFilePath (identifierUri document) of
+          Nothing -> pure (L.InL [])
+          Just raw -> do
+            uri <- liftIO (L.filePathToUri <$> absolutePath raw)
+            pure . L.InL $
+              [ toCodeAction uri diagnostic idea
+              | diagnostic <- codeActionDiagnostics context
+              , isUndefinedVariable diagnostic
+              , idea <- A.codeActionsFor
+                  analysis path
+                  (diagnosticMessage diagnostic)
+                  (fromLspRange (diagnosticRange diagnostic))
+              ]
+      pure (fromMaybe (L.InL []) result)
+
+codeActionDiagnostics :: L.CodeActionContext -> [L.Diagnostic]
+codeActionDiagnostics L.CodeActionContext {L._diagnostics = diagnostics} = diagnostics
+
+isUndefinedVariable :: L.Diagnostic -> Bool
+isUndefinedVariable diagnostic = case L._code diagnostic of
+  Just (L.InR code) -> code == "E0007"
+  _ -> False
+
+diagnosticMessage :: L.Diagnostic -> Text
+diagnosticMessage L.Diagnostic {L._message = message} = message
+
+diagnosticRange :: L.Diagnostic -> L.Range
+diagnosticRange L.Diagnostic {L._range = range} = range
+
+toCodeAction :: L.Uri -> L.Diagnostic -> A.CodeActionIdea -> L.Command L.|? L.CodeAction
+toCodeAction uri diagnostic idea = L.InR $ L.CodeAction
+  { L._title = title
+  , L._kind = Just L.CodeActionKind_QuickFix
+  , L._diagnostics = Just [diagnostic]
+  , L._isPreferred = Just preferred
+  , L._disabled = Nothing
+  , L._edit = Just (workspaceEdit uri range newText)
+  , L._command = Nothing
+  , L._data_ = Nothing
+  }
+  where
+    (title, preferred, range, newText) = case idea of
+      A.RenameQuickFix t r x -> (t, True, r, x)
+      A.ImportQuickFix t suggestion ->
+        let position = A.importPosition suggestion
+        in (t, False, P.Range position position, A.importText suggestion)
+
+workspaceEdit :: L.Uri -> P.Range -> Text -> L.WorkspaceEdit
+workspaceEdit uri range newText = L.WorkspaceEdit
+  { L._changes = Just (Map.singleton uri
+      [ L.TextEdit
+          { L._range = toLspRange range
+          , L._newText = newText
+          }
+      ])
+  , L._documentChanges = Nothing
+  , L._changeAnnotations = Nothing
+  }
+
+fromLspRange :: L.Range -> P.Range
+fromLspRange (L.Range start end) =
+  P.Range (fromLspPosition start) (fromLspPosition end)
+
+fromLspPosition :: L.Position -> P.Position
+fromLspPosition position = P.Position
+  { P.posLine = positionLine position
+  , P.posCharacter = positionCharacter position
+  }

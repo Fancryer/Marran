@@ -12,6 +12,7 @@
 module Lsp.Analysis
   ( Analysis(..)
   , analysisOf
+  , analysisOfElaborated
   , sourceFor
   , Hover(..)
   , hoverAt
@@ -26,10 +27,22 @@ module Lsp.Analysis
   , diagnosticLocation
   , diagnosticRanges
   , identifierAt
+  , Reference(..)
+  , RenameEdit(..)
+  , ImportSuggestion(..)
+  , CodeActionIdea(..)
+  , symbolAtPosition
+  , referencesAt
+  , prepareRenameAt
+  , renameAt
+  , identifierRangeAt
+  , identifierRangeIn
+  , importSuggestions
+  , codeActionsFor
   ) where
 
 import Control.Applicative ((<|>))
-import Data.Char (isAlphaNum)
+import Data.Char (isAlpha, isAlphaNum)
 import Data.List (find, minimumBy, nub)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -38,36 +51,63 @@ import Data.Ord (comparing)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
-import System.FilePath (normalise)
+import System.FilePath (dropExtension, makeRelative, normalise, takeDirectory)
 
 import qualified Builtins
 import ErrorContext (Diagnostic(..), Label(..))
 import Infer (Interface(..), declaredInterface)
 import Module (
-    DeclKind(..), Imported(..), ImportOrigin(..), Module(..), ModuleHeader(..),
-    Program(..), QualifiedAlias(..), moduleAt, namespaceOf, tableEntries
+    DeclKind(..), ImportDecl(..), Imported(..), ImportOrigin(..), Module(..),
+    ModuleHeader(..), Program(..), QualifiedAlias(..), moduleAt, namespaceOf,
+    tableEntries
   )
 import Span (Span(..), isNoSpan)
 import qualified Types
 import qualified TypedIR
 import Utils (Pretty(..))
 
+import qualified Lsp.References as R
 import Lsp.Position
 
--- | The two checked programs and the source text of every file in them.
+-- | The two checked programs, the source text of every file in them, and the
+--   names the files write.
+--
+--   The occurrence table is built once, when a check succeeds, because every
+--   reference, hover and rename request wants the same walk.  It is keyed by
+--   the normalised path, as the source table is.
 data Analysis = Analysis
-  { analysisElaborated :: Program Types.TopLevelStat
-  , analysisTyped      :: Program TypedIR.TopLevelStat
-  , analysisSources    :: Map FilePath Text
+  { analysisElaborated  :: Program Types.TopLevelStat
+  , analysisTyped       :: Maybe (Program TypedIR.TopLevelStat)
+  , analysisSources     :: Map FilePath Text
+  , analysisOccurrences :: Map FilePath [R.Occurrence]
   }
 
 analysisOf :: Program Types.TopLevelStat -> Program TypedIR.TopLevelStat -> Analysis
-analysisOf elaborated typed = Analysis
+analysisOf elaborated typed = analysisOfElaborated elaborated (Just typed)
+
+-- | An analysis of a program the checker rejected.  The elaborated program is
+--   still there, so references, rename and code actions work; only hover's
+--   typed answers are missing.
+analysisOfElaborated
+  :: Program Types.TopLevelStat
+  -> Maybe (Program TypedIR.TopLevelStat)
+  -> Analysis
+analysisOfElaborated elaborated typed = Analysis
   { analysisElaborated = elaborated
   , analysisTyped = typed
-  , analysisSources = Map.fromList
-      [ (normalise p, t) | (p, t) <- progSources typed ]
+  , analysisSources = sources
+  , analysisOccurrences = occurrences
   }
+  where
+    sources = Map.fromList
+      [ (normalise p, t) | (p, t) <- progSources elaborated ]
+    occurrences = Map.fromListWith (<>)
+      [ (normalise path, R.collectSource path header decls source)
+      | (path, source) <- progSources elaborated
+      , Just m <- [moduleAt elaborated path]
+      , let header = modHeader m
+            decls = [ (declName d, declKind d) | d <- declsOf m ]
+      ]
 
 sourceFor :: Analysis -> FilePath -> Maybe Text
 sourceFor analysis file = Map.lookup (normalise file) (analysisSources analysis)
@@ -219,8 +259,9 @@ hoverAt analysis file position =
 
 hoverTyped :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverTyped analysis file position = do
+  typed <- analysisTyped analysis
   src <- sourceFor analysis file
-  m <- moduleAt (analysisTyped analysis) file
+  m <- moduleAt typed file
   (expr, range) <- smallestContaining src position (typedExprs m)
   typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
   pure Hover {hoverText = pretty typ, hoverRange = Just range}
@@ -509,3 +550,284 @@ diagnosticRanges fallback sources diagnostic =
   where
     located = filter (not . isNoSpan . labelSpan) (diagLabels diagnostic)
     sourceMap = Map.fromList [ (normalise p, t) | (p, t) <- sources ]
+
+-- ---------------------------------------------------------------------------
+-- References, rename and code actions
+
+-- | A place a name is declared or used.
+data Reference = Reference
+  { referenceFile         :: FilePath
+  , referenceRange        :: Range
+  , referenceIsDefinition :: Bool
+  } deriving (Eq, Show)
+
+-- | One replacement of a name token.
+data RenameEdit = RenameEdit
+  { renameFile    :: FilePath
+  , renameRange   :: Range
+  , renameNewText :: Text
+  } deriving (Eq, Show)
+
+-- | The declaration or binder under a cursor.
+symbolAtPosition :: Analysis -> FilePath -> Position -> Maybe R.Symbol
+symbolAtPosition analysis file position = do
+  source <- sourceFor analysis file
+  R.symbolAt source (occurrencesIn analysis file) position
+
+-- | Every occurrence of the symbol under a cursor.  The declaration is
+--   included when the caller asks for it, which is what
+--   @textDocument/references@ passes from @includeDeclaration@.
+referencesAt
+  :: Analysis -> FilePath -> Position -> Bool -> Maybe [Reference]
+referencesAt analysis file position includeDeclaration = do
+  target <- occurrenceAtCursor analysis file position
+  let symbol = R.occurrenceSymbol target
+      occurrences = R.occurrencesOf symbol (allOccurrences analysis)
+      wanted occurrence =
+        includeDeclaration || not (R.occurrenceDefinition occurrence)
+  pure
+    [ Reference
+        { referenceFile = occurrenceFile occurrence
+        , referenceRange = range
+        , referenceIsDefinition = R.occurrenceDefinition occurrence
+        }
+    | occurrence <- occurrences
+    , wanted occurrence
+    , Just range <- [rangeOfOccurrenceMaybe analysis occurrence]
+    ]
+
+-- | The token an editor may rename, with the current spelling.  A built-in
+--   has no editable declaration, so it is not a rename candidate.
+prepareRenameAt :: Analysis -> FilePath -> Position -> Maybe (Range, Text)
+prepareRenameAt analysis file position = do
+  occurrence <- occurrenceAtCursor analysis file position
+  case R.occurrenceSymbol occurrence of
+    R.Native {} -> Nothing
+    symbol
+      | not (renameable symbol occurrence) -> Nothing
+      | otherwise -> do
+          range <- rangeOfOccurrenceMaybe analysis occurrence
+          pure (range, R.occurrenceText occurrence)
+
+-- | Rename every direct occurrence of the symbol under the cursor.  In an
+--   import that gives the name a different local spelling, the imported
+--   spelling is a use and is renamed; the alias is not the spelling being
+--   renamed, so it is left alone.
+renameAt
+  :: Analysis -> FilePath -> Position -> Text -> Either Text [RenameEdit]
+renameAt analysis file position newName
+  | not (R.validName newName) =
+      Left ("`" <> newName <> "` is not a valid name")
+  | otherwise = do
+      target <- case occurrenceAtCursor analysis file position of
+        Nothing -> Left "there is no name to rename here"
+        Just occurrence -> Right occurrence
+      let symbol = R.occurrenceSymbol target
+      case symbol of
+        R.Native {} -> Left "a built-in name cannot be renamed"
+        _ | not (renameable symbol target) ->
+              Left "this name is an alias and cannot be renamed here"
+          | otherwise -> do
+              let edits =
+                    [ RenameEdit
+                        { renameFile = occurrenceFile occurrence
+                        , renameRange = range
+                        , renameNewText = newName
+                        }
+                    | occurrence <- R.occurrencesOf symbol (allOccurrences analysis)
+                    , renameable symbol occurrence
+                    , Just range <- [rangeOfOccurrenceMaybe analysis occurrence]
+                    ]
+              if null edits
+                then Left "there is no name to rename here"
+                else Right edits
+
+renameable :: R.Symbol -> R.Occurrence -> Bool
+renameable symbol occurrence = case symbol of
+  R.TopLevel _ name _ -> R.occurrenceText occurrence == name
+  R.Local {} -> True
+  R.Native {} -> False
+
+occurrenceAtCursor :: Analysis -> FilePath -> Position -> Maybe R.Occurrence
+occurrenceAtCursor analysis file position = do
+  source <- sourceFor analysis file
+  R.occurrenceAt source (occurrencesIn analysis file) position
+
+occurrencesIn :: Analysis -> FilePath -> [R.Occurrence]
+occurrencesIn analysis file =
+  Map.findWithDefault [] (normalise file) (analysisOccurrences analysis)
+
+allOccurrences :: Analysis -> [R.Occurrence]
+allOccurrences = concat . Map.elems . analysisOccurrences
+
+occurrenceFile :: R.Occurrence -> FilePath
+occurrenceFile occurrence = T.unpack (spanFile (R.occurrenceSpan occurrence))
+
+rangeOfOccurrenceMaybe :: Analysis -> R.Occurrence -> Maybe Range
+rangeOfOccurrenceMaybe analysis occurrence = do
+  source <- sourceFor analysis (occurrenceFile occurrence)
+  pure (rangeOfSpan source (R.occurrenceSpan occurrence))
+
+-- ---------------------------------------------------------------------------
+-- Code actions
+
+-- | An import that would bring a missing name into scope.
+--
+--   The edit is an insertion after the file's header, because imports belong
+--   there.  The text names the single name rather than the whole module, so the
+--   fix does not quietly import a second declaration the reader did not ask
+--   for.  A module under another directory is not offered: its import would
+--   need the directory form, and a wrong suggestion is worse than none.
+data ImportSuggestion = ImportSuggestion
+  { importModuleName :: Text
+  , importPosition   :: Position
+  , importText       :: Text
+  , importKind       :: DeclKind
+  } deriving (Eq, Show)
+
+-- | A fix for one diagnostic, before it becomes a protocol record.
+data CodeActionIdea
+  = RenameQuickFix Text Range Text
+  | ImportQuickFix Text ImportSuggestion
+  deriving (Eq, Show)
+
+-- | The fixes for an undefined name: the did-you-mean replacement the
+--   diagnostic already carries, and an import for every module in the program
+--   that declares the name and is not already imported.
+codeActionsFor :: Analysis -> FilePath -> Text -> Range -> [CodeActionIdea]
+codeActionsFor analysis file message range =
+  case missingNameOf message of
+    Nothing -> []
+    Just name -> case identifierRangeIn analysis file name range of
+      Nothing -> []
+      Just nameRange -> renames nameRange <> imports name
+  where
+    renames nameRange = case suggestedNameOf message of
+      Nothing -> []
+      Just suggestion ->
+        [ RenameQuickFix
+            ("Change to `" <> suggestion <> "`")
+            nameRange
+            suggestion
+        ]
+    imports name =
+      [ ImportQuickFix
+          ("Import `" <> name <> "` from `" <> importModuleName s <> "`")
+          s
+      | s <- importSuggestions analysis file name
+      ]
+
+-- | The name an @E0007@ message is about, from its first backticked word.
+missingNameOf :: Text -> Maybe Text
+missingNameOf message
+  | not (T.isInfixOf "is not in scope" message) = Nothing
+  | otherwise = case T.breakOn "`" message of
+      (_, rest)
+        | T.null rest -> Nothing
+        | otherwise ->
+            let name = T.takeWhile (/= '`') (T.drop 1 rest)
+            in if T.null name then Nothing else Just name
+
+-- | The replacement a @did you mean@ note names.
+suggestedNameOf :: Text -> Maybe Text
+suggestedNameOf message =
+  case T.breakOn "did you mean `" message of
+    (_, rest)
+      | T.null rest -> Nothing
+      | otherwise ->
+          let suggestion = T.takeWhile (/= '`') (T.drop (T.length "did you mean `") rest)
+          in if T.null suggestion then Nothing else Just suggestion
+
+-- | Every module of the checked program that publishes this name as a value
+--   and could be named from this file with a plain import.
+importSuggestions :: Analysis -> FilePath -> Text -> [ImportSuggestion]
+importSuggestions analysis file name =
+  case (moduleAt elaborated file, sourceFor analysis file) of
+    (Just current, Just source)
+      | isNoSpan (mhSpan header) -> []
+      | otherwise ->
+          [ s
+          | (path, _) <- progSources elaborated
+          , normalise path /= normalise file
+          , Just other <- [moduleAt elaborated path]
+          , kind <- valueKinds other
+          , Just s <- [suggestionFor path kind]
+          ]
+      where
+        header = modHeader current
+        insertAt = Position (importInsertLine source header) 0
+        ownDirectory = takeDirectory (normalise file)
+
+        valueKinds other =
+          [ imKind imported
+          | (published, imported) <- tableEntries (mhPublished (modHeader other))
+          , published == name
+          , namespaceOf (imKind imported) == "value"
+          ]
+
+        alreadyImported path =
+          any ((== normalise path) . originPath . imOrigin)
+            (Map.findWithDefault [] name (mhResolved header))
+          where
+            originPath (FromModule p) = normalise p
+            originPath (FromNative _) = ""
+
+        suggestionFor path kind =
+          let relative = makeRelative ownDirectory (normalise path)
+              moduleName = T.pack (dropExtension relative)
+          in if simpleModuleName moduleName && not (alreadyImported path)
+               then Just ImportSuggestion
+                 { importModuleName = moduleName
+                 , importPosition = insertAt
+                 , importText = "import " <> moduleName <> " [" <> name <> "]\n"
+                 , importKind = kind
+                 }
+               else Nothing
+    _ -> []
+  where
+    elaborated = analysisElaborated analysis
+
+-- | A module name the plain @import a [x]@ form can write.  A path with a
+--   separator would need the directory form, which this fix does not build.
+simpleModuleName :: Text -> Bool
+simpleModuleName name = case T.uncons name of
+  Nothing -> False
+  Just (first, rest) -> isAlpha first && T.all wordChar rest
+  where
+    wordChar c = isAlphaNum c || c == '_' || c == '\''
+
+-- | Where a new import goes: after the last import line, or after the module
+--   line when there are none.  The header's span ends at the first declaration,
+--   so the blank lines before it are skipped from the end rather than counted
+--   as part of the imports.
+importInsertLine :: Text -> ModuleHeader -> Int
+importInsertLine source header =
+  case content of
+    [] -> start
+    _ -> last content
+  where
+    start = case mhImports header of
+      [] -> spanStartLine (mhSpan header)
+      imports -> maximum (map (spanStartLine . idSpan) imports)
+    end = spanEndLine (mhSpan header)
+    window = take (max 0 (end - start)) (drop (start - 1) (T.lines source))
+    content =
+      [ start + offset
+      | (offset, line) <- zip [0 ..] window
+      , not (T.null (T.strip line))
+      ]
+
+-- | The exact range of a name token at a position.
+identifierRangeAt :: Analysis -> FilePath -> Position -> Maybe Range
+identifierRangeAt analysis file position = do
+  source <- sourceFor analysis file
+  token <- R.nameTokenAt file source position
+  pure (rangeOfSpan source (R.nameTokenSpan token))
+
+-- | The exact range of the first token of a spelling inside a diagnostic's
+--   range.  A quick fix must replace the name and not the expression around it.
+identifierRangeIn :: Analysis -> FilePath -> Text -> Range -> Maybe Range
+identifierRangeIn analysis file name range = do
+  source <- sourceFor analysis file
+  token <- R.nameTokenInRange file source name range
+  pure (rangeOfSpan source (R.nameTokenSpan token))

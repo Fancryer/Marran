@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.2.5.0
+version:        0.2.5.1
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://github.com/Fancryer/Marran#readme
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -51,6 +51,7 @@ library
       Loader
       Lsp.Analysis
       Lsp.Position
+      Lsp.References
       Module
       Occurs
       Parser

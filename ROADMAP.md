@@ -69,7 +69,7 @@ release themes, ordering and exit criteria.
 | 0.2.4.1 | CLI | `run`/`check`/`dump`/`bench`, `--config`, exit codes, `System.args`, `runUntilPhase` | `marran run` honours the configuration (released) |
 | 0.2.4.2 | Artifacts | phase dumps, `ilyn` v1 per unit and the `marr.ilyn` index/bundle, config/CLI reference (EN) | interfaces are usable by the LSP and Mörkö (released) |
 | 0.2.5.0 | LSP MVP | diagnostics, hover, definition, completion, document symbols | works in VS Code on one file (released) |
-| 0.2.5.1 | LSP v1 | references, rename, code actions; interface cache | a multi-file project |
+| 0.2.5.1 | LSP v1 | references, rename, code actions; bounded analysis cache | a multi-file project |
 | 0.2.5.2 | Guide I | installation, quickstart, the language (14 chapters) | chapters covered by doc tests |
 | 0.2.6.0 | stdlib: core | group 1: `prelude`, `maybe`, `either`, `ordering` | group 1 is stable |
 | 0.2.6.1 | stdlib: containers | group 2: `array`, `list`, `map`, `set`, `iter` | group 2 is stable |
@@ -154,12 +154,17 @@ and interfaces.
 
 **0.2.5.0.** `marran lsp` over stdio: diagnostics (through the same
 renderer), hover with the type and effects, go-to-definition, completion and
-document symbols.  Start with a full recheck of the file; the interface cache
-is 0.2.5.1.
+document symbols.  Start with a full recheck of the file; references, rename
+and code actions follow in 0.2.5.1.
 
-**0.2.5.1.** References, rename, code actions (imports and hints). Latency
-target: a file of 1–2 thousand lines under 300 ms per change; if that fails,
-cache interfaces and rebuild modules incrementally.
+**0.2.5.1.** References, rename, code actions (imports and hints), and a
+bounded whole-program analysis cache.  A hit requires the document and every
+imported file to be unchanged, so the cache never serves a stale program; it
+does not make a change cheaper.  Measured in-process with an optimised build:
+about 0.10–0.12 s for a 1,000-line file and about 0.28–0.32 s for a 2,000-line
+file, so the 300 ms target is met at one thousand lines and reached at two.
+Interfaces are not cached and modules are not rebuilt incrementally, because
+the measured latency did not call for it.
 
 **0.2.5.2.** Guide, part I: installation, quickstart, CLI, the language
 (14 chapters). MkDocs Material, English, GitHub Pages, doc examples in the
