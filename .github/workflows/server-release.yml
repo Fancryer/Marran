@@ -149,10 +149,24 @@ jobs:
       - name: Keep only the archives and the manifest
         run: find release -maxdepth 1 -type f -name '*.json' ! -name 'server-manifest.json' -delete
 
+      - name: Write the release notes
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          awk -v heading="## $version" '
+            index($0, heading) == 1 { inside = 1; next }
+            inside && /^## / { exit }
+            inside { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md
+
       - name: Publish the stable release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
+          body_path: notes.md
           files: release/*
           prerelease: ${{ contains(github.ref_name, '-') }}
 
