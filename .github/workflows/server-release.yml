@@ -41,6 +41,9 @@ jobs:
           - os: ubuntu-22.04
             target: linux-x64
             executable: marran-exe
+          - os: ubuntu-22.04-arm
+            target: linux-arm64
+            executable: marran-exe
           - os: windows-latest
             target: win32-x64
             executable: marran-exe.exe
@@ -88,7 +91,7 @@ jobs:
           dist
 
       - name: Upload the platform asset
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: server-${{ matrix.target }}
           path: |
@@ -105,7 +108,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Collect the platform assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           pattern: server-*
           path: release
@@ -166,3 +169,39 @@ jobs:
               --notes "Rolling build of $GITHUB_SHA"
           gh release edit "$NIGHTLY_TAG" --notes "Rolling build of $GITHUB_SHA"
           gh release upload "$NIGHTLY_TAG" release/* --clobber
+
+  smoke:
+    name: smoke test
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Run the published linux server
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/server-manifest.json"
+          else
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${NIGHTLY_TAG}/server-manifest.json"
+          fi
+          rm -f manifest.json server.gz marran-exe
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsSL "$url" -o manifest.json; then
+              break
+            fi
+            echo "manifest not available yet (attempt $attempt)"
+            sleep 10
+          done
+          test -s manifest.json
+          asset_url="$(jq -r '.assets["linux-x64"].url' manifest.json)"
+          checksum="$(jq -r '.assets["linux-x64"].sha256' manifest.json)"
+          test -n "$asset_url" -a "$asset_url" != "null"
+          test -n "$checksum" -a "$checksum" != "null"
+          curl -fsSL "$asset_url" -o server.gz
+          echo "$checksum  server.gz" | sha256sum -c -
+          gunzip -c server.gz > marran-exe
+          chmod +x marran-exe
+          ./marran-exe --version
+          jq -r '"published " + .version + " (" + .channel + ", " + .commit + ")"' manifest.json
