@@ -2,7 +2,7 @@
   "name": "marr",
   "displayName": "Mårran Language Support",
   "description": "Mårran syntax highlighting and a language server client (marran-exe lsp): diagnostics, hover, go to definition, references, rename, code actions, completion and document symbols.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
   "repository": {

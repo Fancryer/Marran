@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 - 2026-12-01
 
 - Download the matching `marran-exe` from GitHub Releases into extension
   storage on first use, verify its SHA-256, and install it atomically.  A
