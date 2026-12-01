@@ -8,7 +8,8 @@ and this project adheres to the
 
 ## Unreleased
 
-Fixes to the language server and the editor grammar reported after `0.2.5.1`.
+Fixes to the language server and the editor grammar reported after `0.2.5.1`,
+and release tooling that keeps the extension's language server current.
 
 - The server checks a module whose header is not `module Main` and follows its
   imports, so a library file no longer fails with "a file that is run must say
@@ -35,6 +36,14 @@ Fixes to the language server and the editor grammar reported after `0.2.5.1`.
 - A hover is wrapped in a Markdown code span whose delimiter is longer than any
   backtick run in the type, so the type variable sigil appears literally and a
   trailing backtick no longer leaks out or breaks selecting the text.
+- The compiler publishes one `marran-exe` asset per platform and a
+  `server-manifest.json` from `.github/workflows/server-release.yml`.  A stable
+  tag attaches them to that release; a push to a development branch updates the
+  rolling `server-latest` prerelease.
+- The VS Code extension downloads the matching server from that manifest into
+  its global storage, checks the SHA-256, installs it atomically, and offers to
+  restart when a newer build is ready.  `marr.serverExecutable` still overrides
+  the managed server, and `marr.serverChannel` selects `stable` or `nightly`.
 - A handler type prints its real clauses without the synthetic identity `then`
   clause, and a clause lambda is flattened: `under Math to add 5 (sub 3 2)
   handle  | add x y => true`.

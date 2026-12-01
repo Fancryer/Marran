@@ -60,6 +60,8 @@ The `Fancryer.marr` extension for VS Code is published on the [Visual Studio
 Marketplace](https://marketplace.visualstudio.com/items?itemName=Fancryer.marr).
 It provides syntax highlighting for `.marr` files and a client for
 `marran-exe lsp`; the extension source is in [`editors/vscode`](editors/vscode).
+The extension downloads and updates the matching server from the GitHub
+releases, and `marr.serverExecutable` overrides that when you build your own.
 
 ## Layout
 

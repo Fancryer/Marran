@@ -1,7 +1,7 @@
 # Mårran Language Support
 
 Editor support for [Mårran](https://github.com/Fancryer/Marran): syntax
-highlighting for `.marr` files and a client for the `marran lsp` language
+highlighting for `.marr` files and a client for the `marran-exe lsp` language
 server.
 
 ## Features
@@ -30,24 +30,38 @@ colours come from the TextMate grammar.
 ## Requirements
 
 The language server is part of the Mårran compiler, not of this extension.
-Install `marran-exe` and make sure it provides the `lsp` command:
+By default the extension downloads the matching `marran-exe` from the
+[GitHub releases](https://github.com/Fancryer/Marran/releases) into its global
+storage on first use and keeps it up to date.  The archive is checked against
+the SHA-256 in `server-manifest.json` before it is launched.
 
-```sh
-marran-exe lsp
-```
-
-If `marran-exe` is not on `PATH`, set its absolute path in
-`marr.serverExecutable`.
+The extension needs network access the first time it prepares a server, and
+when it checks for a newer build.  If that is not possible, install
+`marran-exe` yourself and set `marr.serverExecutable` to its path; a configured
+executable disables the managed download.  Without either, the extension falls
+back to `marran-exe` on `PATH`.
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `marr.serverExecutable` | `marran-exe` | the executable that provides `lsp` |
-| `marr.serverArguments` | `["lsp"]` | arguments passed to it |
+| `marr.serverExecutable` | `marran-exe` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
+| `marr.serverArguments` | `["lsp"]` | arguments passed to the server |
+| `marr.serverChannel` | `stable` | `stable` follows compiler releases; `nightly` follows the newest development build |
+| `marr.serverAutoUpdate` | `true` | download the managed server and check for updates |
 
 The first workspace folder is the server's project root, so `marr.av` and the
 bundled modules are resolved from there.
+
+## Server updates
+
+A stable release tag such as `v0.2.5.2` publishes one asset per platform plus a
+`server-manifest.json`.  The `stable` channel reads the latest stable release;
+the `nightly` channel reads the rolling `server-latest` prerelease.  When a new
+build is installed, the extension offers to restart the language server.
+
+Setting `marr.serverExecutable` at any scope, or turning off
+`marr.serverAutoUpdate`, leaves server management to you.
 
 ## Building
 
@@ -76,12 +90,12 @@ once on the [publisher management page](https://marketplace.visualstudio.com/man
 - create a policy with repository owner `Fancryer`, repository `Marran`,
   workflow `publish-vscode.yml`, and an empty environment.
 
-Then tag the release commit whose `editors/vscode/package.json` version is
-`0.1.1`:
+Then tag the release commit whose `editors/vscode/package.json` version matches
+the tag:
 
 ```sh
-git tag vscode-v0.1.1
-git push origin vscode-v0.1.1
+git tag vscode-v0.2.0
+git push origin vscode-v0.2.0
 ```
 
 The tag starts the workflow, which verifies the tag against `package.json`,
@@ -99,5 +113,6 @@ bundled `dist/extension.js`, and `npm run package` rebuilds it through the
 `vscode:prepublish` script.
 
 Open this directory in VS Code and press <kbd>F5</kbd> to start an Extension
-Development Host. Open the project folder in the new window and set
-`marr.serverExecutable` if the executable is not on `PATH`.
+Development Host. Open the project folder in the new window. Set
+`marr.serverExecutable` to the `marran-exe` you built to test the local server
+instead of the managed download.

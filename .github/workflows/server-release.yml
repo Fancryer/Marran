@@ -1,0 +1,168 @@
+name: Build language server
+
+# A normal compiler release (`v0.2.5.2`) publishes a stable release with the
+# server assets.  A push to the development branch publishes the same assets to
+# the rolling `server-latest` prerelease, which the extension's nightly channel
+# follows.  Extension tags (`vscode-v*`) are not compiler releases.
+
+on:
+  push:
+    branches: ["0.2.3", main]
+    tags: ["v*", "!vscode-v*"]
+    paths:
+      - "src/**"
+      - "app/**"
+      - "package.yaml"
+      - "Marran.cabal"
+      - "stack.yaml"
+      - "stack.yaml.lock"
+      - ".github/workflows/server-release.yml"
+      - ".github/scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NIGHTLY_TAG: server-latest
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x64
+            executable: marran-exe
+          - os: windows-latest
+            target: win32-x64
+            executable: marran-exe.exe
+          - os: macos-15-intel
+            target: darwin-x64
+            executable: marran-exe
+          - os: macos-15
+            target: darwin-arm64
+            executable: marran-exe
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Stack
+        uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          enable-stack: true
+          stack-version: "latest"
+          stack-no-global: true
+          stack-setup-ghc: true
+
+      - name: Cache Stack root and build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ steps.setup.outputs.stack-root }}
+            .stack-work
+          key: ${{ runner.os }}-${{ matrix.target }}-stack-${{ hashFiles('stack.yaml', 'stack.yaml.lock', 'package.yaml', 'Marran.cabal') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-stack-
+
+      - name: Build and install the executable
+        run: stack build --no-terminal --copy-bins --local-bin-path dist
+
+      - name: Test
+        if: matrix.target == 'linux-x64'
+        run: stack test --no-terminal
+
+      - name: Pack the executable
+        run: >-
+          node .github/scripts/package-server.js
+          "${{ matrix.target }}"
+          "dist/${{ matrix.executable }}"
+          dist
+
+      - name: Upload the platform asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.target }}
+          path: |
+            dist/${{ matrix.target }}.json
+            dist/marran-exe-${{ matrix.target }}.gz
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Collect the platform assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          path: release
+          merge-multiple: true
+
+      - name: Compute the version and channel
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(sed -n 's/^version:[[:space:]]*//p' package.yaml | head -1)"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [ "$version" != "$base" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.yaml version $base"
+              exit 1
+            fi
+            channel=stable
+            asset_tag="$GITHUB_REF_NAME"
+          else
+            version="${base}-nightly.${GITHUB_SHA::7}"
+            channel=nightly
+            asset_tag="$NIGHTLY_TAG"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "asset_tag=$asset_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Write server-manifest.json
+        run: >-
+          node .github/scripts/make-server-manifest.js
+          release
+          "${{ steps.version.outputs.version }}"
+          "${GITHUB_SHA::7}"
+          "${{ steps.version.outputs.channel }}"
+          "${{ steps.version.outputs.asset_tag }}"
+
+      - name: Keep only the archives and the manifest
+        run: find release -maxdepth 1 -type f -name '*.json' ! -name 'server-manifest.json' -delete
+
+      - name: Publish the stable release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Publish the nightly assets
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$NIGHTLY_TAG" >/dev/null 2>&1 || \
+            gh release create "$NIGHTLY_TAG" \
+              --prerelease \
+              --title "Language server nightly" \
+              --notes "Rolling build of $GITHUB_SHA"
+          gh release edit "$NIGHTLY_TAG" --notes "Rolling build of $GITHUB_SHA"
+          gh release upload "$NIGHTLY_TAG" release/* --clobber

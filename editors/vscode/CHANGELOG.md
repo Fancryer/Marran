@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Download the matching `marran-exe` from GitHub Releases into extension
+  storage on first use, verify its SHA-256, and install it atomically.  A
+  `stable` channel follows compiler releases and a `nightly` channel follows
+  the newest development build; a new build offers to restart the server.
+- Fall back to a configured or `PATH` executable when the managed server is
+  unavailable, and allow the download to be turned off.
+
 ## 0.1.2 - 2026-12-01
 
 - Highlight built-in types (`Int`, `Float`, `Boolean`, `String`, `Nothing`),

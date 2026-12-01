@@ -1,7 +1,7 @@
 {
   "name": "marr",
   "displayName": "Mårran Language Support",
-  "description": "Mårran syntax highlighting and a language server client (marran lsp): diagnostics, hover, go to definition, references, rename, code actions, completion and document symbols.",
+  "description": "Mårran syntax highlighting and a language server client (marran-exe lsp): diagnostics, hover, go to definition, references, rename, code actions, completion and document symbols.",
   "version": "0.1.2",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
@@ -61,7 +61,7 @@
         "marr.serverExecutable": {
           "type": "string",
           "default": "marran-exe",
-          "description": "Path to the Mårran executable that provides the `lsp` command. A relative name is looked up on PATH."
+          "description": "Path to a Mårran executable that provides the `lsp` command. Setting it disables the automatic download and update of the managed server. A relative name is looked up on PATH."
         },
         "marr.serverArguments": {
           "type": "array",
@@ -72,6 +72,24 @@
             "lsp"
           ],
           "description": "Arguments passed to the server executable."
+        },
+        "marr.serverChannel": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "nightly"
+          ],
+          "enumDescriptions": [
+            "The server from the latest compiler release.",
+            "The server from the newest build of the development branch."
+          ],
+          "default": "stable",
+          "description": "Which released Mårran server the extension downloads and keeps up to date."
+        },
+        "marr.serverAutoUpdate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Download the matching Mårran server into extension storage and update it when a new build is published. Turn this off to run `marr.serverExecutable` from PATH instead."
         }
       }
     }
