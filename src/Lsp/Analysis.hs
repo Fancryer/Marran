@@ -404,27 +404,89 @@ hoverLocalOccurrence analysis file position occurrence =
             let start = rangeStart (rangeOfSpan src (R.occurrenceSpan use))
             hover <- hoverTyped analysis (occurrenceFile use) start
             pure Hover {hoverText = hoverText hover, hoverRange = here}
-          fromDecl = do
+          -- A binder is described by what binds it, not by the type of a use:
+          -- the typed use stores the metavariable the checker started from,
+          -- while the declaration settled on a type.
+          fromBinding = do
+            binder <- find R.occurrenceDefinition
+              (R.occurrencesOf (R.occurrenceSymbol occurrence) (allOccurrences analysis))
             typ <- declaredBinderType analysis occurrence
-            here' <- here
-            pure Hover {hoverText = pretty typ, hoverRange = Just here'}
-          fromBind = do
-            typ <- binderBindType analysis occurrence
-            here' <- here
-            pure Hover {hoverText = pretty typ, hoverRange = Just here'}
-          fromLet = do
-            typ <- binderLetType analysis occurrence
+              <|> binderBindType analysis binder
+              <|> binderLetType analysis binder
+              <|> binderLambdaType analysis binder
             here' <- here
             pure Hover {hoverText = pretty typ, hoverRange = Just here'}
       in if R.occurrenceDefinition occurrence
-           then fromDecl <|> fromUse <|> fromBind <|> fromLet <|> typedHere
-           else fromDecl <|> typedHere <|> fromUse
+           then fromBinding <|> fromUse <|> typedHere
+           else fromBinding <|> typedHere <|> fromUse
     _ -> Nothing
   where
     here = rangeAt file (R.occurrenceSpan occurrence)
     rangeAt path span' = do
       src <- sourceFor analysis path
       pure (rangeOfSpan src span')
+
+-- | The type a lambda gives its parameter.
+--
+--   A handler clause is a lambda, and so is every `{x = ...}`.  A binder has no
+--   typed expression of its own, so the type comes from the lambda that binds
+--   it.  A clause lambda has no span of its own; its body identifies it, and
+--   every use of the binder is in that body.
+binderLambdaType :: Analysis -> R.Occurrence -> Maybe Types.Typ
+binderLambdaType analysis occurrence = do
+  typed <- analysisTyped analysis
+  m <- moduleAt typed (occurrenceFile occurrence)
+  let name = R.occurrenceText occurrence
+      binderSpan = R.occurrenceSpan occurrence
+      uses =
+        [ R.occurrenceSpan use
+        | use <- R.occurrencesOf (R.occurrenceSymbol occurrence) (allOccurrences analysis)
+        , not (R.occurrenceDefinition use)
+        ]
+      matches =
+        [ typ
+        | (lam, region) <- typedLambdaRegions m
+        , withinSpan region binderSpan || any (withinSpan region) uses
+        , Just typ <- [lambdaParamType name lam]
+        ]
+  case matches of
+    [] -> Nothing
+    _ -> Just (last matches)
+
+-- | The type a curried lambda gives one of its parameters.
+--
+--   `{a b = body}` is two lambdas: the outer binds `a` and its body is the
+--   inner one.  A parameter with another spelling belongs to a lambda nested in
+--   the body, not to this chain.
+lambdaParamType :: Text -> TypedIR.Lambda -> Maybe Types.Typ
+lambdaParamType name lam
+  | TypedIR.lArg lam == name = Just (TypedIR.lArgT lam)
+  | otherwise = case TypedIR.lBlock lam of
+      ([], body) -> case TypedIR.teNode body of
+        TypedIR.TEXLambdaNode inner -> lambdaParamType name inner
+        _ -> Nothing
+      _ -> Nothing
+
+-- | Every lambda in a module, with the region a binder can be found in.
+--
+--   An ordinary lambda is its own typed expression.  A handler clause and its
+--   `then` are lambdas the typed IR keeps in the handler, not as expressions;
+--   their region is the body, which contains every use of their parameter.
+typedLambdaRegions :: TypedIR.Chunk -> [(TypedIR.Lambda, Span)]
+typedLambdaRegions m =
+  [ (lam, TypedIR.teSpan expr)
+  | expr <- typedExprs m
+  , TypedIR.TEXLambdaNode lam <- [TypedIR.teNode expr]
+  ]
+    <> [ (lam, TypedIR.blockSpan (TypedIR.lBlock lam))
+       | expr <- typedExprs m
+       , TypedIR.TEHandleNode (TypedIR.Handler _ _ clauses thenLam) _ <- [TypedIR.teNode expr]
+       , (_, lam, _, _) <- clauses
+       ]
+    <> [ (thenLam, TypedIR.blockSpan (TypedIR.lBlock thenLam))
+       | expr <- typedExprs m
+       , TypedIR.TEHandleNode (TypedIR.Handler _ _ _ thenLam) _ <- [TypedIR.teNode expr]
+       ]
 
 -- | The declared type of the parameter an occurrence belongs to.
 --

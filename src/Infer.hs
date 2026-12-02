@@ -200,8 +200,18 @@ isEffRowMonomorphic scope = \case
   ROpen cons t -> isEffConsMonomorphic scope `all` cons && isEffRowMonomorphic scope (RVar t)
   RVar _ -> True
 
+-- | Apply the substitution to a typed expression, keeping its span.
+--
+--   The patterns rebuild a node with a span of their own, and most of them
+--   have none, so the original span has to be restored around the rebuilt
+--   tree.  The language server uses those spans to find the expression under
+--   the cursor.
 substituteTypedExpr :: Scope -> TypedExpr -> TypeCheckM TypedExpr
-substituteTypedExpr scope = \case
+substituteTypedExpr scope expr =
+  atTypedSpan (teSpan expr) <$> substituteNode scope expr
+
+substituteNode :: Scope -> TypedExpr -> TypeCheckM TypedExpr
+substituteNode scope = \case
   TEInt i -> pure $ TEInt i
   TEFloat f -> pure $ TEFloat f
   TEBoolean b -> pure $ TEBoolean b
@@ -294,10 +304,13 @@ substituteBlock scope (stats, expr) = do
   pure (stats', expr')
 
 substituteStat :: Scope -> TypedIR.Stat -> TypeCheckM TypedIR.Stat
-substituteStat scope = \case
-  TypedIR.Bind mut n e -> TypedIR.Bind mut n <$> substituteTypedExpr scope e
-  TypedIR.Rebind n path e -> TypedIR.Rebind n path <$> substituteTypedExpr scope e
-  TypedIR.Expr e -> TypedIR.Expr <$> substituteTypedExpr scope e
+substituteStat scope stat =
+  atTypedStatSpan (TypedIR.tStatSpan stat) <$> substituteNode' stat
+  where
+    substituteNode' = \case
+      TypedIR.Bind mut n e -> TypedIR.Bind mut n <$> substituteTypedExpr scope e
+      TypedIR.Rebind n path e -> TypedIR.Rebind n path <$> substituteTypedExpr scope e
+      TypedIR.Expr e -> TypedIR.Expr <$> substituteTypedExpr scope e
 
 substituteHandler :: Scope -> TypedIR.Handler -> TypeCheckM TypedIR.Handler
 substituteHandler scope = \case
@@ -2176,8 +2189,15 @@ inferApply scope callee0 arg0 = do
   let finalFxs = Eff.unionEffRowsList
         ([Eff.unionEffRows argFxs lateFxs, calleeFxs] <> rows)
 
+  -- A lambda can be read before a later argument fixes its parameter type:
+  -- `compose {x = * x 2} {x = + x 1} 2` gives the first lambda an arrow whose
+  -- input is still a variable.  Substitute once more with the scope the whole
+  -- call settled on, so the stored lambda carries the type its reader can
+  -- actually use.
+  applied <- substituteTypedExpr scope3 (foldl TEApply calleeT args')
+
   pure $ InferResult
-    (foldl TEApply calleeT args')
+    applied
     finalFxs
     scope3
   where

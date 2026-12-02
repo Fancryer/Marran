@@ -76,6 +76,39 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     hoverTextOf analysis (positionAfter "if 0" 3 infixSource) `shouldBe` Just "Int"
     hoverTextOf analysis (positionAfter "`<` o" 4 infixSource) `shouldBe` Just "Int"
 
+  it "hovers a lambda parameter that a later argument types" $ do
+    -- `compose {f} {g} 2` reads the first lambda against `B -> C` while `B` is
+    -- still a metavariable; the second lambda and `2` resolve it later.  The
+    -- hover has to see the type the whole call settled on, not the variable
+    -- the first lambda started with.
+    analysis <- successfulAnalysis composeLambdaSource
+    hoverTextOf analysis (positionAfter "compose {x" 9 composeLambdaSource)
+      `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "= * x" 4 composeLambdaSource)
+      `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "compose {x" 21 composeLambdaSource)
+      `shouldBe` Just "Int"
+
+  it "hovers the parameter of a handler clause and of then" $ do
+    analysis <- successfulAnalysis handlerSource
+    let label = positionAfter "| ask label" 6 handlerSource
+        thenParam = positionAfter "| then x" 7 handlerSource
+    hoverTextOf analysis label `shouldBe` Just "String"
+    hoverTextOf analysis thenParam `shouldBe` Just "Int"
+
+  it "hovers the parameters of a lambda bound to a name" $ do
+    -- The lambda is not an argument of a call, so nothing after it fixes its
+    -- parameter types; the body does.  A curried `{a b = ...}` is two lambdas.
+    analysis <- successfulAnalysis boundLambdaSource
+    hoverTextOf analysis (positionAfter "val h = {x" 9 boundLambdaSource)
+      `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "= + x" 4 boundLambdaSource)
+      `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "val add = {a" 11 boundLambdaSource)
+      `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "val add = {a" 13 boundLambdaSource)
+      `shouldBe` Just "Int"
+
   it "does not answer for a keyword inside a handler" $ do
     -- The typed-expression fallback answered for every position inside an
     -- expression, so hovering `handle` or a `|` reported the type of the whole
@@ -476,6 +509,31 @@ localSource = T.unlines
   , "import @native"
   , ""
   , "funct f (x Int) (y Int) : Int = + x x"
+  ]
+
+-- | Lambdas bound to a name, whose parameter types only the body fixes.
+boundLambdaSource :: T.Text
+boundLambdaSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val h = {x = + x 1};"
+  , "  sayn (h 2);"
+  , "  val add = {a b = + a b};"
+  , "  sayn (add 1 2)"
+  ]
+
+-- | Two lambdas whose parameter type is fixed by an argument after them.
+composeLambdaSource :: T.Text
+composeLambdaSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct compose (f `B -> `C) (g `A -> `B) (x `A) : `C = f (g x)"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (compose {x = * x 2} {x = + x 1} 2)"
   ]
 
 -- | An infix application with the operator reversed on the second test.
