@@ -13,6 +13,7 @@ module Elaborator (
   elaborateExpr,
   elaborateBlock,
   ElabState(..),
+  initialElabState,
   ElabM,
   ElaborationError(..),
   ElabEnv(..)
@@ -35,7 +36,7 @@ import Control.Lens.Lens ((&))
 import Control.Monad (foldM, when, forM)
 import Control.Monad.Except (ExceptT)
 import Control.Lens.Getter (use)
-import Control.Lens.Setter ((+=))
+import Control.Lens.Setter ((+=), (%=), (.=))
 import Control.Monad.Error.Class (throwError)
 import Types (Mutability, Taste, EffRow(RClosed))
 import Data.Traversable (for)
@@ -77,19 +78,13 @@ type TypEnv = [(String, TypeAliasDef)]
 data ElabEnv = ElabEnv {
   _typBounds :: TextMap Taste,
   _effBounds :: TextMap Taste,
-  _rowBounds :: TextMap Taste,
-  _iTypVars :: TextMap Taste,
-  _iEffVars :: TextMap Taste,
-  _iRowVars :: TextMap Taste
+  _rowBounds :: TextMap Taste
 }
 
 makeLenses ''ElabEnv
 
 emptyEnv :: ElabEnv
 emptyEnv = ElabEnv
-  mempty
-  mempty
-  mempty
   mempty
   mempty
   mempty
@@ -114,9 +109,23 @@ instance Pretty ElaborationError where
 instance Show ElaborationError where
   show = T.unpack . pretty
 
-newtype ElabState = ElabState {_counter :: Int}
+-- | The elaborator's mutable state.
+--
+--   The implicit variables belong to one declaration: a backticked name the
+--   reader did not declare is still the same variable at every occurrence in
+--   that declaration.  'elaborateTopLevelStat' clears the maps first, so two
+--   declarations that both write `` `T `` do not share a variable.
+data ElabState = ElabState {
+    _counter :: Int
+  , _iTypVars :: TextMap Taste
+  , _iEffVars :: TextMap Taste
+  , _iRowVars :: TextMap Taste
+}
 
 makeLenses ''ElabState
+
+initialElabState :: ElabState
+initialElabState = ElabState 0 mempty mempty mempty
 
 type ElabM a = ExceptT ElaborationError (State ElabState) a
 
@@ -147,42 +156,51 @@ freshMeta name = do
 lookupMap :: Lens' ElabEnv (TextMap Taste) -> ElabEnv -> Text -> Maybe Taste
 lookupMap m env x = Map.lookup x $ env ^. m
 
+-- | Look up a declared variable, or remember the one an implicit name uses.
+--
+--   A backticked type, effect or row variable that the declaration does not
+--   bind is a single variable for the whole declaration: every occurrence of
+--   `` `T `` in one signature has to be the same `` `T ``.  The map lives in
+--   the state and is cleared for each declaration.
 getBoundOrMakeMeta ::
   Lens' ElabEnv (TextMap Taste)
-  -> Lens' ElabEnv (TextMap Taste)
+  -> Lens' ElabState (TextMap Taste)
   -> ElabEnv
   -> Text
   -> ElabM Taste
 getBoundOrMakeMeta m im env x =
   case lookupMap m env x of
     Just x' -> pure x'
-    _ -> case lookupMap im env x of
-      Just x' -> pure x'
-      _ -> do
-        meta <- freshMeta x
-        let _ = extendMap im [(x, meta)] env
-        pure meta    
+    _ -> do
+      made <- use im
+      case Map.lookup x made of
+        Just x' -> pure x'
+        Nothing -> do
+          meta <- freshMeta x
+          im %= Map.insert x meta
+          pure meta
+
+-- | Forget the implicit variables of the previous declaration.
+resetImplicitVars :: ElabM ()
+resetImplicitVars = do
+  iTypVars .= mempty
+  iEffVars .= mempty
+  iRowVars .= mempty
 
 extendMap :: Lens' ElabEnv (TextMap Taste) -> [(Text, Taste)] -> ElabEnv -> ElabEnv
 extendMap m bs env = env & m %~ Map.union (Map.fromList bs)
 
-lookupTyp, lookupEff, lookupRow, lookupITyp, lookupIEff, lookupIRow ::
+lookupTyp, lookupEff, lookupRow ::
   ElabEnv -> Text -> Maybe Taste
 lookupTyp  = lookupMap typBounds
 lookupEff  = lookupMap effBounds
 lookupRow  = lookupMap rowBounds
-lookupITyp = lookupMap iTypVars
-lookupIEff = lookupMap iEffVars
-lookupIRow = lookupMap iRowVars
 
-extendTyp, extendEff, extendRow, extendITyp, extendIEff, extendIRow ::
+extendTyp, extendEff, extendRow ::
   [(Text, Taste)] -> ElabEnv -> ElabEnv
 extendTyp  = extendMap typBounds
 extendEff  = extendMap effBounds
 extendRow  = extendMap rowBounds
-extendITyp = extendMap iTypVars
-extendIEff = extendMap iEffVars
-extendIRow = extendMap iRowVars
 
 resolveTypTaste, resolveEffTaste, resolveRowTaste :: ElabEnv -> Text -> ElabM Taste
 resolveTypTaste env n =
@@ -406,7 +424,9 @@ collectTypEnv = foldM go []
       _ -> pure acc
 
 elaborateTopLevelStat :: RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
-elaborateTopLevelStat = elaborateTopLevelStat' emptyEnv
+elaborateTopLevelStat renv tenv stat = do
+  resetImplicitVars
+  elaborateTopLevelStat' emptyEnv renv tenv stat
 
 elaborateTopLevelStat' :: ElabEnv -> RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
 elaborateTopLevelStat' env renv tenv = \case

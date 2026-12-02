@@ -15,7 +15,7 @@ import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import Control.Monad.State.Lazy (evalState)
 import Control.Monad.Except (runExceptT)
-import Elaborator (elaborateProgram, ElabState(..))
+import Elaborator (elaborateProgram, initialElabState)
 import Loader (LoadError(..), loadText)
 import Infer (inferProgram)
 import Suite (withModuleHeader)
@@ -38,7 +38,7 @@ main = do
   case loaded of
     Left e -> putStrLn (T.unpack (leMessage e))
     Right parsed ->
-      case evalState (runExceptT (elaborateProgram parsed)) (ElabState 0) of
+      case evalState (runExceptT (elaborateProgram parsed)) initialElabState of
         Left e -> putStrLn (T.unpack (pretty e))
         Right elab ->
           case evalTypeCheckM (inferProgram [] elab) (TypeCheckState (0,0,0) 0 []) of

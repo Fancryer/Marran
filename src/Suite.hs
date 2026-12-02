@@ -49,7 +49,7 @@ import qualified Ast
 import qualified Types
 import qualified TypedIR
 import Cli (Phase(..), OutputFormat(..))
-import Elaborator (elaborateProgram, ElabState(..))
+import Elaborator (elaborateProgram, initialElabState)
 import ErrorContext (
     insertSource, emptySourceMap,
     renderDiagnostic, renderDiagnostics, diagnostic, Severity(SevError),
@@ -331,7 +331,7 @@ loadFailure path src err
 
 elaborateStage :: SourceMap -> Program Ast.TopLevelStat -> IO (Either Failure (Program Types.TopLevelStat))
 elaborateStage sources program =
-  pure $ case evalState (runExceptT (elaborateProgram program)) (ElabState 0) of
+  pure $ case evalState (runExceptT (elaborateProgram program)) initialElabState of
     Left err -> Left . Failure 3 . T.unpack $
       renderDiagnostic sources (diagnostic SevError Nothing (pretty err))
     Right elaborated -> Right elaborated
@@ -414,7 +414,7 @@ elaborateProgramDiagnostics ::
      Program Ast.TopLevelStat
   -> Either [Diagnostic] (Program Types.TopLevelStat)
 elaborateProgramDiagnostics program =
-  case evalState (runExceptT (elaborateProgram program)) (ElabState 0) of
+  case evalState (runExceptT (elaborateProgram program)) initialElabState of
     Left err -> Left [diagnostic SevError Nothing (pretty err)]
     Right elaborated -> Right elaborated
 

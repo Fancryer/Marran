@@ -681,6 +681,43 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           err `shouldSatisfy` ("type variable `a` is not known at run time" `isInfixOf`)
         Right _ -> expectationFailure "no value can be built for an abstract type"
 
+    it "shares an implicit type variable between the occurrences in one signature" $ do
+      -- Without `[T]`, the parameter's `` `T `` and the result's `` `T `` are
+      -- still one variable.  Returning the outer `m` in the `Full` branch then
+      -- asks for `T = Box[T]`, a recursive type, so the declaration must be
+      -- rejected exactly as the `[T]` version is.
+      r <- runSourceWithInput "implicit_recursive.marr" "" $ T.unlines
+        [ "enum Box[a] | Empty | Full (val v : a)"
+        , ""
+        , "funct flatten (m Box#[Box#[`T]]) : Box#[`T] ="
+        , "  match (m) to"
+        , "    | #Empty => Empty"
+        , "    | #Full m. => m"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (flatten (Full (Full 5)))"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("E0004" `isInfixOf`)
+        Right out -> expectationFailure $
+          "the return type is recursive, not flat; got output: " ++ take 300 out
+
+    it "accepts the same flatten when the field is returned" $ do
+      r <- runSourceWithInput "implicit_flatten.marr" "" $ T.unlines
+        [ "enum Box[a] | Empty | Full (val v : a)"
+        , ""
+        , "funct flatten (m Box#[Box#[`T]]) : Box#[`T] ="
+        , "  match (m) to"
+        , "    | #Empty => Empty"
+        , "    | #Full m => m"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (flatten (Full (Full 5)))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "flatten must type-check: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["Full 5"]
+
   describe "pending rows of local bindings" $ do
     it "gives a closure over a local alias of a var the Read effect" $ do
       r <- runSourceWithInput "alias_closure.marr" "" $ T.unlines

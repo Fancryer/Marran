@@ -15,7 +15,7 @@ import Control.Monad.State.Lazy (evalState)
 import qualified Data.Text as T
 import Test.Hspec
 
-import Elaborator (ElabState (..), elaborateProgram)
+import Elaborator (initialElabState, elaborateProgram)
 import Loader (LoadError (..), loadText)
 import Module (Module (..), Program (..), Unit (..))
 import Suite (withModuleHeader)
@@ -65,6 +65,33 @@ forallSpec = describe "forall binder scope" $ do
           other -> expectationFailure ("unexpected argument type: " <> show other)
       Nothing -> expectationFailure "map was not elaborated"
 
+  it "uses one implicit type variable for every occurrence in a signature" $ do
+    -- `x `T`, `y `T` and the result `T` are one variable even though the
+    -- declaration does not list `[T]`.  A new declaration starts from a fresh
+    -- variable, so two functions that both write `` `T `` do not share it.
+    elaborated <- elaborateOrFail $ T.unlines
+      [ "funct same (x `T) (y `T) : `T = x"
+      , ""
+      , "funct other (z `T) : `T = z"
+      , ""
+      , "funct main () : () = ()"
+      ]
+    case (functDef "same" elaborated, functDef "other" elaborated) of
+      (Just same, Just other) -> do
+        let argTyps = [ t | (_, TVar t) <- fArgs same ]
+            retTyps = [ t | (_, TVar t) <- [fRet same] ]
+        case argTyps <> retTyps of
+          [a, b, c] -> do
+            a `shouldBe` b
+            b `shouldBe` c
+          otherTyps -> expectationFailure ("unexpected signature: " <> show otherTyps)
+        case ([ t | (_, TVar t) <- fArgs other ], [ t | (_, TVar t) <- [fRet other] ]) of
+          ([z1], [z2]) -> do
+            z1 `shouldBe` z2
+            z1 `shouldNotBe` head argTyps
+          otherTyps -> expectationFailure ("unexpected other signature: " <> show otherTyps)
+      _ -> expectationFailure "same and other were not elaborated"
+
   it "rejects a bare row variable in a forall body" $ do
     result <- elaborate $ T.unlines
       [ "type Poly = forall [T]{E | R} ==> T -> R T -> {E} T"
@@ -88,7 +115,7 @@ elaborate src = do
   pure $ case loaded of
     Left e -> Left (leMessage e)
     Right parsed ->
-      case evalState (runExceptT (elaborateProgram parsed)) (ElabState 0) of
+      case evalState (runExceptT (elaborateProgram parsed)) initialElabState of
         Left e -> Left (pretty e)
         Right program ->
           case lookup (progEntry program)

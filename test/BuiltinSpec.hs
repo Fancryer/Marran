@@ -9,7 +9,7 @@ import Data.List (sort)
 import qualified Data.Text as T
 import Test.Hspec
 
-import Elaborator (ElabState (..), elaborateProgram)
+import Elaborator (initialElabState, elaborateProgram)
 import Infer (inferProgram)
 import Loader (LoadError (..), loadText)
 import Suite (withModuleHeader)
@@ -26,7 +26,7 @@ check src = do
   pure $ case loaded of
     Left e -> Left (leMessage e)
     Right parsed ->
-      case evalState (runExceptT (elaborateProgram parsed)) (ElabState 0) of
+      case evalState (runExceptT (elaborateProgram parsed)) initialElabState of
         Left e -> Left (pretty e)
         Right elaborated ->
           case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 []) of
