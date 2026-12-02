@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pygments-marran"
+version = "0.1.0"
+description = "A Pygments lexer for the Mårran language"
+requires-python = ">=3.9"
+dependencies = ["pygments>=2.10"]
+
+[project.entry-points."pygments.lexers"]
+marr = "marran_lexer:MarranLexer"
+
+[tool.setuptools]
+py-modules = ["marran_lexer"]

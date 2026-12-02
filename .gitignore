@@ -11,3 +11,6 @@ site/
 todo.md
 tools/*.exe
 Marran-artifact-*.tar.gz
+__pycache__/
+*.egg-info/
+docs/tools/pygments-marran/build/
