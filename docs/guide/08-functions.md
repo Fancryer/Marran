@@ -69,7 +69,7 @@ value keeps that binding, so it still works after the block has returned:
 ```marr
 val base = 10;
 val offset = {x = + x base};
-sayn (offset 5);   // 15
+sayn (offset 5);   //| 15
 ```
 
 This is a closure.  It captures the binding, not a copy of the source text.
@@ -83,7 +83,7 @@ argument at a time.  Supplying fewer arguments returns a new function:
 
 ```marr
 val add_two = add 2;
-sayn (add_two 40);   // 42
+sayn (add_two 40);   //| 42
 ```
 
 `$` is a low-precedence application operator: `f $ x` is `f x`, and it
@@ -91,8 +91,8 @@ associates to the right.  It removes the trailing parentheses of a nested
 call:
 
 ```marr
-sayn $ add_two 41;        // 43
-sayn $ alen $ args ();    // the same as sayn (alen (args ()))
+sayn $ add_two 41;        //| 43
+sayn $ alen $ args ();    //| the same as sayn (alen (args ()))
 ```
 
 A backtick pair writes a function infix: ``a `add` b`` is `add a b`.  It is
@@ -104,9 +104,9 @@ how the examples write `` `++` `` for string concatenation.
 A function type is written with `->`:
 
 ```marr
-Int -> Int                 // one Int, returning an Int
-Int -> String -> Boolean   // curried: Int, then String, then Boolean
-(Int, String) -> Boolean   // one pair, not two arguments
+Int -> Int                 //| one Int, returning an Int
+Int -> String -> Boolean   //| curried: Int, then String, then Boolean
+(Int, String) -> Boolean   //| one pair, not two arguments
 ```
 
 The arrow is right-associative.  An effect row goes before the result type:

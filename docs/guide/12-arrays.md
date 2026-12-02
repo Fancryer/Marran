@@ -7,9 +7,9 @@ return a new array rather than changing the one they were given.
 ## 1. Literals and types
 
 ```marr
-val xs = [1, 2, 3, 4];   // [Int]
+val xs = [1, 2, 3, 4];   //| [Int]
 val words = ['one', 'two'];
-val none = [];           // [T] for whatever T the context needs
+val none = [];           //| [T] for whatever T the context needs
 ```
 
 The empty array is polymorphic until the context fixes its element type.  A

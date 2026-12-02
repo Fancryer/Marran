@@ -281,10 +281,10 @@ The return part is the one place where a row and a type can start with the
 same spelling.  The implementation resolves it as follows:
 
 ```marr
-funct f () : Int = ...          // type only
-funct f () : {Output} Int = ... // braced row and type
-funct f () : Console Int = ...  // row alias and type
-funct f () : `R Int = ...       // row variable and type
+funct f () : Int = ...          //| type only
+funct f () : {Output} Int = ... //| braced row and type
+funct f () : Console Int = ...  //| row alias and type
+funct f () : `R Int = ...       //| row variable and type
 ```
 
 A bare name followed by a type is a row alias; a bare name followed by `=` is
@@ -437,7 +437,7 @@ From loosest to tightest:
 annotation first:
 
 ```marr
-sayn $ [] : [Int]     // sayn ([] : [Int])
+sayn $ [] : [Int]     //| sayn ([] : [Int])
 ```
 
 ### 5.2 Application and `with`
@@ -608,9 +608,9 @@ match (x) to
 
 ```marr
 []
-[a b]       // exactly two elements
-[a; rest]   // head and tail
-[a b; rest] // at least two elements, then the tail
+[a b]       //| exactly two elements
+[a; rest]   //| head and tail
+[a b; rest] //| at least two elements, then the tail
 ```
 
 The semicolon separates the fixed head from the tail pattern.

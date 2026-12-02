@@ -21,7 +21,7 @@ allowed.
 Read a field with `@`:
 
 ```marr
-sayn p@x;   // 1
+sayn p@x;   //| 1
 ```
 
 ## 2. The example
@@ -57,7 +57,7 @@ cell.  Select the field first, or build a plain record from the values you
 want to show:
 
 ```marr
-sayn #{val n = c@n};   // #{val n = 1}
+sayn #{val n = c@n};   //| #{val n = 1}
 ```
 
 ## 3. Record update

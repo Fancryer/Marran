@@ -47,8 +47,8 @@ spell the same name.  The result is `2`.
 A `let` expression binds for its body only:
 
 ```marr
-sayn (let x = 20 in + x 1);   // 21
-sayn x;                       // 1
+sayn (let x = 20 in + x 1);   //| 21
+sayn x;                       //| 1
 ```
 
 `let` accepts a small pattern: a name, `_`, `()`, a tuple of patterns, or a
@@ -62,7 +62,7 @@ The final expression is the value of the block.  Parentheses turn a block into
 an expression:
 
 ```marr
-val result = (val a = 2; val b = 3; * a b);   // 6
+val result = (val a = 2; val b = 3; * a b);   //| 6
 ```
 
 A function body is a block too, so `funct main () : ... = <block>` is the

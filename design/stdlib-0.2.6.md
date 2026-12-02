@@ -51,8 +51,8 @@ surface.
    imports that bring the same name in the same namespace are rejected at the
    import statement, not at the use:
    ```
-   import @native                 // brings Arrays::map
-   import maybe [Maybe Some map]  // error: two imports bring `map`
+   import @native                 //| brings Arrays::map
+   import maybe [Maybe Some map]  //| error: two imports bring `map`
    ```
    The fix is `as` in one import list:
    ```
@@ -78,8 +78,8 @@ surface.
    an array, pair or record is treated as a value that may hold a cell, so
    the body is charged `Read`:
    ```marr
-   funct pair (x `T) : (`T, `T) = (x, x)       // E0005: Read
-   funct pair[T] (x T) : (T, T) = (x, x)       // accepted
+   funct pair (x `T) : (`T, `T) = (x, x)       //| E0005: Read
+   funct pair[T] (x T) : (T, T) = (x, x)       //| accepted
    ```
    Every signature in this document therefore writes `[A B]` explicitly.
    Row variables may stay implicit (``` `R ```), which is how the current
@@ -828,8 +828,8 @@ declared pure row rejects the body.  This was verified with the `0.2.5.3`
 binary:
 
 ```marr
-funct pair (x `T) : (`T, `T) = (x, x)   // E0005: the body performs Read
-funct pair[T] (x T) : (T, T) = (x, x)   // accepted
+funct pair (x `T) : (`T, `T) = (x, x)   //| E0005: the body performs Read
+funct pair[T] (x T) : (T, T) = (x, x)   //| accepted
 ```
 
 Row variables are different: `` `R `` in `` f A -> `R B `` is implicitly bound
@@ -851,7 +851,7 @@ not catch an effect stored in a lazy field:
 ```marr
 funct bad () : {Error} Int = / 1 0
 
-// This does not catch the division: `Right (bad ())` is a constructor.
+//| This does not catch the division: `Right (bad ())` is a constructor.
 funct attempt[T] (f () -> {Error} T) : Either[String; T] =
   try {u = Right (f ())} {msg = Left msg}
 ```

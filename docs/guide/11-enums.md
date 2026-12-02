@@ -17,8 +17,8 @@ called `value` of type `a`.  A constructor is used like a function in an
 expression:
 
 ```marr
-Some 5       // a Maybe#[Int]
-None         // a Maybe#[Int], if the context fixes the parameter
+Some 5       //| a Maybe#[Int]
+None         //| a Maybe#[Int], if the context fixes the parameter
 ```
 
 The `#` is not part of a constructor expression; it belongs to the pattern that

@@ -77,8 +77,8 @@ declaration.  An import that appears later is a syntax error.
 An import can take one name, or a list with renames:
 
 ```marr
-import Base              // everything Base exports
-import Base#map          // only map
+import Base              //| everything Base exports
+import Base#map          //| only map
 import Base [map filter as keep]
 ```
 

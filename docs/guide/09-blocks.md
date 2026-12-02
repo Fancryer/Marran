@@ -12,7 +12,7 @@ A mutable binding is declared with `var`:
 ```marr
 var x = 1;
 x := + x 1;
-sayn x;          // 2
+sayn x;          //| 2
 ```
 
 `:=` assigns to a name.  The right side is evaluated first; `x := + x 1`
@@ -74,8 +74,8 @@ original binding does not reach the snapshot:
 var n = 1;
 imm frozen = n;
 n := 2;
-sayn frozen;   // 1
-sayn n;        // 2
+sayn frozen;   //| 1
+sayn n;        //| 2
 ```
 
 The same rule applies to a closure.  `imm` freezes the code of the function and

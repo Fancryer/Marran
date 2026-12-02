@@ -6,8 +6,8 @@ including the arithmetic and the output operations.
 
 ```marr
 module Main
-import @native             // every module
-import @native Numbers     // or one at a time
+import @native             //| every module
+import @native Numbers     //| or one at a time
 import @native Output
 ```
 
@@ -226,7 +226,7 @@ or `let` destructures it; `fst` and `snd` are the function forms.
 
 ```text
 show  : A -> String
-parse : String -> {Error} A          // requires `with [A]`
+parse : String -> {Error} A          //| requires `with [A]`
 ==    : A -> A -> Boolean
 !=    : A -> A -> Boolean
 ===   : A -> A -> Boolean
@@ -244,13 +244,13 @@ without it the checker does not know what to build.  The supported types are
 enumerations.  Text at the top level is read as a value literal:
 
 ```marr
-parse with [Int] '42'                 // 42
-parse with [Float] '2.5'              // 2.5
-parse with [Boolean] 'true'           // true
-parse with [[Int]] '[1, 2]'           // [1, 2]
-parse with [(Int, String)] '(1, "one")'  // (1, one)
-parse with [P] '#{x = 1; y = "one"}'  // a record
-parse with [Maybe#[Int]] 'Some 5'     // Some 5
+parse with [Int] '42'                 //| 42
+parse with [Float] '2.5'              //| 2.5
+parse with [Boolean] 'true'           //| true
+parse with [[Int]] '[1, 2]'           //| [1, 2]
+parse with [(Int, String)] '(1, "one")'  //| (1, one)
+parse with [P] '#{x = 1; y = "one"}'  //| a record
+parse with [Maybe#[Int]] 'Some 5'     //| Some 5
 ```
 
 A top-level `String` is special: unquoted text is trimmed and returned as the

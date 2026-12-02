@@ -86,8 +86,8 @@ argument in place.
 `show` turns any value into text, using the same rendering as `sayn`:
 
 ```marr
-sayn (show [1, 2, 3]);   // [1, 2, 3]
-sayn (show true);        // true
+sayn (show [1, 2, 3]);   //| [1, 2, 3]
+sayn (show true);        //| true
 ```
 
 The exact rendering of aggregates is the one chapter 10 and chapter 12 use
