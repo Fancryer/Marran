@@ -6,7 +6,7 @@ the anonymous form is a literal `${...}`.
 
 ## Grammar
 
-```ebnf
+```marr-ebnf
 environment:
   '{' (int | float | string | Name)* '}' ;   // strict environment
 

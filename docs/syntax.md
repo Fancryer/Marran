@@ -15,7 +15,7 @@ a choice, and quoted text is a literal token.
 
 ### 1.1 Comments and whitespace
 
-```ebnf
+```marr-ebnf
 line-comment  ::= '//|' { any character except newline }
 block-comment ::= '/|' { any character } '|\'
 ```
@@ -47,7 +47,7 @@ M::name
 
 Backticks have two jobs:
 
-```ebnf
+```marr-ebnf
 type-variable  ::= '`' name
 infix-name     ::= '`' name '`'
 ```
@@ -61,7 +61,7 @@ a `plus` b
 
 A reference may be qualified with one module part:
 
-```ebnf
+```marr-ebnf
 qualified-name ::= name [ '::' name ]
 ```
 
@@ -113,7 +113,7 @@ write a space: `$ { ... }`.
 
 ### 1.5 Literals
 
-```ebnf
+```marr-ebnf
 integer   ::= decimal | hexadecimal
 decimal   ::= digit { digit | '_' }
 hexadecimal ::= '0' ('x' | 'X') hex-digit { hex-digit | '_' }
@@ -155,7 +155,7 @@ and `|->`/`<-|` are single tokens.
 
 ### 2.1 Header
 
-```ebnf
+```marr-ebnf
 chunk ::= 'module' name [ export-list ] { import } { declaration }
 ```
 
@@ -164,7 +164,7 @@ marks a module.  The header has no `end`.
 
 ### 2.2 Export list
 
-```ebnf
+```marr-ebnf
 export-list ::= '[' export { export } ']'
 export      ::= [ kind ] name [ 'as' name ]
 kind        ::= 'funct' | 'type' | 'effect' | 'row' | 'enum'
@@ -181,7 +181,7 @@ module Collections [funct map funct filter type List]
 
 ### 2.3 Imports
 
-```ebnf
+```marr-ebnf
 import        ::= 'import' [ '@native' ] [ import-unit ]
 import-unit   ::= string '[' { import-unit } ']'
                 | name [ '#' export | '[' { export } ']' ]
@@ -208,7 +208,7 @@ Declarations are top-level only.  There are five forms.
 
 ### 3.1 Type alias
 
-```ebnf
+```marr-ebnf
 type-def ::= 'type' name [ type-params ] '=' type
 ```
 
@@ -218,7 +218,7 @@ type PairOf[T] = (T, T)
 
 ### 3.2 Enumeration
 
-```ebnf
+```marr-ebnf
 enum-def  ::= 'enum' name [ type-params ] enum-case { enum-case }
 enum-case ::= '|' name { '(' qualifier name [ ':' ] type ')' }
 qualifier ::= 'val' | 'var' | 'imm'
@@ -235,7 +235,7 @@ enum Maybe[T]
 
 ### 3.3 Effect
 
-```ebnf
+```marr-ebnf
 effect-def ::= 'effect' name [ type-params ]
                  { effect-op [ ';' ] }
                'end'
@@ -255,7 +255,7 @@ end
 
 ### 3.4 Row alias
 
-```ebnf
+```marr-ebnf
 row-def ::= 'row' name [ type-params ] '=' effect-row
 ```
 
@@ -265,7 +265,7 @@ row Console = {Output; Input}
 
 ### 3.5 Function
 
-```ebnf
+```marr-ebnf
 funct-def ::= 'funct' name [ type-params ] [ effect-params ]
               funct-arg { funct-arg }
               ':' [ effect-row ] type '=' block
@@ -294,7 +294,7 @@ the result type.  The empty row can also be left out.  There is no `end`.
 
 ### 4.1 Type grammar
 
-```ebnf
+```marr-ebnf
 type       ::= pair-type [ '->' [ effect-row ] type ]
 pair-type  ::= type-atom [ ',' pair-type ]
 type-atom  ::= type-atom-base [ '@' effect-row ]
@@ -321,7 +321,7 @@ missing.  An array is `[T]` with nothing in front of it.
 
 ### 4.2 Type parameters and effect parameters
 
-```ebnf
+```marr-ebnf
 type-params   ::= '[' name { name } ']'
 effect-params ::= '{' [ name { name } ] [ '|' name { name } ] '}'
 ```
@@ -335,7 +335,7 @@ funct map[T]{E | R} ...
 
 ### 4.3 Effect rows
 
-```ebnf
+```marr-ebnf
 effect-row ::= type-variable
              | qualified-name [ type-apps ]
              | '{' [ row-entry { ';' row-entry } [ ';' ] [ '|' type-variable ] ] '}'
@@ -360,7 +360,7 @@ Loop#[Int]
 
 ### 4.4 `forall`
 
-```ebnf
+```marr-ebnf
 forall-type ::= ('forall' | '∀') (type-params [ effect-params ]
                                 | effect-params)
                 '==>' type
@@ -380,7 +380,7 @@ constructor or a row alias.
 
 ### 4.5 Type arguments
 
-```ebnf
+```marr-ebnf
 type-arg ::= type-arg-atom [ ',' type-arg ]
            | type-arg-atom '->' type-arg
 type-arg-atom ::= qualified-name [ type-apps ]
@@ -403,7 +403,7 @@ A `forall` is not currently accepted in a type-argument atom.
 
 ### 4.6 Record types
 
-```ebnf
+```marr-ebnf
 record-type ::= '#{' record-field { ';' record-field } [ ';' ] '}'
 record-field ::= qualifier name [ ':' ] type
 ```
@@ -442,7 +442,7 @@ sayn $ [] : [Int]     // sayn ([] : [Int])
 
 ### 5.2 Application and `with`
 
-```ebnf
+```marr-ebnf
 expr        ::= annot-expr
 annot-expr  ::= resume-expr [ ':' annot-type ]
 resume-expr ::= 'resume' resume-expr | dollar-expr
@@ -470,7 +470,7 @@ uses `#[...]`.
 
 ### 5.3 `if`, `let`, `match`, `under`
 
-```ebnf
+```marr-ebnf
 if-expr    ::= 'if' expr 'then' expr 'else' expr
 let-expr   ::= 'let' let-pattern '=' expr 'in' expr
 match-expr ::= 'match' block 'to' match-clause { match-clause }
@@ -484,7 +484,7 @@ subject and one or more clauses.
 
 `under` handles one concrete effect.  A handler clause is
 
-```ebnf
+```marr-ebnf
 handler-clause ::= '|' qualified-name { name } '=>' block
 ```
 
@@ -501,7 +501,7 @@ handle
 
 ### 5.4 Match clauses
 
-```ebnf
+```marr-ebnf
 match-clause ::= '|' pattern-no-as { pattern-no-as } [ 'as' name ] [ 'if' expr ] '=>' block
 ```
 
@@ -512,7 +512,7 @@ explicit catch-all.
 
 ### 5.5 Array, record and lambda literals
 
-```ebnf
+```marr-ebnf
 array  ::= '[' [ expr { ',' expr } [ ',' ] ] ']'
 record ::= '#{' [ expr '|' ] bind-def { ';' bind-def } [ ';' ] '}'
 lambda ::= '{' [ type-params ] [ effect-params ] [ lambda-head ] block '}'
@@ -549,7 +549,7 @@ result type, and `=`:
 
 ### 5.6 Parentheses
 
-```ebnf
+```marr-ebnf
 parenthesised ::= '(' exp ')'
                 | '(' exp ',' exp { ',' exp } [ ',' ] ')'
                 | '(' block ')'
@@ -563,7 +563,7 @@ parentheses is the same node as a `block` elsewhere.
 
 ### 6.1 Pattern grammar
 
-```ebnf
+```marr-ebnf
 pattern       ::= pattern-no-as [ 'as' name ]
 pattern-no-as ::= pattern-tuple
 pattern-tuple ::= pattern-starts [ ',' pattern-no-as ]
@@ -636,7 +636,7 @@ position decides which meaning applies.
 
 ### 7.1 Block
 
-```ebnf
+```marr-ebnf
 block      ::= { block-stat ';' } expr
 block-stat ::= bind-def | assignment | expr
 ```
@@ -653,7 +653,7 @@ x + y
 
 ### 7.2 Bindings
 
-```ebnf
+```marr-ebnf
 bind-def ::= qualifier lambda-param '=' expr
 qualifier ::= 'val' | 'var' | 'imm'
 lambda-param ::= name [ [ ':' ] type ]
@@ -665,7 +665,7 @@ the colon before it is optional.
 
 ### 7.3 Assignment
 
-```ebnf
+```marr-ebnf
 assignment ::= name { '@' name } ':=' expr
 ```
 
@@ -674,7 +674,7 @@ arbitrary expression, and it is not qualified; `x@field := value` is the form.
 
 ### 7.4 `let` patterns
 
-```ebnf
+```marr-ebnf
 let-pattern ::= let-atom { ',' let-atom }
 let-atom    ::= let-atom-base | lambda-param
 let-atom-base ::= '()'
