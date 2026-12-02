@@ -7,7 +7,7 @@ cabal-version: 2.2
 name:           Marran
 version:        0.2.5.3
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
-homepage:       https://github.com/Fancryer/Marran#readme
+homepage:       https://fancryer.github.io/Marran/
 bug-reports:    https://github.com/Fancryer/Marran/issues
 author:         Alice Eve Liddell
 maintainer:     Fancryer

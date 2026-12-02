@@ -18,6 +18,17 @@ Version 0.2 is the interpreter-focused line: the language, the type-and-effect
 inference engine and the interpreter are developed further, while the paper and
 the talk that accompanied 0.1 are no longer maintained.
 
+## Documentation
+
+The guide and the reference are published at
+**<https://fancryer.github.io/Marran/>**.  Start with the
+[guide](https://fancryer.github.io/Marran/guide/01-installation/); the
+[syntax reference](https://fancryer.github.io/Marran/syntax/) describes the
+frozen surface, and the
+[standard library](https://fancryer.github.io/Marran/stdlib/) and
+[diagnostics](https://fancryer.github.io/Marran/errors/) pages are the
+reference.  The sources are in `docs/`, and `mkdocs.yml` builds the site.
+
 ## Building and testing
 
 The project is a Stack project and needs GHC 9.12.4 (see `stack.yaml`).
@@ -77,7 +88,9 @@ releases, and `marr.serverExecutable` overrides that when you build your own.
   carries a source position, `DiagnosticSpec` pins the shape of rendered
   diagnostics, and `SuggestSpec` pins when a "did you mean" hint is offered
   and, more importantly, when it is not.
-- `docs/errors.md` — how errors are rendered and what the `E____` codes mean.
+- `docs/` — the guide and reference sources; `mkdocs.yml` builds them into the
+  published site.  `docs/errors.md` explains how errors are rendered and what
+  the `E____` codes mean.
 - `prover/marr/` — a Lean 4 development that checks the syntactic facts about
   `freeze` (that `freeze` yields frozen terms, is the identity on them,
   preserves bound names and does not add free variables). It corresponds to
