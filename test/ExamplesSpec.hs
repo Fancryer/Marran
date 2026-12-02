@@ -1811,9 +1811,56 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , "  sayn (value (Some 1))"
         ]
       case r of
-        Left err -> err `shouldSatisfy` ("E0021" `isInfixOf`)
+        Left err -> do
+          err `shouldSatisfy` ("E0021" `isInfixOf`)
+          -- The diagnostic names the missing alternative, with a wildcard for
+          -- each field, so it can be pasted into the match as it stands.
+          err `shouldSatisfy` ("missing: #None" `isInfixOf`)
         Right out -> expectationFailure $
           "a missing constructor is a static error; got output: " ++ take 300 out
+
+    it "names every missing constructor of an enum" $ do
+      r <- runSourceWithInput "match_gap_many.marr" "" $ T.unlines
+        [ "enum Color | Red | Green | Blue | Shade (val level : Int)"
+        , ""
+        , "funct name (c Color) : String ="
+        , "  match (c) to | #Red => 'red'"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (name Red)"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("missing: #Green, #Blue, #Shade _" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a missing constructor is a static error; got output: " ++ take 300 out
+
+    it "names the missing boolean literal" $ do
+      r <- runSourceWithInput "match_gap_bool.marr" "" $ T.unlines
+        [ "funct label (b Boolean) : String ="
+        , "  match (b) to | true => 'yes'"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (label true)"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("missing: false" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a missing boolean is a static error; got output: " ++ take 300 out
+
+    it "points out the empty array and the tail clause" $ do
+      r <- runSourceWithInput "match_gap_array.marr" "" $ T.unlines
+        [ "funct first (xs [Int]) : Int ="
+        , "  match (xs) to | [a] => a"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (first [1])"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("add `[]` and a `[first; rest]` clause" `isInfixOf`)
+        Right out -> expectationFailure $
+          "an uncovered array length is a static error; got output: " ++ take 300 out
 
     it "compares two values structurally with `==` and by identity with `===`" $ do
       -- `===` is the value itself, not its content: the two `1`s are two

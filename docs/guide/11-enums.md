@@ -104,6 +104,16 @@ The check is structural rather than clever: nested patterns are covered by the
 constructors they name, and a variable pattern covers everything at that
 position.  When in doubt, write the wildcard clause.
 
+The diagnostic prints the alternatives that are still missing, with a wildcard
+for every field, so the clause can be pasted into the match as it stands:
+
+```text
+= missing: #Green, #Blue, #Shade _
+```
+
+A `Boolean` names the missing literal, and an array points out the empty
+pattern and the tail pattern that together cover every length.
+
 ## 5. Printing and equality
 
 An enumeration value prints its constructor and its fields, using the same

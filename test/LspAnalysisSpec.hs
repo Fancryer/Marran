@@ -66,6 +66,28 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Just hover -> hoverRange hover == Just expected
       Nothing -> False
 
+  it "hovers an infix operand as its own type, not as the operator" $ do
+    -- `o `<` 0` used to report the left operand as the partially applied
+    -- operator.  The operator's own expression carried the left operand's
+    -- span, so the two shared a range and the wrong one won the tie.
+    analysis <- successfulAnalysis infixSource
+    hoverTextOf analysis (positionAfter "if o" 3 infixSource) `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "`<` 0" 4 infixSource) `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "if 0" 3 infixSource) `shouldBe` Just "Int"
+    hoverTextOf analysis (positionAfter "`<` o" 4 infixSource) `shouldBe` Just "Int"
+
+  it "does not answer for a keyword inside a handler" $ do
+    -- The typed-expression fallback answered for every position inside an
+    -- expression, so hovering `handle` or a `|` reported the type of the whole
+    -- handler.  A keyword is not a value.
+    analysis <- successfulAnalysis handlerSource
+    let handle = positionOf "handle" handlerSource
+        bar = positionOf "| then" handlerSource
+        thenWord = positionAfter "| then" 2 handlerSource
+    hoverAt analysis "main.marr" handle `shouldBe` Nothing
+    hoverAt analysis "main.marr" bar `shouldBe` Nothing
+    hoverAt analysis "main.marr" thenWord `shouldBe` Nothing
+
   it "reads a name up to a string, not into it" $ do
     -- A quote starts a string.  The scanner used to treat an apostrophe as a
     -- name character, so `sayn'hi'` read as one name and a hover or a rename
@@ -454,6 +476,37 @@ localSource = T.unlines
   , "import @native"
   , ""
   , "funct f (x Int) (y Int) : Int = + x x"
+  ]
+
+-- | An infix application with the operator reversed on the second test.
+infixSource :: T.Text
+infixSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Ordering | LT | EQ | GT"
+  , ""
+  , "funct order (o Int) : Ordering ="
+  , "  if o `<` 0 then LT else if 0 `<` o then GT else EQ"
+  ]
+
+-- | A handler whose keywords and clauses are not typed expressions.
+handlerSource :: T.Text
+handlerSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "effect Ask"
+  , "  ask : String -> Int"
+  , "end"
+  , ""
+  , "funct use () : {Ask} Int = ask 'x'"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (under Ask to use ()"
+  , "    handle"
+  , "    | ask label => resume (slen label)"
+  , "    | then x => x)"
   ]
 
 -- | Bindings whose names are never read.  There is no typed use to take a

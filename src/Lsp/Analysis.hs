@@ -45,11 +45,10 @@ module Lsp.Analysis
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Char (isAlpha, isAlphaNum)
-import Data.List (find, minimumBy, nub)
+import Data.List (find, nub)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (listToMaybe)
-import Data.Ord (comparing)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -296,16 +295,51 @@ hoverAt analysis file position =
             fmap (\hover -> hover {hoverRange = occurrenceRange occurrence})
               (hoverName analysis file position <|> hoverTyped analysis file position)
       Nothing -> do
-        hover <- hoverTyped analysis file position <|> hoverName analysis file position
         src <- sourceFor analysis file
+        -- A keyword or a delimiter is not an expression.  Without this guard
+        -- the fallback below finds the nearest typed expression that contains
+        -- the cursor, so hovering over `handle`, `then` or `|` highlighted the
+        -- whole handler.  Literal keywords stay hoverable: `true` and `false`
+        -- are values.
+        guard (not (ignorableAt src position))
         case R.nameTokenAt file src position of
-          Just token ->
-            pure hover {hoverRange = Just (rangeOfSpan src (R.nameTokenSpan token))}
-          Nothing -> pure hover
+          Just token -> do
+            let tokenRange = rangeOfSpan src (R.nameTokenSpan token)
+            hover <- hoverName analysis file position
+              <|> typedNameAt analysis file position tokenRange
+            pure hover {hoverRange = Just tokenRange}
+          Nothing -> hoverTyped analysis file position <|> hoverName analysis file position
   where
     occurrenceRange occurrence = do
       src <- sourceFor analysis (occurrenceFile occurrence)
       pure (rangeOfSpan src (R.occurrenceSpan occurrence))
+
+-- | Is the cursor on a keyword or on punctuation that is not a value?
+--
+--   The typed-expression fallback answers for any position inside an
+--   expression, which is right for a name or a literal but wrong for the
+--   keyword of a form: every position between `handle` and the end of the
+--   handler would report the type of the whole handler.  Keywords are not
+--   values; `true` and `false` are the exception, because the lexer spells the
+--   boolean literals as keywords too.
+ignorableAt :: Text -> Position -> Bool
+ignorableAt src position =
+  case identifierAt src position of
+    Nothing -> False
+    Just (_, name)
+      | name == "true" || name == "false" -> False
+      | reservedWord name -> True
+      | name `elem` delimiters -> True
+      | otherwise -> False
+  where
+    -- A word-like spelling that the lexer does not accept as a name is a
+    -- reserved word.  A digit string is a literal, not a keyword.
+    reservedWord name = case T.uncons name of
+      Just (c, _) | isAlpha c || c == '_' -> not (R.validName name)
+      _ -> False
+
+    delimiters =
+      [ "|", "=>", "->", "<-", "|->", "<-|", "==>", "=", ":=", "::", "..." ]
 
 -- | Hover on a module's own name.
 --
@@ -488,11 +522,63 @@ hoverTyped analysis file position = do
   typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
   pure Hover {hoverText = pretty typ, hoverRange = Just range}
 
+-- | Hover for a name token nothing resolved, such as a record field or the
+--   operation of a handler clause.
+--
+--   The typed-expression fallback answers for any position inside an
+--   expression, so on `ask` in a clause it reported the type of the whole
+--   `under` expression.  A name token can borrow a type only from an
+--   expression that is the token itself.  A record field is the one exception:
+--   `s@a` is one expression whose right edge is the field's token.
+typedNameAt :: Analysis -> FilePath -> Position -> Range -> Maybe Hover
+typedNameAt analysis file position tokenRange = do
+  typed <- analysisTyped analysis
+  src <- sourceFor analysis file
+  m <- moduleAt typed file
+  (expr, range) <- smallestContainingMatching src position (typedExprs m) ownsToken
+  typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
+  pure Hover {hoverText = pretty typ, hoverRange = Just range}
+  where
+    ownsToken expr range =
+      rangeStart range == rangeStart tokenRange
+        || (isPropAccess expr && rangeEnd range == rangeEnd tokenRange)
+
+    isPropAccess (TypedIR.MkTypedExpr _ node) = case node of
+      TypedIR.TEPropAccessNode {} -> True
+      _ -> False
+
+-- | 'smallestContaining', restricted to expressions the caller accepts.
+smallestContainingMatching
+  :: Text -> Position -> [TypedIR.TypedExpr]
+  -> (TypedIR.TypedExpr -> Range -> Bool)
+  -> Maybe (TypedIR.TypedExpr, Range)
+smallestContainingMatching src position exprs accepts =
+  case hits of
+    [] -> Nothing
+    _  -> Just (last (filter ((== smallest) . rangeSize . snd) hits))
+  where
+    hits =
+      [ (expr, range)
+      | expr <- exprs
+      , let sp = TypedIR.teSpan expr
+      , not (isNoSpan sp)
+      , let range = rangeOfSpan src sp
+      , containsPosition range position
+      , accepts expr range
+      ]
+    smallest = minimum (map (rangeSize . snd) hits)
+
+-- | The innermost typed expression that contains the position.
+--
+--   When two expressions share the smallest range, the later one wins.  The
+--   typed walk is pre-order, so the later expression is the deeper one: an
+--   infix application gives its partially applied operator the left operand's
+--   span, and the operand itself follows it.
 smallestContaining :: Text -> Position -> [TypedIR.TypedExpr] -> Maybe (TypedIR.TypedExpr, Range)
 smallestContaining src position exprs =
   case hits of
     [] -> Nothing
-    _  -> Just (minimumBy (comparing (rangeSize . snd)) hits)
+    _  -> Just (last (filter ((== smallest) . rangeSize . snd) hits))
   where
     hits =
       [ (expr, range)
@@ -502,6 +588,7 @@ smallestContaining src position exprs =
       , let range = rangeOfSpan src sp
       , containsPosition range position
       ]
+    smallest = minimum (map (rangeSize . snd) hits)
 
 rangeSize :: Range -> (Int, Int)
 rangeSize (Range (Position l1 c1) (Position l2 c2)) = (l2 - l1, c2 - c1)

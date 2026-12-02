@@ -1126,9 +1126,12 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- it is reported here rather than as a stuck interpreter later.
     subjectResolved <- applyTypeSubst scope' subjectTyp
     let rows = [ps | TMatchClause ps g _ <- clauses', isNothing g]
-    exhaustive <- matchIsExhaustive scope' subjectResolved rows
-    unless exhaustive $
-      throwTypeCheckError $ NonExhaustiveMatch $ pretty subjectResolved
+        missing = matchMissing scope' subjectResolved rows
+    unless (null missing) $
+      throwTypeCheckErrorWithNotes
+        (NonExhaustiveMatch $
+          "this match does not cover every value of type `" <> pretty subjectResolved <> "`")
+        missing
     finalTyp <- applyTypeSubst scope' resultTyp
     pure $ InferResult (TEMatch subjectT finalTyp clauses')
         (Eff.unionEffRows subjectFxs clauseFxs) scope'
@@ -1433,29 +1436,48 @@ typeHoldsCell scope = go Set.empty
       TPair l r _ -> (||) <$> go seen l <*> go seen r
       _ -> pure False
 
--- | Check that the clauses without a guard accept every value of the subject
---   type.
+-- | The alternatives a @match@ still needs, one note per line.
 --
 --   An enum is covered when every constructor appears with irrefutable fields,
 --   or when one clause accepts anything at all.  A Boolean needs both
 --   literals.  Every other type has no literals to enumerate, so only a
---   catch-all clause covers it.
-matchIsExhaustive :: Scope -> Typ -> [[TPattern]] -> TypeCheckM Bool
-matchIsExhaustive scope subject rows =
-  if any (any irrefutable) rows
-    then pure True
-    else case subject of
+--   catch-all clause covers it.  The list is empty exactly when the match is
+--   exhaustive.
+matchMissing :: Scope -> Typ -> [[TPattern]] -> [Text]
+matchMissing scope subject rows
+  | any (any irrefutable) rows = []
+  | otherwise = case subject of
       TEnum n _ -> case Scope.findEnum True scope n of
-        Nothing -> pure False
-        Just def -> do
-          let constructors = map enumCaseName (enumCases def)
-              covered c = any (any (coversConstructor c)) rows
-          pure $ all covered constructors
-      TBoolean -> pure $ any (any (isBoolean True)) rows && any (any (isBoolean False)) rows
-      TNil -> pure $ any (any isNil) rows
-      TArray _ _ -> pure $ coversAllLengths [p | row <- rows, p <- row]
-      _ -> pure False
+        Nothing -> [catchAll]
+        Just def ->
+          let missing =
+                [ constructorHint c
+                | c <- enumCases def
+                , not (any (any (coversConstructor (enumCaseName c))) rows)
+                ]
+          in if null missing then [] else ["missing: " <> T.intercalate ", " missing]
+      TBoolean ->
+        let missing =
+              [ "true" | not (any (any (isBoolean True)) rows) ]
+                <> [ "false" | not (any (any (isBoolean False)) rows) ]
+        in if null missing then [] else ["missing: " <> T.intercalate ", " missing]
+      TNil
+        | any (any isNil) rows -> []
+        | otherwise -> ["missing: ()"]
+      TArray _ _
+        | coversAllLengths (concat rows) -> []
+        | otherwise ->
+            [ "add `[]` and a `[first; rest]` clause to cover every length" ]
+      _ -> [catchAll]
   where
+    catchAll = "add a wildcard `_` clause to cover the remaining values"
+
+    -- A constructor alternative names its arity with wildcards, so a reader
+    -- can paste it into the match without looking the declaration up.
+    constructorHint c =
+      "#" <> enumCaseName c
+        <> T.concat (replicate (length (enumCaseFields c)) " _")
+
     -- An array is covered when some pattern accepts every length from some
     -- point on, and every shorter length has a pattern that accepts it whole:
     -- `[]`, `[a; rest]` together accept every array, and `[a b]` fills the one
