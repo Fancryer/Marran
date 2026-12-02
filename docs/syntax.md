@@ -290,6 +290,20 @@ funct f () : `R Int = ...       //| row variable and type
 A bare name followed by a type is a row alias; a bare name followed by `=` is
 the result type.  The empty row can also be left out.  There is no `end`.
 
+A row variable that the declaration does not bind is an inference variable.
+With an empty declared row, one that occurs only in a parameter can be solved
+to the empty row: the function then accepts only a pure callback, and an
+effectful one is reported at the call site.  To carry the callback's row
+through the function, name it in the result row:
+
+```marr
+funct apply [A B] (f A -> `R B) (x A) : `R B = f x    //| row-polymorphic
+funct apply_pure [A B] (f A -> `R B) (x A) : B = f x  //| `R is solved to {}; f must be pure
+```
+
+An effect variable written before `|` is an effect constructor, not a row
+tail.  It is not solved away: it must appear in the declared row as well.
+
 ## 4. Types and effects
 
 ### 4.1 Type grammar
