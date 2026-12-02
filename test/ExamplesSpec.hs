@@ -1398,6 +1398,53 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Right out -> expectationFailure $
           "a bare effect name must be refused; got output: " ++ take 300 out
 
+  describe "declared row variables" $ do
+    it "instantiates `{|R}` at every use, including a pure one" $ do
+      -- A declared row variable is a binder, like a type parameter.  At a use
+      -- it stands for the caller's row; at the definition it stays rigid.
+      r <- runSourceWithInput "row_binder_use.marr" "" $ T.unlines
+        [ "funct id_row [A] {|R} (x A) : `R A = x"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (id_row 5)"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a declared row variable must instantiate: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["5"]
+
+    it "passes a declared row through a row-polymorphic call chain" $ do
+      -- The callback is applied inside `map_right`, where `E` is rigid, and
+      -- `map` forwards its own `E` to it.  Both must survive the call.
+      r <- runSourceWithInput "row_binder_chain.marr" "" $ T.unlines
+        [ "enum Either[L R]"
+        , "| Left (val l L)"
+        , "| Right (val r R)"
+        , ""
+        , "funct map [L R C] {| E} (f R -> `E C) (e Either#[L; R]) : `E Either#[L; C] ="
+        , "  map_right f e"
+        , ""
+        , "funct map_right [L R C] {| E} (f R -> `E C) (e Either#[L; R]) : `E Either#[L; C] ="
+        , "  match e to | #Right r => Right $ f r | #Left l => Left l"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (map { (x Int) : Int = (sayn x; + x 1) } (Right 41))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a declared row must pass through: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["41", "Right 42"]
+
+    it "still rejects an effect the caller's row does not allow" $ do
+      r <- runSourceWithInput "row_binder_pure.marr" "" $ T.unlines
+        [ "funct id_row [A] {|R} (x A) : `R A = x"
+        , ""
+        , "funct main () : () ="
+        , "  id_row (sayn 1)"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
+        Right out -> expectationFailure $
+          "`Output` must be charged to `main`; got output: " ++ take 300 out
+
   describe "what a handler cannot intercept" $ do
     it "refuses to handle a marker effect" $ do
       -- `Var` is a label on a mutable binding, not a declaration with

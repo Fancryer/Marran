@@ -670,11 +670,11 @@ else
 applyEffRowSubst :: Scope -> EffRow -> TypeCheckM EffRow
 applyEffRowSubst scope = \case
   r@(RVar m) -> case m of
-    Meta{} ->
+    Meta{}; Bound{} ->
       case Map.lookup m (rowSubst scope) of
         Just r' -> applyEffRowSubst scope r'
         Nothing -> pure r
-    Skolem{}; Bound{} -> pure r
+    Skolem{} -> pure r
   RClosed cs -> RClosed <$> traverse (applyEffConsSubst scope) cs
   ROpen cs t -> do
     cs' <- traverse (applyEffConsSubst scope) cs
@@ -835,9 +835,36 @@ unifyOpenOpen scope l1 v1 l2 v2
           "these two open effect rows share a tail but disagree on their explicit effects"
           (ROpen l1 v1) (ROpen l2 v2)
   | otherwise = do
-      r <- freshMetaM
-      scope1 <- bindRowVar scope v1 (mkOpenRow (l2 \\ l1) r)
-      bindRowVar scope1 v2 (mkOpenRow (l1 \\ l2) r)
+      -- The explicit effects may have been made equal by unifying their type
+      -- arguments just before this call, so read them through the substitution
+      -- once more before deciding which effects are missing.
+      l1' <- traverse (applyEffConsSubst scope) l1
+      l2' <- traverse (applyEffConsSubst scope) l2
+
+      case (v1, v2) of
+        (Meta{}, Meta{}) -> do
+          r <- freshMetaM
+          scope1 <- bindRowVar scope v1 (mkOpenRow (l2' \\ l1') r)
+          bindRowVar scope1 v2 (mkOpenRow (l1' \\ l2') r)
+        -- One tail is rigid: it cannot be bound, so the whole difference must
+        -- be absorbed by the flexible tail.  This is what lets a parameter
+        -- whose row is declared (`{| R}`) be applied inside a body, where the
+        -- fresh tail of the application step meets the rigid `R`.
+        (Meta{}, _) ->
+          if null (l1' \\ l2')
+            then bindRowVar scope v1 (mkOpenRow (l2' \\ l1') v2)
+            else throwTypeCheckError $ EffectRowsUnificationError
+              "these two open effect rows disagree on their explicit effects"
+              (ROpen l1' v1) (ROpen l2' v2)
+        (_, Meta{}) ->
+          if null (l2' \\ l1')
+            then bindRowVar scope v2 (mkOpenRow (l1' \\ l2') v1)
+            else throwTypeCheckError $ EffectRowsUnificationError
+              "these two open effect rows disagree on their explicit effects"
+              (ROpen l1' v1) (ROpen l2' v2)
+        _ -> throwTypeCheckError $ EffectRowsUnificationError
+          "these two open effect rows have different rigid tails"
+          (ROpen l1' v1) (ROpen l2' v2)
 
 -- | Subsumption of two open rows that may share a tail.
 --
