@@ -74,7 +74,8 @@ The groups are:
 - **Strings.**  `++` concatenates, `slen` counts characters, `sub` takes a
   start and a length, `split` and `join` convert between text and arrays, and
   `trim`, `upper`, `lower`, `contains` and `replace` are the usual text
-  operations.  Slicing outside the string is clamped rather than failing.
+  operations, and `compare` gives the three-way code-point order.  Slicing
+  outside the string is clamped rather than failing.
 - **Booleans.**  `||` and `&&` short-circuit; `and` is the same short-circuit
   conjunction under the name used in the examples.  `^` is exclusive or.
 - **Functions.**  `id`, `const`, `flip`, `compose`, `apply`, `curry` and

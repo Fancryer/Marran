@@ -1212,6 +1212,12 @@ buildInitialEnv _cmdArgs = do
     withString "seq" a $ \x -> withString "seq" b $ \y -> alloc $ VBoolean (x == y)
   sneqAddr <- native2 "sneq" $ \a b ->
     withString "sneq" a $ \x -> withString "sneq" b $ \y -> alloc $ VBoolean (x /= y)
+  compareAddr <- native2 "compare" $ \a b ->
+    withString "compare" a $ \x -> withString "compare" b $ \y ->
+      alloc $ VInt $ case compare (T.unpack x) (T.unpack y) of
+        LT -> -1
+        EQ -> 0
+        GT -> 1
 
   -- Booleans.
   notAddr <- native1 "not" $ \a ->
@@ -1474,6 +1480,7 @@ buildInitialEnv _cmdArgs = do
           ("replace", replaceAddr),
           ("seq", seqAddr),
           ("sneq", sneqAddr),
+          ("compare", compareAddr),
           ("not", notAddr),
           ("||", orAddr),
           ("&&", andAddr),

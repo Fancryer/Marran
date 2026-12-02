@@ -618,6 +618,7 @@ buildNativeScope visible _args = do
         , ("trim", s2s), ("upper", s2s), ("lower", s2s)
         , ("contains", s2b), ("replace", s3s)
         , ("seq", s2b), ("sneq", s2b)
+        , ("compare", tfunc TString (tfunc TString TInt))
         , ("not", b2b)
         , ("||", tfunc TBoolean b2b), ("&&", tfunc TBoolean b2b)
         , ("^", tfunc TBoolean b2b), ("nor", tfunc TBoolean b2b)

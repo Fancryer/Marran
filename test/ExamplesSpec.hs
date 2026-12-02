@@ -1919,6 +1919,28 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Right out -> expectationFailure $
           "a native name that was not imported must be rejected, got: " ++ take 300 out
 
+    it "orders strings by code point with `compare`" $ do
+      -- `compare` is the primitive `Ordering.compare_string` wraps.  The
+      -- last pair separates code-point order from UTF-16 code-unit order:
+      -- U+10000 is above U+E000, but its surrogate pair sorts below it.
+      r <- runSource "string_compare.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native Strings [compare]"
+        , "import @native Output [sayn]"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (compare 'a' 'b');"
+        , "  sayn (compare 'b' 'a');"
+        , "  sayn (compare 'a' 'a');"
+        , "  sayn (compare 'a' 'ab');"
+        , "  sayn (compare 'ab' 'a');"
+        , "  sayn (compare '\x10000' '\xe000')"
+        ]
+      case r of
+        Left err -> expectationFailure $ "comparing strings must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["-1", "1", "0", "-1", "1", "1"]
+
     it "reports a zero divisor through `Error`, so a handler can catch it" $ do
       r <- runSourceWithInput "division_by_zero.marr" "" $ T.unlines
         [ "funct safe_div (a Int) (b Int) : {Output} Int ="

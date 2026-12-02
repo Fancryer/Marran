@@ -113,6 +113,7 @@ contains : String -> String -> Boolean
 replace  : String -> String -> String -> String
 seq      : String -> String -> Boolean
 sneq     : String -> String -> Boolean
+compare  : String -> String -> Int
 ```
 
 `++` concatenates.  `slen` counts characters.  `sub start length s` drops
@@ -127,6 +128,12 @@ are Unicode case mappings.
 `contains needle haystack` tests for a substring.  `replace from to s`
 replaces every occurrence; an empty `from` returns `s` unchanged.  `seq` and
 `sneq` compare text; `==` and `!=` from `Conv` also work on strings.
+
+`compare a b` is the three-way order: `-1` when `a` sorts before `b`, `0` when
+they are equal, `1` when `a` sorts after `b`.  The order is by Unicode code
+point and case-sensitive; no normalisation is applied, so a composed accent and
+a combining accent are different strings.  `Ordering.compare_string` wraps this
+primitive.
 
 ## Booleans
 

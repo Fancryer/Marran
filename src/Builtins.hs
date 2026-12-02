@@ -116,6 +116,7 @@ builtins = [
     Builtin "Strings" "replace" Native,
     Builtin "Strings" "seq" Native,
     Builtin "Strings" "sneq" Native,
+    Builtin "Strings" "compare" Native,
 
     -- Booleans.  `and` is the conjunction the paper's examples are written
     -- with; `&&` is the C spelling of the same operation, and both stay.
