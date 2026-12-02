@@ -164,7 +164,7 @@ searchCandidates importer name =
     dirs
       | deliberate = [here, "."]
       | otherwise = here : "." : bundled
-    bundled = ["app/marr", "app", "../app/marr", "../app", "../../app/marr", "../../app"]
+    bundled = ["app/stdlib", "app/marr", "app", "../app/stdlib", "../app/marr", "../app", "../../app/stdlib", "../../app/marr", "../../app"]
 
 -- | The imports of a chunk, with the directory nesting already pushed into the
 --   module names.

@@ -132,9 +132,10 @@ app/stdlib/
 
 ### 3.1 Loader and packaging
 
-`Loader.searchCandidates` currently looks next to the importer, then `.`,
-then the bundled example directories (`app/marr`, `app`, ...).  Add
-`app/stdlib` to that bundled list.
+`Loader.searchCandidates` looks next to the importer, then `.`, then the
+bundled directories, and `app/stdlib` is now first in that bundled list.  A
+program outside the repository finds `import ordering` when the compiler runs
+from the repository root; the test suite runs with that working directory.
 
 This is enough while the compiler runs from the repository, but **it is not
 enough for a released single-file `marran-exe`**: the release assets contain
