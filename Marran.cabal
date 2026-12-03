@@ -25,6 +25,16 @@ extra-source-files:
     docs/patterns.md
     docs/ilyn-schema.md
     docs/cli.md
+    app/stdlib/array.marr
+    app/stdlib/either.marr
+    app/stdlib/iter.marr
+    app/stdlib/list.marr
+    app/stdlib/main.marr
+    app/stdlib/map.marr
+    app/stdlib/maybe.marr
+    app/stdlib/ordering.marr
+    app/stdlib/prelude.marr
+    app/stdlib/set.marr
     test/conformance/manifest.tsv
 
 source-repository head
@@ -61,6 +71,7 @@ library
       Scope
       Sexp
       Span
+      StdlibSources
       Suggest
       Suite
       TypedIR
@@ -95,6 +106,7 @@ library
     , process
     , random
     , scientific
+    , template-haskell
     , text
   default-language: Haskell2010
 

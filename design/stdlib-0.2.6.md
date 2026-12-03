@@ -1006,6 +1006,14 @@ embedded map keeps it that way.  The build step and the loader fallback are
 part of `0.2.6.0`, not a later release.  Revisit only if the release grows an
 archive anyway.
 
+The implementation is `src/StdlibSources.hs`.  A Template Haskell splice reads
+`app/stdlib` at compile time, registers every file with `addDependentFile` so
+editing a module rebuilds the library, and embeds a `Map FilePath Text`.  The
+files are listed in `extra-source-files`, so an sdist carries what the splice
+reads; `template-haskell` is a library-only dependency.  `src/Loader.hs` looks
+in the map only after the search on disk finds nothing, so a file next to the
+program or in a bundled directory still wins.
+
 ## 20. Decisions (accepted 2026-12-02; D3/D13 revised 2026-12-03)
 
 The maintainer chose every row below.  D1, D3, D4, D5, D9 and D11 were chosen

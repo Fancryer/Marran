@@ -17,6 +17,7 @@ extra-source-files:
 - docs/patterns.md
 - docs/ilyn-schema.md
 - docs/cli.md
+- app/stdlib/*.marr
 - test/conformance/manifest.tsv
 
 # Metadata used when publishing your package
@@ -64,6 +65,8 @@ ghc-options:
 
 library:
   source-dirs: src
+  dependencies:
+  - template-haskell
 
 executables:
   marran-exe:

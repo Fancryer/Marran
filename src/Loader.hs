@@ -56,6 +56,7 @@ import Parser (chunk, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn,
 import Qualified (UseKind(..), QualUse(..), qualUses, mapQualified)
 import Span (Span, noSpan)
 import Utils (splitQualified, qualifyName)
+import qualified StdlibSources
 import qualified Suggest
 
 -- | A failure of the loader.  The message is the text a reader sees and the
@@ -183,6 +184,17 @@ searchCandidates importer name =
       | otherwise = here : "." : bundled
     bundled = ["app/stdlib", "app/marr", "app", "../app/stdlib", "../app/marr", "../app", "../../app/stdlib", "../../app/marr", "../../app"]
 
+-- | A stdlib module that is compiled into the executable, if no file has it.
+--
+--   The embedded map uses the same spelling as the first bundled directory,
+--   so a node path and a diagnostic read as @app\/stdlib\/map.marr@.  Disk
+--   wins: the map is only consulted after 'firstExisting' found nothing,
+--   which keeps a project free to carry its own version of a module.
+embeddedModule :: Text -> Maybe FilePath
+embeddedModule name =
+  let path = normalise ("app/stdlib" </> T.unpack name <> ".marr")
+  in if Map.member path StdlibSources.sources then Just path else Nothing
+
 -- | The imports of a chunk, with the directory nesting already pushed into the
 --   module names.
 writtenImports :: Chunk -> [(Span, Bool, [(Text, Maybe [ExportDecl])])]
@@ -246,16 +258,21 @@ readGraph mainPath mainSource mainChunk =
           let candidates = searchCandidates importer name
           found <- firstExisting candidates
           case found of
-            Nothing -> pure $ Left $ LoadError sp (T.concat [
-                "cannot find the module `", name, "`"
-              ]) [ "looked for: " <> T.intercalate ", " (map T.pack candidates) ]
+            Nothing -> case embeddedModule name of
+              Just path -> pure $ Right $ SrcModule path
+              Nothing -> pure $ Left $ LoadError sp (T.concat [
+                  "cannot find the module `", name, "`"
+                ]) [ "looked for: " <> T.intercalate ", " (map T.pack candidates)
+                   , "also checked the standard library compiled into this executable" ]
             Just path -> pure $ Right $ SrcModule (normalise path)
 
     loadAll nodes [] = pure $ Right (nodes, [])
     loadAll nodes (p : ps)
       | Map.member p nodes = loadAll nodes ps
       | otherwise = do
-          decoded <- readSourceFile p
+          decoded <- case Map.lookup p StdlibSources.sources of
+            Just src -> pure $ Right src
+            Nothing -> readSourceFile p
           case decoded of
             Left err -> pure $ Left $ LoadError noSpan err []
             Right src ->

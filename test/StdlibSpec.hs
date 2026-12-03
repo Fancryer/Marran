@@ -8,9 +8,25 @@
 --   does, so the test also checks that the modules import each other cleanly.
 module StdlibSpec (stdlibSpec) where
 
+import Control.Exception (finally)
+import Control.Monad (forM)
+import qualified Data.ByteString as BS
+import qualified Data.Map as Map
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
+import System.Directory
+  ( createDirectory
+  , getTemporaryDirectory
+  , listDirectory
+  , removeDirectoryRecursive
+  , removeFile
+  , withCurrentDirectory
+  )
+import System.FilePath ((</>), takeExtension)
+import System.IO (hClose, openTempFile)
 import Test.Hspec
 
+import qualified StdlibSources
 import Suite (runSource, withModuleHeader)
 
 stdlibSpec :: Spec
@@ -218,6 +234,25 @@ stdlibSpec = describe "standard library" $ do
       , "6"
       ] r
 
+  it "finds the stdlib without `app/stdlib` on disk" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $ do
+      r <- runSource "main.marr" "" (withModuleHeader $ T.unlines
+        [ "import ordering [compare_int]"
+        , "import map [of_array to_array]"
+        , "funct main () : {Output} () ="
+        , "  sayn (to_array (of_array compare_int [(1, 'a')]))"
+        ])
+      expectOutput ["[(1, a)]"] r
+
+  it "embeds every stdlib source that is on disk" $ do
+    names <- listDirectory "app/stdlib"
+    onDisk <- forM [ n | n <- names, takeExtension n == ".marr" ] $ \n -> do
+      let path = "app/stdlib" </> n
+      raw <- BS.readFile path
+      pure (path, TE.decodeUtf8 raw)
+    Map.toList StdlibSources.sources `shouldMatchList` onDisk
+
 -- | Compare the printed lines, ignoring the interpreter's event report.
 --
 --   'ExamplesSpec' turns the event check on for the whole test process; the
@@ -229,3 +264,13 @@ expectOutput expected result = case result of
   Right out -> filter (not . isReport) (lines out) `shouldBe` expected
   where
     isReport line = "EVENTS:" `T.isPrefixOf` T.pack line
+
+-- | A fresh directory that is removed when the action ends.
+withTempDir :: (FilePath -> IO a) -> IO a
+withTempDir action = do
+  tmp <- getTemporaryDirectory
+  (path, handle) <- openTempFile tmp "marran-stdlib-"
+  hClose handle
+  removeFile path
+  createDirectory path
+  action path `finally` removeDirectoryRecursive path
