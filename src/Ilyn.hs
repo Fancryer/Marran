@@ -236,7 +236,7 @@ shortHash = T.take 8 . T.drop (T.length ("sha256:" :: Text))
 -- ---------------------------------------------------------------------------
 
 defaultCompilerVersion :: Text
-defaultCompilerVersion = "0.2.5.3"
+defaultCompilerVersion = "0.2.6.0"
 
 data EmitOptions = EmitOptions
   { emitCompilerVersion :: Text

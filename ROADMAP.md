@@ -85,9 +85,9 @@ release themes, ordering and exit criteria.
 | 0.2.5.1 | LSP v1 | references, rename, code actions; bounded analysis cache | a multi-file project |
 | 0.2.5.2 | LSP fixes | post-`0.2.5.1` hover, grammar and range fixes; released server assets and extension updates | the extension installs a released server |
 | 0.2.5.3 | Guide I | installation, quickstart, the language | chapters covered by doc tests (released) |
-| 0.2.6.0 | stdlib: core | group 1: `prelude`, `maybe`, `either`, `ordering` | group 1 is stable |
-| 0.2.6.1 | stdlib: containers | group 2: `array`, `list`, `map`, `set`, `iter` | group 2 is stable |
-| 0.2.6.2 | stdlib: docs | reference, guide chapters, benchmarks | signatures and examples checked |
+| 0.2.6.0 | stdlib: core and containers | groups 1–2: `prelude`, `maybe`, `either`, `ordering`, `array`, `list`, `map`, `set`, `iter` | groups 1–2 are stable (released) |
+| 0.2.6.1 | stdlib: docs | reference, guide chapter, doc tests | shipped in `0.2.6.0` |
+| 0.2.6.2 | stdlib: benchmarks | performance budgets for strings and containers | deferred to `0.2.7.2` |
 | 0.2.7.0 | stdlib: text | group 3a: `text`, `bytes`, `encoding`, `parse`, `format` | group 3a |
 | 0.2.7.1 | stdlib: data | group 3b: `json`, `csv`, `regex`; group 4: `math`, `sort`, `random` | round-trip and property tests |
 | 0.2.7.2 | stdlib: docs | reference, guide chapters, benchmarks | performance budgets met |
@@ -220,19 +220,23 @@ layout that can take translations later.
 
 ## 0.2.6 — stdlib: core and containers
 
-**0.2.6.0. Group 1.** `prelude`, `maybe`, `either`, `ordering`. Decide
-whether the prelude is imported automatically; until then, an explicit
-import. `Either` is the main error type: `enum Either[a, b] | Left (value a)
-| Right (value b)`.
+The three planned increments shipped together as `0.2.6.0`.
 
-**0.2.6.1. Group 2.** `array`, `list`, `map`, `set`, `iter`. Fix the
-representation of `map`/`set` (persistent or mutable, hash or tree), the
-`iter` protocol without type classes (a record of functions or a step enum)
-and the laziness semantics of list/iter.
+**Group 1.** `prelude`, `maybe`, `either`, `ordering`. The prelude is an
+explicit import. `Either` is the main error type: `enum Either[a, b] |
+Left (value a) | Right (value b)`.  `Ordering` carries its three
+constructors and the comparison functions that produce it.
 
-**0.2.6.2. Documentation.** Reference chapters, guide chapters, doc tests,
-benchmarks. Signatures in the reference are generated and checked against
-`Builtins.names`/`Scope`; the descriptions are written by hand.
+**Group 2.** `array`, `list`, `map`, `set`, `iter`. `Map` and `Set` are
+sorted arrays in a transparent record that stores the key comparator
+(D3, D13); `iter` is a step enum, not a record of functions; `list` and
+`iter` are productive where the reference says so.  The sources are embedded
+in the executable (D11), so a downloaded binary carries the library.
+
+**Documentation.** `docs/stdlib.md` covers both layers by hand, and the guide
+chapter points at it.  `test/StdlibSpec.hs` runs a program per module, so a
+documented signature and its behaviour are checked together.  Benchmarks and
+performance budgets were not part of this release; they moved to `0.2.7.2`.
 
 ## 0.2.7 — stdlib: text and data
 
@@ -426,7 +430,7 @@ plan.
 - **SDL and native artifacts**: packaging for Windows and Linux is work for
   Mörkö, which is why graphics comes after 0.2.9.0.
 - **Standard-library performance** on the interpreter: budgets and
-  benchmarks from 0.2.6.2, or `text`/`json` will be unusable.
+  benchmarks from 0.2.7.2, or `text`/`json` will be unusable.
 - **The LSP on a full recheck** may miss the latency target; the interface
   cache is the mandatory fallback.
 - **Guide size**: pages and examples are checked by tests, or the guide will

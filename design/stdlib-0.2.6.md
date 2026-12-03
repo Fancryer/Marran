@@ -981,7 +981,7 @@ This is the strongest argument for the alternative naming policy (D5).
   `List` round trip, `Iter` prefix.
 - Doc tests: every `marr` block in the new reference is compiled and run.
 - Performance: a benchmark per container once the representation is fixed;
-  the roadmap's `0.2.6.2` asks for benchmarks.
+  the roadmap now schedules them with `0.2.7.2`.
 
 ## 19. Packaging
 
@@ -1099,8 +1099,8 @@ binary in `/tmp/opencode/probe` (not part of the repository):
 8. `map` and `set` (one representation, shared review of the comparator
    calls and the sorted invariant); property tests.
 9. `array` facade (D9).
-10. Documentation, doc tests and benchmarks (`0.2.6.2`).
+10. Documentation and doc tests (`0.2.6.0`); benchmarks moved to `0.2.7.2`.
 11. Packaging (D11) and the `0.2.6.0` release.
 
 The API can be frozen after steps 2–5 (group 1); group 2 can still change its
-representation behind the signatures until the benchmarks in `0.2.6.2`.
+representation behind the signatures until the benchmarks in `0.2.7.2`.

@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: current for `0.2.5.3`; the configuration and the interfaces are implemented.
+Status: current for `0.2.6.0`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -210,7 +210,7 @@ from module keys and aliases to unit files.
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.5.3"
+  compilerVersion: "0.2.6.0"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -393,7 +393,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.5.3"
+  compilerVersion: "0.2.6.0"
   units: [
     {
       key: "src/Base.marr"
@@ -427,7 +427,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.5.3"
+  compilerVersion: "0.2.6.0"
   index: [
     {
       module: "src/Base.marr"

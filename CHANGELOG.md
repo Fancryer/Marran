@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.6.0 - 2026-12-03
+
+The Mårran standard library, its reference, and the fixes the library needed.
+The three parts planned as `0.2.6.0`–`0.2.6.2` ship together.
+
+- `app/stdlib` now holds nine Mårran modules on top of the natives:
+  `ordering`, `maybe`, `either`, `prelude`, `array`, `list`, `iter`, `map` and
+  `set`.  Every module declares its exports and imports only what it uses, so
+  a program can import a module by file name and bring no hidden names.
+- `Map` and `Set` are records that store the key comparator in the value.
+  `empty`, `singleton` and `of_array` take the comparator and the other
+  operations read it.  Because a function field has no structural `show` or
+  `==`, both modules export `show` and `equal`, which look only at the sorted
+  array.  `Map.union` lets the second map win and keeps its comparator;
+  `Set.union` keeps the first set's comparator, while `intersection`,
+  `difference` and `subset` test membership with the second one.
+- The array conversions are `of_array` and the folds are `foldl` in `array`,
+  `list`, `iter`, `map` and `set`; `take` and `drop` with a non-positive count
+  agree across `list` and `iter`.
+- The standard-library sources are embedded in the executable.  A downloaded
+  binary now runs `import map` without an `app/stdlib` next to it; a file on
+  disk still wins, so a project can override a module.  The splice reads the
+  files at compile time, so editing one rebuilds the library, and the sources
+  are listed in `extra-source-files` for the sdist.
+- `docs/stdlib.md` documents both layers: the natives and the nine Mårran
+  modules with signatures, effect rows, semantics and cost.  The guide chapter
+  points at it for both.
+- Mårran source is read as UTF-8 regardless of the locale.  A file that is not
+  valid UTF-8 is a loader error that names it instead of a decoding exception.
+- A `val` or a single-name `let` whose binder has a type annotation may
+  mention the name it defines; without the annotation that mention is still
+  `E0018`.  Destructuring patterns stay non-recursive.
+- An unresolved mention no longer charges `Read` immediately: the declaration
+  records a conditional obligation and flushes it at the end, so a type
+  parameter or a pure type costs nothing and only a stateful type pays.
+- A handler clause runs in the handler's lexical environment, so a helper can
+  use the state a `run_state` holds; `resume` still returns to the caller.
+- Joining two call rows prefers a rigid tail, so an eta-expanded call reports
+  the same row as the direct one.
+
+Tests: 735 examples, 0 failures.
+
 ## 0.2.5.3 - 2026-12-02
 
 The first part of the guide, an English standard-library reference, and a fix
