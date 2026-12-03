@@ -112,6 +112,31 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       Left err -> err `shouldSatisfy` ("provided by more than one effect" `isInfixOf`)
       Right _ -> expectationFailure "the ambiguous operation should fail"
 
+  it "lets a clause see the handler's lexical environment" $ do
+    r <- runSourceWithInput "handler_scope.marr" "" $ T.unlines
+      [ "effect E"
+      , "  ask : () -> Int"
+      , "end"
+      , ""
+      , "funct asker () : {E} Int ="
+      , "  val x = 1;"
+      , "  ask ();"
+      , "  + x 1"
+      , ""
+      , "funct run (n Int) : {Output} () ="
+      , "  val m = + n 1;"
+      , "  sayn (under E to asker ()"
+      , "  handle"
+      , "  | ask u => resume m"
+      , "  | then x => x)"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  run 6"
+      ]
+    case r of
+      Left err -> expectationFailure $ "program failed: " ++ err
+      Right out -> filter (not . isReport) (lines out) `shouldBe` ["2"]
+
   it "charges the effects of the then clause to the handler" $ do
     r <- runSourceWithInput "then_effects.marr" "" $ T.unlines
       [ "effect E"
@@ -717,6 +742,79 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       case r of
         Left err -> expectationFailure $ "flatten must type-check: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["Full 5"]
+
+  describe "scoping and recursion of bindings" $ do
+    it "lets an inner `let` shadow an outer one" $ do
+      r <- runSourceWithInput "let_shadow.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  let a = 5 in"
+        , "  let a = 3 in"
+        , "    sayn a"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "an inner `let` must open a scope of its own: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["3"]
+
+    it "does not leak a `let` name past `in`" $ do
+      r <- runSourceWithInput "let_no_leak.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  let b = 2 in sayn b;"
+        , "  sayn b"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("not in scope" `isInfixOf`)
+        Right _ -> expectationFailure
+          "a `let` binding must not be visible after its body"
+
+    it "lets a `val` with a type annotation see its own name" $ do
+      r <- runSourceWithInput "recursive_val.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val fact : Int -> Int ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) };"
+        , "  sayn (fact 5)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "an annotated `val` must be recursive: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["120"]
+
+    it "lets an annotated `let` name see itself" $ do
+      r <- runSourceWithInput "recursive_let.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  let fact : Int -> Int ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) } in"
+        , "    sayn (fact 6)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "an annotated `let` must be recursive: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["720"]
+
+    it "rejects a recursive `val` without a type annotation" $ do
+      r <- runSourceWithInput "recursive_val_untyped.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val fact ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) };"
+        , "  sayn (fact 5)"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("recursive binding needs a type annotation" `isInfixOf`)
+        Right _ -> expectationFailure
+          "a recursive `val` without an annotation must be rejected"
+
+    it "charges the declared row of a recursive `val`" $ do
+      r <- runSourceWithInput "recursive_val_row.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val loop : Int -> {} Int ="
+        , "    { (n Int) = if == n 0 then 0 else (sayn n; loop (- n 1)) };"
+        , "  sayn (loop 3)"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
+        Right _ -> expectationFailure
+          "a recursive call must pay the row the annotation declares"
 
   describe "pending rows of local bindings" $ do
     it "gives a closure over a local alias of a var the Read effect" $ do
@@ -1444,6 +1542,28 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
         Right out -> expectationFailure $
           "`Output` must be charged to `main`; got output: " ++ take 300 out
+
+    it "reports an eta-expanded call the same way as the direct one" $ do
+      -- The lambda's fresh parameter row used to swallow `f`'s row, so
+      -- `map {x = f x} xs` looked pure while `map f xs` did not.  Eta
+      -- expansion must not change the verdict: a pure array cannot be built
+      -- from a function whose row is still open.
+      let src eta = T.unlines
+            [ "funct pure_use (a [Int]) : [Int] = a"
+            , ""
+            , "funct use {| R} (f Int -> `R Int) (xs [Int]) : `R [Int] ="
+            , "  pure_use (map " <> (if eta then "{x = f x}" else "f") <> " xs)"
+            ]
+      rDirect <- runSourceWithInput "eta_direct.marr" "" (src False)
+      rEta <- runSourceWithInput "eta_lambda.marr" "" (src True)
+      case (rDirect, rEta) of
+        (Left directErr, Left etaErr) -> do
+          directErr `shouldSatisfy` ("bound variable R" `isInfixOf`)
+          etaErr `shouldSatisfy` ("bound variable R" `isInfixOf`)
+        (Right _, _) -> expectationFailure
+          "`map f xs` into a pure array must be rejected"
+        (_, Right _) -> expectationFailure
+          "`map {x = f x} xs` must be rejected like the direct form"
 
   describe "what a handler cannot intercept" $ do
     it "refuses to handle a marker effect" $ do
@@ -2208,6 +2328,114 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       case r of
         Left err -> expectationFailure $ "`read_string` must take the line as it is: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["hello, world", "'quoted'"]
+
+  describe "inference variables and Read" $ do
+    it "accepts a mention whose type is still a type parameter" $ do
+      -- The accumulator's element types are not solved when the lambda body
+      -- mentions it.  A conditional Read must not turn that into a definite
+      -- one: the declaration only decides it after the signature is known.
+      r <- runSourceWithInput "read_unresolved_pure.marr" "" $ T.unlines
+        [ "import array [foldl alen]"
+        , "funct myempty [K] () : [K] = []"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (alen (foldl {acc p = acc} (myempty ()) [(1, 2), (3, 4)]))"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "an unresolved accumulator that stays polymorphic needs no Read: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["0"]
+
+    it "accepts a mention whose local val resolves to a pure type" $ do
+      r <- runSourceWithInput "read_local_pure.marr" "" $ T.unlines
+        [ "import array [alen]"
+        , "funct myempty [K] () : [K] = []"
+        , ""
+        , "funct f () : {} Int ="
+        , "  val m = myempty ();"
+        , "  val g = {(u) = m};"
+        , "  val y : [Int] = m;"
+        , "  alen (g ())"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (f ())"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "a local val that resolves to [Int] needs no Read: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["0"]
+
+    it "charges Read when the unsolved type becomes a state array" $ do
+      r <- runSourceWithInput "read_unresolved_state.marr" "" $ T.unlines
+        [ "import array [foldl alen]"
+        , "funct emptyState () : {} [#{var n : Int}] = []"
+        , ""
+        , "funct f () : {} Int ="
+        , "  alen (foldl {acc p = acc} (emptyState ()) (emptyState ()))"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (f ())"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Read" `isInfixOf`)
+        Right _ -> expectationFailure
+          "an accumulator that becomes a state array needs Read"
+
+    it "charges Read when a local val resolves to a state array" $ do
+      r <- runSourceWithInput "read_local_state.marr" "" $ T.unlines
+        [ "import array [alen]"
+        , "funct myempty [K] () : [K] = []"
+        , ""
+        , "funct f () : {} Int ="
+        , "  val m = myempty ();"
+        , "  val g = {(u) = m};"
+        , "  val y : [#{var n : Int}] = m;"
+        , "  alen (g ())"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (f ())"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Read" `isInfixOf`)
+        Right _ -> expectationFailure
+          "a local val that resolves to a state array needs Read"
+
+    it "keeps a conditional Read when a pair joins another open row" $ do
+      -- The pair's component `h ()` has an open row, and the union of two
+      -- effect rows can name only one tail.  The conditional Read belongs to
+      -- the row that survives, or the mention would silently cost nothing.
+      r <- runSourceWithInput "read_pair_open_row.marr" "" $ T.unlines
+        [ "funct myempty [K] () : [K] = []"
+        , ""
+        , "funct f (h () -> `R Int) : {} Int ="
+        , "  val m = myempty ();"
+        , "  val y : (Int, [#{var n : Int}]) = (h (), m);"
+        , "  0"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (f {1})"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Read" `isInfixOf`)
+        Right _ -> expectationFailure
+          "the pair mentions a state array, so the open component row must not hide its Read"
+
+    it "accepts the same pair when the component stays pure" $ do
+      r <- runSourceWithInput "read_pair_open_pure.marr" "" $ T.unlines
+        [ "funct myempty [K] () : [K] = []"
+        , ""
+        , "funct f (h () -> `R Int) : {} Int ="
+        , "  val m = myempty ();"
+        , "  val y : (Int, [Int]) = (h (), m);"
+        , "  0"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (f {1})"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "a pair of a pure array and an open component needs no Read: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["0"]
 
   describe "running a program by path" $ do
     it "finds a file whose path has a directory, not just a bundled name" $ do

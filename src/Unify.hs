@@ -17,6 +17,7 @@ module Unify (
   freshMetaTypeArgM, freshSkolemTypeArgM, freshBoundTypeArgM,
   freshMetaEffM, freshSkolemEffM, freshBoundEffM,
   freshMetaRowM, freshSkolemRowM, freshBoundRowM,
+  freshUnquantifiedRowM,
   applyTypeSubst,
   applyTypeArgSubst,
   applyEffRowSubst,
@@ -43,10 +44,14 @@ module Unify (
   removeConsFromRow,
   retTypeOf,
   TypeCheckState(..),
+  ReadObligation(..),
   withNewLevel,
   withErrorStack,
+  withStoredStack,
   currentLevel,
   errorStack,
+  readObligations,
+  conditionalRows,
   throwTypeCheckError,
   throwTypeCheckErrorWithNotes,
   bindRowVar,
@@ -61,6 +66,7 @@ import Types (
     EffCons (..),
     TRecordProp(..),
     Funct(..),
+    Mutability(..),
     TypeArg(..),
     typeArgToTyp,
     typToTypeArg,
@@ -81,7 +87,7 @@ import Data.Bifunctor (bimap)
 import Text.Printf (printf)
 import qualified Data.Text as T
 import Data.Text (Text)
-import Control.Lens (makeLenses, use, Field1 (_1), Field2 (_2), Field3 (_3), (-=), (+=), (.=))
+import Control.Lens (makeLenses, use, Field1 (_1), Field2 (_2), Field3 (_3), (-=), (+=), (.=), (%=))
 import TypedIR (Scope(..))
 import Utils (Pretty(..))
 import ErrorContext (ErrorStack, ErrorFrame (..))
@@ -113,8 +119,36 @@ data TypeCheckError =
 data TypeCheckState = TypeCheckState {
   _counter :: (Int, Int, Int),
   _currentLevel :: Int,
-  _errorStack :: ErrorStack
+  _errorStack :: ErrorStack,
+  -- | Conditional `Read` demands, resolved when the enclosing declaration is
+  --   closed.  See 'ReadObligation'.
+  _readObligations :: [ReadObligation],
+  -- | The row tails that stand for a conditional `Read`.  Combining effect
+  --   rows must not discard such a tail: the answer is decided later, so the
+  --   combination has to keep it reachable from the row it is joined with.
+  _conditionalRows :: Set Taste
 }
+
+-- | A `Read` that a mention may or may not need.
+--
+--   A mention of a binding whose type still contains an inference variable
+--   cannot be classified yet: the variable may later become a state type, or
+--   a type parameter.  The mention puts a fresh row variable into the effect
+--   row instead of a definite `Read`, and records here what the decision
+--   depends on.  At the end of the enclosing declaration the types are closed
+--   (the signature has been unified with the body, local schemes are
+--   generalized), so 'Infer.flushReadObligations' can decide.
+--
+--   The snapshot holds the binding's mutability, type and pending row as it
+--   was at the mention, not its name: a later binding of the same name must
+--   not change the answer.
+data ReadObligation = ReadObligation {
+    roRow :: EffRow,
+    roBindings :: [(Mutability, Typ, EffRow)],
+    -- | The stack at the mention, so a failure points at the occurrence and
+    --   not at the end of the function.
+    roStack :: ErrorStack
+  } deriving Show
 
 makeLenses ''TypeCheckState
 
@@ -134,6 +168,16 @@ withErrorStack :: ErrorFrame -> TypeCheckM a -> TypeCheckM a
 withErrorStack frame action = do
   saved <- use errorStack
   errorStack .= (frame : saved)
+  result <- action
+  errorStack .= saved
+  pure result
+
+-- | Run an action as if it were checked at the place where a deferred demand
+--   was recorded: a failure inside it is reported at that occurrence.
+withStoredStack :: ErrorStack -> TypeCheckM a -> TypeCheckM a
+withStoredStack stack action = do
+  saved <- use errorStack
+  errorStack .= stack
   result <- action
   errorStack .= saved
   pure result
@@ -197,6 +241,20 @@ freshMetaRowM, freshSkolemRowM, freshBoundRowM :: TypeCheckM EffRow
 freshMetaRowM = RVar <$> freshMetaM
 freshSkolemRowM = RVar <$> freshSkolemM
 freshBoundRowM = RVar <$> freshBoundM
+
+-- | A row variable that 'generalize' never quantifies, because it is created
+--   at level 0.  A conditional `Read` must stay shared between every use of a
+--   scheme: the decision is one per declaration, not one per instantiation.
+freshUnquantifiedRowM :: TypeCheckM EffRow
+freshUnquantifiedRowM = do
+  saved <- use currentLevel
+  currentLevel .= 0
+  row <- freshMetaRowM
+  currentLevel .= saved
+  case row of
+    RVar v -> conditionalRows %= Set.insert v
+    _ -> pure ()
+  pure row
 
 lowerTasteTo :: Int -> Taste -> Taste
 lowerTasteTo target = \case

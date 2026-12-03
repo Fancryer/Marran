@@ -424,7 +424,7 @@ inferStageDiagnostics ::
      Program Types.TopLevelStat
   -> Either [Diagnostic] (Program TypedIR.TopLevelStat)
 inferStageDiagnostics elaborated =
-  case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 []) of
+  case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 [] [] mempty) of
     Left (stack, err) ->
       Left [errorDiagnosticWith (innermost stack) (errorCode err) (pretty err) stack]
     Right inferred -> Right inferred

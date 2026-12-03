@@ -58,7 +58,7 @@ label :: Text -> EffCons
 label = Eff.label
 
 initialState :: TypeCheckState
-initialState = TypeCheckState (0, 0, 0) 0 []
+initialState = TypeCheckState (0, 0, 0) 0 [] [] Set.empty
 
 emptyScope :: Scope
 emptyScope = Scope

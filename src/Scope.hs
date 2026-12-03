@@ -23,6 +23,7 @@ module Scope (
   addBinding,
   addBindingWithRow,
   bindLocal,
+  bindLocalWithRow,
   findOperations,
   operationNames,
   addType,
@@ -232,6 +233,15 @@ addBindingWithRow name typ expr mut row scope =
 bindLocal :: Text -> TypeScheme -> Expr -> Mutability -> Scope -> Scope
 bindLocal name typ expr mut scope =
   scope {values = Map.insert name (ValueBinding typ expr mut Eff.empty) scope.values}
+
+-- | Like 'bindLocal', but keeps the pending row of the binding.
+--
+--   The checker uses this to put a recursive binding in place before its
+--   right-hand side is checked: the placeholder is a stand-in for the value
+--   being defined, so it has to carry the same row the final binding will.
+bindLocalWithRow :: Text -> TypeScheme -> Expr -> Mutability -> EffRow -> Scope -> Scope
+bindLocalWithRow name typ expr mut row scope =
+  scope {values = Map.insert name (ValueBinding typ expr mut row) scope.values}
 
 -- | The operations this name denotes, from the innermost scope that declares
 --   any.

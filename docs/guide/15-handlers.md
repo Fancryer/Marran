@@ -50,6 +50,12 @@ This is the usual way to interpret an operation.  A `read` effect can resume
 with a line from a file, a test can resume with a fixed answer, and a logging
 effect can resume with unit after recording the message.
 
+A clause runs in the environment where the handler is written, not in the
+environment of the function that performs the operation.  It can therefore
+use the handler's parameters and the names around it, even when the operation
+is performed deep inside a helper function.  The helper does not have to pass
+those names through.
+
 ## 3. Aborting
 
 The second handler defines `abort` without `resume`:

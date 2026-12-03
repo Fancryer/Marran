@@ -65,6 +65,14 @@ An effect row is a promise.  A function with an empty row cannot perform
 function that needs `Var` unless the caller's row names it too.  This is why
 `main` in the example lists the mutable entries: the body reads and writes.
 
+A mention copies a binding into a value that is built now: a lambda, an
+aggregate, a `val` or an `imm`.  If the binding holds mutable state, the copy
+reads it and costs `Read`.  When the binding's type is not solved yet, the
+checker waits until the surrounding declaration is finished.  A type parameter
+or a pure type then costs nothing; a type that turns out to hold state costs
+`Read`.  An accumulator whose element type is still open therefore stays
+polymorphic, while the same code with a state-bearing element type is rejected.
+
 ## 3. `imm`
 
 `imm` takes a snapshot at the point of declaration.  A later write through the

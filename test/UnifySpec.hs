@@ -1152,6 +1152,8 @@ initialState = TypeCheckState
   { _counter = (100, 100, 100)
   , _currentLevel = 0
   , _errorStack = []
+  , _readObligations = []
+  , _conditionalRows = Set.empty
   }
 
 runWithScope

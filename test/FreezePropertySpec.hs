@@ -248,7 +248,7 @@ fPropSpec = do
 --------------------------------------------------------------------------------
 
 initialState :: TypeCheckState
-initialState = TypeCheckState (100, 100, 100) 0 []
+initialState = TypeCheckState (100, 100, 100) 0 [] [] Set.empty
 
 emptyScope :: Scope
 emptyScope = Scope

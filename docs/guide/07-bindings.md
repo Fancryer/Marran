@@ -23,6 +23,21 @@ The name is immutable.  `x := 2` on a `val` is `E0008`, and so is the same
 assignment to an `imm` binding.  Chapter 9 introduces `var` for the cases that
 really need mutation.
 
+A `val` may refer to the name being defined when it carries a type annotation.
+The annotation is what distinguishes a recursive definition from a reference to
+an outer binding of the same spelling:
+
+```marr
+val fact : Int -> Int =
+  {(n Int) = if == n 0 then 1 else * n (fact (- n 1))};
+sayn (fact 5);   //| 120
+```
+
+Without the annotation a mention of the name in its own right-hand side is
+rejected; the checker will not guess whether recursion or the outer binding was
+meant.  Only `val` is recursive.  `var` would have to read a cell before it has
+a value, and `imm` would have to snapshot a value that does not exist yet.
+
 ## 2. Scope
 
 The example uses a binding, a nested block and a `let` expression:
@@ -54,6 +69,19 @@ sayn x;                       //| 1
 `let` accepts a small pattern: a name, `_`, `()`, a tuple of patterns, or a
 record pattern.  It does not accept literals or constructor patterns; those
 belong to `match`, which chapter 11 covers.
+
+A single name with a type annotation is recursive, exactly as a `val` is:
+
+```marr
+sayn (let fact : Int -> Int =
+        {(n Int) = if == n 0 then 1 else * n (fact (- n 1))} in
+      fact 5);   //| 120
+```
+
+Without the annotation a mention of that name in the right-hand side is
+rejected rather than read as an outer binding.  A destructuring pattern is
+never recursive; a use of a name it binds refers to an outer binding of that
+spelling.
 
 ## 3. Blocks and their value
 

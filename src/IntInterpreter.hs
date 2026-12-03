@@ -1854,15 +1854,22 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
               thenResult <- thenFn result
               modify $ \s -> s {sEnv = env}
               finish thenResult
-        let clausesMap = Map.fromList $ map (makeClause handlerId finishWithThen) clauses
-            handler = HandlerFrame handlerId fx clausesMap
-              (Map.fromList [(name, arity) | (name, _, _, arity) <- clauses])
-              finishWithThen
         -- операции эффекта живут в собственном окружении, а не в текущем
         opsEnv <- newEnv Env {bindings = Map.empty, parent = Just env}
         forM_ clauses $ \(name, _, _, arity) -> do
           a <- makeEffectClosure opsEnv arity fx name
           void $ bindValAddrIn opsEnv name a
+        -- A clause belongs to the handler expression, so it is typed and
+        -- evaluated in the handler's lexical environment: it may mention the
+        -- handler's parameters and the names around it.  The environment at
+        -- the operation call site is the *caller's* environment and must not
+        -- become the clause's parent -- otherwise `run_state` cannot see its
+        -- own `s` when the operation is performed by a helper function.
+        let clausesMap = Map.fromList $
+              map (makeClause handlerId finishWithThen opsEnv) clauses
+            handler = HandlerFrame handlerId fx clausesMap
+              (Map.fromList [(name, arity) | (name, _, _, arity) <- clauses])
+              finishWithThen
         modify $ \s -> s {sEnv = opsEnv, sKstack = handler : s.sKstack}
         -- The body is evaluated to weak head normal form while the handler is
         -- still installed: a thunk returned by the body must not escape and
@@ -1884,25 +1891,38 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
           tAddr <- evalExpr t pure
           clos tAddr
         _ -> rtError "`resume` is not a continuation here; it may only be used inside a handler clause"
-    TELet pat bound body -> do
-      -- A destructuring pattern inspects the *value* of the right-hand side, so
-      -- it has to be forced first: `let (a, b) = p` must work when `p` is a
-      -- thunk, not only when the right-hand side is a literal pair.  A plain
-      -- name pattern binds the address itself, and forcing there would make
-      -- `let` strict, which it is not.
-      addr0 <- evalExpr bound pure
-      addr <- if needsValue pat then whnf addr0 else pure addr0
-      bindings' <- matchPattern pat addr
-      -- модель: let открывает область; привязки паттерна не выходят за тело
-      outer <- gets sEnv
-      letEnv <- newEnv Env {
-        bindings = Map.fromList [(n, (m, a)) | (n, m, a) <- bindings'],
-        parent = Just outer
-      }
-      modify $ \s -> s {sEnv = letEnv}
-      result <- evalExpr body pure
-      modify $ \s -> s {sEnv = outer}
-      cont result
+    TELet pat bound body -> case pat of
+      -- An annotated single name is recursive: the thunk closes over the scope
+      -- that already contains the name, so forcing it can call itself.
+      LPParam (LambdaParam name (Just _)) -> do
+        outer <- gets sEnv
+        letEnv <- newEnv Env {bindings = Map.empty, parent = Just outer}
+        modify $ \s -> s {sEnv = letEnv}
+        thunk <- alloc (VThunk bound letEnv)
+        void $ modifyEnv letEnv $ \env ->
+          env {bindings = Map.insert name (Val, thunk) env.bindings}
+        result <- evalExpr body pure
+        modify $ \s -> s {sEnv = outer}
+        cont result
+      _ -> do
+        -- A destructuring pattern inspects the *value* of the right-hand side, so
+        -- it has to be forced first: `let (a, b) = p` must work when `p` is a
+        -- thunk, not only when the right-hand side is a literal pair.  A plain
+        -- name pattern binds the address itself, and forcing there would make
+        -- `let` strict, which it is not.
+        addr0 <- evalExpr bound pure
+        addr <- if needsValue pat then whnf addr0 else pure addr0
+        bindings' <- matchPattern pat addr
+        -- модель: let открывает область; привязки паттерна не выходят за тело
+        outer <- gets sEnv
+        letEnv <- newEnv Env {
+          bindings = Map.fromList [(n, (m, a)) | (n, m, a) <- bindings'],
+          parent = Just outer
+        }
+        modify $ \s -> s {sEnv = letEnv}
+        result <- evalExpr body pure
+        modify $ \s -> s {sEnv = outer}
+        cont result
     TEIfElse cond thenExpr elseExpr -> do
       condVal <- forceValue =<< evalExpr cond pure
       env <- gets sEnv
@@ -2138,9 +2158,10 @@ makeEffectClosure env arity eff op =
 makeClause ::
   Int                             -- the handler that owns the clauses
   -> (Address -> Interp Address)  -- finishWithThen
+  -> EnvId                        -- the handler's lexical environment
   -> IR.HandlerClause
   -> (Text, Clause)
-makeClause handlerId finishWithThen
+makeClause handlerId finishWithThen handlerEnv
   (name, lam, hasResume, _) =
     (name, runClause)
   where
@@ -2153,7 +2174,7 @@ makeClause handlerId finishWithThen
       -- handler returned would re-enter the handled code with the wrong stack.
       contId <- gets sNextCont
       modify $ \s -> s {sNextCont = contId + 1}
-      resumeAddr <- alloc $ VClosure cur (Just IM.empty) Nothing $ \tAddr -> do
+      resumeAddr <- alloc $ VClosure handlerEnv (Just IM.empty) Nothing $ \tAddr -> do
         alive <- gets (any ((== handlerId) . hId) . sKstack)
         unless alive $
           rtError "`resume` was called after its handler returned; the continuation is no longer installed"
@@ -2161,13 +2182,18 @@ makeClause handlerId finishWithThen
         when (Set.member contId used) $
           rtError "`resume` was called more than once; a handler continuation is one-shot"
         modify $ \s -> s {sUsedConts = Set.insert contId s.sUsedConts}
+        -- The clause runs in its own environment, but the handled computation
+        -- must continue in the environment of the operation call site.  The
+        -- handler stack is deliberately left alone: a `store` clause resumes
+        -- under the fresh handler it just installed.
+        modify $ \s -> s {sEnv = cur}
         k tAddr
       modify $ \s -> s {sContAddrs = Set.insert (addrToInt resumeAddr) s.sContAddrs}
 
       -- resume живёт в собственном окружении клаузы
       eid <- newEnv Env {
         bindings = Map.singleton "resume" (Val, resumeAddr),
-        parent = Just cur
+        parent = Just handlerEnv
       }
 
       clos <- evalLambda eid lam
@@ -2262,8 +2288,19 @@ evalStat stat = atSpan (IR.tStatSpan stat) $ case stat of
     eid <- gets sEnv
     case m of
       Imm -> void $ bindImm n t
+      Val -> do
+        -- A `val` may be recursive: the thunk has to see its own cell, so the
+        -- environment is created first, the thunk closes over it, and the
+        -- binding is written into the environment afterwards.  The checker
+        -- only lets a right-hand side read the name when the binding carries a
+        -- type annotation.
+        recEnv <- newEnv Env {bindings = Map.empty, parent = Just eid}
+        modify $ \s -> s {sEnv = recEnv}
+        thunk <- alloc (VThunk t recEnv)
+        void $ modifyEnv recEnv $ \env ->
+          env {bindings = Map.insert n (Val, thunk) env.bindings}
       _ -> do
-        -- thunk замкнут на окружение ДО привязки: привязки не рекурсивны
+        -- thunk замкнут на окружение ДО привязки: `var` не рекурсивен
         a <- alloc $ VThunk t eid
         when (m == Var) $ logEvent EvCreate
         void $ extendEnv n m a

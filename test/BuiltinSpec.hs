@@ -29,14 +29,14 @@ check src = do
       case evalState (runExceptT (elaborateProgram parsed)) initialElabState of
         Left e -> Left (pretty e)
         Right elaborated ->
-          case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 []) of
+          case evalTypeCheckM (inferProgram [] elaborated) (TypeCheckState (0, 0, 0) 0 [] [] mempty) of
             Left (_, err) -> Left (maybe "no code" id (errorCode err))
             Right _ -> Right ()
 
 -- | The names the checker exposes in the initial scope.
 initialNames :: [T.Text]
 initialNames =
-  case evalTypeCheckM (Scope.globalScope []) (TypeCheckState (0, 0, 0) 0 []) of
+  case evalTypeCheckM (Scope.globalScope []) (TypeCheckState (0, 0, 0) 0 [] [] mempty) of
     Left (_, err) -> error $ "globalScope failed: " <> T.unpack (pretty err)
     Right scope -> Scope.bindingNames scope
 

@@ -100,10 +100,17 @@ import Unify (
     retTypeOf,
     applyEffRowSubst,
     withNewLevel,
-    currentLevel, subsumesEffRow, throwTypeCheckError, throwTypeCheckErrorWithNotes, withErrorStack, applyEffConsSubst, addEffLacks, addRowLacks, addRowLacksToRow, unifyTypeArgLists
+    currentLevel, subsumesEffRow, throwTypeCheckError, throwTypeCheckErrorWithNotes, withErrorStack, errorStack, applyEffConsSubst, addEffLacks, addRowLacks, addRowLacksToRow, unifyTypeArgLists,
+    freshUnquantifiedRowM,
+    ReadObligation(..),
+    readObligations,
+    conditionalRows,
+    withStoredStack,
+    bindRowVar
   )
 import qualified Eff
 import qualified Scope
+import qualified Types
 import Control.Monad (foldM, when, forM, unless)
 import Scope (enterScope)
 import qualified Builtins
@@ -151,7 +158,7 @@ import TypedIR (
     atTypedStatSpan
   )
 import Data.Text (Text)
-import Control.Lens (use)
+import Control.Lens (use, (.=), (%=))
 import ErrorContext (IrFrame (IrFrame), ErrorFrame (..))
 import Suggest (suggestionNote)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), DeclKind(..), Unit(..), Program(..), tableEntries, QualifiedAlias(..), qualifiedAliases)
@@ -793,10 +800,15 @@ inferModule globalScope (Module header chunk) = do
           -- upper bound, so a value with a smaller pending row fits.
           scopeUnified <- subsumesType finalScope blockTyp retTyp
 
+          -- Conditional `Read` demands can be decided now that the body's
+          -- type is the signature's: a variable that became a state type is
+          -- solved, while the declared row has not closed the body's row yet.
+          scopeFlushed <- flushReadObligations scopeUnified
+
           -- Унифицируем эффекты
           let actualFxs = blockFxs
               expectedFxs = fromMaybe (RClosed []) retFxs
-          scopeUnified' <- subsumesEffRow scopeUnified actualFxs expectedFxs
+          scopeUnified' <- subsumesEffRow scopeFlushed actualFxs expectedFxs
 
           pure (typedBlock, scopeUnified')
 
@@ -977,7 +989,8 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- Men(Γ,tᵢ): a snapshot of a component reaches whatever its code mentions.
     men <- mentionRow finalScope (Set.unions (map fvTyped typedEntries))
     pending <- freshMetaRowM
-    finalScope' <- subsumesEffRow finalScope (Eff.unionEffRows finalFxs men) pending
+    scopeRows <- subsumesEffRow finalScope finalFxs pending
+    finalScope' <- subsumesEffRow scopeRows men pending
     wrapInferResultWithCell $
       InferResult (TEArray elemType pending typedEntries) finalFxs finalScope'
   Pair l r -> do
@@ -985,7 +998,8 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     InferResult r' rRow scope'' <- inferExpr scope' r
     men <- mentionRow scope'' (Set.union (fvTyped l') (fvTyped r'))
     pending <- applyEffRowSubst scope'' =<< freshMetaRowM
-    scope''' <- subsumesEffRow scope'' (Eff.unionEffRows (Eff.unionEffRows lRow rRow) men) pending
+    scopeRows <- subsumesEffRow scope'' (Eff.unionEffRows lRow rRow) pending
+    scope''' <- subsumesEffRow scopeRows men pending
     let pair = TEPair pending l' r'
     pure $
       InferResult
@@ -1046,8 +1060,35 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
                 scope''
           _ -> throwTypeCheckError $ EffectError "Invalid resume binding: not a function"
   Let lp wht whr -> do
-    -- 1. Сначала типизируем RHS в исходном Scope.
-    InferResult whtT whtFxs scope1 <- inferExpr scope wht
+    -- `let` opens a scope of its own: its names are not visible after `in`,
+    -- and an inner `let` may shadow an outer one.  The right-hand side is
+    -- checked in the enclosing scope, so `let x = x in ...` still reads the
+    -- outer `x`.  A single annotated name is recursive instead: the same name
+    -- is visible in its own right-hand side.
+    case lp of
+      LPParam (LambdaParam name Nothing)
+        | freeOccurs name wht ->
+            throwTypeCheckError $ InferenceError $ T.concat [
+                "the `let` binding `", name, "` is used in its own ",
+                "right-hand side; a recursive `let` needs a type annotation: ",
+                "write `let ", name, " : T = ... in ...`"
+              ]
+      _ -> pure ()
+
+    let recursive = isRecursiveLet lp
+        selfNames = if recursive then letPatternNames lp else Set.empty
+    recMeta <- if recursive then Just <$> freshMetaTypeM else pure Nothing
+    let rhsScope = case (recMeta, lp) of
+          (Just t, LPParam (LambdaParam name _)) ->
+            Scope.bindLocalWithRow name (monoScheme t) (XVar name) Val Eff.empty scope
+          _ -> scope
+    -- 1. Типизируем RHS в исходном Scope.
+    InferResult whtT whtFxs scope1raw <- inferExpr rhsScope wht
+    -- The placeholder is not part of the scope the `let` returns: only the
+    -- substitutions the right-hand side produced have to survive.
+    let scope1 = case recMeta of
+          Just _ -> Scope.keepSubst scope1raw scope
+          Nothing -> scope1raw
     -- 2. Получаем тип вычисленного выражения.
     whT' <- typeOfTypedExprIn scope1 whtT
     -- 3. Создаём bindings из паттерна.  Every name of the pattern is an alias
@@ -1056,17 +1097,24 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- side, exactly like forcing a `val` binding.  Without this a closure over
     -- a `let` name claimed `{}` while forcing it read a `var` through the
     -- alias.
-    men <- mentionRow scope1 (fvTyped whtT)
-    (lpT, scope2) <- inferLetPattern (Eff.unionEffRows whtFxs men) scope1 lp
+    men <- mentionRow scope1 (Set.difference (fvTyped whtT) selfNames)
+    (lpRow, scopeLet) <- combineRows scope1 whtFxs men
+    (lpT, scope2) <- inferLetPattern lpRow (Scope.enterScope scopeLet) lp
     -- 4. Проверяем соответствие типа паттерна типу RHS.
     scope3 <- unifyTypes scope2 lpT whT'
+    -- A recursive use was checked at the placeholder metavariable, so connect
+    -- it with the type the annotation gives the name; otherwise a recursive
+    -- call could claim a smaller effect row than the binding declares.
+    scope3' <- case recMeta of
+      Just placeholder -> unifyTypes scope3 placeholder lpT
+      Nothing -> pure scope3
     -- 5. Типизируем тело с уже доступными bindings.
-    InferResult whrT whrFxs scope4 <- inferExpr scope3 whr
+    InferResult whrT whrFxs scope4 <- inferExpr scope3' whr
     wrapInferResultWithCell $
       InferResult
         (TypedIR.TELet lp whtT whrT)
         (Eff.unionEffRows whtFxs whrFxs)
-        scope4
+        (Scope.keepSubst scope4 scope1)
   PropAccess e n -> do
     InferResult t fxs scope' <- inferExpr scope e
     -- T-Prop: the pending row of the record is what forcing a field may do, so
@@ -1769,7 +1817,8 @@ inferRecord scope Nothing props = withNewLevel $ do
   -- `var` field additionally makes the construction create a cell.
   men <- mentionRow finalScope (Set.unions (map (fvTyped . terExpr) recProps))
   pending <- freshMetaRowM
-  finalScope' <- subsumesEffRow finalScope (Eff.unionEffRows finalFxs men) pending
+  scopeRows <- subsumesEffRow finalScope finalFxs pending
+  finalScope' <- subsumesEffRow scopeRows men pending
   wrapInferResultWithCell $ InferResult (TERecord Nothing recProps pending) finalFxs finalScope'
 
 inferRecord scope (Just anchor) props = withNewLevel $ do
@@ -1820,8 +1869,9 @@ inferRecord scope (Just anchor) props = withNewLevel $ do
       men <- mentionRow finalScope (Set.unions (map (fvTyped . terExpr) allProps))
       basePending' <- applyEffRowSubst finalScope basePending
       pending <- freshMetaRowM
-      finalScope' <- subsumesEffRow finalScope
-        (Eff.unionEffRows (Eff.unionEffRows propFxs men) basePending') pending
+      scopeProps <- subsumesEffRow finalScope propFxs pending
+      scopeBase <- subsumesEffRow scopeProps basePending' pending
+      finalScope' <- subsumesEffRow scopeBase men pending
       wrapInferResultWithCell $
         InferResult (TERecord (Just anchorExpr) allProps pending) propFxs finalScope'
     _ -> throwTypeCheckError $ RecordError "a record can only be built from another record, but this base is not one"
@@ -2186,20 +2236,24 @@ inferApply scope callee0 arg0 = do
   -- be able to pay for, though, is an argument it may force later, and that is
   -- exactly what 'unifyArgType' checks: if the argument is itself a delayed
   -- computation, its latent row is included in the parameter's arrow row.
-  let finalFxs = Eff.unionEffRowsList
-        ([Eff.unionEffRows argFxs lateFxs, calleeFxs] <> rows)
+  (finalFxs, scope4) <- foldM
+    (\(acc, sc) part -> do
+        (row, sc') <- joinCallRows sc acc part
+        pure (row, sc'))
+    (Eff.empty, scope3)
+    (argFxs : lateFxs : calleeFxs : rows)
 
   -- A lambda can be read before a later argument fixes its parameter type:
   -- `compose {x = * x 2} {x = + x 1} 2` gives the first lambda an arrow whose
   -- input is still a variable.  Substitute once more with the scope the whole
   -- call settled on, so the stored lambda carries the type its reader can
   -- actually use.
-  applied <- substituteTypedExpr scope3 (foldl TEApply calleeT args')
+  applied <- substituteTypedExpr scope4 (foldl TEApply calleeT args')
 
   pure $ InferResult
     applied
     finalFxs
-    scope3
+    scope4
   where
     arrowRow sc ct = do
       t <- applyTypeSubst sc ct
@@ -2224,12 +2278,14 @@ inferApply scope callee0 arg0 = do
           -- perform, so their operations are in scope while it is checked.
           argScope <- withRowOperations sc input
           InferResult t afxs sc' <- checkExpr argScope input arg
-          pure (sc', slots <> [Just t], waiting, Eff.unionEffRows fxs afxs)
+          (fxs', sc'') <- joinCallRows sc' fxs afxs
+          pure (sc'', slots <> [Just t], waiting, fxs')
 
     checkWaiting (sc, slots, fxs) (i, arg, input) = do
       argScope <- withRowOperations sc input
       InferResult t afxs sc' <- checkExpr argScope input arg
-      pure (sc', setAt i t slots, Eff.unionEffRows fxs afxs)
+      (fxs', sc'') <- joinCallRows sc' fxs afxs
+      pure (sc'', setAt i t slots, fxs')
 
     setAt i x xs = [ if j == i then Just x else y | (j, y) <- zip [0 ..] xs ]
 
@@ -2329,7 +2385,6 @@ inferLambda scope lam = withNewLevel $ do
   InferResult blockT blockFxs0 scope3 <- inferBlock scope2 lam.lBlock
   -- модель (T-Lam): упоминание переменной, несущей состояние, попадает в латентный ряд
   men <- mentionRow scope3 (Set.delete lam.lArg (fvTypedBlock blockT))
-  let blockFxs = Eff.unionEffRows blockFxs0 men
   blockT' <- typeOfTypedBlockIn scope3 blockT
   -- The annotated result type is a promise; an aggregate body with a smaller
   -- pending row keeps it.
@@ -2337,7 +2392,11 @@ inferLambda scope lam = withNewLevel $ do
 
   -- T-Lam: R' ∪ Men ⊆ R.  Inclusion, not equality: an annotated row may be
   -- wider than the body needs, and the parameter's pending row is that same R.
-  scope5 <- subsumesEffRow scope4 blockFxs rowFxs
+  -- The two are related to R separately: 'unionEffRows' can only name one row
+  -- tail, so unioning first would drop the conditional `Read` of a mention
+  -- whose type is not solved yet.
+  scope5a <- subsumesEffRow scope4 blockFxs0 rowFxs
+  scope5 <- subsumesEffRow scope5a men rowFxs
   fxs'' <- applyEffRowSubst scope5 rowFxs
 
   argT'' <- applyTypeSubst scope5 argT'
@@ -2495,8 +2554,38 @@ inferStatNode scope stat =
     when (Scope.hasBinding False scope n) $
       throwTypeCheckError $ SameScopeBindingShadowing n
 
+    -- A `val` becomes recursive when it carries a type annotation.  Without
+    -- one, a mention of the name in its own right-hand side is a mistake: the
+    -- reader could have meant an outer binding of the same name, so the
+    -- annotation is what says the recursion is intended.
+    case (m, typOpt) of
+      (Val, Nothing)
+        | freeOccurs n e ->
+            throwTypeCheckError $ InferenceError $ T.concat [
+                "the binding `", n, "` is used in its own right-hand side; ",
+                "a recursive binding needs a type annotation: write `val ",
+                n, " : T = ...`"
+              ]
+      _ -> pure ()
+
+    let recursive = case (m, typOpt) of
+          (Val, Just _) -> True
+          _ -> False
+        selfNames = if recursive then Set.singleton n else Set.empty
+    recMeta <- if recursive then Just <$> freshMetaTypeM else pure Nothing
+
     -- 1. Infer expr
-    InferResult inferredTypedExpr inferredFxs scope1 <- inferExpr scope e
+    -- A recursive right-hand side sees the name at a fresh metavariable; the
+    -- annotation fixes that metavariable's type below.  The placeholder is
+    -- removed from the scope before the binding is added, so only the
+    -- substitutions the right-hand side produced survive.
+    let rhsScope = case recMeta of
+          Just t -> Scope.bindLocalWithRow n (monoScheme t) (XVar n) Val Eff.empty scope
+          Nothing -> scope
+    InferResult inferredTypedExpr inferredFxs scope1raw <- inferExpr rhsScope e
+    let scope1 = case recMeta of
+          Just _ -> Scope.keepSubst scope1raw scope
+          Nothing -> scope1raw
     inferredTyp <- typeOfTypedExprUnsafe inferredTypedExpr
 
     -- 2. Prepare binding
@@ -2537,19 +2626,24 @@ inferStatNode scope stat =
           -- frozen binding itself no longer reads anything, so its pending
           -- row is the frozen row, not the row of the snapshot statement.
           men <- mentionRow scope'' (fvTyped inferredTypedExpr)
-          pure (frozenExpr, frozenTyp, Eff.unionEffRows frozenFxs men, frozenFxs, scope'')
+          (bindingFxs, scopeFrozen) <- combineRows scope'' frozenFxs men
+          pure (frozenExpr, frozenTyp, bindingFxs, frozenFxs, scopeFrozen)
         Val -> do
           -- T-ValBind: the binding remembers what forcing its thunk may do.
           -- It is not paid here; every use of the name pays it (T-Var).
-          men <- mentionRow scope1 (fvTyped inferredTypedExpr)
-          pure (inferredTypedExpr, inferredTyp, inferredFxs, Eff.unionEffRows inferredFxs men, scope1)
+          -- A recursive name is a pending row of its own, not an outer one:
+          -- the self-occurrence must not charge the shadowed binding.
+          men <- mentionRow scope1 (Set.difference (fvTyped inferredTypedExpr) selfNames)
+          (bindingFxs, scopeVal) <- combineRows scope1 inferredFxs men
+          pure (inferredTypedExpr, inferredTyp, inferredFxs, bindingFxs, scopeVal)
         Var -> do
           -- T-VarBind: the row variable bounds the declaration and every
           -- later assignment.  It starts open so that a rebinding may extend
           -- it; the declaration itself only adds a lower bound.
           men <- mentionRow scope1 (fvTyped inferredTypedExpr)
           rho <- ROpen [] <$> freshMetaM
-          scope' <- subsumesEffRow scope1 (Eff.unionEffRows inferredFxs men) rho
+          scopeVar <- subsumesEffRow scope1 inferredFxs rho
+          scope' <- subsumesEffRow scopeVar men rho
           pure (inferredTypedExpr, inferredTyp, inferredFxs, rho, scope')
 
     -- 3. Handle annotation
@@ -2572,15 +2666,21 @@ inferStatNode scope stat =
       if isNothing typOpt
         then unifyTypes scope3 typForBinding expectedTyp
         else pure scope3
+    -- The recursive placeholder has to end up as the annotated type, not just
+    -- as whatever each recursive use inferred: only then does a recursive call
+    -- pay the effect row the binding declares.
+    scope4' <- case recMeta of
+      Just placeholder -> unifyTypes scope4 placeholder expectedTyp
+      Nothing -> pure scope4
 
     -- 5. Generalize (only for val/imm)
     finalScheme <-
       if m /= Var
-        then generalize scope4 schemeForScope._a
+        then generalize scope4' schemeForScope._a
         else pure schemeForScope
 
     -- 6. Add binding to Scope
-    scope5 <- Scope.addBindingWithRow n finalScheme (XVar n) m bindingRow scope4
+    scope5 <- Scope.addBindingWithRow n finalScheme (XVar n) m bindingRow scope4'
 
     -- 7. Final effects
     let finalFxs = fxsForBinding
@@ -2619,7 +2719,8 @@ inferStatNode scope stat =
     -- annotation on `r` beyond what reaching the field already required.
     men <- mentionRow scope'' (fvTyped eT)
     let allowed = if null path then pending' else walkedFxs
-    scopeRow <- subsumesEffRow scope'' (Eff.unionEffRows eFxs men) allowed
+    scopeE <- subsumesEffRow scope'' eFxs allowed
+    scopeRow <- subsumesEffRow scopeE men allowed
     let finalFxs = Eff.unionEffRows
           (Eff.unionEffRows eFxs walkedFxs)
           (Eff.closedOfFlat "Rebind")
@@ -2826,23 +2927,36 @@ collectRvarsFromEffRow except fx =
 --   (неизвестные эффекты).
 --   У стрелки учитывается только её собственный ряд, а не тип результата: функция,
 --   которая создаёт состояние (make), само состояние не держит.
-bearsState :: [Taste] -> Typ -> Bool
-bearsState quantified = go
+bearsState :: Typ -> Maybe Bool
+bearsState = go
   where
     go = \case
-      TArray t r -> go t || effRowBearsState quantified r
-      TPair l r fx -> go l || go r || effRowBearsState quantified fx
-      TFunct (Funct _ _ row) -> effRowBearsState quantified row
-      TRecord props fx ->
-        any (\p -> tMut p == Var || go (tTyp p)) props
-          || effRowBearsState quantified fx
+      TArray t r -> combine [go t, Just (effRowBearsState r)]
+      TPair l r fx -> combine [go l, go r, Just (effRowBearsState fx)]
+      TFunct (Funct _ _ row) -> Just (effRowBearsState row)
+      TRecord props fx
+        | any ((== Var) . tMut) props -> Just True
+        | otherwise ->
+            combine (map (go . tTyp) props <> [Just (effRowBearsState fx)])
       -- An inference variable may still be instantiated with a type that
-      -- carries state, so it is assumed to.  A rigid variable (bound by a
-      -- signature, or a skolem) cannot: nothing can make it a state type, so
-      -- it does not make its user perform `Read`.
-      TVar Meta{} -> True
-      TVar _ -> False
-      _ -> False
+      -- carries state, so the answer is not known yet.  A rigid variable
+      -- (bound by a signature, or a skolem) cannot: nothing can make it a
+      -- state type, so it does not make its user perform `Read`.
+      TVar Meta{} -> Nothing
+      TVar _ -> Just False
+      _ -> Just False
+
+    combine :: [Maybe Bool] -> Maybe Bool
+    combine xs
+      | any (== Just True) xs = Just True
+      | any (== Nothing) xs = Nothing
+      | otherwise = Just False
+
+-- | The final answer: a variable that is still unresolved when the enclosing
+--   declaration is closed is polymorphic or dead, and a type parameter cannot
+--   be a state type.  This matches the rule for rigid variables above.
+bearsStateFinal :: Typ -> Bool
+bearsStateFinal = fromMaybe False . bearsState
 
 -- | Does this row name a read or a rebind?
 --
@@ -2853,8 +2967,8 @@ bearsState quantified = go
 --   `{(n) = + n 1}` would be forced to declare `Read`.  A row that a later
 --   assignment extends belongs to a @var@ binding, which is already
 --   state-bearing through its mutability.
-effRowBearsState :: [Taste] -> EffRow -> Bool
-effRowBearsState _quantified = \case
+effRowBearsState :: EffRow -> Bool
+effRowBearsState = \case
   RClosed cs -> any isUse cs
   ROpen cs _ -> any isUse cs
   RVar _ -> False
@@ -2862,37 +2976,6 @@ effRowBearsState _quantified = \case
     isUse = \case
       EffCons (ECons n _) -> n == "Read" || n == "Rebind"
       _ -> False
-
--- | The row tails the current substitution has produced for a scheme's row
---   variables.
---
---   Instantiation replaces every quantified tail with a fresh metavariable, so
---   a type read back through the scope mentions the copies, not the variables
---   the scheme still records.  Without this translation a row-polymorphic
---   builtin (`sayn : a -> {Output | ρ} ()`) would look like it carried an
---   unknown, possibly state-bearing tail.
-instantiatedRowTails :: Scope -> [Taste] -> TypeCheckM [Taste]
-instantiatedRowTails scope = fmap concat . mapM tails
-  where
-    tails v = do
-      r <- applyEffRowSubst scope (RVar v)
-      pure $ case r of
-        RVar w -> [w]
-        ROpen _ w -> [w]
-        _ -> []
-
--- | Несёт ли переменная состояние (модель: St): var-привязка, тип, несущий
---   состояние, или pending row, в котором есть Read/Rebind.
-varBearsState :: Scope -> Text -> TypeCheckM Bool
-varBearsState scope n =
-  case Scope.findBindingWithRow True scope n of
-    Nothing -> pure False
-    Just (ValueBinding (Scheme _ _ rvs _ _ t) _ m row) -> do
-      t' <- applyTypeSubst scope t
-      row' <- applyEffRowSubst scope row
-      freshTails <- instantiatedRowTails scope rvs
-      let quantified = rvs <> freshTails
-      pure $ m == Var || bearsState quantified t' || effRowBearsState quantified row'
 
 -- | Выражение не создаёт и не меняет состояние: freeze на нём тождествен
 --   (нет var-операторов, присваиваний и var-полей)
@@ -2941,13 +3024,309 @@ isFrozenBlock (stats, expr) = all stat stats && isFrozenExpr expr
       TypedIR.Rebind _ _ _ -> False
       TypedIR.Expr e -> isFrozenExpr e
 
+-- | How a mention of a name counts.
+data MentionClass
+  = MentionState
+  | MentionPure
+  -- | The binding's type still contains an inference variable: carry the
+  --   answer to the end of the declaration.
+  | MentionUnknown Mutability Typ EffRow
+
+classifyMention :: Scope -> Text -> TypeCheckM MentionClass
+classifyMention scope n =
+  case Scope.findBindingWithRow True scope n of
+    Nothing -> pure MentionPure
+    Just (ValueBinding (Scheme _ _ _ _ _ t) _ mut row)
+      | mut == Var -> pure MentionState
+      | otherwise -> do
+          row' <- applyEffRowSubst scope row
+          if effRowBearsState row'
+            then pure MentionState
+            else do
+              t' <- applyTypeSubst scope t
+              pure $ case bearsState t' of
+                Just True -> MentionState
+                Just False -> MentionPure
+                Nothing -> MentionUnknown mut t row
+
 -- | Упоминание (модель: Men): Read, если среди переменных есть несущая состояние.
 --   Снимок такой переменной прочитал бы изменяемое состояние, даже если переменная
 --   только упомянута и не используется.
+--
+--   A binding whose type is not solved yet gets a conditional `Read` instead
+--   of a definite one: the row variable is queued in 'readObligations' and
+--   decided by 'flushReadObligations' once the declaration is closed.
 mentionRow :: Scope -> Set.Set Text -> TypeCheckM EffRow
 mentionRow scope names = do
-  flags <- mapM (varBearsState scope) (Set.toList names)
-  pure $ if or flags then Eff.closedOfFlat "Read" else Eff.empty
+  classes <- mapM (classifyMention scope) (Set.toList names)
+  let definite = any (\case MentionState -> True; _ -> False) classes
+      unknown = [ (m, t, r) | MentionUnknown m t r <- classes ]
+  case unknown of
+    [] -> pure $ if definite then Eff.fxRead else Eff.empty
+    _ -> do
+      conditional <- freshUnquantifiedRowM
+      stack <- use errorStack
+      readObligations %= (ReadObligation conditional unknown stack :)
+      pure $ if definite
+        then Eff.unionEffRows Eff.fxRead conditional
+        else conditional
+
+-- | Combine two effect rows of one expression into the single row a binding
+--   or result needs.
+--
+--   'Eff.unionEffRows' can name only one row tail, so joining two bare tails
+--   silently drops one.  A conditional `Read` must not be dropped: the answer
+--   is decided later, and it has to reach the row the mention ends up in.  When
+--   the other row carries a tail, the conditional tail is bound to that whole
+--   row, so a later `Read` requirement constrains the joined row.  When the
+--   other row is closed, the union already keeps the conditional as its tail.
+combineRows :: Scope -> EffRow -> EffRow -> TypeCheckM (EffRow, Scope)
+combineRows scope r1 r2 = do
+  a <- applyEffRowSubst scope r1
+  b <- applyEffRowSubst scope r2
+  conds <- use conditionalRows
+  let isConditional r = maybe False (`Set.member` conds) (rowTailOf r)
+  case (isConditional a, isConditional b) of
+    (False, False) -> pure (Eff.unionEffRows a b, scope)
+    (True, False) -> join scope a b
+    (False, True) -> join scope b a
+    (True, True) -> join scope a b
+  where
+    join sc conditional other = do
+      sc' <- case rowTailOf other of
+        -- The other side's tail is the one the union keeps: make the
+        -- conditional denote the same row so its decision is not lost.
+        Just _ -> case rowTailOf conditional of
+          Just v -> bindRowVar sc v other
+          Nothing -> pure sc
+        -- A closed row has no tail to keep, so the conditional remains the
+        -- tail of the joined row.
+        Nothing -> pure sc
+      a' <- applyEffRowSubst sc' conditional
+      b' <- applyEffRowSubst sc' other
+      pure (Eff.unionEffRows a' b', sc')
+
+-- | The tail of a row, if it has one.
+rowTailOf :: EffRow -> Maybe Taste
+rowTailOf = \case
+  RVar v -> Just v
+  ROpen _ v -> Just v
+  RClosed _ -> Nothing
+
+-- | Join two rows that one call charges into the single row the call reports.
+--
+--   A union can name only one row tail, so two different tails cannot both
+--   survive.  When one is rigid and the other is still an inference variable,
+--   the rigid one wins: it is a row the declaration promised, and dropping it
+--   would report fewer effects than the call performs.  That is how
+--   @map {x = f x} xs@ used to hide @f@'s row behind the fresh row of the
+--   lambda's parameter cell while @map f xs@ reported the mismatch.  Eta
+--   expansion must not change the verdict, so the promised row is kept, and
+--   the parameter cell's row is left for the lambda's own inclusion check to
+--   solve.
+--
+--   A conditional `Read` is different: its row is decided later, so it is tied
+--   to the surviving row instead of being dropped, exactly as 'combineRows'
+--   does for a binding.  Two flexible tails otherwise keep the union's first
+--   choice, and two rigid tails (two declared rows) do too.
+joinCallRows :: Scope -> EffRow -> EffRow -> TypeCheckM (EffRow, Scope)
+joinCallRows scope acc part = do
+  a <- applyEffRowSubst scope acc
+  b <- applyEffRowSubst scope part
+  conds <- use conditionalRows
+  let isConditional r = maybe False (`Set.member` conds) (rowTailOf r)
+      flexible r = case rowTailOf r of
+        Just Meta{} -> True
+        _ -> False
+      rigid r = case rowTailOf r of
+        Just Bound{} -> True
+        Just Skolem{} -> True
+        _ -> False
+      tie tailRow survivor = \sc -> case rowTailOf tailRow of
+        Just v -> bindRowVar sc v survivor
+        Nothing -> pure sc
+  if rigid b && flexible a
+    then do
+      -- Keep the promised row.  A conditional decision is not dropped: it is
+      -- tied to that row so a later `Read` demand reaches it.
+      sc' <- if isConditional a then tie a b scope else pure scope
+      a' <- applyEffRowSubst sc' a
+      b' <- applyEffRowSubst sc' b
+      pure (Eff.unionEffRows b' a', sc')
+    else if rigid a && flexible b && isConditional b
+      then do
+        sc' <- tie b a scope
+        a' <- applyEffRowSubst sc' a
+        b' <- applyEffRowSubst sc' b
+        pure (Eff.unionEffRows a' b', sc')
+      else pure (Eff.unionEffRows a b, scope)
+
+
+-- | Resolve the conditional `Read` demands of the declaration just checked.
+--
+--   Called after the body has been unified with the declared return type and
+--   before its effect row is checked against the declared one, so a variable
+--   that became a state type has already been solved, while the declared row
+--   has not closed the row yet.
+flushReadObligations :: Scope -> TypeCheckM Scope
+flushReadObligations scope = do
+  obligations <- use readObligations
+  readObligations .= []
+  -- Oldest first: a later mention may have been tied to an earlier one by
+  -- 'combineRows', and the earlier decision has to reach the shared row while
+  -- its tail is still open.
+  foldM resolve scope (reverse obligations)
+  where
+    resolve sc (ReadObligation row bindings stack) =
+      withStoredStack stack $ do
+        needs <- or <$> forM bindings (\(mut, t, bindingRow) -> do
+          t' <- applyTypeSubst sc t
+          row' <- applyEffRowSubst sc bindingRow
+          pure $ mut == Var || effRowBearsState row' || bearsStateFinal t')
+        applied <- applyEffRowSubst sc row
+        if needs
+          then requireRead sc applied
+          -- The type turned out to be pure, so the conditional Read stays
+          -- empty.  Only a tail that is still the one this mention created is
+          -- closed here: if 'combineRows' has already tied it to another row,
+          -- that row's fate is not this decision's to settle.
+          else closeIfStillConditional sc row applied
+
+    requireRead sc applied
+      | effRowBearsState applied = pure sc
+      | otherwise = case applied of
+          RVar Meta{} -> subsumesEffRow sc Eff.fxRead applied
+          _ -> case rowTailOf applied of
+            Just (Bound _ _) -> rigid
+            Just (Skolem _ _ _) -> rigid
+            _ -> subsumesEffRow sc Eff.fxRead applied
+      where
+        rigid = throwTypeCheckError $ EffectRowsUnificationError
+          "the declared row does not allow the `Read` this mention needs"
+          Eff.fxRead applied
+
+    -- Close the conditional tail to the empty row, keeping any explicit
+    -- effects that were joined with it.  A tail that now names another row is
+    -- left alone.
+    closeIfStillConditional sc original applied =
+      case (rowTailOf original, applied) of
+        (Just v0, RVar v) | v == v0 -> bindRowVar sc v (RClosed [])
+        (Just v0, ROpen _ v) | v == v0 -> bindRowVar sc v (RClosed [])
+        _ -> pure sc
+
+
+-- | Does this expression mention the name as a free variable?
+--
+--   This is the question a binding asks before it accepts a right-hand side.
+--   A @val@ that names itself without an annotation would otherwise read an
+--   outer binding of the same name, so the checker has to see the occurrence
+--   and ask for the annotation that makes the recursion explicit.  Unlike
+--   'fvTyped' this works on the expression the elaborator produced, before the
+--   checker binds anything, so it has to respect the binders the surface can
+--   write: lambda arguments, block statements, @let@ patterns and @match@
+--   patterns.
+freeOccurs :: Text -> Types.Expr -> Bool
+freeOccurs target = go Set.empty
+  where
+    go :: Set.Set Text -> Types.Expr -> Bool
+    go bound e = case e of
+      Int _ -> False
+      Float _ -> False
+      Boolean _ -> False
+      String _ -> False
+      Nil -> False
+      XVar n -> n == target && not (Set.member n bound)
+      Array es -> any (go bound) es
+      Pair l r -> go bound l || go bound r
+      XLambda l -> goBlock (Set.insert l.lArg bound) l.lBlock
+      NLambda _ -> False
+      Apply f x -> go bound f || go bound x
+      Record me props ->
+        maybe False (go bound) me || any (go bound . erExpr) props
+      With e _ _ _ -> go bound e
+      Handle (Types.Handler _ block clauses thenLam) ->
+        goBlock bound block
+          || any (\(_, l) -> goLambda bound l) clauses
+          || goLambda bound thenLam
+      Paren block -> goBlock bound block
+      Resume e -> go bound e
+      Let lp rhs body ->
+        let names = letPatternNames lp
+            rhsBound =
+              if isRecursiveLet lp then Set.union names bound else bound
+        in go rhsBound rhs || go (Set.union names bound) body
+      PropAccess e _ -> go bound e
+      IfElse p t f -> go bound p || go bound t || go bound f
+      Annot e _ -> go bound e
+      Match e clauses -> go bound e || any (goClause bound) clauses
+
+    goLambda :: Set.Set Text -> Types.Lambda -> Bool
+    goLambda bound (Types.Lambda _ _ arg _ _ _ block) =
+      goBlock (Set.insert arg bound) block
+
+    goClause :: Set.Set Text -> Types.MatchClause -> Bool
+    goClause bound (Types.MatchClause ps guard block) =
+      let names = Set.unions (map patternNames ps)
+      in any (goPattern bound) ps
+          || maybe False (go (Set.union names bound)) guard
+          || goBlock (Set.union names bound) block
+
+    goPattern :: Set.Set Text -> Types.Pattern -> Bool
+    goPattern bound (MkPattern _ node) = case node of
+      PVal e _ -> go bound e
+      PArray ps t -> any (goPattern bound) ps
+        || maybe False (goPattern bound) t
+      PTuple ps -> any (goPattern bound) ps
+      PCon _ ps -> any (goPattern bound) ps
+      PAs p _ -> goPattern bound p
+      PCast p _ -> goPattern bound p
+      PStarts l r -> goPattern bound l || goPattern bound r
+      PEnds l r -> goPattern bound l || goPattern bound r
+      _ -> False
+
+    goBlock :: Set.Set Text -> Types.Block -> Bool
+    goBlock bound (stats, final) = goStats bound stats
+      where
+        goStats b [] = go b final
+        goStats b (stat : rest) = case stat of
+          Types.Bind _ n _ e -> go b e || goStats (Set.insert n b) rest
+          Types.Assign _ _ e -> go b e || goStats b rest
+          Types.Expr e -> go b e || goStats b rest
+
+    patternNames :: Types.Pattern -> Set.Set Text
+    patternNames (MkPattern _ node) = case node of
+      PName n -> Set.singleton n
+      PArray ps t ->
+        Set.unions (map patternNames ps <> maybe [] (pure . patternNames) t)
+      PTuple ps -> Set.unions (map patternNames ps)
+      PCon _ ps -> Set.unions (map patternNames ps)
+      PAs p n -> Set.insert n (patternNames p)
+      PCast p _ -> patternNames p
+      PStarts l r -> Set.union (patternNames l) (patternNames r)
+      PEnds l r -> Set.union (patternNames l) (patternNames r)
+      _ -> Set.empty
+
+-- | The names a @let@ pattern binds.
+letPatternNames :: LetPattern -> Set.Set Text
+letPatternNames = \case
+  LPParam (LambdaParam n _) -> Set.singleton n
+  LPATom a -> atomNames a
+  where
+    atomNames = \case
+      ALPNil -> Set.empty
+      ALPUnderscore -> Set.empty
+      ALPPair l r -> Set.union (letPatternNames l) (letPatternNames r)
+      ALPRecord props -> Set.unions (map propNames props)
+    propNames (LetPatternRecordProp _ (LambdaParam n _) nested) =
+      Set.insert n (maybe Set.empty atomNames nested)
+
+-- | A @let@ is recursive exactly when its single binder carries the type
+--   annotation that makes the recursion explicit.  A pattern binder has no
+--   such annotation, so it can only read an outer binding of the same name.
+isRecursiveLet :: LetPattern -> Bool
+isRecursiveLet = \case
+  LPParam (LambdaParam _ (Just _)) -> True
+  _ -> False
 
 fvTyped :: TypedExpr -> Set.Set Text
 fvTyped = \case
@@ -3042,15 +3421,15 @@ canHoldStateIn scope = go Set.empty
       TString -> pure False
       TNil -> pure False
       TNothing -> pure False
-      TArray t r -> (|| effRowBearsState [] r) <$> go seen t
+      TArray t r -> (|| effRowBearsState r) <$> go seen t
       TPair l r fx ->
-        (\ls rs -> ls || rs || effRowBearsState [] fx)
+        (\ls rs -> ls || rs || effRowBearsState fx)
           <$> go seen l <*> go seen r
       TRecord props r -> do
         fields <- or <$> mapM (go seen . tTyp) props
         pure $ any (\p -> tMut p == Var) props
           || fields
-          || effRowBearsState [] r
+          || effRowBearsState r
       -- An enum's fields are values a constructor holds, but the type names
       -- only the enum: the fields come from the declaration, with the type
       -- arguments substituted for its parameters.  A `var` field is a cell
@@ -3074,7 +3453,7 @@ canHoldStateIn scope = go Set.empty
               if hasVarField
                 then pure True
                 else or <$> mapM (go (Set.insert n seen)) fieldTypes
-      TFunct (Funct _ _ row) -> pure (effRowBearsState [] row)
+      TFunct (Funct _ _ row) -> pure (effRowBearsState row)
       TVar _ -> pure True
       _ -> pure True
 
