@@ -1,10 +1,12 @@
 # The standard library
 
-The standard library is a set of native modules, not a file written in
-Mårran.  An import brings their names into scope; without an import even `+`
-and `sayn` are unknown.  The complete signatures and behaviour are on the
-[standard library reference](../stdlib.md); this chapter is the map and one
-worked example.
+The standard library has two layers.  **Native modules** are compiled into the
+compiler; an import brings their names into scope, and without an import even
+`+` and `sayn` are unknown.  **Mårran modules** are ordinary source files that
+ship with the compiler and are imported by file name; they add the containers
+and the small types built on top of the natives.  The
+[standard library reference](../stdlib.md) documents the natives; this
+chapter is the map of both layers and one worked example.
 
 ## 1. Importing
 
@@ -52,6 +54,37 @@ looks for the native module.
 A module of operations is named after its effect: importing `Output` brings
 the effect name `Output` (for a row) and the operations `say`, `sayn` and
 `trace`.  The value modules have no effect of their own.
+
+### 2.1 The Mårran modules
+
+The source modules add types and functions that the natives do not provide:
+
+| Module | What it provides |
+|---|---|
+| `ordering` | `Ordering`, the integer, float and string comparators, `is_lt`/`is_eq`/`is_gt`, `chain`, `reverse` |
+| `maybe` | `Maybe`, `map`, `and_then`, `or_else`, the unwraps and `to_array` |
+| `either` | `Either`, both-side maps, `and_then`/`or_else`, `swap`, the conversions to `Maybe` |
+| `prelude` | the types, their constructors and the unambiguous predicates in one import |
+| `array` | the native array functions plus `last`, `find`, `find_index` and `index_of` |
+| `list` | a linked `List`, its folds and the usual list operations |
+| `iter` | a lazy `Iter` stream with `take`, `drop`, `map`, `filter`, `zip` and folds |
+| `map` | a key-value container that stores its key comparator |
+| `set` | the key-only counterpart of `map` |
+
+```marr
+module Main
+import @native Output [sayn]
+import prelude [Maybe Some is_some]
+
+funct main () : {Output} () =
+  sayn (is_some (Some 1))
+```
+
+`Map` and `Set` are records that store the comparator in the value.  The
+constructors (`empty`, `singleton`, `of_array`) take it; `insert`, `lookup`,
+`member`, `delete`, `filter` and `fold` read it.  Structural `==` compares the
+comparator field, which is a function, so these two modules export `show` and
+`equal` instead; import them with `as` when the native `show` is also in use.
 
 ## 3. A tour through the values
 

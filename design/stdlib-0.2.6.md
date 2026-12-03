@@ -1,10 +1,11 @@
 # Standard library 0.2.6 — API proposal
 
 Status: accepted design for `0.2.6.0` and `0.2.6.1`, with the decisions in §20
-settled on 2026-12-02.  The implementation of the nine modules is written by
-the maintainer; this document fixes the surface and the signatures.  The one
-compiler-side piece, the native `Strings.compare`, is implemented; the modules
-themselves are not.
+settled on 2026-12-02 and the `Map`/`Set` representation revised on
+2026-12-03.  The implementation of the nine modules is written by the
+maintainer; this document fixes the surface and the signatures.  The one
+compiler-side piece, the native `Strings.compare`, is implemented.  `Map` and
+`Set` now store the comparator in a record; §12, §13 and D3 record that shape.
 
 One native addition was accepted with the design: `Strings.compare`, the string
 comparison primitive that `Ordering.compare_string` needs.  Its collation is
@@ -60,16 +61,18 @@ surface.
    ```
    A qualified use such as `Maybe::map` also requires `map` to be imported
    under some spelling first; it is not a way to avoid the import.
-3. **No type classes.**  A container that must order keys takes an explicit
-   comparator.  Nothing is overloaded by type.
+3. **No type classes.**  A container that must order keys stores an explicit
+   comparator in the value; the constructors take it and the other operations
+   read it.  Nothing is overloaded by type.
 4. **Evaluation is lazy.**  Recursive enums are productive; `take` on an
    infinite list or iterator terminates.  Effects inside a value are
    performed when the value is demanded, so an effect handler around a lazy
    constructor does not catch effects stored in its fields (see §16.3).
-5. **`show` and `==` are structural.**  A type may be printed and compared
-   only if its fields are printable and comparable.  Storing a function in a
-   container breaks both.  This is why `map` and `set` do not store their
-   comparator.
+5. **`show` and `==` are structural, but a function field is not.**  `Map`
+   and `Set` store their comparator, so `==` on the record compares closures
+   and `show` leaks the function.  They therefore provide `show`/`equal`
+   functions; structural `==` is not supported for these two containers in
+   `0.2.6`.  The sorted array inside is still printable and comparable.
 6. **`Error` is an effect; `Either` is a type.**  They are not the same
    mechanism.  `try` and `under Error` return the type of the handled body;
    they do not turn an `Exception` into an `Either` automatically (§16.3).
@@ -104,6 +107,9 @@ app/stdlib/
   set.marr        module Set
 ```
 
+`main.marr` next to them is a small example program, not a module of the
+library.
+
 - The file name is what `import` writes: `import maybe` reads `maybe.marr`.
   The header name is what qualified diagnostics and spelling quote: `module
   Maybe`.  Both spellings resolve to the same file.
@@ -115,13 +121,13 @@ app/stdlib/
 - Dependency graph (no cycles):
 
   ```
-  ordering  -> Numbers, Strings
+  ordering  -> Conv, Numbers, Strings
   maybe     -> Booleans, Error
   either    -> Booleans, Error, maybe
-  list      -> Arrays, Numbers, Conv, maybe
-  iter      -> Arrays, Numbers
-  map       -> Arrays, Pairs, Numbers, Booleans, ordering, maybe
-  set       -> Arrays, Numbers, ordering
+  list      -> Arrays, Numbers, Conv, Booleans, maybe
+  iter      -> Arrays, Numbers, Booleans, maybe
+  map       -> array, Pairs, Conv, ordering, maybe
+  set       -> array, Conv, Booleans, ordering
   prelude   -> ordering, maybe, either
   array     -> Arrays, Numbers, Conv, maybe
   ```
@@ -145,12 +151,15 @@ choice is a release decision, not an API decision.
 
 ## 4. Conventions
 
-1. **Argument order.**  Comparator first, function next, container last:
-   `insert cmp k v m`, `map f xs`, `foldl f z xs`.  This matches the native
-   modules (`map f xs`, `foldl f z xs`).
+1. **Argument order.**  Comparator first for constructors (`empty cmp`,
+   `of_array cmp xs`), function next, container last: `map f xs`,
+   `foldl f z xs`.  Operations on `Map`/`Set` read the stored comparator
+   instead of taking it.  This matches the native modules (`map f xs`,
+   `foldl f z xs`).
 2. **Type parameters.**  Explicit `[A B]`.  Use `A B C` for element types,
-   `K V` for map keys and values, `L R` for `Either` sides.  Row variables
-   stay implicit: `` `R ``.
+   `K V` for map keys and values, `L R` for `Either` sides.  A row-polymorphic
+   function declares its row as `{| R}` and uses `` `R `` on the arrow and the
+   result, e.g. `funct map [A B] {| R} (f A -> `R B) …`.
 3. **Rows.**  A function that applies a user function has the row of that
    function on its arrow and on its result:
    ```marr
@@ -183,9 +192,9 @@ module Prelude [
   is_lt is_eq is_gt
 ]
 
-import ordering [Ordering compare_int compare_float compare_string is_lt is_eq is_gt]
-import maybe [Maybe is_none is_some]
-import either [Either is_left is_right either]
+import ordering [Ordering LT EQ GT compare_int compare_float compare_string is_lt is_eq is_gt]
+import maybe [Maybe Some None is_none is_some]
+import either [Either Left Right is_left is_right either]
 ```
 
 `prelude` is a convenience for the types and the small, unambiguous
@@ -451,7 +460,7 @@ import @native Arrays [
   foldl foldr concat zip
   at take drop
 ]
-import @native Numbers [-]
+import @native Numbers [- +]
 import @native Conv [==]
 import maybe [Maybe]
 ```
@@ -500,12 +509,13 @@ module List [
   append concat reverse
   take drop zip
   any all find elem
-  to_array from_array
+  to_array of_array
 ]
 
 import @native Arrays [concat as array_concat]
 import @native Numbers [+ - <]
 import @native Conv [==]
+import @native Booleans [&& ||]
 import maybe [Maybe]
 ```
 
@@ -543,7 +553,7 @@ find       : (A -> `R Boolean) -> List[A] -> `R Maybe[A]
 elem       : A -> List[A] -> Boolean
 
 to_array   : List[A] -> [A]
-from_array : [A] -> List[A]
+of_array   : [A] -> List[A]
 ```
 
 Semantics:
@@ -559,9 +569,11 @@ Semantics:
   O(n).  The natural definitions build a new list; no destructive update is
   promised.
 - `zip` stops at the shorter list.
+- `take n` with `n <= 0` is `Nil`; `drop n` with `n <= 0` is the original
+  list.  This matches `Iter`.
 - `elem` uses structural `==`.  A comparator-based membership belongs to
   `Set`, not to `List`.
-- `from_array` is lazy in the array elements: it walks the array and builds
+- `of_array` is lazy in the array elements: it walks the array and builds
   the list.  An empty array is `Nil`.
 - `show`/`==` on a list are structural.  On an infinite list both diverge;
   this is documented, not prevented.
@@ -571,14 +583,16 @@ Semantics:
 ```marr
 module Iter [
   Iter
-  from_array repeat
+  of_array repeat
   map filter take drop zip
   to_array
-  fold any all find
+  foldl any all find
 ]
 
 import @native Arrays [concat as array_concat]
 import @native Numbers [- <]
+import @native Booleans [&& ||]
+import maybe [Maybe]
 ```
 
 ```marr
@@ -588,7 +602,7 @@ enum Iter[T]
 ```
 
 ```marr
-from_array : [A] -> Iter[A]
+of_array   : [A] -> Iter[A]
 repeat     : A -> Iter[A]
 
 map        : (A -> `R B) -> Iter[A] -> `R Iter[B]
@@ -598,7 +612,7 @@ drop       : Int -> Iter[A] -> Iter[A]
 zip        : Iter[A] -> Iter[B] -> Iter[(A, B)]
 
 to_array   : Iter[A] -> [A]
-fold       : (B -> A -> `R B) -> B -> Iter[A] -> `R B
+foldl      : (B -> A -> `R B) -> B -> Iter[A] -> `R B
 any        : (A -> `R Boolean) -> Iter[A] -> `R Boolean
 all        : (A -> `R Boolean) -> Iter[A] -> `R Boolean
 find       : (A -> `R Boolean) -> Iter[A] -> `R Maybe[A]
@@ -609,11 +623,12 @@ Semantics:
 - `Iter` is a lazy stream: `Yield x rest` carries the value and the rest of
   the stream; `Done` ends it.  `repeat x` is infinite and is the standard
   laziness test: `take 3 (repeat 7)` is finite.
-- `from_array` walks the array; it is finite.
+- `of_array` walks the array; it is finite.
 - `map`, `filter`, `take`, `drop` and `zip` are productive.  `take n` on an
   infinite stream terminates; `drop n` is strict in `n` and lazy in the
+  stream.  With `n <= 0`, `take n` is `Done` and `drop n` is the original
   stream.
-- `to_array`, `fold`, `all` (when every element is true) and `find` (when no
+- `to_array`, `foldl`, `all` (when every element is true) and `find` (when no
   element matches) diverge on an infinite stream.  `any` and `find` can
   terminate early.
 - The protocol is a **step enum**, not a record of functions.  A record with
@@ -634,79 +649,95 @@ module Map [
   empty singleton
   insert lookup member delete
   size keys values
-  to_array from_array
+  to_array of_array
   map filter fold
   union
+  show equal
 ]
 
-import @native Arrays [alen concat]
 import @native Pairs [fst snd]
-import @native Numbers [- <]
-import @native Booleans [not]
+import @native Conv [== != show as show_value]
 import ordering [Ordering]
-import maybe [Maybe]
+import maybe [Maybe map as map_maybe is_some]
+import array [find alen concat map foldl filter]
 ```
 
 ```marr
-type Map[K V] = [(K, V)]
+type Map[K V] = #{
+  val cmp K -> K -> Ordering;
+  val m [K, V]
+}
 ```
 
-The representation is a **sorted array of pairs**, ascending by the
-comparator, with no duplicate keys.  The type is an alias, so `show` and `==`
-work and no comparator is stored in the value.  This is the smallest
-representation that preserves the structural operations and can be written in
-Mårran today.  A balanced tree is a later replacement behind the same
-signatures; it would change `show`/`==` unless the map becomes opaque
-(decision D3).
+The representation is a **sorted array of pairs plus the key comparator**,
+ascending by `cmp`, with no duplicate keys.  The comparator is stored in the
+value; the constructors take it and the other operations read it.  `Map` is a
+transparent alias in this release, so a caller can still see the record
+fields; `0.3.1` makes it opaque.  A function field has no structural `show`
+or `==`, so those two operations are the functions below, and `show` prints
+the sorted array of pairs without the comparator.  A balanced tree can
+replace the array later behind the same signatures (D3).
 
 ```marr
-empty       : () -> Map[K; V]
-singleton   : K -> V -> Map[K; V]
+empty       : (K -> K -> Ordering) -> Map[K; V]
+singleton   : (K -> K -> Ordering) -> K -> V -> Map[K; V]
 
-insert      : (K -> K -> Ordering) -> K -> V -> Map[K; V] -> Map[K; V]
-lookup      : (K -> K -> Ordering) -> K -> Map[K; V] -> Maybe[V]
-member      : (K -> K -> Ordering) -> K -> Map[K; V] -> Boolean
-delete      : (K -> K -> Ordering) -> K -> Map[K; V] -> Map[K; V]
+insert      : K -> V -> Map[K; V] -> Map[K; V]
+lookup      : K -> Map[K; V] -> Maybe[V]
+member      : K -> Map[K; V] -> Boolean
+delete      : K -> Map[K; V] -> Map[K; V]
 
 size        : Map[K; V] -> Int
 keys        : Map[K; V] -> [K]
 values      : Map[K; V] -> [V]
 
 to_array    : Map[K; V] -> [(K, V)]
-from_array  : (K -> K -> Ordering) -> [(K, V)] -> Map[K; V]
+of_array    : (K -> K -> Ordering) -> [(K, V)] -> Map[K; V]
 
 map         : (K -> V -> `R W) -> Map[K; V] -> `R Map[K; W]
 filter      : (K -> V -> `R Boolean) -> Map[K; V] -> `R Map[K; V]
 fold        : (B -> K -> V -> `R B) -> B -> Map[K; V] -> `R B
 
-union       : (K -> K -> Ordering) -> Map[K; V] -> Map[K; V] -> Map[K; V]
+union       : Map[K; V] -> Map[K; V] -> Map[K; V]
+
+show        : Map[K; V] -> String
+equal       : Map[K; V] -> Map[K; V] -> Boolean
 ```
 
 Semantics:
 
-- `empty ()` is `[]`; `singleton k v` is `[(k, v)]`.
-- `insert cmp k v m` replaces the value if `cmp k k2` is `EQ`; otherwise it
+- `empty cmp` is `[]`; `singleton cmp k v` is `[(k, v)]`.
+- `insert k v m` replaces the value if `m@cmp k k2` is `EQ`; otherwise it
   inserts in order.  The comparator decides key identity; structural `==` is
   not used for keys.
 - `lookup` returns `Some v` or `None`; `member` is `is_some (lookup ...)`;
   `delete` is a no-op when the key is absent.
 - `keys`, `values`, `to_array` and `fold` visit keys in ascending order.
   `size` is `alen m` and is O(1).
-- `from_array cmp ps` inserts every pair, so the last duplicate wins; it is
+- `of_array cmp ps` inserts every pair, so the last duplicate wins; it is
   O(n²) with this representation.  `to_array` is the identity on the sorted
   array.
-- `map f m` preserves keys and order and applies `f` to every value;
-  `filter p` keeps pairs whose predicate is true; `fold f z` folds in
-  ascending key order.  All three preserve the row of their function.
-- `union cmp a b` inserts every pair of `b` into `a`, so `b` wins on a
-  duplicate key.  O(n²); a merge over two sorted arrays is a later
-  optimisation behind the same signature.
-- `lookup` is written as a linear scan in §21 to keep the signature pure.
-  Binary search would be O(log n) but `at` performs `Error`; a native
-  `at`-without-error or a recursive array-pattern walk would be needed.
-  The API does not promise a complexity until the implementation decides.
-- `show` prints the sorted array of pairs, e.g. `[(1, a), (2, b)]`.
-  `parse with [Map#[Int; String]]` would parse an array of pairs and would
+- `map f m` applies `f` to every value and keeps the key order; the stored
+  comparator is the key comparator, so the result stays sorted.  `filter p`
+  keeps pairs whose predicate is true; `fold f z` folds in ascending key
+  order.  All three preserve the row of their function.  `map` and `filter`
+  build the result through `insert`, because a `Map` has pure elements: the
+  effects of `f`/`p` are paid at the call, not deferred into the pairs.
+  O(n²).
+- `union a b` starts from `b` and inserts every pair of `a` that is not
+  already present, so `b` wins on a duplicate key and the result keeps
+  `b@cmp`.  If the two maps use different comparators, the result uses
+  `b@cmp`.  O(n²); a merge over two sorted arrays is a later optimisation
+  behind the same signature.
+- `lookup` is written as a linear scan to keep the signature pure.  Binary
+  search would be O(log n) but `at` performs `Error`; a native
+  `at`-without-error or a recursive array-pattern walk would be needed.  The
+  API does not promise a complexity until the implementation decides.
+- `show r` is `show_value r@m`, e.g. `[(1, a), (2, b)]`; `equal a b` compares
+  the arrays structurally and ignores the comparators.  Do not use `==` on a
+  `Map` value: it compares the function field and is false for otherwise
+  equal maps.
+- `parse with [Map#[Int; String]]` would parse an array of pairs and would
   not check the ordering; do not advertise `parse` for `Map` in this release.
 
 ## 13. `set`
@@ -717,58 +748,75 @@ module Set [
   empty singleton
   insert member delete
   size
-  to_array from_array
+  to_array of_array
   union intersection difference subset
   map filter fold
+  show equal
 ]
 
-import @native Arrays [alen concat]
-import @native Numbers [- <]
+import @native Conv [== show as show_value]
+import @native Booleans [not &&]
 import ordering [Ordering]
+import array [filter foldl alen concat]
 ```
 
 ```marr
-type Set[T] = [T]
+type Set[T] = #{
+  val cmp T -> T -> Ordering;
+  val ts [T]
+}
 ```
 
-The representation is a sorted array, ascending by the comparator, with no
-duplicates.  `Set` is the key-only counterpart of `Map`; the same reasoning
-about structural `show`/`==` and the comparator applies.
+The representation is a sorted array plus the comparator, ascending by `cmp`,
+with no duplicates.  `Set` is the key-only counterpart of `Map`; the same
+reasoning about the stored comparator and the `show`/`equal` functions
+applies.
 
 ```marr
-empty       : () -> Set[T]
-singleton   : T -> Set[T]
+empty       : (T -> T -> Ordering) -> Set[T]
+singleton   : (T -> T -> Ordering) -> T -> Set[T]
 
-insert      : (T -> T -> Ordering) -> T -> Set[T] -> Set[T]
-member      : (T -> T -> Ordering) -> T -> Set[T] -> Boolean
-delete      : (T -> T -> Ordering) -> T -> Set[T] -> Set[T]
+insert      : T -> Set[T] -> Set[T]
+member      : T -> Set[T] -> Boolean
+delete      : T -> Set[T] -> Set[T]
 
 size        : Set[T] -> Int
 
 to_array    : Set[T] -> [T]
-from_array  : (T -> T -> Ordering) -> [T] -> Set[T]
+of_array    : (T -> T -> Ordering) -> [T] -> Set[T]
 
-union       : (T -> T -> Ordering) -> Set[T] -> Set[T] -> Set[T]
-intersection: (T -> T -> Ordering) -> Set[T] -> Set[T] -> Set[T]
-difference  : (T -> T -> Ordering) -> Set[T] -> Set[T] -> Set[T]
-subset      : (T -> T -> Ordering) -> Set[T] -> Set[T] -> Boolean
+union       : Set[T] -> Set[T] -> Set[T]
+intersection: Set[T] -> Set[T] -> Set[T]
+difference  : Set[T] -> Set[T] -> Set[T]
+subset      : Set[T] -> Set[T] -> Boolean
 
 map         : (U -> U -> Ordering) -> (T -> `R U) -> Set[T] -> `R Set[U]
 filter      : (T -> `R Boolean) -> Set[T] -> `R Set[T]
 fold        : (B -> T -> `R B) -> B -> Set[T] -> `R B
+
+show        : Set[T] -> String
+equal       : Set[T] -> Set[T] -> Boolean
 ```
 
 Semantics:
 
-- `insert cmp x s` is a set union of one element; a duplicate is a no-op.
-- `union`/`intersection`/`difference` are the usual operations; `subset a b`
-  is true when every element of `a` is in `b`.
-- `from_array` inserts every element, so duplicates collapse; O(n²).
+- `insert x s` is a set union of one element; a duplicate is a no-op.
+- `union a b` starts from `a` and inserts every element of `b`, so the
+  result keeps `a@cmp`.
+- `intersection a b` and `difference a b` filter `a` by membership in `b`
+  using `b@cmp`; the result keeps `a@cmp`.  `subset a b` checks every element
+  of `a` against `b` using `b@cmp`.  This keeps the operations meaningful
+  when the two sets were built with different comparators.
+- `of_array cmp xs` inserts every element, so duplicates collapse; O(n²).
 - `map cmpU f s` can collapse values: `f` may map two distinct inputs to the
   same `U`, and the result is a set, so the duplicate disappears.  The
   comparator for `U` is required because the result must stay sorted.
-- `filter` preserves order; `fold` visits in ascending order.
-- `show` prints the sorted array, e.g. `[1, 2, 3]`.
+- `filter p` builds the result through `insert`, so the effects of `p` are
+  paid at the call; it preserves the sorted order.  O(n²).  `fold` visits in
+  ascending order.
+- `show s` is `show_value s@ts`, e.g. `[1, 2, 3]`; `equal a b` compares the
+  arrays structurally and ignores the comparators.  Do not use `==` on a
+  `Set` value: it compares the function field.
 
 ## 14. Effects and rows at a glance
 
@@ -776,12 +824,12 @@ Semantics:
 |---|---|---|---|
 | `ordering` | all | — | — |
 | `maybe` | `is_none`, `is_some`, `unwrap_or` | `map`, `map_or*`, `and_then`, `or_else`, `filter`, `unwrap_or_else` (default) | `unwrap`, `expect` |
-| `either` | `is_left`, `is_right`, `swap`, `unwrap_*_or` | `map*`, `and_then`, `or_else`, `either`, `bimap` | `unwrap_*`, `expect_*` |
+| `either` | `is_left`, `is_right`, `flatten`, `swap`, `unwrap_*_or`, `to_maybe*`, `from_maybe` | `map*`, `and_then`, `or_else`, `either`, `bimap` | `unwrap_*`, `expect_*` |
 | `array` | re-exported native names as documented | `find`, `find_index` | `last`, native `at` |
-| `list` | constructors, `head`, `tail`, `length`, `append`, `concat`, `reverse`, `take`, `drop`, `zip`, `elem`, `to_array`, `from_array` | `map`, `filter`, `foldl`, `foldr`, `any`, `all`, `find` | — |
-| `iter` | constructors, `from_array`, `repeat`, `take`, `drop`, `zip` | `map`, `filter`, `fold`, `any`, `all`, `find` | — |
-| `map` | constructors, `size`, `keys`, `values`, `to_array` | `map`, `filter`, `fold` | — |
-| `set` | constructors, `size`, `to_array`, `union`, `intersection`, `difference`, `subset` | `map`, `filter`, `fold` | — |
+| `list` | constructors, `head`, `tail`, `length`, `append`, `concat`, `reverse`, `take`, `drop`, `zip`, `elem`, `to_array`, `of_array` | `map`, `filter`, `foldl`, `foldr`, `any`, `all`, `find` | — |
+| `iter` | constructors, `of_array`, `repeat`, `take`, `drop`, `zip` | `map`, `filter`, `foldl`, `any`, `all`, `find` | — |
+| `map` | constructors, `size`, `keys`, `values`, `to_array`, `of_array`, `show`, `equal` | `map`, `filter`, `fold` | — |
+| `set` | constructors, `size`, `to_array`, `of_array`, `union`, `intersection`, `difference`, `subset`, `show`, `equal` | `map`, `filter`, `fold` | — |
 
 No group-1 or group-2 function performs `Output`, `Input`, `File`, `Random`,
 `Time`, `Env` or `System`.  Those modules are imported by the caller when a
@@ -796,7 +844,7 @@ callback needs them; the row variable carries the effect through
 | `List.length`, `append`, `concat`, `reverse`, `to_array`, `foldl` | the whole spine | yes |
 | `List.foldr` | depends on `f`; a strict `f` is strict | yes for a strict `f` |
 | `Iter.map`, `filter`, `take`, `drop`, `zip` | the demanded prefix | no |
-| `Iter.to_array`, `fold`, `all` | the whole stream | yes |
+| `Iter.to_array`, `foldl`, `all` | the whole stream | yes |
 | `Iter.any`, `find` | until the first answer | no, when an answer is found |
 | `Map`/`Set` operations | the whole container | the container is finite |
 
@@ -805,16 +853,19 @@ Complexities under the sorted-array representation:
 | Operation | Cost |
 |---|---|
 | `Map.empty`, `singleton`, `size`, `to_array` | O(1) |
-| `Map.lookup`, `member` | O(n) in the proposed linear scan (O(log n) with binary search) |
+| `Map.lookup`, `member` | O(n) in the linear scan (O(log n) with binary search) |
 | `Map.insert`, `delete` | O(n) |
-| `Map.from_array`, `union` | O(n²) |
-| `Map.map`, `filter`, `fold`, `keys`, `values` | O(n) |
+| `Map.of_array`, `union` | O(n²) |
+| `Map.map`, `filter` | O(n²) through `insert` |
+| `Map.fold`, `keys`, `values`, `show`, `equal` | O(n) |
 | `Set` insert/member/delete | O(n) |
 | `Set` union/intersection/difference | O(n²) with the simple implementation |
-| `Set.from_array` | O(n²) |
+| `Set.of_array` | O(n²) |
+| `Set` map/filter | O(n²) through `insert` |
+| `Set` fold, `show`, `equal` | O(n) |
 
 A balanced tree or a merge-based implementation can improve these later
-without changing the signatures, as long as the observable `show`/`==`
+without changing the signatures, as long as the observable `show`/`equal`
 behaviour is acceptable (D3).
 
 ## 16. Implementation notes and pitfalls
@@ -902,8 +953,8 @@ This is the strongest argument for the alternative naming policy (D5).
 4. `docs/index.md`: mention that the guide's library is written in Mårran and
    that the native modules are primitives.
 5. `docs/stdlib.md` and the guide must not claim `Map`/`Set` are O(log n) or
-   that `attempt`/`catch` exists.  State the sorted-array cost and the
-   absence of the `Error` bridge.
+   that `attempt`/`catch` exists.  State the stored-comparator/sorted-array
+   cost, the `show`/`equal` functions, and the absence of the `Error` bridge.
 6. `ROADMAP.md` and `TODO.md`: mark the API frozen after the decisions in
    §20, and record the packaging decision.
 7. Every signature in the reference should be checked against the source by
@@ -917,13 +968,15 @@ This is the strongest argument for the alternative naming policy (D5).
   per module and assert stdout, in the style of `GuideSpec`.
 - `Maybe`/`Either`: map, default, chaining, `None`/`Left` paths, `Error`
   messages from `expect`.
-- `List`/`Iter`: `to_array (from_array xs) == xs`; `take 3 (repeat 7)`;
+- `List`/`Iter`: `to_array (of_array xs) == xs`; `take 3 (repeat 7)`;
   `map`/`filter` on an infinite stream; `zip` with unequal lengths.
 - `Map`/`Set`: sorted invariant, duplicate replacement/collapse, delete
-  absent key, `from_array` duplicates, `union` precedence, `map`/`filter`/
-  `fold` order.
-- `show`/`==` for every new type: `Some 5`, `Left x`, `Cons 1 Nil`,
-  `[(1, a)]`, `[1, 2]`.  Do not add `show` tests for infinite values.
+  absent key, `of_array` duplicates, `union` precedence (`b` wins for `Map`,
+  `a` keeps its comparator for `Set`), different comparators for the two
+  operands, `map`/`filter`/`fold` order.
+- `show`/`equal` for `Map`/`Set`, and `show`/`==` for every new type:
+  `Some 5`, `Left x`, `Cons 1 Nil`, `[(1, a)]`, `[1, 2]`.  Do not add
+  `show` tests for infinite values.  Do not compare `Map`/`Set` with `==`.
 - Property tests: `Map` lookup after insert, `Set` membership after union,
   `List` round trip, `Iter` prefix.
 - Doc tests: every `marr` block in the new reference is compiled and run.
@@ -953,18 +1006,21 @@ embedded map keeps it that way.  The build step and the loader fallback are
 part of `0.2.6.0`, not a later release.  Revisit only if the release grows an
 archive anyway.
 
-## 20. Decisions (accepted 2026-12-02)
+## 20. Decisions (accepted 2026-12-02; D3/D13 revised 2026-12-03)
 
 The maintainer chose every row below.  D1, D3, D4, D5, D9 and D11 were chosen
 explicitly; the rest keep the proposal's default and can still be revisited
-without changing the accepted surface.  D1a is the one point left open.
+without changing the accepted surface.  D1a is the one point left open.  The
+2026-12-03 revision moved the `Map`/`Set` comparator into the value and
+replaced structural `show`/`==` for those two containers with `show`/`equal`;
+D13 now records the stored comparator instead of the parameter.
 
 | # | Decision | Accepted |
 |---|---|---|
 | D1 | String ordering | Add one native `Strings.compare : String -> String -> Int` returning `-1`, `0` or `1`; `Ordering.compare_string` wraps it. Unblocks `Map[String V]`, `Set[String]` and a later `sort`. |
 | D1a | String collation | Code point, case-sensitive, no normalization; total and locale-independent. |
 | D2 | Float/NaN ordering | Document NaN as unsupported in ordered containers for `0.2.6`; `compare_float` is not advertised as total on NaN. Revisit with a native total comparison. |
-| D3 | `Map`/`Set` representation | Sorted array alias (`type Map[K V] = [(K, V)]`, `type Set[T] = [T]`), structural `show`/`==`, O(n) operations. A tree can replace it later behind the same signatures. |
+| D3 | `Map`/`Set` representation | Record with the comparator and a sorted array behind a transparent alias (`#{val cmp ...; val m/ts ...}`); `show`/`equal` functions instead of structural `==`; O(n) operations. `0.3.1` makes the type opaque. A tree can replace the array behind the same signatures. |
 | D4 | `Iter` protocol | Step enum `Done`/`Yield`; no record of functions. |
 | D5 | Naming policy | Natural names + selective imports with `as`. No prefixes. |
 | D6 | `prelude` scope | Types, constructors, predicates, comparators, `either`; no `map`/`unwrap`/`and_then`. |
@@ -974,16 +1030,33 @@ without changing the accepted surface.  D1a is the one point left open.
 | D10 | Effectful iterators | Pure streams only in `0.2.6`; pending-row streams later. |
 | D11 | Packaging | Embed the stdlib sources in the executable (§19), part of `0.2.6.0`. |
 | D12 | `Map`/`Set` operation set | The set in §12/§13. Add more only with a use case. |
-| D13 | `Set.map` comparator | The target comparator is the first argument, so the result stays sorted. |
+| D13 | `Map`/`Set` comparator | Stored in the container.  The constructors (`empty`, `singleton`, `of_array`) take one; `insert`/`lookup`/`member`/`delete`/`filter`/`fold` read it.  `Map.map` keeps the key comparator; `Set.map` takes the result comparator; `Map.union` keeps `b@cmp`; `Set.union` keeps `a@cmp`. |
 | D14 | `compare_bool`/`compare_pair` | Not in `0.2.6`; `chain` covers multi-field records. |
 | D15 | File/module spelling | Lowercase file, capitalised header (`maybe.marr`, `module Maybe`). `import` uses the file spelling. |
+
+### The 0.3.1 direction
+
+The comparator is already stored in `0.2.6`; `0.3.1` only makes `Map` and
+`Set` opaque:
+
+```marr
+// the representation, private behind the opaque type
+type MapRep[K V] = #{val cmp K -> K -> Ordering; val m [K, V]}
+```
+
+The API then stops exposing the record fields, so callers cannot forge a map
+or depend on the array inside.  The signatures stay as in §12/§13, including
+`show`/`equal`; the constructors (`empty cmp`, `of_array cmp`) keep taking the
+comparator.  `Ord` at `0.3.3` may supply a default dictionary
+(`empty_ord`), but the stored comparator stays, because it allows two
+orderings for one key type without a newtype wrapper.
 
 ## 21. Probe evidence
 
 The signatures and the risky constructs were compiled with the `0.2.5.3`
 binary in `/tmp/opencode/probe` (not part of the repository):
 
-- multi-parameter aliases and enums (`type Map[K V] = [(K, V)]`,
+- multi-parameter aliases and enums (`type Map[K V] = #{val cmp K -> K -> Ordering; val m [K, V]}`,
   `enum Either[L R]`) parse and type-check;
 - explicit type parameters avoid the `Read` charge; implicit backticked ones
   do not;
@@ -991,8 +1064,11 @@ binary in `/tmp/opencode/probe` (not part of the repository):
   constructors works, including `import prelude [Maybe Some]`;
 - `Array` re-exporting native names works, and `last` adds a Mårran function;
 - `Iter` with `repeat` and `take` is productive: `[7, 7, 7]`;
-- `Map` as a sorted array works with nested array/pair patterns; the probe
-  printed `[(1, a), (2, B), (3, c)]`, `Some B`, `None`, `3`, `[1, 2, 3]`;
+- `Map`/`Set` with the stored comparator work: `of_array` sorts, `insert`
+  replaces or inserts in order, `union` lets the second map win, `filter`
+  pays its effects at the call, and `show`/`equal` ignore the comparator
+  field; the probes printed `[(1, a), (2, B), (3, c)]`, `Some B`, `None`,
+  `3`, `[1, 2, 3]` and `[(2, R), (5, E), (6, F)]` for the union;
 - two imports that bring `map` are a hard import-time error, even with the
   native scope;
 - `try` catches a division in a forced numeric result but not an effect

@@ -1,6 +1,6 @@
 # Roadmap: the 0.2 line
 
-State as of 1 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
+State as of 3 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
 list and implementation details live in `TODO.md`; this file records only
 release themes, ordering and exit criteria.
 
@@ -9,6 +9,17 @@ release themes, ordering and exit criteria.
 - The configuration file is `marr.av`, a permissive Av document.  `ilyn` is
   the canonical interface format; `marr.ilyn` is the project index and
   distribution bundle, never the configuration.
+- The 0.2.6 standard-library API is fixed by `design/stdlib-0.2.6.md`.  The
+  containers have a transparent representation (D3) and store the comparator
+  in the value (D13): `empty`/`singleton`/`of_array` take it and the other
+  operations read it.  A function field has no structural `show`/`==`, so
+  `Map`/`Set` export `show`/`equal`; other types keep structural `show`/`==`.
+  Opaque types at `0.3.1` hide the representation, so the fields stop being
+  part of the API; the stored comparator and `show`/`equal` stay.
+- The surface is frozen from `0.2.3.2` until `0.3.0`.  Opaque types and
+  protocols are new declaration forms, so they cannot land in the 0.2 line;
+  their placement after `0.2.9.9` is fixed in "Language surface after the
+  freeze".
 - The user guide is English first.  The English page is the default file
   (`docs/page.md`); a translation is added next to it with a locale suffix
   (`docs/page.ru.md`), so the sources do not move when a language is added.
@@ -91,7 +102,30 @@ release themes, ordering and exit criteria.
 | 0.2.9.5 | Graphics | SDL through native builtins; stretch | window, events, drawing |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
-## 0.2.3 — correctness and names
+## Language surface after the freeze
+
+The 0.2 releases change errors and semantics, not the surface.  The language
+work that needs a new form, or that changes what the existing forms mean, is
+tracked here so the roadmap does not pretend the 0.2 line ends the language.
+The placement below is the decision of 2026-12-03; the internal order of
+`0.3.x` still depends on what FFI exposes.
+
+| Thread | State | Why it matters | Depends on |
+|---|---|---|---|
+| Effect rows in aggregates | Landed for the current line: an array, pair or record carries a pending row, and a pure aggregate cannot be built from a row that is still open.  Eta-expanded and direct calls now report the same row; `Set.map`/`Map.map` build their result through `insert` (2026-12-03). | `map {x = f x} xs` used to typecheck while `map f xs` did not. | — |
+| Row join | Open.  `unionEffRows` can name one tail, so joining two open rows drops one.  The immediate case is fixed by keeping a rigid tail over a flexible one; the general case needs a row solver. | Inference completeness: a dropped tail can make an effectful call look pure. | Backlog B; the 0.4 row solver |
+| Conditional `Read` | Landed: an unsolved inference variable defers the `Read` charge, and each declaration flushes the obligations at its end. | Deciding `Read` too early rejected programs that later became pure; deciding it too late hid a real read. | — |
+| Opaque types | `0.3.1`, after FFI.  A declaration that hides a representation outside its module.  `Map`/`Set` already store their comparator and export `map::show`/`map::equal` in 0.2.6; `0.3.1` makes the record opaque, so callers cannot forge a map or depend on the array inside. | Without opacity, `Map`/`Set` cannot change to a tree or hash representation, and FFI handles stay visible. | A decision on `show`/`==` for opaque types beyond `Map`/`Set` |
+| Protocols | `0.3.3`, after the container `show`/`equal`.  Proposal (`design/protocols.md`): dictionaries, package-level orphan rule, one implementation per type head.  No syntax, no implementation. | A container library wants `Show`, `Eq`, `Ord` and later `Iter`; the native trio is the only generic dispatch today. | Opaque types, explicit `map::show`/`map::equal`, the call spelling |
+
+The order is: opaque types at `0.3.1`, then protocols at `0.3.3` for the MVP
+members (`funct`, `val`) with only `Show`, `Eq` and `Ord` native.  The
+container `show`/`equal` functions already exist in `0.2.6`; `0.3.1` only
+makes the record opaque.  `Ord` can later supply a default dictionary to
+`Map`/`Set`, but the stored comparator stays: it is what allows two orderings
+for one key type without a newtype wrapper.
+
+
 
 **0.2.3.0. P0.** Closed. The `Cell` analysis follows an escaping value into
 a declared enumeration and charges a constructor that allocates a `var` field;
@@ -252,7 +286,7 @@ shell completions, editor settings and better suggestions.
 
 **0.2.9.5. Graphics (stretch).** The `gfx` package through SDL2 as a native
 builtin: window, events, drawing. If SDL packaging or FFI blocks it, it moves
-to 0.3.1.
+to 0.3.2.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0
@@ -271,6 +305,10 @@ plan.
   repackaging; it is the first content of the registry.
 - **TUI and graphics after Mörkö.** They need native artifacts and
   dependency distribution; the TUI exercises Mörkö, graphics exercises FFI.
+- **Opaque types before protocols.** Opacity decides what a container's
+  `show` and `==` mean, and it moves the comparator into the value.  Protocols
+  then have a concrete container to dispatch over instead of a structural
+  alias whose representation is part of its public type.
 
 ## What changed from the first sketch
 
@@ -284,16 +322,33 @@ plan.
 | 0.2.8–0.2.9: stdlib split/UX | 0.2.8: system, tests, network; 0.2.9: Mörkö, packages, TUI, UX |
 | The guide as one push in 0.2.3 | The guide incrementally, complete by 0.2.9.9 |
 | Specification in 0.2.4 | Reference manual in 0.2.8.2/0.2.9.9; formal semantics after 0.2.9.9 |
-| TUI in 0.2.6, graphics in 0.2.7 | TUI in 0.2.9.2, graphics in 0.2.9.5 (stretch) or 0.3.1 |
+| TUI in 0.2.6, graphics in 0.2.7 | TUI in 0.2.9.2, graphics in 0.2.9.5 (stretch) or 0.3.2 |
+| The 0.2 line finishes the language | The surface freezes at 0.2.3.2; opaque types land at 0.3.1 and protocols at 0.3.3 |
+| `Map`/`Set` representation left to 0.2.6 | transparent record with stored comparator in 0.2.6 (D3, D13); opaque in 0.3.1 |
+| The stdlib API is settled while coding | fixed in `design/stdlib-0.2.6.md` before the code, with D1–D15 accepted; D3/D13 revised on 2026-12-03 for the stored comparator |
 
 ## After 0.2.9.9
 
 - **0.3.0 — FFI.** The C ABI, `libffi`, dynamic loading, an explicit
   `unsafe` boundary and pointer lifetime rules. The native effect handler as
   the main extension mechanism.
-- **0.3.1 — graphics on FFI**, if `gfx` did not ship in 0.2.9.5. It is also
+- **0.3.1 — opaque types.** A declaration that hides a representation
+  outside its module.  It is the gate for changing `Map`/`Set` to a tree or
+  hash table, and for keeping FFI handles out of patterns and `show`.
+  The 0.3.1 step hides the record: `Map`/`Set` already store the comparator
+  (`#{val cmp K -> K -> Ordering; val m [K, V]}`) behind a transparent
+  alias in 0.2.6, and they already export `map::show`/`map::equal`.  Opacity
+  keeps those functions and the signatures, and stops callers from forging a
+  value or matching on the array inside.  See `design/protocols.md` §1.2.
+- **0.3.2 — graphics on FFI**, if `gfx` did not ship in 0.2.9.5. It is also
   the test of FFI on a real task.
-- **0.3.2 — Contracts (DbC).** `demands` (a pure `Bool` checked before the
+- **0.3.3 — protocols.** `design/protocols.md` proposes
+  dictionaries: a constraint is an implicit dictionary parameter, the orphan
+  rule is package-level, one implementation per `(protocol, type head)`, MVP
+  members are `funct` and `val`, and only `Show`, `Eq`, `Ord` are native.
+  The call spelling is still open.  `Ord` may supply a default dictionary to
+  `Map`/`Set`, but the stored comparator stays for per-value orderings.
+- **0.3.4 — Contracts (DbC).** `demands` (a pure `Bool` checked before the
   body), `ensures` (a pure `Bool` checked after the body, with the result
   bound) and `unwinds` (an abortive `Error` handler that returns the
   function's result). Desugared to `assert`/`try`: no new runtime, and the
@@ -386,6 +441,17 @@ plan.
   rows with `lacks` and effect labels that carry arguments need a principal
   solver, not the current exact-`Eq` matcher.  `E` is private and hidden by
   `view`, so the checker must not leak it into the erased type.
+- **Row joining** is the sharpest known soundness edge: two distinct open
+  rows cannot both survive a union.  The current rule keeps the rigid tail and
+  leaves the flexible one to be solved, which fixes eta expansion but does not
+  make the analysis principal.  A real solution is the ACUI row solver, which
+  is also a prerequisite of the 0.4 patterns.  Until then, new code should not
+  rely on a dropped tail being remembered.
+- **Opacity and `show`/`==`** are decided for `Map`/`Set`: 0.2 keeps the
+  transparent array, 0.3.1 makes the containers opaque and replaces structural
+  `show`/`==` with `map::show`/`map::equal`.  The remaining risk is user code
+  that printed or compared a `Map` in 0.2: it breaks at 0.3.1, so the 0.2
+  reference should say that the transparency of D3 is temporary.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
   the first candidates to move to 0.3.x are 0.2.9.3 and 0.2.9.5.
 
