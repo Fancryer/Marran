@@ -33,7 +33,9 @@ module Suite (
   , programPath
   ) where
 
+import qualified Data.ByteString as BS
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
 import Control.Exception (bracket, finally, try)
 import Control.Monad (filterM)
@@ -197,7 +199,7 @@ runProgramDetailed name input args =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
-      src <- T.pack <$> readFile path
+      src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceDetailed path input args src
 
 -- | Parse, elaborate and type-check without interpreting.
@@ -206,7 +208,7 @@ checkProgram name =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
-      src <- T.pack <$> readFile path
+      src <- TE.decodeUtf8 <$> BS.readFile path
       checkSource path src
 
 -- | Run one phase and render its result.
@@ -215,7 +217,7 @@ dumpProgram phase format name =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
-      src <- T.pack <$> readFile path
+      src <- TE.decodeUtf8 <$> BS.readFile path
       runUntilPhase phase format path src
 
 -- | Interpret a source that is already a whole file.

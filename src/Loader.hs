@@ -35,10 +35,11 @@ module Loader (
   ) where
 
 import Control.Monad (when)
+import qualified Data.ByteString as BS
 import qualified Data.Map as Map
 import Data.Map (Map)
 import qualified Data.Text as T
-import qualified Data.Text.IO as TIO
+import qualified Data.Text.Encoding as TE
 import Data.Text (Text)
 import Data.List (find, nub)
 import Data.Maybe (fromMaybe)
@@ -103,7 +104,23 @@ loadProgram path = do
   exists <- doesFileExist path
   if not exists
     then pure $ Left $ LoadError noSpan (T.concat ["cannot read `", T.pack path, "`"]) []
-    else TIO.readFile path >>= loadText path
+    else readSourceFile path >>= \case
+      Left err -> pure $ Left $ LoadError noSpan err []
+      Right src -> loadText path src
+
+-- | Read a source file as UTF-8, whatever the process locale says.
+--
+--   Mårran source is UTF-8 by definition, but 'Data.Text.IO.readFile' decodes
+--   with the locale encoding, which makes a non-ASCII source file fail under a
+--   non-UTF-8 locale.  Reading the bytes and decoding them here keeps the
+--   loader independent of the environment.
+readSourceFile :: FilePath -> IO (Either Text Text)
+readSourceFile path = do
+  raw <- BS.readFile path
+  pure $ case TE.decodeUtf8' raw of
+    Left e -> Left $ T.concat [
+        "cannot decode `", T.pack path, "` as UTF-8: ", T.pack (show e) ]
+    Right src -> Right src
 
 -- | Read a program whose first module is already in memory.
 --
@@ -238,13 +255,16 @@ readGraph mainPath mainSource mainChunk =
     loadAll nodes (p : ps)
       | Map.member p nodes = loadAll nodes ps
       | otherwise = do
-          src <- TIO.readFile p
-          case parseSource p src of
-            Left e -> pure $ Left e
-            Right c -> do
-              let chunkSource = src
-              step <- loadAll (Map.insert p (Node p chunkSource c [] Map.empty Map.empty) nodes) ps
-              pure $ fmap (\(ns, added) -> (ns, p : added)) step
+          decoded <- readSourceFile p
+          case decoded of
+            Left err -> pure $ Left $ LoadError noSpan err []
+            Right src ->
+              case parseSource p src of
+                Left e -> pure $ Left e
+                Right c -> do
+                  let chunkSource = src
+                  step <- loadAll (Map.insert p (Node p chunkSource c [] Map.empty Map.empty) nodes) ps
+                  pure $ fmap (\(ns, added) -> (ns, p : added)) step
 
 firstExisting :: [FilePath] -> IO (Maybe FilePath)
 firstExisting [] = pure Nothing

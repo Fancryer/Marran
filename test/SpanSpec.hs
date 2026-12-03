@@ -12,8 +12,9 @@ module SpanSpec (spanSpec) where
 
 import Control.Monad (forM_)
 import Data.List (isPrefixOf, sort)
+import qualified Data.ByteString as BS
 import qualified Data.Text as T
-import qualified Data.Text.IO as TIO
+import qualified Data.Text.Encoding as TE
 import System.Directory (doesDirectoryExist, listDirectory)
 import Test.Hspec
 
@@ -26,7 +27,7 @@ spanSpec = describe "source spans" $ do
   files <- runIO exampleFiles
   forM_ files $ \path ->
     it (path ++ " has a span on every node") $ do
-      src <- TIO.readFile path
+      src <- TE.decodeUtf8 <$> BS.readFile path
       case parseFromTextNamed path chunk src of
         Left e -> expectationFailure $ "parse failed: " ++ e
         Right c ->
