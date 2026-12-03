@@ -1,0 +1,33 @@
+module Array [
+  alen empty head tail
+  map filter any all
+  foldl foldr concat zip
+  at take drop
+  last find find_index index_of
+]
+
+import @native Arrays [
+  alen empty head tail
+  map filter any all
+  foldl foldr concat zip
+  at take drop
+]
+import @native Numbers [- +]
+import @native Conv [==]
+import maybe [Maybe]
+
+funct last [A] (a [A]) : {Error} A = at a (alen a `-` 1)
+
+funct find [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[A] =
+  match a to
+  | [] => None
+  | [x; xs] => if p x then Some x else find p xs
+
+funct find_index [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[Int] =
+  val go : Int -> [A] -> Maybe#[Int] = {(i Int) (xs [A]) =
+    match xs to
+    | [] => None
+    | [x; rest] => if p x then Some i else go (i `+` 1) rest};
+  go 0 a
+
+funct index_of [A] (x A) (xs [A]) : Maybe#[Int] = find_index (== x) xs

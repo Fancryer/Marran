@@ -1,0 +1,136 @@
+module Set [
+  Set
+  empty singleton
+  insert member delete
+  size
+  to_array of_array
+  union intersection difference subset
+  map filter fold
+  show equal
+]
+
+import @native Conv [== show as show_value]
+import @native Booleans [not &&]
+import ordering [Ordering]
+import array [filter foldl alen concat]
+
+type Set [T] = #{
+  val cmp T -> T -> Ordering;
+  val ts [T]
+}
+
+funct empty [T] (cmp T -> T -> Ordering) : Set#[T] =
+  #{val cmp = cmp; val ts = []}
+
+funct singleton [T] (cmp T -> T -> Ordering) (t T) : Set#[T] =
+  #{val cmp = cmp; val ts = [t]}
+
+
+//| Internal operations
+
+funct member_in [T]
+  (cmp T -> T -> Ordering)
+  (t T)
+  (ts [T])
+  : Boolean =
+    match ts to
+    | [] => false
+    | [x; xs] =>
+      match cmp t x to
+      | #EQ => true
+      | #LT => false
+      | #GT => member_in cmp t xs
+
+funct insert_in [T]
+  (cmp T -> T -> Ordering)
+  (t T)
+  (ts [T])
+  : [T] =
+    match ts to
+    | [] => [t]
+    | [x; xs] =>
+      match cmp t x to
+      | #EQ => ts
+      | #LT => concat [[t], ts]
+      | #GT => concat [[x], insert_in cmp t xs]
+
+funct delete_in [T]
+  (cmp T -> T -> Ordering)
+  (t T)
+  (ts [T])
+  : [T] =
+    match ts to
+    | [] => []
+    | [x; xs] =>
+      match cmp t x to
+      | #EQ => xs
+      | #LT => ts
+      | #GT => concat [[x], delete_in cmp t xs]
+
+
+//| Public operations
+
+funct member [T] (t T) (s Set#[T]) : Boolean =
+  member_in s@cmp t s@ts
+
+funct insert [T] (t T) (s Set#[T]) : Set#[T] =
+  #{s | val ts = insert_in s@cmp t s@ts}
+
+funct delete [T] (t T) (s Set#[T]) : Set#[T] =
+  #{s | val ts = delete_in s@cmp t s@ts}
+
+funct size [T] (s Set#[T]) : Int = alen s@ts
+
+funct to_array [T] (s Set#[T]) : [T] = s@ts
+
+funct of_array [T]
+  (cmp T -> T -> Ordering)
+  (a [T])
+  : Set#[T]
+  = foldl {acc x = insert x acc} (empty cmp) a
+
+funct union [T]
+  (a Set#[T])
+  (b Set#[T])
+  : Set#[T]
+  = foldl {acc x = insert x acc} a b@ts
+
+funct intersection [T]
+  (a Set#[T])
+  (b Set#[T])
+  : Set#[T]
+  = #{a | val ts = array::filter {x = member_in b@cmp x b@ts} a@ts}
+
+funct difference [T]
+  (a Set#[T])
+  (b Set#[T])
+  : Set#[T]
+  = #{a | val ts = array::filter {x = not (member_in b@cmp x b@ts)} a@ts}
+
+funct subset [T]
+  (a Set#[T])
+  (b Set#[T])
+  : Boolean
+  = foldl {acc x = acc `&&` member_in b@cmp x b@ts} true a@ts
+
+funct map [T U] {| R}
+  (cmp U -> U -> Ordering)
+  (f T -> `R U)
+  (s Set#[T])
+  : `R Set#[U]
+  = foldl {acc x = insert (f x) acc} (empty cmp) s@ts
+
+funct filter [T] {| R}
+  (p T -> `R Boolean)
+  (s Set#[T])
+  : `R Set#[T]
+  = foldl {acc x = if p x then insert x acc else acc} (empty s@cmp) s@ts
+
+funct fold [T B] {| R}
+  (f B -> T -> `R B)
+  (z B)
+  (s Set#[T])
+  : `R B = array::foldl f z s@ts
+
+funct show [T] (s Set#[T]) : String = show_value s@ts
+funct equal [T] (a Set#[T]) (b Set#[T]) : Boolean = a@ts `==` b@ts

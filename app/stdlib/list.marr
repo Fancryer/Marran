@@ -1,0 +1,110 @@
+module List [
+  List
+  is_empty cons singleton
+  head tail length
+  map filter foldl foldr
+  append concat reverse
+  take drop zip
+  any all find elem
+  to_array of_array
+]
+
+import @native Arrays [concat as array_concat]
+import @native Numbers [+ - <]
+import @native Conv [==]
+import @native Booleans [&& ||]
+import maybe [Maybe]
+
+enum List[T]
+| Nil
+| Cons (val x T) (val l List#[T])
+
+funct is_empty [A] (l List#[A]) : Boolean =
+  match l to | #Nil => true | _ => false
+
+funct cons [A] (x A) (l List#[A]) : List#[A] = Cons x l
+
+funct singleton [A] (x A) : List#[A] = Cons x Nil
+
+funct head [A] (l List#[A]) : Maybe#[A] =
+  match l to | #Nil => None | #Cons x _ => Some x
+
+funct tail [A] (l List#[A]) : Maybe#[List#[A]] =
+  match l to | #Nil => None | #Cons _ xs => Some xs
+
+funct length [A] (l List#[A]) : Int =
+  match l to | #Nil => 0 | #Cons x xs => 1 `+` length xs
+
+funct map[A B] {| R} (f A -> `R B) (l List#[A]) : `R List#[B] =
+  match l to
+  | #Nil => Nil
+  | #Cons x xs => Cons (f x) $ map f xs
+
+funct filter [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R List#[A] =
+  match l to
+  | #Nil => Nil
+  | #Cons x xs =>
+    if p x then Cons x $ filter p xs else filter p xs
+
+funct foldl[A B] {| R} (f B -> A -> `R B) (z B) (l List#[A]) : `R B =
+  match l to
+  | #Nil => z
+  | #Cons x xs => foldl f (f z x) xs
+
+funct foldr[A B] {| R} (f A -> B -> `R B) (z B) (l List#[A]) : `R B =
+  match l to
+  | #Nil => z
+  | #Cons x xs => f x $ foldr f z xs
+
+funct append [A] (a List#[A]) (b List#[A]) : List#[A] =
+  match a to
+  | #Nil => b
+  | #Cons x xs => Cons x $ append xs b
+
+funct concat[T] (l List#[List#[T]]) : List#[T] =
+  match l to
+  | #Nil => Nil
+  | #Cons xs xss => append xs $ concat xss
+
+funct reverse [A] (a List#[A]) : List#[A] =
+  foldl {acc x = Cons x acc} Nil a
+
+funct take [A] (n Int) (l List#[A]) : List#[A] =
+  if n `<` 1 then Nil
+  else match l to
+    | #Nil => Nil
+    | #Cons x xs => Cons x $ take (n `-` 1) xs
+
+funct drop [A] (n Int) (l List#[A]) : List#[A] =
+  if n `<` 1 then l
+  else match l to
+    | #Nil => Nil
+    | #Cons _ xs => drop (n `-` 1) xs
+
+funct zip [A B] (la List#[A]) (lb List#[B]) : List#[A, B] =
+  match (la, lb) to
+  | (#Cons a aa), (#Cons b bb) => Cons (a, b) $ zip aa bb
+  | _ => Nil
+
+funct any [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R Boolean =
+  foldr {a acc = p a `||` acc} false l
+
+funct all [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R Boolean =
+  foldr {a acc = p a `&&` acc} true l
+
+funct find [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R Maybe#[A] =
+  match l to
+  | #Nil => None
+  | #Cons x xs => if p x then Some x else find p xs
+
+funct elem [A] (x A) (l List#[A]) : Boolean = any (== x) l
+
+funct to_array[T] (l List#[T]) : [T] =
+  match l to
+  | #Cons x xs => array_concat [[x], to_array xs]
+  | _ => []
+
+funct of_array[T] (l [T]) : List#[T] =
+  match l to
+  | [] => Nil
+  | [x; xs] => Cons x $ of_array xs

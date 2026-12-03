@@ -23,6 +23,7 @@ import ConfigSpec (configSpec)
 import IlynSpec (ilynSpec)
 import CliSpec (cliSpec)
 import PhaseSpec (phaseSpec)
+import StdlibSpec (stdlibSpec)
 import LspPositionSpec (lspPositionSpec)
 import LspAnalysisSpec (lspAnalysisSpec)
 import LspServerSpec (lspServerSpec)
@@ -49,6 +50,7 @@ main = hspec $ do
   describe "config" configSpec
   describe "ilyn" ilynSpec
   describe "phases" phaseSpec
+  describe "standard library" stdlibSpec
   describe "lsp positions" lspPositionSpec
   describe "lsp analysis" lspAnalysisSpec
   describe "lsp server" lspServerSpec

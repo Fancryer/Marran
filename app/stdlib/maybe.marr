@@ -1,0 +1,59 @@
+module Maybe [
+  Maybe
+  is_none is_some
+  map map_or map_or_else
+  and_then or_else flatten filter
+  unwrap unwrap_or unwrap_or_else expect
+  to_array
+]
+
+import @native Booleans [not]
+import @native Error [error]
+
+enum Maybe[T]
+| None
+| Some (val value T)
+
+funct is_none [T] (m Maybe#[T]) : Boolean =
+  match m to | #None => true | _ => false
+
+funct is_some [T] (m Maybe#[T]) : Boolean =
+  not $ is_none m
+
+funct map [A B] {| R} (f A -> `R B) (m Maybe#[A]) : `R Maybe#[B] =
+  match m to | #Some x => Some $ f x | _ => None
+
+funct map_or [A B] {| R} (default B) (f A -> `R B) (m Maybe#[A]) : `R B =
+  map_or_else {default} f m
+
+funct map_or_else [A B] {| R} (default () -> `R B) (f A -> `R B) (m Maybe#[A]) : `R B =
+  match m to | #Some x => f x | _ => default ()
+
+funct and_then [A B] {| R} (f A -> `R Maybe#[B]) (m Maybe#[A]) : `R Maybe#[B] =
+  match m to | #Some x => f x | _ => None
+
+funct or_else [T] {| R} (f () -> `R Maybe#[T]) (m Maybe#[T]) : `R Maybe#[T] =
+  match m to | #Some _ => m | _ => f ()
+
+funct flatten [T] (m Maybe#[Maybe#[T]]) : Maybe#[T] =
+  match m to | #Some m => m | _ => None
+
+funct filter [T] {| R} (p T -> `R Boolean) (m Maybe#[T]) : `R Maybe#[T] =
+  match m to
+  | #Some x => if p x then Some x else None
+  | _       => None
+
+funct unwrap [T] (m Maybe#[T]) : {Error} T =
+  expect 'cannot unwrap None' m
+
+funct expect [T] (msg String) (m Maybe#[T]) : {Error} T =
+  match m to | #Some x => x | _ => error msg
+
+funct unwrap_or [T] (default T) (m Maybe#[T]) : T =
+  unwrap_or_else {default} m
+
+funct unwrap_or_else [T] {| R} (default () -> `R T) (m Maybe#[T]) : `R T =
+  match m to | #Some x => x | _ => default ()
+
+funct to_array [A] (m Maybe#[A]) : [A] =
+  match m to | #Some x => [x] | _ => []

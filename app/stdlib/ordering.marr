@@ -1,0 +1,32 @@
+module Ordering [
+  Ordering
+  compare_int compare_float compare_string
+  is_lt is_eq is_gt
+  chain reverse
+]
+
+import @native Conv [==]
+import @native Numbers [< <.]
+import @native Strings [compare]
+
+enum Ordering | LT | EQ | GT
+
+funct compare_int (a Int) (b Int) : Ordering =
+  if a `<` b then LT else if a `==` b then EQ else GT
+
+funct compare_float (a Float) (b Float) : Ordering =
+  if a `<.` b then LT else if a `==` b then EQ else GT
+
+funct compare_string (a String) (b String) : Ordering =
+  val o = compare a b;
+  if o `<` 0 then LT else if 0 `<` o then GT else EQ
+
+funct is_lt (o Ordering) : Boolean = match o to | #LT => true | _ => false
+funct is_eq (o Ordering) : Boolean = match o to | #EQ => true | _ => false
+funct is_gt (o Ordering) : Boolean = match o to | #GT => true | _ => false
+
+funct chain (a Ordering) (b Ordering) : Ordering =
+  match a to | #EQ => b | _ => a
+
+funct reverse (o Ordering) : Ordering =
+  match o to | #LT => GT | #EQ => EQ | #GT => LT

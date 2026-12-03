@@ -1,0 +1,89 @@
+module Iter [
+  Iter
+  of_array repeat
+  map filter take drop zip
+  to_array
+  foldl any all find
+]
+
+import @native Arrays [concat as array_concat]
+import @native Numbers [- <]
+import @native Booleans [&& ||]
+import maybe [Maybe]
+
+enum Iter[T]
+| Done
+| Yield (val item T) (val rest Iter#[T])
+
+funct of_array [A] (a [A]) : Iter#[A] =
+  match a to
+  | [] => Done
+  | [h; t] => Yield h $ of_array t
+
+funct repeat [A] (a A) : Iter#[A] = Yield a $ repeat a
+
+funct map[A B] {| R} (f A -> `R B) (it Iter#[A]) : `R Iter#[B] =
+  match it to
+  | #Done => Done
+  | #Yield x xs => Yield (f x) $ map f xs
+
+funct filter[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
+  match it to
+  | #Done => Done
+  | #Yield x xs =>
+    if p x then Yield x $ filter p xs
+    else filter p xs
+
+funct take[A] (n Int) (it Iter#[A]) : Iter#[A] =
+  if n `<` 1 then Done
+  else match it to
+    | #Done => Done
+    | #Yield x xs => Yield x $ take (n `-` 1) xs
+
+funct drop[A] (n Int) (it Iter#[A]) : Iter#[A] =
+  if n `<` 1 then it
+  else match it to
+    | #Done => Done
+    | #Yield _ xs => drop (n `-` 1) xs
+
+funct zip[A B] (a Iter#[A]) (b Iter#[B]) : Iter#[(A, B)] =
+  match a to
+  | #Done => Done
+  | #Yield x xs =>
+    match b to
+    | #Done => Done
+    | #Yield y ys => Yield (x, y) $ zip xs ys
+
+funct foldl[A B] {| R} (f B -> A -> `R B) (z B) (it Iter#[A]) : `R B =
+  match it to
+  | #Done => z
+  | #Yield x xs => foldl f (f z x) xs
+
+funct any[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Boolean =
+  match it to
+  | #Done => false
+  | #Yield x xs => p x `||` any p xs
+
+funct all[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Boolean =
+  match it to
+  | #Done => true
+  | #Yield x xs => p x `&&` all p xs
+
+funct find[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Maybe#[A] =
+  match it to
+  | #Done => None
+  | #Yield x xs => if p x then Some x else find p xs
+
+funct to_array[A] (it Iter#[A]) : [A] =
+  match it to
+  | #Done => []
+  | #Yield x xs => array_concat [[x], to_array xs]
+
+/|
+TODO:
+iterate : (A -> A) -> A -> Iter[A] - apply a function forever;
+cycle : Iter[A] -> Iter[A] - repeat a finite sequence;
+enumerate : Iter[A] -> Iter[(Int, A)] - add indices;
+take_while and drop_while;
+chain - combine sequences without an intermediate list.
+|\

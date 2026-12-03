@@ -1,0 +1,99 @@
+module Either [
+  Either
+  is_left is_right
+  map map_left map_right map_left_or map_right_or
+  and_then or_else flatten
+  either bimap swap
+  unwrap_left unwrap_right expect_left expect_right
+  unwrap_left_or unwrap_right_or
+  to_maybe to_maybe_left from_maybe
+]
+
+import @native Booleans [not]
+import @native Error [error]
+import maybe [Maybe]
+
+enum Either[L R] | Left  (val value L) | Right (val value R)
+
+funct is_left [L R] (e Either#[L; R]) : Boolean =
+  match e to | #Left _ => true | _ => false
+
+funct is_right [L R] (e Either#[L; R]) : Boolean = not $ is_left e
+
+funct map [L R C] {| E} (f R -> `E C) (e Either#[L; R]) : `E Either#[L; C] =
+  map_right f e
+
+funct map_left [L R C] {| E} (f L -> `E C) (e Either#[L; R]) : `E Either#[C; R] =
+  match e to | #Left l => Left $ f l | #Right r => Right r
+
+funct map_right [L R C] {| E} (f R -> `E C) (e Either#[L; R]) : `E Either#[L; C] =
+  match e to | #Right r => Right $ f r | #Left l => Left l
+
+funct map_left_or [A B C] {| E} (default C) (f A -> `E C) (e Either#[A; B]) : `E C =
+  match e to | #Left l => f l | _ => default
+
+funct map_right_or [A B C] {| E} (default C) (f B -> `E C) (e Either#[A; B]) : `E C =
+  match e to | #Right r => f r | _ => default
+
+funct and_then [A B C] {| E} (f B -> `E Either#[A; C]) (e Either#[A; B]) : `E Either#[A; C] =
+  match e to | #Right r => f r | #Left l => Left l
+
+funct or_else [A B C] {| E} (f A -> `E Either#[C; B]) (e Either#[A; B]) : `E Either#[C; B] =
+  match e to | #Left l => f l | #Right r => Right r
+
+funct flatten [A B] (e Either#[A; Either#[A; B]]) : Either#[A; B] =
+  match e to | #Left l => Left l | #Right r => r
+
+funct either [A B C] {| E} (on_left A -> `E C) (on_right B -> `E C) (e Either#[A; B]) : `E C
+  = match e to | #Left l => on_left l | #Right r => on_right r
+
+funct bimap [A B C D] {| E} (f A -> `E C) (g B -> `E D) (e Either#[A; B]) : `E Either#[C; D] =
+  match e to | #Left l => Left $ f l | #Right r => Right $ g r
+
+funct swap [A B] (e Either#[A; B]) : Either#[B; A] = either Right Left e
+
+funct unwrap_left [L R] (e Either#[L; R]) : {Error} L =
+  expect_left 'cannot unwrap Right as Left' e
+
+funct unwrap_right [L R] (e Either#[L; R]) : {Error} R =
+  expect_right 'cannot unwrap Left as Right' e
+
+funct expect_left [L R] (msg String) (e Either#[L; R]) : {Error} L =
+  unwrap_left_or (error msg) e
+
+funct expect_right [L R] (msg String) (e Either#[L; R]) : {Error} R =
+  unwrap_right_or (error msg) e
+
+funct unwrap_left_or [L R] (default L) (e Either#[L; R]) : L =
+  unwrap_left_or_else {default} e
+
+funct unwrap_right_or [L R] (default R) (e Either#[L; R]) : R =
+  unwrap_right_or_else {default} e
+
+funct unwrap_left_or_else [L R] (default () -> L) (e Either#[L; R]) : L =
+  match e to | #Left l => l | _ => default ()
+
+funct unwrap_right_or_else [L R] (default () -> R) (e Either#[L; R]) : R =
+  match e to | #Right r => r | _ => default ()
+
+/|
+unwrap_left     : Either[L; R] -> {Error} L
+unwrap_right    : Either[L; R] -> {Error} R
+expect_left     : String -> Either[L; R] -> {Error} L
+expect_right    : String -> Either[L; R] -> {Error} R
+unwrap_left_or  : L -> Either[L; R] -> L
+unwrap_right_or : R -> Either[L; R] -> R
+
+to_maybe        : Either[L; R] -> Maybe[R]
+to_maybe_left   : Either[L; R] -> Maybe[L]
+from_maybe      : L -> Maybe[R] -> Either[L; R]
+|\
+
+funct to_maybe [L R] (e Either#[L; R]) : Maybe#[R] =
+  match e to | #Right r => Some r | _ => None
+
+funct to_maybe_left [L R] (e Either#[L; R]) : Maybe#[L] =
+  match e to | #Left l => Some l | _ => None
+
+funct from_maybe [L R] (err L) (m Maybe#[R]) : Either#[L; R] =
+  match m to | #Some x => Right x | _ => Left err

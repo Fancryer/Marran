@@ -1,0 +1,10 @@
+module Prelude [
+  Maybe Some None is_none is_some
+  Either Left Right is_left is_right either
+  Ordering LT EQ GT compare_int compare_float compare_string
+  is_lt is_eq is_gt
+]
+
+import ordering [Ordering LT EQ GT compare_int compare_float compare_string is_lt is_eq is_gt]
+import maybe [Maybe Some None is_none is_some]
+import either [Either Left Right is_left is_right either]

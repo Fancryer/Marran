@@ -1,0 +1,82 @@
+module Map [
+  Map
+  empty singleton
+  insert lookup member delete
+  size keys values
+  to_array of_array
+  map filter fold
+  union
+  show equal
+]
+
+import @native Pairs [fst snd]
+import @native Conv [== != show as show_value]
+import ordering [Ordering]
+import maybe [Maybe map as map_maybe is_some]
+import array [find alen concat map foldl filter]
+
+type Map [K V] = #{
+  val cmp K -> K -> Ordering;
+  val m [K, V]
+}
+
+funct empty [K V] (cmp K -> K -> Ordering) : Map#[K; V] =
+  #{val cmp = cmp; val m = []}
+
+funct singleton [K V] (cmp K -> K -> Ordering) (k K) (v V) : Map#[K; V] =
+  #{val cmp = cmp; val m = [(k, v)]}
+
+funct insert [K V] (k K) (v V) (r Map#[K; V]) : Map#[K; V]
+  = match r@m to
+    | [] => singleton r@cmp k v
+    | [(key, value); xs] => #{r |
+        val m = match r@cmp k key to
+        | #EQ => concat [[(k, v)], xs]
+        | #LT => concat [[(k, v)], r@m]
+        | #GT => concat [[(key, value)], (insert k v #{r | val m = xs})@m]
+      }
+
+funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] =
+  map_maybe snd $ find {r@cmp k (fst .) `==` EQ} r@m
+
+funct member [K V] (k K) (r Map#[K; V]) : Boolean =
+  is_some $ lookup k r
+
+funct delete [K V] (k K) (r Map#[K; V]) : Map#[K; V] =
+  #{r | val m = array::filter {r@cmp k (fst .) `!=` EQ} r@m}
+
+funct size [K V] (r Map#[K; V]) : Int = alen r@m
+funct keys [K V] (r Map#[K; V]) : [K] = array::map fst r@m
+funct values [K V] (r Map#[K; V]) : [V] = array::map snd r@m
+
+funct to_array [K V] (r Map#[K; V]) : [K, V] = r@m
+
+funct of_array [K V] (cmp K -> K -> Ordering) (a [K, V]) : Map#[K; V] =
+  foldl {acc (. : K, V) = insert (fst .) (snd .) acc} (empty cmp) a
+
+funct map [K V W] {| R}
+  (f K -> V -> `R W)
+  (r Map#[K; V])
+  : `R Map#[K; W]
+  = foldl {acc e = insert (fst e) (f (fst e) (snd e)) acc} (empty r@cmp) r@m
+
+funct filter [K V] {| R}
+  (p K -> V -> `R Boolean)
+  (r Map#[K; V])
+  : `R Map#[K; V]
+  = foldl {acc e = if p (fst e) (snd e) then insert (fst e) (snd e) acc else acc} (empty r@cmp) r@m
+
+funct fold [K V W] {| R}
+  (f W -> K -> V -> `R W)
+  (w W)
+  (r Map#[K; V])
+  : `R W = array::foldl {acc e = f acc (fst e) (snd e)} w r@m
+
+funct union [K V]
+  (l Map#[K; V])
+  (r Map#[K; V])
+  : Map#[K; V]
+  = foldl {acc e = if member (fst e) acc then acc else insert (fst e) (snd e) acc} r l@m
+
+funct show [K V] (r Map#[K; V]) : String = show_value r@m
+funct equal [K V] (a Map#[K; V]) (b Map#[K; V]) : Boolean = a@m `==` b@m
