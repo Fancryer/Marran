@@ -5,8 +5,8 @@ compiler; an import brings their names into scope, and without an import even
 `+` and `sayn` are unknown.  **Mårran modules** are ordinary source files that
 ship with the compiler and are imported by file name; they add the containers
 and the small types built on top of the natives.  The
-[standard library reference](../stdlib.md) documents the natives; this
-chapter is the map of both layers and one worked example.
+[standard library reference](../stdlib.md) has the full signatures of both
+layers; this chapter is the map and one worked example.
 
 ## 1. Importing
 
