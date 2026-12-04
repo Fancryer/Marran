@@ -1,0 +1,48 @@
+module Process [
+  Result run run_in check
+]
+
+//| Running a child process.
+//|
+//|   The command is run directly, not through a shell: whitespace in an
+//|   argument stays in that argument, and a missing executable is a failure
+//|   rather than a shell message.  Both streams are captured and the call
+//|   waits for the child.  A non-zero exit is ordinary data: `check` turns it
+//|   into a `Left` when the caller wants it to be one.
+//|
+//|   A program that needs an interactive or streaming child waits for the
+//|   concurrency work; this module only finishes a process and reports it.
+
+import @native Process [
+  process_run as native_process_run
+  process_run_in as native_process_run_in
+]
+import @native Error [try]
+import @native Conv [== show]
+import @native Strings [++]
+import @native Pairs [fst snd]
+import either [Either Left Right]
+
+type Result = #{
+  val code Int;
+  val stdout String;
+  val stderr String
+}
+
+funct run (command String) (args [String]) : {Process} Either#[String; Result] =
+  try
+    ({() = match native_process_run command args to | r => Right (to_result r)})
+    {msg = Left msg}
+
+funct run_in (cwd String) (command String) (args [String]) : {Process} Either#[String; Result] =
+  try
+    ({() = match native_process_run_in command args cwd to | r => Right (to_result r)})
+    {msg = Left msg}
+
+funct check (r Result) : Either#[String; Result] =
+  if r@code `==` 0 then Right r
+  else Left ('command failed with code ' `++` show r@code)
+
+funct to_result (r (Int, (String, String))) : Result =
+  val streams = snd r;
+  #{val code = fst r; val stdout = fst streams; val stderr = snd streams}

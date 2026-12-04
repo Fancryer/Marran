@@ -365,6 +365,8 @@ buildNativeScope :: (Text -> Bool) -> [Text] -> TypeCheckM Scope
 buildNativeScope visible _args = do
   boundSay <- freshBoundM
   boundSayn <- freshBoundM
+  boundEsay <- freshBoundM
+  boundEsayn <- freshBoundM
   boundTrace <- freshBoundM
   boundForce <- freshBoundM
   boundWhnf <- freshBoundM
@@ -620,6 +622,9 @@ buildNativeScope visible _args = do
       s3s = tfunc TString (tfunc TString (tfunc TString TString))
 
       strings = TArray TString (RClosed [])
+      ints = TArray TInt (RClosed [])
+      -- `(code, (stdout, stderr))`, the shape a finished process reports.
+      processResult = TPair TInt (TPair TString TString (RClosed [])) (RClosed [])
 
       -- The arithmetic, the strings and the booleans: monomorphic, so each
       -- entry is one declared type and needs no quantification.
@@ -685,6 +690,12 @@ buildNativeScope visible _args = do
         , quantified "whnf" [boundWhnf] $ TFunct $ Funct tWhnf tWhnf Eff.empty
         , quantified "say" [boundSay] $ TFunct $ Funct tSay TNil Eff.fxOutput
         , quantified "sayn" [boundSayn] $ TFunct $ Funct tSayn TNil Eff.fxOutput
+        -- Standard error has the same rendering as `say`/`sayn`; the effect
+        -- is still `Output`.
+        , quantified "esay" [boundEsay] $
+            TFunct $ Funct (TVar boundEsay) TNil Eff.fxOutput
+        , quantified "esayn" [boundEsayn] $
+            TFunct $ Funct (TVar boundEsayn) TNil Eff.fxOutput
         -- `trace 'label' v`: the label is ordinary text, the value comes back
         -- unchanged, so it reads `String -> `A -> {Output} `A`.
         , quantified "trace" [boundTrace] $
@@ -693,6 +704,10 @@ buildNativeScope visible _args = do
         , operation "read_string" TNil TString ["Input"]
         , operation "read_float" TNil TFloat ["Input"]
         , operation "read_boolean" TNil TBoolean ["Input"]
+        -- End of input and the rest of it: `read_string` reports EOF through
+        -- `Error`, so a loop that must stop cleanly needs a total test.
+        , operation "input_eof" TNil TBoolean ["Input"]
+        , operation "read_all" TNil TString ["Input"]
         , ( "random_int"
           , []
           , []
@@ -703,17 +718,37 @@ buildNativeScope visible _args = do
         , operation "random_string" TInt TString ["Random"]
         , operation "time_ms" TNil TInt ["Time"]
         , operation "sleep" TInt TNil ["Time"]
+        , operation "time_monotonic_ms" TNil TInt ["Time"]
+        , operation "time_unix_ms" TNil TInt ["Time"]
+        , operation "time_local_offset_minutes" TNil TInt ["Time"]
         -- `Env`, `File` and `System`.  A file operation that
         -- can fail names `Error` in its row as well, so a handler for it is
         -- optional but a `try` or `under Error` can catch the failure.
         , operation "get_env" TString TString ["Env"]
         , operation "set_env" TString (tfunc TString TNil) ["Env"]
+        , operation "env_has" TString TBoolean ["Env"]
+        , operation "unset_env" TString TNil ["Env"]
+        , operation "env_names" TNil strings ["Env"]
         , operation "read_file" TString TString ["File", "Error"]
         , operation "write_file" TString (tfunc TString TNil) ["File", "Error"]
         , operation "append_file" TString (tfunc TString TNil) ["File", "Error"]
         , operation "file_exists" TString TBoolean ["File"]
         , operation "delete_file" TString TNil ["File", "Error"]
         , operation "list_directory" TString strings ["File", "Error"]
+        , operation "read_bytes" TString ints ["File", "Error"]
+        , operation "write_bytes" TString (tfunc ints TNil) ["File", "Error"]
+        , operation "append_bytes" TString (tfunc ints TNil) ["File", "Error"]
+        , operation "rename_file" TString (tfunc TString TNil) ["File", "Error"]
+        , operation "make_directory" TString TNil ["File", "Error"]
+        , operation "make_directory_all" TString TNil ["File", "Error"]
+        , operation "remove_directory" TString TNil ["File", "Error"]
+        , operation "file_size" TString TInt ["File", "Error"]
+        , operation "file_modified_ms" TString TInt ["File", "Error"]
+        -- `Process`: a child is run directly (no shell) and its output is
+        -- captured.  A non-zero exit is an ordinary result, not `Error`.
+        , operation "process_run" TString (tfunc strings processResult) ["Process", "Error"]
+        , operation "process_run_in" TString
+            (tfunc strings (tfunc TString processResult)) ["Process", "Error"]
         -- `args` is an operation, not a constant: the command line is read when
         -- the program asks for it, and a program that does not name `System`
         -- cannot see it.

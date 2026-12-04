@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.7.2`.
+`0.2.8.0`.
 
 ## Reading a signature
 
@@ -302,14 +302,18 @@ control when a computation happens.
 These are operations of the effect `Output`:
 
 ```text
-say   : A -> {Output} ()
-sayn  : A -> {Output} ()
-trace : String -> A -> {Output} A
+say      : A -> {Output} ()
+sayn     : A -> {Output} ()
+trace    : String -> A -> {Output} A
+esay     : A -> {Output} ()
+esayn    : A -> {Output} ()
 ```
 
 `say` writes the value and `sayn` writes it followed by a newline.  Both use
 the same renderer as `show`: a string is written without quotes, an array as
-`[1, 2]`, a pair as `(1, one)`, and an enumeration as `Some 5`.
+`[1, 2]`, a pair as `(1, one)`, and an enumeration as `Some 5`.  `esay` and
+`esayn` render the same way to standard error; they are still the `Output`
+effect, not a separate row.
 
 `trace label value` writes `label: value` and returns `value` unchanged.  It
 is a debugging aid; the label is ordinary text and the printed value is the
@@ -326,13 +330,22 @@ read_string  : () -> {Input} String
 read_int     : () -> {Input} Int
 read_float   : () -> {Input} Float
 read_boolean : () -> {Input} Boolean
+input_eof    : () -> {Input} Boolean
+read_all     : () -> {Input} String
 ```
 
-Each operation consumes one line of standard input.  `read_string` returns the
-line as text, without interpreting quotes; `read_int`, `read_float` and
-`read_boolean` parse the line as the corresponding literal and report a
-malformed line as a run-time diagnostic.  Reading past the end of the input is
-also a diagnostic (`E0020` at the program level), not an empty value.
+Each `read_*` operation consumes one line of standard input.
+`read_string` returns the line as text, without interpreting quotes;
+`read_int`, `read_float` and `read_boolean` parse the line as the
+corresponding literal and report a malformed line as a run-time diagnostic.
+Reading past the end of the input is also a diagnostic (`E0020` at the program
+level), not an empty value.
+
+`input_eof` blocks until input has a byte or reaches end of file, so a line
+loop can stop without turning EOF into `Error`.  `read_all` returns the rest of
+the input unchanged and strictly, without normalising line endings; at EOF it
+is `""`.  It consumes the remaining input, so it is not mixed with `read_int`
+in the same program.
 
 ## Random
 
@@ -355,37 +368,59 @@ across runs; a program that needs a fixed sequence should carry its own state.
 These are operations of the effect `Time`:
 
 ```text
-time_ms : () -> {Time} Int
-sleep   : Int -> {Time} ()
+time_ms                  : () -> {Time} Int
+time_monotonic_ms        : () -> {Time} Int
+time_unix_ms             : () -> {Time} Int
+time_local_offset_minutes : () -> {Time} Int
+sleep                    : Int -> {Time} ()
 ```
 
-`time_ms` returns CPU time in milliseconds, not wall-clock time.  `sleep n`
-pauses for `n` microseconds.
+`time_ms` returns CPU time in milliseconds, not wall-clock time.
+`time_monotonic_ms` is a non-decreasing clock with an arbitrary zero, for
+measuring durations.  `time_unix_ms` is wall-clock milliseconds since
+1970-01-01T00:00:00Z.  `time_local_offset_minutes` is the host's current UTC
+offset, including daylight saving, in minutes east of UTC.  `sleep n` pauses
+for `n` microseconds.
 
 ## Environment
 
 These are operations of the effect `Env`:
 
 ```text
-get_env : String -> {Env} String
-set_env : String -> String -> {Env} ()
+get_env   : String -> {Env} String
+set_env   : String -> String -> {Env} ()
+env_has   : String -> {Env} Boolean
+unset_env : String -> {Env} ()
+env_names : () -> {Env} [String]
 ```
 
 `get_env name` returns the process environment variable, or the empty string
 when it is not set.  `set_env name value` changes the process environment for
-the rest of the run.
+the rest of the run.  `env_has name` distinguishes "unset" from "set to the
+empty string", which `get_env` cannot.  `unset_env name` removes a variable,
+and `env_names ()` returns the names the host reports in no specified order.
 
 ## Files
 
 These are operations of the effect `File`:
 
 ```text
-read_file      : String -> {File; Error} String
-write_file     : String -> String -> {File; Error} ()
-append_file    : String -> String -> {File; Error} ()
-file_exists    : String -> {File} Boolean
-delete_file    : String -> {File; Error} ()
-list_directory : String -> {File; Error} [String]
+read_file        : String -> {File; Error} String
+write_file       : String -> String -> {File; Error} ()
+append_file      : String -> String -> {File; Error} ()
+file_exists      : String -> {File} Boolean
+delete_file      : String -> {File; Error} ()
+list_directory   : String -> {File; Error} [String]
+
+read_bytes       : String -> {File; Error} [Int]
+write_bytes      : String -> [Int] -> {File; Error} ()
+append_bytes     : String -> [Int] -> {File; Error} ()
+rename_file      : String -> String -> {File; Error} ()
+make_directory   : String -> {File; Error} ()
+make_directory_all : String -> {File; Error} ()
+remove_directory : String -> {File; Error} ()
+file_size        : String -> {File; Error} Int
+file_modified_ms : String -> {File; Error} Int
 ```
 
 Paths are ordinary `String`s and are resolved by the host against the current
@@ -394,9 +429,35 @@ replaces it; `append_file` adds to the end.  `file_exists` is total and returns
 `false` for a path the system cannot inspect.  `delete_file` removes a file,
 and `list_directory` returns its entries in the order the host reports.
 
+The byte operations read and write an array whose elements must be in 0–255; an
+element outside that range is `Error`.  `rename_file` moves a file within the
+host.  `make_directory` fails if the directory already exists;
+`make_directory_all` creates the parents and succeeds if it is already there.
+`remove_directory` removes only an empty directory.  `file_size` is in bytes,
+and `file_modified_ms` is milliseconds since the Unix epoch.
+
 Every operation that can fail performs `Error` as well as `File`, so a program
-can catch a missing file with `try` or `under Error`.  `file_exists` and
-`File` itself stay in the row even when the operation succeeds.
+can catch a missing file with `try` or `under Error`.  `file_exists` and `File`
+itself stay in the row even when the operation succeeds.
+
+## Process
+
+These are operations of the effect `Process`:
+
+```text
+process_run    : String -> [String] -> {Process; Error} (Int, (String, String))
+process_run_in : String -> [String] -> String -> {Process; Error} (Int, (String, String))
+```
+
+`process_run command args` runs the command directly, not through a shell, waits
+for it and captures both streams.  The result is `(code, (stdout, stderr))`;
+code `0` is success.  `process_run_in command args cwd` also sets the working
+directory; an empty `cwd` inherits the current one.  The child inherits the
+environment and does not receive standard input.
+
+A missing executable, a bad working directory or a wait failure performs
+`Error`; a non-zero exit is an ordinary result.  The call waits for the child
+and captures its whole output, so it is not a streaming or interactive API.
 
 ## System
 
@@ -1371,6 +1432,269 @@ checked wrapper as `checked_random_int` and exports it as `random_int`; the
 unchecked native name is not exported.  A selective import can rename either
 side with `as`.
 
+### Io
+
+```marr
+import io [read_line read_line_opt read_lines read_all]
+import io [read_int read_float read_boolean]
+import io [esay esayn]
+```
+
+```text
+read_line     : () -> {Input} String
+read_line_opt : () -> {Input} Maybe[String]
+read_lines    : () -> {Input} [String]
+read_all      : () -> {Input} String
+
+read_int     : () -> {Input} Int
+read_float   : () -> {Input} Float
+read_boolean : () -> {Input} Boolean
+
+esay     : String -> {Output} ()
+esayn    : String -> {Output} ()
+```
+
+`read_line` is `read_string`; at EOF it performs `Error`.  `read_line_opt`
+returns `None` at EOF and never performs `Error` for EOF.  `read_lines` reads
+until EOF and keeps the input order.  `read_all` is the strict native read; it
+does not normalise line endings.  `esay`/`esayn` write to standard error.
+The module is a thin layer so a program has one import for the standard
+streams, not to hide `Input`/`Output`.
+
+### File
+
+```marr
+import file [read_text write_text append_text]
+import file [read_bytes write_bytes append_bytes]
+import file [read_lines write_lines]
+import file [exists delete rename list]
+import file [make_directory make_directory_all remove_directory]
+import file [size modified_ms]
+```
+
+```text
+read_text    : String -> {File} Either[String; String]
+write_text   : String -> String -> {File} Either[String; ()]
+append_text  : String -> String -> {File} Either[String; ()]
+
+read_bytes   : String -> {File} Either[String; Bytes]
+write_bytes  : String -> Bytes -> {File} Either[String; ()]
+append_bytes : String -> Bytes -> {File} Either[String; ()]
+
+read_lines   : String -> {File} Either[String; [String]]
+write_lines  : String -> [String] -> {File} Either[String; ()]
+
+exists       : String -> {File} Boolean
+delete       : String -> {File} Either[String; ()]
+rename       : String -> String -> {File} Either[String; ()]
+list         : String -> {File} Either[String; [String]]
+
+make_directory     : String -> {File} Either[String; ()]
+make_directory_all : String -> {File} Either[String; ()]
+remove_directory   : String -> {File} Either[String; ()]
+
+size        : String -> {File} Either[String; Int]
+modified_ms : String -> {File} Either[String; Int]
+```
+
+This is the total layer over the native `File` operations: a host failure is a
+`Left` with the native message, not a crash.  `exists` is the one total
+`Boolean`; it cannot distinguish "absent" from "not inspectable".  `read_lines`
+is `text.lines`; `write_lines` joins with `\n` and writes a trailing newline
+for a non-empty list, and writes nothing for `[]`.  `size` is in bytes and
+`modified_ms` is milliseconds since the Unix epoch.  A program that wants the
+old native names imports `@native File` instead.
+
+### Path
+
+```marr
+import path [
+  separator join join_all split normalize
+  basename dirname extension stem
+  is_absolute is_relative
+]
+```
+
+```text
+separator   : () -> String
+join        : String -> String -> String
+join_all    : [String] -> String
+split       : String -> [String]
+normalize   : String -> String
+basename    : String -> String
+dirname     : String -> String
+extension   : String -> String
+stem        : String -> String
+is_absolute : String -> Boolean
+is_relative : String -> Boolean
+```
+
+These are pure lexical operations.  The portable subset uses `/` as the
+separator; a leading `/` makes a path absolute, and a Windows drive letter is
+ordinary text.  `join a b` is `b` when `b` is absolute, `b` when `a` is empty,
+`a` when `b` is empty, and otherwise the two joined with one `/`.
+`split "/a/b"` is `["a", "b"]` and drops empty components.  `normalize`
+resolves `.` and `..` lexically, collapses repeated separators, keeps a leading
+`/`, and removes a trailing separator except at the root; `normalize ""` is
+`"."`.  `basename "/"` and `dirname "/"` are `"/"`, `basename "/a/b/"` is
+`"b"`, and `dirname "a"` is `"."`.  `extension "a.tar.gz"` is `".gz"`,
+`extension ".bashrc"` is `""`, and `stem "a.tar.gz"` is `"a.tar"`.
+`is_absolute s` is a non-empty `s` whose first code point is `/`.
+
+Nothing here touches the filesystem or resolves a symlink; host-exact rules
+wait for a native `Path`.
+
+### Args
+
+```marr
+import args [Spec Parsed parse has_flag option positional]
+```
+
+```marr
+type Spec = #{
+  val flags [String];
+  val options [String]
+}
+
+type Parsed = #{
+  val flags [String];
+  val options [(String, String)];
+  val positional [String]
+}
+```
+
+```text
+parse      : Spec -> [String] -> Either[String; Parsed]
+has_flag   : String -> Parsed -> Boolean
+option     : String -> Parsed -> Maybe[String]
+positional : Parsed -> [String]
+```
+
+The parser works over the strings `System.args ()` already returns; it does not
+read the configuration or the environment.  `--name` is a flag when `name` is
+in `Spec.flags`; `--name value` and `--name=value` are options when `name` is in
+`Spec.options`.  `--` stops parsing and the rest is positional.  A name in both
+lists, an unknown `--name`, an option without a value and a token that starts
+with a single `-` are `Left`.  A later occurrence of an option wins, and
+`has_flag` answers whether the flag occurred at least once.
+
+### Env
+
+```marr
+import env [get get_or set unset has names]
+```
+
+```text
+get    : String -> {Env} Maybe[String]
+get_or : String -> String -> {Env} String
+set    : String -> String -> {Env} ()
+unset  : String -> {Env} ()
+has    : String -> {Env} Boolean
+names  : () -> {Env} [String]
+```
+
+`get name` is `Some value` for a set variable, including the empty string, and
+`None` for an unset one.  Some hosts report an empty variable as unset, and
+`has` describes what the host reports, which is the same answer `get` sees.
+`get_or name default` is `get` with a fallback.  `set` and `unset` change the
+process environment for the rest of the run.  `names ()` returns the host's
+names; the order is not specified.
+
+### Process
+
+```marr
+import process [Result run run_in check]
+```
+
+```marr
+type Result = #{
+  val code Int;
+  val stdout String;
+  val stderr String
+}
+```
+
+```text
+run    : String -> [String] -> {Process} Either[String; Result]
+run_in : String -> String -> [String] -> {Process} Either[String; Result]
+check  : Result -> Either[String; Result]
+```
+
+`run command args` runs the command directly, waits and captures both streams.
+`run_in cwd command args` sets the working directory; an empty `cwd` inherits.
+`check` turns a non-zero code into `Left "command failed with code n"` and
+leaves a zero code as `Right`.
+
+The child inherits the environment and does not receive standard input.  A
+missing executable, a bad working directory or a wait failure is a `Left`; a
+non-zero exit is ordinary data.  Streaming, interactive processes and a process
+handle wait for the concurrency work.
+
+### Time
+
+```marr
+import time [
+  Date Clock DateTime
+  cpu_ms monotonic_ms unix_ms sleep_ms
+  local_offset_minutes now
+  from_unix_ms to_unix_ms
+  to_iso8601 to_rfc3339
+]
+```
+
+```marr
+type Date = #{
+  val year Int;
+  val month Int;
+  val day Int
+}
+
+type Clock = #{
+  val hour Int;
+  val minute Int;
+  val second Int;
+  val millisecond Int
+}
+
+type DateTime = #{
+  val date Date;
+  val clock Clock;
+  val offset_minutes Int
+}
+```
+
+```text
+cpu_ms    : () -> {Time} Int
+monotonic_ms : () -> {Time} Int
+unix_ms   : () -> {Time} Int
+
+sleep_ms  : Int -> {Time} ()
+
+local_offset_minutes : () -> {Time} Int
+now       : () -> {Time} DateTime
+
+from_unix_ms : Int -> DateTime
+to_unix_ms   : DateTime -> Either[String; Int]
+
+to_iso8601   : DateTime -> String
+to_rfc3339   : DateTime -> String
+```
+
+`cpu_ms` is the native `time_ms`; `monotonic_ms` and `unix_ms` are the new
+native clocks.  `sleep_ms n` sleeps for `n` milliseconds and does nothing for
+`n <= 0`.
+
+`from_unix_ms` converts to UTC (`offset_minutes` 0) and handles negative times
+with floor division, so dates before 1970 are correct.  `to_unix_ms` validates
+the fields (month 1–12, a real day in that month, hour 0–23, minute and second
+0–59, millisecond 0–999) and returns `Left` for an invalid date.
+`to_iso8601` writes `YYYY-MM-DDTHH:MM:SS.mmm` without a zone; `to_rfc3339`
+appends `Z` for offset 0 and `±HH:MM` otherwise.  `now` uses `unix_ms` and
+`local_offset_minutes`.
+
+There is no IANA time-zone database: a program gets the host's current offset,
+not the offset of a historical or future date.
+
 ## Effects and modules at a glance
 
 Native modules:
@@ -1385,12 +1709,13 @@ Native modules:
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
-| `Output` | `say`, `sayn`, `trace` | `Output` |
-| `Input` | `read_*` | `Input` |
+| `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
+| `Input` | `read_*`, `input_eof`, `read_all` | `Input` |
 | `Random` | `random_*` | `Random` |
-| `Time` | `time_ms`, `sleep` | `Time` |
-| `Env` | `get_env`, `set_env` | `Env` |
-| `File` | file operations | `File`, failures also `Error` |
+| `Time` | the three clocks and `sleep` | `Time` |
+| `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
+| `File` | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
+| `Process` | `process_run`, `process_run_in` | `Process`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 
@@ -1418,6 +1743,13 @@ Mårran modules:
 | `math` | floating-point functions, `pi`, `e`, `clamp` and `sign` | none |
 | `sort` | stable radix and comparison sorts | the comparator's row |
 | `random` | bounds, choice and shuffle | `Random`, and `Error` for a bad range or an empty choice |
+| `io` | the standard streams, typed reads and EOF-aware line loops | `Input` and `Output` |
+| `file` | total `Either` wrappers over the native file and directory operations | `File`; failures are `Left` |
+| `path` | lexical POSIX paths: join, split, normalize, basename, extension | none |
+| `args` | flags, options and positionals over the strings `System.args` returns | none |
+| `env` | total `Maybe` access, removal and enumeration of the environment | `Env` |
+| `process` | run a child directly, capture both streams and check its code | `Process`; a spawn failure is `Left` |
+| `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting | `Time` |
 
 Importing a module of operations brings its effect name and its operations
 together.  Importing a value module brings only names.  A selective

@@ -65,15 +65,23 @@ import Resume (ResumeInfo(..))
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 import Data.Maybe (isJust, listToMaybe, fromMaybe)
-import System.Environment (lookupEnv)
 import Control.Exception (AsyncException (..), IOException, evaluate, fromException, throwIO, try)
 import System.IO.Error (isEOFError)
-import System.Environment (lookupEnv, setEnv)
+import System.Environment (lookupEnv, setEnv, unsetEnv, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
 import qualified System.Directory as Dir
 import qualified System.Process as Proc
 import System.Info (os)
 import qualified Data.Text.IO as TIO
+import qualified Data.ByteString as BS
+import Data.Word (Word8)
+import qualified Data.Text.Encoding as TE
+import qualified Data.Text.Encoding.Error as TEE
+import qualified System.IO as SIO
+import GHC.Clock (getMonotonicTimeNSec)
+import Data.Time.Clock.POSIX (getPOSIXTime, utcTimeToPOSIXSeconds)
+import Data.Time.Clock (UTCTime)
+import Data.Time.LocalTime (getCurrentTimeZone, timeZoneMinutes)
 
 import Data.IORef
 import qualified Builtins
@@ -682,15 +690,19 @@ evalProgram prog root = do
 
     linkImports envs eid m = do
       forM_ (tableEntries (mhResolved (modHeader m))) $ \(local, imp) ->
-        -- Only a value is a binding: a type, an effect or a row of the same
-        -- spelling lives in the checker's scope, not in the environment, and a
-        -- name may be both at once (`type f` imported beside a local `funct f`).
-        if imKind imp /= KindFunct then pure () else case imOrigin imp of
+        -- A native operation (`Op`) is a value in the root environment even
+        -- though the checker calls it an effect, so a renamed one is copied
+        -- like a renamed native function.  A module's own effect operations
+        -- stay in the checker's scope and are resolved through the handler
+        -- stack, so only its functions are copied.
+        case imOrigin imp of
           -- A native name is already bound in the root environment, which is
           -- this module's parent; only a renamed one needs a local binding.
           FromNative _
             | local == imName imp -> pure ()
             | otherwise -> copyFrom eid root local (imName imp)
+          FromModule _
+            | imKind imp /= KindFunct -> pure ()
           FromModule path -> case Map.lookup path envs of
             Nothing -> pure ()
             Just src -> copyFrom eid src local (imName imp)
@@ -816,7 +828,19 @@ globalOps = [
           shown <- stringify v
           liftIO $ putStrLn $ T.unpack $ T.concat [label, ": ", shown]
           pure valArg
-        args -> \_ -> arityError "trace" 2 args)
+        args -> \_ -> arityError "trace" 2 args),
+      ("esay", Op 1 $ \case
+        [addrArg] -> \_ -> do
+          text <- stringify =<< forceValue addrArg
+          liftIO $ TIO.hPutStr SIO.stderr text
+          alloc VNil
+        args -> \_ -> arityError "esay" 1 args),
+      ("esayn", Op 1 $ \case
+        [addrArg] -> \_ -> do
+          text <- stringify =<< forceValue addrArg
+          liftIO $ TIO.hPutStrLn SIO.stderr text
+          alloc VNil
+        args -> \_ -> arityError "esayn" 1 args)
     ]),
     -- `error` has a clause at the bottom of the stack, so `1 / 0` is a
     -- diagnostic even when the program installs no handler of its own; a
@@ -854,7 +878,21 @@ globalOps = [
         input <- readInputLine "read_boolean"
         case Parser.parseFromText Parser.bool input of
           Left _ -> rtError $ "`read_boolean` could not parse the line " <> quoted input
-          Right b -> alloc $ VBoolean b)
+          Right b -> alloc $ VBoolean b),
+      -- End of input is a value, not a diagnostic: a loop can stop at the
+      -- last line without turning the last read into an error.
+      ("input_eof", Op 1 $ \_ _ -> do
+        -- A handle that was closed after a full read also has no more input.
+        r <- liftIO $ try (SIO.hIsEOF SIO.stdin) :: Interp (Either IOException Bool)
+        alloc $ VBoolean (either (const True) id r)),
+      -- Everything that is left.  `Text` is strict, but the handle is read
+      -- lazily; forcing the length reads the rest of the input before the
+      -- value is handed back.  The text library closes the handle at end of
+      -- file; `input_eof` treats a closed stdin as exhausted.
+      ("read_all", Op 1 $ \_ _ -> do
+        contents <- liftIO $ TIO.hGetContents SIO.stdin
+        _ <- liftIO $ evaluate (T.length contents)
+        alloc $ VString contents)
     ]),
     (Eff.elabel "Random", [
       ("random_int", Op 2 $ \case
@@ -888,11 +926,24 @@ globalOps = [
         alloc $ VInt $ fromInteger $ cpuTime `div` 1_000_000_000),
       ("sleep", Op 1 $ \case
         [addr] -> \_ -> do
-          v <- readCell addr
+          v <- forceValue addr
           case v of
             VInt i -> liftIO (threadDelay $ fromInteger i) >> alloc VNil
             _ -> rtError "`sleep` needs an Int as its duration in microseconds"
-        args -> \_ -> arityError "sleep" 1 args)
+        args -> \_ -> arityError "sleep" 1 args),
+      -- A non-decreasing clock with an arbitrary zero, for measuring durations.
+      ("time_monotonic_ms", Op 1 $ \_ _ -> do
+        ns <- liftIO getMonotonicTimeNSec
+        alloc $ VInt $ fromIntegral (ns `div` 1_000_000)),
+      -- Wall-clock milliseconds since the Unix epoch.
+      ("time_unix_ms", Op 1 $ \_ _ -> do
+        t <- liftIO getPOSIXTime
+        alloc $ VInt (round (t * 1000) :: Integer)),
+      -- The current UTC offset, in minutes east of UTC.  It includes daylight
+      -- saving, and it is the offset now, not the offset of a historical date.
+      ("time_local_offset_minutes", Op 1 $ \_ _ -> do
+        tz <- liftIO getCurrentTimeZone
+        alloc $ VInt $ fromIntegral (timeZoneMinutes tz))
     ]),
     -- `Env`: the process environment.
     (Eff.elabel "Env", [
@@ -917,7 +968,29 @@ globalOps = [
               liftIO $ setEnv (T.unpack name) (T.unpack value)
               alloc VNil
             _ -> rtError "`set_env` needs a String as both the name and the value"
-        args -> \_ -> arityError "set_env" 2 args)
+        args -> \_ -> arityError "set_env" 2 args),
+      ("env_has", Op 1 $ \case
+        [addr] -> \_ -> do
+          v <- forceValue addr
+          case v of
+            VString name -> do
+              found <- liftIO $ lookupEnv (T.unpack name)
+              alloc $ VBoolean (isJust found)
+            other -> rtError $ "`env_has` expected a String, but got " <> describe other
+        args -> \_ -> arityError "env_has" 1 args),
+      ("unset_env", Op 1 $ \case
+        [addr] -> \_ -> do
+          v <- forceValue addr
+          case v of
+            VString name -> do
+              liftIO $ unsetEnv (T.unpack name)
+              alloc VNil
+            other -> rtError $ "`unset_env` expected a String, but got " <> describe other
+        args -> \_ -> arityError "unset_env" 1 args),
+      ("env_names", Op 1 $ \_ _ -> do
+        pairs <- liftIO environmentPairs
+        addrs <- mapM (alloc . VString . T.pack . fst) pairs
+        alloc $ VArray addrs)
     ]),
     -- `File`.  Every operation that can fail reports the
     -- failure through `Error`, the same way `/` reports a zero divisor, so a
@@ -976,7 +1049,79 @@ globalOps = [
                   addrs <- mapM (alloc . VString . T.pack) entries
                   alloc $ VArray addrs
             other -> rtError $ "`list_directory` expected a String, but got " <> describe other
-        args -> \_ -> arityError "list_directory" 1 args)
+        args -> \_ -> arityError "list_directory" 1 args),
+      -- Binary files.  A byte is an `Int` in 0..255; a value outside the range
+      -- is a diagnostic, because writing it would silently truncate it.
+      ("read_bytes", Op 1 $ \case
+        [addr] -> \_ -> do
+          v <- forceValue addr
+          case v of
+            VString path -> do
+              r <- liftIO $ try (BS.readFile (T.unpack path)) :: Interp (Either IOException BS.ByteString)
+              case r of
+                Left e -> fileError "read_bytes" path e
+                Right bytes -> bytesAddress bytes
+            other -> rtError $ "`read_bytes` expected a String, but got " <> describe other
+        args -> \_ -> arityError "read_bytes" 1 args),
+      ("write_bytes", Op 2 $ \case
+        [pathAddr, bytesAddr] -> \_ -> do
+          pathV <- forceValue pathAddr
+          case pathV of
+            VString path -> do
+              readBytesValue "write_bytes" bytesAddr >>= \case
+                Left msg -> callError msg
+                Right bytes -> do
+                  r <- liftIO $ try (BS.writeFile (T.unpack path) bytes) :: Interp (Either IOException ())
+                  either (fileError "write_bytes" path) (const $ alloc VNil) r
+            other -> rtError $ "`write_bytes` expected a String, but got " <> describe other
+        args -> \_ -> arityError "write_bytes" 2 args),
+      ("append_bytes", Op 2 $ \case
+        [pathAddr, bytesAddr] -> \_ -> do
+          pathV <- forceValue pathAddr
+          case pathV of
+            VString path -> do
+              readBytesValue "append_bytes" bytesAddr >>= \case
+                Left msg -> callError msg
+                Right bytes -> do
+                  r <- liftIO $ try (BS.appendFile (T.unpack path) bytes) :: Interp (Either IOException ())
+                  either (fileError "append_bytes" path) (const $ alloc VNil) r
+            other -> rtError $ "`append_bytes` expected a String, but got " <> describe other
+        args -> \_ -> arityError "append_bytes" 2 args),
+      ("rename_file", Op 2 $ \case
+        [fromAddr, toAddr] -> \_ -> withTwoPaths "rename_file" fromAddr toAddr $ \from to -> do
+          r <- liftIO $ try (Dir.renameFile (T.unpack from) (T.unpack to))
+            :: Interp (Either IOException ())
+          either (fileError "rename_file" from) (const $ alloc VNil) r
+        args -> \_ -> arityError "rename_file" 2 args),
+      ("make_directory", Op 1 $ \case
+        [addr] -> \_ -> withPath "make_directory" addr $ \path -> do
+          r <- liftIO $ try (Dir.createDirectory (T.unpack path)) :: Interp (Either IOException ())
+          either (fileError "make_directory" path) (const $ alloc VNil) r
+        args -> \_ -> arityError "make_directory" 1 args),
+      ("make_directory_all", Op 1 $ \case
+        [addr] -> \_ -> withPath "make_directory_all" addr $ \path -> do
+          r <- liftIO $ try (Dir.createDirectoryIfMissing True (T.unpack path))
+            :: Interp (Either IOException ())
+          either (fileError "make_directory_all" path) (const $ alloc VNil) r
+        args -> \_ -> arityError "make_directory_all" 1 args),
+      ("remove_directory", Op 1 $ \case
+        [addr] -> \_ -> withPath "remove_directory" addr $ \path -> do
+          r <- liftIO $ try (Dir.removeDirectory (T.unpack path)) :: Interp (Either IOException ())
+          either (fileError "remove_directory" path) (const $ alloc VNil) r
+        args -> \_ -> arityError "remove_directory" 1 args),
+      ("file_size", Op 1 $ \case
+        [addr] -> \_ -> withPath "file_size" addr $ \path -> do
+          r <- liftIO $ try (Dir.getFileSize (T.unpack path)) :: Interp (Either IOException Integer)
+          either (fileError "file_size" path) (alloc . VInt) r
+        args -> \_ -> arityError "file_size" 1 args),
+      ("file_modified_ms", Op 1 $ \case
+        [addr] -> \_ -> withPath "file_modified_ms" addr $ \path -> do
+          r <- liftIO $ try (Dir.getModificationTime (T.unpack path))
+            :: Interp (Either IOException UTCTime)
+          case r of
+            Left e -> fileError "file_modified_ms" path e
+            Right t -> alloc $ VInt (round (utcTimeToPOSIXSeconds t * 1000) :: Integer)
+        args -> \_ -> arityError "file_modified_ms" 1 args)
     ]),
     -- `System`.
     (Eff.elabel "System", [
@@ -1015,6 +1160,18 @@ globalOps = [
               else ExitFailure (fromIntegral n)
             other -> rtError $ "`exit` expected an Int, but got " <> describe other
         args -> \_ -> arityError "exit" 1 args)
+    ]),
+    -- `Process`: run a child directly, capture its output and wait.
+    (Eff.elabel "Process", [
+      ("process_run", Op 2 $ \case
+        [cmdAddr, argsAddr] -> \_ -> runProcessOp "process_run" cmdAddr argsAddr Nothing
+        args -> \_ -> arityError "process_run" 2 args),
+      ("process_run_in", Op 3 $ \case
+        [cmdAddr, argsAddr, cwdAddr] -> \_ -> do
+          cwd <- forceString "process_run_in" cwdAddr
+          runProcessOp "process_run_in" cmdAddr argsAddr
+            (if T.null cwd then Nothing else Just (T.unpack cwd))
+        args -> \_ -> arityError "process_run_in" 3 args)
     ])
   ]
 
@@ -1805,6 +1962,104 @@ withFilePathAndText op pathAddr textAddr k = do
   case (pathV, textV) of
     (VString path, VString text) -> k path text
     _ -> rtError $ "`" <> op <> "` needs a String as both the path and the text"
+
+-- | Force a value that must be a String.
+forceString :: Text -> Address -> Interp Text
+forceString op addr = do
+  v <- forceValue addr
+  case v of
+    VString s -> pure s
+    other -> rtError $ "`" <> op <> "` expected a String, but got " <> describe other
+
+-- | Force a value that must be a path and hand it to the continuation.
+withPath :: Text -> Address -> (Text -> Interp Address) -> Interp Address
+withPath op pathAddr k = forceString op pathAddr >>= k
+
+-- | Force two paths, in order.
+withTwoPaths :: Text -> Address -> Address -> (Text -> Text -> Interp Address) -> Interp Address
+withTwoPaths op fromAddr toAddr k = do
+  from <- forceString op fromAddr
+  to <- forceString op toAddr
+  k from to
+
+-- | Turn a strict byte string into the array of `Int`s the language sees.
+bytesAddress :: BS.ByteString -> Interp Address
+bytesAddress bytes = do
+  addrs <- mapM (alloc . VInt . fromIntegral) (BS.unpack bytes)
+  alloc $ VArray addrs
+
+-- | Force an array of bytes and check that every element is in 0..255.
+--   A bad element comes back as the message for `Error`; the caller raises it
+--   at the point where the operation's result type is still an address.
+readBytesValue :: Text -> Address -> Interp (Either Text BS.ByteString)
+readBytesValue op addr = do
+  v <- forceValue addr
+  case v of
+    VArray xs -> go [] xs
+    other -> rtError $ "`" <> op <> "` expected an array of bytes, but got " <> describe other
+  where
+    go acc [] = pure $ Right (BS.pack (reverse acc))
+    go acc (a : rest) = forceValue a >>= \case
+      VInt n
+        | n >= 0 && n <= 255 -> go ((fromIntegral n :: Word8) : acc) rest
+        | otherwise -> pure $ Left $ T.concat [
+            "`", op, "` byte ", T.pack (show n), " is not in 0..255"
+          ]
+      other -> rtError $ T.concat [
+          "`", op, "` expected an array of bytes, but an element is ", describe other
+        ]
+
+-- | Force an array that must contain Strings.
+readStringArray :: Text -> Address -> Interp [String]
+readStringArray op addr = do
+  v <- forceValue addr
+  case v of
+    VArray xs -> mapM (fmap T.unpack . forceString op) xs
+    other -> rtError $ "`" <> op <> "` expected an array of Strings, but got " <> describe other
+
+-- | Run a child directly (no shell), capture both streams and wait for it.
+--   The result is @(code, (stdout, stderr))@; a non-zero code is ordinary data.
+runProcessOp :: Text -> Address -> Address -> Maybe FilePath -> Interp Address
+runProcessOp op cmdAddr argsAddr cwd = do
+  cmd <- forceString op cmdAddr
+  args <- readStringArray op argsAddr
+  r <- liftIO $ try (Proc.readCreateProcessWithExitCode
+        (Proc.proc (T.unpack cmd) args) { Proc.cwd = cwd } "")
+    :: Interp (Either IOException (ExitCode, String, String))
+  case r of
+    Left e -> callError $ T.concat ["`", op, "` on `", cmd, "`: ", T.pack (show e)]
+    Right (code, out, err) -> do
+      codeAddr <- alloc $ VInt $ case code of
+        ExitSuccess -> 0
+        ExitFailure n -> fromIntegral n
+      outAddr <- alloc $ VString (T.pack out)
+      errAddr <- alloc $ VString (T.pack err)
+      streams <- alloc (VPair outAddr errAddr)
+      alloc (VPair codeAddr streams)
+
+-- | The process environment.
+--
+--   'getEnvironment' normally reads the whole environment, but a statically
+--   linked runtime can report an empty list while 'lookupEnv' still works
+--   (the C stub that enumerates @environ@ may not see the host's list).  On
+--   Linux the kernel's copy is the fallback; a genuinely empty environment
+--   reads as empty either way.
+environmentPairs :: IO [(String, String)]
+environmentPairs = do
+  pairs <- getEnvironment
+  if null pairs then readProcEnvironment else pure pairs
+  where
+    readProcEnvironment = do
+      r <- try (BS.readFile "/proc/self/environ")
+        :: IO (Either IOException BS.ByteString)
+      case r of
+        Left _ -> pure []
+        Right raw -> pure
+          [ (decode key, decode (if BS.null rest then rest else BS.tail rest))
+          | entry <- filter (not . BS.null) (BS.split 0 raw)
+          , let (key, rest) = BS.break (== 61) entry
+          ]
+    decode = T.unpack . TE.decodeUtf8With TEE.lenientDecode
 
 -- | The first of the actions that answers.
 firstJustM :: [IO (Maybe a)] -> IO (Maybe a)

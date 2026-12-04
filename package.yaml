@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.2.7.2
+version:             0.2.8.0
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -51,6 +51,8 @@ dependencies:
 - deepseq
 - process
 - SHA
+- time
+- network
 
 ghc-options:
 - -Wall

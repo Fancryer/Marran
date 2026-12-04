@@ -203,12 +203,16 @@ builtins = [
     Builtin "Output" "say" (Op "Output"),
     Builtin "Output" "sayn" (Op "Output"),
     Builtin "Output" "trace" (Op "Output"),
+    Builtin "Output" "esay" (Op "Output"),
+    Builtin "Output" "esayn" (Op "Output"),
 
     -- Input
     Builtin "Input" "read_string" (Op "Input"),
     Builtin "Input" "read_int" (Op "Input"),
     Builtin "Input" "read_float" (Op "Input"),
     Builtin "Input" "read_boolean" (Op "Input"),
+    Builtin "Input" "input_eof" (Op "Input"),
+    Builtin "Input" "read_all" (Op "Input"),
 
     -- Random
     Builtin "Random" "random_int" (Op "Random"),
@@ -219,10 +223,16 @@ builtins = [
     -- Time
     Builtin "Time" "time_ms" (Op "Time"),
     Builtin "Time" "sleep" (Op "Time"),
+    Builtin "Time" "time_monotonic_ms" (Op "Time"),
+    Builtin "Time" "time_unix_ms" (Op "Time"),
+    Builtin "Time" "time_local_offset_minutes" (Op "Time"),
 
     -- Env
     Builtin "Env" "get_env" (Op "Env"),
     Builtin "Env" "set_env" (Op "Env"),
+    Builtin "Env" "env_has" (Op "Env"),
+    Builtin "Env" "unset_env" (Op "Env"),
+    Builtin "Env" "env_names" (Op "Env"),
 
     -- File
     Builtin "File" "read_file" (Op "File"),
@@ -231,6 +241,19 @@ builtins = [
     Builtin "File" "file_exists" (Op "File"),
     Builtin "File" "delete_file" (Op "File"),
     Builtin "File" "list_directory" (Op "File"),
+    Builtin "File" "read_bytes" (Op "File"),
+    Builtin "File" "write_bytes" (Op "File"),
+    Builtin "File" "append_bytes" (Op "File"),
+    Builtin "File" "rename_file" (Op "File"),
+    Builtin "File" "make_directory" (Op "File"),
+    Builtin "File" "make_directory_all" (Op "File"),
+    Builtin "File" "remove_directory" (Op "File"),
+    Builtin "File" "file_size" (Op "File"),
+    Builtin "File" "file_modified_ms" (Op "File"),
+
+    -- Process: spawning a child and capturing its output.
+    Builtin "Process" "process_run" (Op "Process"),
+    Builtin "Process" "process_run_in" (Op "Process"),
 
     -- System
     Builtin "System" "args" (Op "System"),

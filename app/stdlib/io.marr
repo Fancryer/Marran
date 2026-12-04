@@ -1,0 +1,49 @@
+module Io [
+  read_line read_line_opt read_lines read_all
+  read_int read_float read_boolean
+  esay esayn
+]
+
+//| The standard streams.
+//|
+//|   `read_line` is the native `read_string`; at end of input it performs
+//|   `Error`, as a script that asked for a line and did not get one.  A loop
+//|   that must stop at end of input uses `read_line_opt` or `read_lines`.
+//|
+//|   `esay` and `esayn` write to standard error with the same rendering as
+//|   `say` and `sayn`.  Standard error is still the `Output` effect: there is
+//|   no separate row.
+
+import @native Input [
+  read_string as native_read_string
+  input_eof as native_input_eof
+  read_all as native_read_all
+  read_int
+  read_float
+  read_boolean
+]
+
+import @native Output [
+  esay as native_esay
+  esayn as native_esayn
+]
+
+import @native Arrays [concat as array_concat]
+import maybe [Maybe Some None]
+
+funct read_line () : {Input} String = native_read_string ()
+
+funct read_line_opt () : {Input} Maybe#[String] =
+  if native_input_eof () then None else Some (read_line ())
+
+funct read_lines () : {Input} [String] = collect ()
+
+funct collect () : {Input} [String] =
+  if native_input_eof () then [] else array_concat [[read_line ()], collect ()]
+
+funct read_all () : {Input} String = native_read_all ()
+
+funct esay (s String) : {Output} () = native_esay s
+
+funct esayn (s String) : {Output} () = native_esayn s
+

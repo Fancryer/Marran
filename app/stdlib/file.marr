@@ -1,0 +1,96 @@
+module File [
+  read_text write_text append_text
+  read_bytes write_bytes append_bytes
+  read_lines write_lines
+  exists delete rename list
+  make_directory make_directory_all remove_directory
+  size modified_ms
+]
+
+//| Files and directories.
+//|
+//|   A failure is an ordinary result: every operation that can fail returns
+//|   `Either[String; T]` with the host's message on the left.  `exists` is the
+//|   one total operation; it cannot say why a path is not there.
+//|
+//|   The byte operations use the `Bytes` type of the `bytes` module, which is
+//|   `[Int]` with every element in 0..255.  A text file is read and written as
+//|   UTF-8 by the host, exactly as the native operations do.
+
+import @native File [
+  read_file as native_read_file
+  write_file as native_write_file
+  append_file as native_append_file
+  file_exists
+  delete_file as native_delete_file
+  list_directory as native_list_directory
+  read_bytes as native_read_bytes
+  write_bytes as native_write_bytes
+  append_bytes as native_append_bytes
+  rename_file as native_rename_file
+  make_directory as native_make_directory
+  make_directory_all as native_make_directory_all
+  remove_directory as native_remove_directory
+  file_size as native_file_size
+  file_modified_ms as native_file_modified_ms
+]
+
+import @native Error [try]
+import @native Strings [++ join]
+import @native Arrays [alen]
+import @native Conv [==]
+import either [Either Left Right]
+import bytes [Bytes]
+import text [lines as text_lines]
+
+funct read_text (path String) : {File} Either#[String; String] =
+  try ({() = match native_read_file path to | text => Right text}) {msg = Left msg}
+
+funct write_text (path String) (text String) : {File} Either#[String; ()] =
+  try ({() = native_write_file path text; Right ()}) {msg = Left msg}
+
+funct append_text (path String) (text String) : {File} Either#[String; ()] =
+  try ({() = native_append_file path text; Right ()}) {msg = Left msg}
+
+funct read_bytes (path String) : {File} Either#[String; Bytes] =
+  try ({() = match native_read_bytes path to | bytes => Right bytes}) {msg = Left msg}
+
+funct write_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
+  try ({() = native_write_bytes path bytes; Right ()}) {msg = Left msg}
+
+funct append_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
+  try ({() = native_append_bytes path bytes; Right ()}) {msg = Left msg}
+
+funct read_lines (path String) : {File} Either#[String; [String]] =
+  match read_text path to
+  | #Left msg => Left msg
+  | #Right text => Right (text_lines text)
+
+funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
+  write_text path (join '\n' lines `++` (if alen lines `==` 0 then '' else '\n'))
+
+funct exists (path String) : {File} Boolean = file_exists path
+
+funct delete (path String) : {File} Either#[String; ()] =
+  try ({() = native_delete_file path; Right ()}) {msg = Left msg}
+
+funct rename (source String) (target String) : {File} Either#[String; ()] =
+  try ({() = native_rename_file source target; Right ()}) {msg = Left msg}
+
+funct list (path String) : {File} Either#[String; [String]] =
+  try ({() = match native_list_directory path to | names => Right names}) {msg = Left msg}
+
+funct make_directory (path String) : {File} Either#[String; ()] =
+  try ({() = native_make_directory path; Right ()}) {msg = Left msg}
+
+funct make_directory_all (path String) : {File} Either#[String; ()] =
+  try ({() = native_make_directory_all path; Right ()}) {msg = Left msg}
+
+funct remove_directory (path String) : {File} Either#[String; ()] =
+  try ({() = native_remove_directory path; Right ()}) {msg = Left msg}
+
+funct size (path String) : {File} Either#[String; Int] =
+  try ({() = match native_file_size path to | n => Right n}) {msg = Left msg}
+
+funct modified_ms (path String) : {File} Either#[String; Int] =
+  try ({() = match native_file_modified_ms path to | n => Right n}) {msg = Left msg}

@@ -1651,8 +1651,13 @@ lambdaParams :: Parser [LambdaParam]
 lambdaParams =
   choice [
     some $ choice [
-      parens lambdaParam,
-      nil $> LambdaParam "_" Nothing,
+      -- `parens lambdaParam` consumes `(` before it knows whether the group
+      -- holds a parameter; without `try`, `()` never reaches `nil`, and
+      -- `(a; b)` never reaches the multi-parameter branch below.
+      try (parens lambdaParam),
+      -- `nil` also starts with `(`; without `try`, `(a; b)` would fail here
+      -- after consuming the paren and never reach the multi-parameter branch.
+      try (nil $> LambdaParam "_" Nothing),
       (`LambdaParam` Nothing) <$> name
     ],
     parens $ sepBy1 lambdaParam semisym

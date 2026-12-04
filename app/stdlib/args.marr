@@ -1,0 +1,116 @@
+module Args [
+  Spec Parsed parse has_flag option positional
+]
+
+//| Command-line options over the strings `System.args` returns.
+//|
+//|   A program declares which names are flags and which take a value; the
+//|   parser does not read the configuration or the environment.  `--` stops
+//|   parsing, `--name value` and `--name=value` are options, and a token that
+//|   starts with a single `-` is rejected rather than guessed at.  A later
+//|   occurrence of an option wins.
+
+import @native Strings [++ slen sub]
+import @native Arrays [concat as array_concat any as array_any filter as array_filter]
+import @native Conv [==]
+import @native Booleans [not]
+import @native Numbers [- +]
+import @native Pairs [fst snd]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+import text [starts_with index_of]
+
+type Spec = #{
+  val flags [String];
+  val options [String]
+}
+
+type Parsed = #{
+  val flags [String];
+  val options [(String, String)];
+  val positional [String]
+}
+
+funct parse (spec Spec) (args [String]) : Either#[String; Parsed] =
+  match duplicate spec to
+  | #Some name => Left ('`--' `++` name `++` '` is declared as both a flag and an option')
+  | #None => go spec args [] [] []
+
+funct has_flag (name String) (parsed Parsed) : Boolean =
+  array_any {flag = flag `==` name} parsed@flags
+
+funct option (name String) (parsed Parsed) : Maybe#[String] =
+  last_option name parsed@options
+
+funct positional (parsed Parsed) : [String] = parsed@positional
+
+funct duplicate (spec Spec) : Maybe#[String] =
+  match spec@flags to
+  | [] => None
+  | [name; rest] =>
+      if member name spec@options then Some name else duplicate #{spec | val flags = rest}
+
+//| A record literal carries an open row until something closes it; building
+//|   `Parsed` in a typed helper keeps the `Right` branches from arguing over
+//|   the row variable.
+funct make_parsed (flags [String]) (options [(String, String)])
+    (positional [String]) : Parsed =
+  #{val flags = flags; val options = options; val positional = positional}
+
+funct go (spec Spec) (tokens [String]) (flags [String])
+    (options [(String, String)]) (positional [String]) : Either#[String; Parsed] =
+  match tokens to
+  | [] => Right (make_parsed flags options positional)
+  | ['--'; rest] =>
+      Right (make_parsed flags options (array_concat [positional, rest]))
+  | [token; rest] =>
+      if starts_with '--' token then
+        parse_long spec token rest flags options positional
+      else if starts_with '-' token then
+        Left ('unknown option `' `++` token `++` '`')
+      else
+        go spec rest flags options (array_concat [positional, [token]])
+
+funct parse_long (spec Spec) (token String) (rest [String]) (flags [String])
+    (options [(String, String)]) (positional [String]) : Either#[String; Parsed] =
+  val body = sub 2 (slen token `-` 2) token;
+  match index_of '=' body to
+  | #Some i =>
+      val name = sub 0 i body;
+      val value = sub (i `+` 1) (slen body `-` i `-` 1) body;
+      if member name spec@flags then
+        Left ('`--' `++` name `++` '` is a flag, not an option with a value')
+      else if member name spec@options then
+        go spec rest flags (put_option name value options) positional
+      else
+        Left ('unknown option `--' `++` name `++` '`')
+  | #None =>
+      val name = body;
+      if member name spec@flags then
+        if member name spec@options then
+          Left ('`--' `++` name `++` '` is declared as both a flag and an option')
+        else
+          go spec rest (array_concat [flags, [name]]) options positional
+      else if member name spec@options then
+        match rest to
+        | [value; more] => go spec more flags (put_option name value options) positional
+        | [] => Left ('option `--' `++` name `++` '` needs a value')
+      else
+        Left ('unknown option `--' `++` name `++` '`')
+
+funct put_option (name String) (value String) (options [(String, String)]) : [(String, String)] =
+  array_concat [
+    array_filter {entry = not (fst entry `==` name)} options,
+    [(name, value)]
+  ]
+
+funct last_option (name String) (entries [(String, String)]) : Maybe#[String] =
+  match entries to
+  | [] => None
+  | [entry; rest] =>
+      match last_option name rest to
+      | #Some value => Some value
+      | #None => if fst entry `==` name then Some (snd entry) else None
+
+funct member (name String) (names [String]) : Boolean =
+  array_any {candidate = candidate `==` name} names

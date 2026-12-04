@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.2.7.2
+version:        0.2.8.0
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://fancryer.github.io/Marran/
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -25,12 +25,16 @@ extra-source-files:
     docs/patterns.md
     docs/ilyn-schema.md
     docs/cli.md
+    app/stdlib/args.marr
     app/stdlib/array.marr
     app/stdlib/bytes.marr
     app/stdlib/csv.marr
     app/stdlib/either.marr
     app/stdlib/encoding.marr
+    app/stdlib/env.marr
+    app/stdlib/file.marr
     app/stdlib/format.marr
+    app/stdlib/io.marr
     app/stdlib/iter.marr
     app/stdlib/json.marr
     app/stdlib/list.marr
@@ -40,12 +44,15 @@ extra-source-files:
     app/stdlib/maybe.marr
     app/stdlib/ordering.marr
     app/stdlib/parse.marr
+    app/stdlib/path.marr
     app/stdlib/prelude.marr
+    app/stdlib/process.marr
     app/stdlib/random.marr
     app/stdlib/regex.marr
     app/stdlib/set.marr
     app/stdlib/sort.marr
     app/stdlib/text.marr
+    app/stdlib/time.marr
     test/conformance/manifest.tsv
 
 source-repository head
@@ -111,6 +118,7 @@ library
     , lens
     , megaparsec
     , mtl
+    , network
     , numeric-limits
     , os-string
     , parser-combinators
@@ -119,6 +127,7 @@ library
     , scientific
     , template-haskell
     , text
+    , time
   default-language: Haskell2010
 
 executable marran-exe
@@ -149,6 +158,7 @@ executable marran-exe
     , lsp-types
     , megaparsec
     , mtl
+    , network
     , numeric-limits
     , os-string
     , parser-combinators
@@ -157,6 +167,7 @@ executable marran-exe
     , scientific
     , stm
     , text
+    , time
   default-language: Haskell2010
 
 test-suite marran-test
@@ -183,6 +194,7 @@ test-suite marran-test
     , lens
     , megaparsec
     , mtl
+    , network
     , numeric-limits
     , os-string
     , parser-combinators
@@ -190,5 +202,6 @@ test-suite marran-test
     , random
     , scientific
     , text
+    , time
     , transformers
   default-language: Haskell2010

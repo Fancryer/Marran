@@ -42,12 +42,13 @@ looks for the native module.
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, structural and identity comparison | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
-| `Output` | `say`, `sayn`, `trace` | `Output` |
-| `Input` | `read_string`, `read_int`, `read_float`, `read_boolean` | `Input` |
+| `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
+| `Input` | `read_*`, `input_eof`, `read_all` | `Input` |
 | `Random` | `random_int`, `random_float`, `random_boolean`, `random_string` | `Random` |
-| `Time` | `time_ms`, `sleep` | `Time` |
-| `Env` | `get_env`, `set_env` | `Env` |
-| `File` | read, write, append, delete, exists, list | `File`; failures also `Error` |
+| `Time` | `time_ms`, the monotonic and wall clocks, `sleep` | `Time` |
+| `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
+| `File` | text, bytes, directories, rename, size and mtime | `File`; failures also `Error` |
+| `Process` | `process_run`, `process_run_in` | `Process`; failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 
@@ -81,6 +82,13 @@ The source modules add types and functions that the natives do not provide:
 | `math` | floating-point functions, constants and `clamp` |
 | `sort` | stable comparison and radix sorts |
 | `random` | checked bounds, choice and shuffle |
+| `io` | the standard streams, typed reads and EOF-aware line loops |
+| `file` | total `Either` wrappers over the native file and directory operations |
+| `path` | lexical POSIX paths: join, split, normalize, basename, extension |
+| `args` | flags, options and positionals over `System.args` |
+| `env` | total `Maybe` access, removal and enumeration of the environment |
+| `process` | run a child directly, capture both streams and check its code |
+| `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting |
 
 ```marr
 module Main
@@ -136,6 +144,36 @@ example uses `text` for code-point operations, `json` for a document and
 
 The full signatures and the error messages are in the
 [reference](../stdlib.md#the-marran-modules).
+
+### 2.3 The system modules
+
+The `0.2.8` group wraps the host in ordinary values: `io` for the standard
+streams, `file` for text, bytes and directories, `path` for lexical paths,
+`args` for command-line options, `env` for the environment, `process` for a
+child process and `time` for clocks and civil dates.
+
+```marr
+--8<-- "app/marr/guide/16-stdlib/system.marr"
+```
+
+```text
+--8<-- "app/marr/guide/16-stdlib/system.out"
+```
+
+- `io` is a thin layer over `Input` and `Output`: `read_line`, `read_line_opt`,
+  `read_lines` and `read_all`, the typed reads, and `esay`/`esayn` for
+  standard error.  The standard output is the native `say`/`sayn`.
+- `file` turns every host failure into a `Left` and keeps `exists` total.
+  `read_lines` and `write_lines` use `text.lines` and a trailing newline.
+- `path` is pure and lexical: `/` is the separator, `join` keeps an absolute
+  second argument, and `normalize` resolves `.` and `..` without touching the
+  filesystem.
+- `args` parses flags and options from the strings `System.args ()` returns;
+  it does not read `marr.av` itself.
+- `env` distinguishes an unset variable from an empty one on hosts that can,
+  and `process` runs a command without a shell and captures both streams.
+- `time` converts milliseconds to civil dates in Mårran.  There is no IANA
+  time-zone database; `now` uses the host's current offset.
 
 ## 3. A tour through the values
 
@@ -193,12 +231,19 @@ empty string.
 These are not reproducible across runs; a program that needs a fixed sequence
 should thread its own state instead.
 
-`Time` gives the CPU time in milliseconds and sleeps for a number of
-microseconds.  `Env`, `File` and `System` are the host interface:
-`get_env` returns the empty string for a missing variable, `set_env` changes the
-process environment, and the file operations report failures through `Error`.
-`system command` runs a shell command and returns its exit code; `exit n` ends
-the process with that code without running the rest of the program.
+`Time` gives the CPU time in milliseconds, a monotonic clock, wall-clock
+milliseconds since the epoch, the host's current offset and a microsecond
+`sleep`.  The source module `time` adds `sleep_ms`, civil dates and ISO 8601
+and RFC 3339 formatting.
+
+`Env`, `File`, `Process` and `System` are the host interface: `get_env` returns
+the empty string for a missing variable, `env_has` tells "unset" from "set to
+the empty string", and `set_env` changes the process environment.  The native
+file operations report failures through `Error`; the source `file` module turns
+the same failures into `Left`.  `process_run` starts a child without a shell
+and returns its code and both streams.  `system command` runs a shell command
+and returns only its exit code; `exit n` ends the process with that code
+without running the rest of the program.
 
 `Error` is the one effect with a bottom handler, so an uncaught `error` becomes
 diagnostic `E0020`.  `try body on_error` is the in-language handler; `assert`

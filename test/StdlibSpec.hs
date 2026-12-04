@@ -8,12 +8,13 @@
 --   does, so the test also checks that the modules import each other cleanly.
 module StdlibSpec (stdlibSpec) where
 
-import Control.Exception (finally)
+import Control.Exception (bracket, finally, try)
 import Control.Monad (forM)
 import qualified Data.ByteString as BS
 import qualified Data.Map as Map
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
+import qualified Data.Text.IO as TIO
 import System.Directory
   ( createDirectory
   , getTemporaryDirectory
@@ -22,12 +23,23 @@ import System.Directory
   , removeFile
   , withCurrentDirectory
   )
+import System.Environment (unsetEnv)
 import System.FilePath ((</>), takeExtension)
-import System.IO (hClose, openTempFile)
+import System.IO
+  ( BufferMode(LineBuffering)
+  , SeekMode(AbsoluteSeek)
+  , hClose
+  , hFlush
+  , hSeek
+  , hSetBuffering
+  , openTempFile
+  , stderr
+  )
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 import Test.Hspec
 
 import qualified StdlibSources
-import Suite (runSource, withModuleHeader)
+import Suite (runSource, runSourceWithInput, withModuleHeader)
 
 stdlibSpec :: Spec
 stdlibSpec = describe "standard library" $ do
@@ -757,6 +769,337 @@ stdlibSpec = describe "standard library" $ do
       , "Left random_int: the lower bound is greater than the upper bound"
       ]
       r
+  it "Io reads lines, typed values and the rest of standard input" $ do
+    r <- runSourceWithInput "test/StdlibSpec.marr" "one\ntwo\n3\n4.5\ntrue\nrest" $ T.unlines
+      [ "import io [read_line read_line_opt read_int read_float read_boolean read_all as io_read_all]"
+      , "funct main () : {Input; Output} () ="
+      , "  sayn (read_line ());"
+      , "  sayn (read_line_opt ());"
+      , "  sayn (read_int ());"
+      , "  sayn (read_float ());"
+      , "  sayn (read_boolean ());"
+      , "  sayn (io_read_all ())"
+      ]
+    expectOutput
+      [ "one"
+      , "Some two"
+      , "3"
+      , "4.5"
+      , "true"
+      , "rest"
+      ] r
+
+  it "Io.read_lines keeps the input order and stops at EOF" $ do
+    r <- runSourceWithInput "test/StdlibSpec.marr" "a\nb\nc\n" $ T.unlines
+      [ "import io [read_lines read_line_opt]"
+      , "funct main () : {Input; Output} () ="
+      , "  sayn (read_lines ());"
+      , "  sayn (read_line_opt ())"
+      ]
+    expectOutput ["[a, b, c]", "None"] r
+
+  it "Io writes standard error without touching standard output" $ do
+    (r, err) <- runSourceCapturingStderr "" $ T.unlines
+      [ "import io [esay as io_esay esayn as io_esayn]"
+      , "funct main () : {Output} () ="
+      , "  sayn 'out';"
+      , "  io_esay 'err';"
+      , "  io_esayn 'line'"
+      ]
+    expectOutput ["out"] r
+    err `shouldBe` "errline\n"
+
+  it "File wraps the native file operations as Either" $
+    withTempDir $ \dir -> do
+      r <- run $ T.unlines
+        [ "import file ["
+        , "  read_text write_text append_text"
+        , "  read_bytes as file_read_bytes write_bytes as file_write_bytes"
+        , "  append_bytes as file_append_bytes"
+        , "  read_lines as file_read_lines write_lines"
+        , "  exists delete rename list"
+        , "  make_directory as file_make_directory"
+        , "  make_directory_all as file_make_directory_all"
+        , "  remove_directory as file_remove_directory"
+        , "  size modified_ms"
+        , "]"
+        , "import either [Either Left Right]"
+        , "funct main () : {Output; File} () ="
+        , T.pack ("  val dir = '" ++ dir ++ "';")
+        , "  val a = dir `++` '/a.txt';"
+        , "  val b = dir `++` '/b.txt';"
+        , "  val c = dir `++` '/c.bin';"
+        , "  sayn (file_make_directory_all dir);"
+        , "  sayn (match file_make_directory dir to | #Left _ => 'Left' | #Right _ => 'Right');"
+        , "  sayn (write_text a 'hello');"
+        , "  sayn (append_text a ' world');"
+        , "  sayn (read_text a);"
+        , "  sayn (size a);"
+        , "  sayn (exists a);"
+        , "  sayn (write_lines a ['one', 'two']);"
+        , "  sayn (file_read_lines a);"
+        , "  sayn (match read_text (dir `++` '/missing') to"
+        , "        | #Left _ => 'Left' | #Right _ => 'Right');"
+        , "  sayn (file_write_bytes c [104, 105]);"
+        , "  sayn (file_read_bytes c);"
+        , "  sayn (file_append_bytes c [33]);"
+        , "  sayn (file_read_bytes c);"
+        , "  sayn (rename a b);"
+        , "  sayn (exists a);"
+        , "  sayn (match list dir to | #Right xs => alen xs | #Left _ => 0);"
+        , "  sayn (match modified_ms b to | #Right n => n `>` 0 | #Left _ => false);"
+        , "  sayn (delete b);"
+        , "  sayn (delete c);"
+        , "  sayn (file_remove_directory dir);"
+        , "  sayn (file_make_directory dir);"
+        , "  sayn (file_remove_directory dir)"
+        ]
+      expectOutput
+        [ "Right ()"
+        , "Left"
+        , "Right ()"
+        , "Right ()"
+        , "Right hello world"
+        , "Right 11"
+        , "true"
+        , "Right ()"
+        , "Right [one, two]"
+        , "Left"
+        , "Right ()"
+        , "Right [104, 105]"
+        , "Right ()"
+        , "Right [104, 105, 33]"
+        , "Right ()"
+        , "false"
+        , "2"
+        , "true"
+        , "Right ()"
+        , "Right ()"
+        , "Right ()"
+        , "Right ()"
+        , "Right ()"
+        ] r
+
+  it "Path is the lexical POSIX subset the design fixes" $ do
+    r <- run $ T.unlines
+      [ "import path ["
+      , "  separator join as path_join join_all split as path_split normalize"
+      , "  basename dirname extension stem is_absolute is_relative"
+      , "]"
+      , "funct main () : {Output} () ="
+      , "  sayn (separator ());"
+      , "  sayn (path_join 'a' 'b');"
+      , "  sayn (path_join 'a/' '/b');"
+      , "  sayn (path_join '/a' '/b');"
+      , "  sayn (path_join '' 'b');"
+      , "  sayn (path_join 'a' '');"
+      , "  sayn (join_all ['a', 'b', 'c']);"
+      , "  sayn (path_split '/a//b/c/');"
+      , "  sayn (normalize '/a/./b/../c/');"
+      , "  sayn (normalize 'a/../../b');"
+      , "  sayn (normalize '');"
+      , "  sayn (normalize '/');"
+      , "  sayn (basename '/');"
+      , "  sayn (basename '/a/b/');"
+      , "  sayn (dirname '/');"
+      , "  sayn (dirname 'a');"
+      , "  sayn (dirname '/a/b');"
+      , "  sayn (extension 'a.tar.gz');"
+      , "  sayn (extension '.bashrc');"
+      , "  sayn (stem 'a.tar.gz');"
+      , "  sayn (is_absolute '/a');"
+      , "  sayn (is_relative 'a')"
+      ]
+    expectOutput
+      [ "/"
+      , "a/b"
+      , "/b"
+      , "/b"
+      , "b"
+      , "a"
+      , "a/b/c"
+      , "[a, b, c]"
+      , "/a/c"
+      , "../b"
+      , "."
+      , "/"
+      , "/"
+      , "b"
+      , "/"
+      , "."
+      , "/a"
+      , ".gz"
+      , ""
+      , "a.tar"
+      , "true"
+      , "true"
+      ] r
+
+  it "Args parses flags, options and positionals over a list of strings" $ do
+    r <- run $ T.unlines
+      [ "import args [parse as args_parse has_flag option positional]"
+      , "import either [Either Left Right]"
+      , "funct main () : {Output} () ="
+      , "  val spec = #{val flags = ['verbose']; val options = ['output']};"
+      , "  val p = (match args_parse spec ['--verbose', '--output', 'x', 'in', '--', '--raw'] to"
+      , "    | #Right p => p"
+      , "    | #Left _ => #{val flags = []; val options = []; val positional = []});"
+      , "  sayn (p@flags);"
+      , "  sayn (p@options);"
+      , "  sayn (p@positional);"
+      , "  sayn (has_flag 'verbose' p);"
+      , "  sayn (option 'output' p);"
+      , "  val q = (match args_parse spec ['--output=y', 'z'] to"
+      , "    | #Right q => q"
+      , "    | #Left _ => #{val flags = []; val options = []; val positional = []});"
+      , "  sayn (option 'output' q);"
+      , "  sayn (positional q);"
+      , "  sayn (match args_parse spec ['--bad'] to | #Left _ => 'Left' | #Right _ => 'Right');"
+      , "  sayn (match args_parse spec ['-x'] to | #Left _ => 'Left' | #Right _ => 'Right');"
+      , "  sayn (match args_parse spec ['--output'] to | #Left _ => 'Left' | #Right _ => 'Right');"
+      , "  sayn (match args_parse #{val flags = ['dup']; val options = ['dup']} [] to"
+      , "        | #Left _ => 'Left' | #Right _ => 'Right');"
+      , "  val late = (match args_parse spec ['--output', 'a', '--output=b'] to"
+      , "    | #Right late => late"
+      , "    | #Left _ => #{val flags = []; val options = []; val positional = []});"
+      , "  sayn (option 'output' late)"
+      ]
+    expectOutput
+      [ "[verbose]"
+      , "[(output, x)]"
+      , "[in, --raw]"
+      , "true"
+      , "Some x"
+      , "Some y"
+      , "[z]"
+      , "Left"
+      , "Left"
+      , "Left"
+      , "Left"
+      , "Some b"
+      ] r
+
+  it "Env reads, writes, removes and lists the process environment" $ do
+    r <- run (T.unlines
+      [ "import env [get get_or set unset has names]"
+      , "funct main () : {Output; Env} () ="
+      , "  unset 'MARRAN_STDLIB_ENV';"
+      , "  sayn (get 'MARRAN_STDLIB_ENV');"
+      , "  sayn (has 'MARRAN_STDLIB_ENV');"
+      , "  sayn (set 'MARRAN_STDLIB_ENV' 'value');"
+      , "  sayn (get 'MARRAN_STDLIB_ENV');"
+      , "  sayn (get_or 'MARRAN_STDLIB_ENV' 'fallback');"
+      , "  sayn (get_or 'MARRAN_STDLIB_MISSING' 'fallback');"
+      , "  sayn (has 'MARRAN_STDLIB_ENV');"
+      , "  sayn (unset 'MARRAN_STDLIB_ENV');"
+      , "  sayn (has 'MARRAN_STDLIB_ENV');"
+      , "  sayn (alen (names ()) `>` 0)"
+      ]) `finally` unsetEnv "MARRAN_STDLIB_ENV"
+    expectOutput
+      [ "None"
+      , "false"
+      , "()"
+      , "Some value"
+      , "value"
+      , "fallback"
+      , "true"
+      , "()"
+      , "false"
+      , "true"
+      ] r
+
+  it "Process runs without a shell, captures both streams and checks codes" $ do
+    r <- run $ T.unlines
+      [ "import process [Result run run_in check]"
+      , "import either [Either Left Right]"
+      , "funct main () : {Output; Process} () ="
+      , "  val ok = (match run 'sh' ['-c', 'printf hi'] to"
+      , "    | #Right r => r"
+      , "    | #Left e => #{val code = 0 `-` 1; val stdout = e; val stderr = ''});"
+      , "  sayn (ok@code);"
+      , "  sayn (ok@stdout);"
+      , "  sayn (match check ok to | #Right _ => 'Right' | #Left e => e);"
+      , "  val both = (match run 'sh' ['-c', 'printf out; printf err >&2'] to"
+      , "    | #Right r => r"
+      , "    | #Left e => #{val code = 0 `-` 1; val stdout = e; val stderr = ''});"
+      , "  sayn (both@stdout);"
+      , "  sayn (both@stderr);"
+      , "  val here = (match run_in '/tmp' 'sh' ['-c', 'test \"$PWD\" = /tmp && printf ok'] to"
+      , "    | #Right r => r"
+      , "    | #Left e => #{val code = 0 `-` 1; val stdout = e; val stderr = ''});"
+      , "  sayn (here@stdout);"
+      , "  val failed = (match run 'sh' ['-c', 'exit 3'] to"
+      , "    | #Right r => r"
+      , "    | #Left e => #{val code = 0 `-` 1; val stdout = e; val stderr = ''});"
+      , "  sayn (failed@code);"
+      , "  sayn (match check failed to | #Left e => e | #Right _ => 'Right');"
+      , "  sayn (match run 'no-such-command-marran' [] to"
+      , "        | #Left _ => 'Left' | #Right _ => 'Right')"
+      ]
+    expectOutput
+      [ "0"
+      , "hi"
+      , "Right"
+      , "out"
+      , "err"
+      , "ok"
+      , "3"
+      , "command failed with code 3"
+      , "Left"
+      ] r
+
+  it "Time converts civil dates and reads the three clocks" $ do
+    r <- run $ T.unlines
+      [ "import time ["
+      , "  Date Clock DateTime from_unix_ms to_unix_ms to_iso8601 to_rfc3339"
+      , "  now cpu_ms monotonic_ms unix_ms sleep_ms"
+      , "]"
+      , "import either [Either Left Right]"
+      , "funct mk_date (y Int) (m Int) (d Int) : Date ="
+      , "  #{val year = y; val month = m; val day = d}"
+      , "funct mk_clock (h Int) (mi Int) (s Int) (ms Int) : Clock ="
+      , "  #{val hour = h; val minute = mi; val second = s; val millisecond = ms}"
+      , "funct with_offset (dt DateTime) (offset Int) : DateTime ="
+      , "  #{val date = dt@date; val clock = dt@clock; val offset_minutes = offset}"
+      , "funct bad_date () : DateTime ="
+      , "  #{val date = mk_date 2020 13 1;"
+      , "    val clock = mk_clock 0 0 0 0;"
+      , "    val offset_minutes = 0}"
+      , "funct main () : {Output; Time} () ="
+      , "  sayn (to_iso8601 (from_unix_ms 0));"
+      , "  sayn (to_rfc3339 (from_unix_ms 0));"
+      , "  sayn (to_iso8601 (from_unix_ms 1700000000123));"
+      , "  sayn (to_unix_ms (from_unix_ms 1700000000123));"
+      , "  sayn (to_iso8601 (from_unix_ms (0 `-` 1)));"
+      , "  sayn (to_unix_ms (from_unix_ms (0 `-` 86400000)));"
+      , "  sayn (to_rfc3339 (with_offset (from_unix_ms 0) 90));"
+      , "  sayn (to_rfc3339 (with_offset (from_unix_ms 0) (0 `-` 90)));"
+      , "  sayn (to_unix_ms (with_offset (from_unix_ms 0) 90));"
+      , "  sayn (match to_unix_ms (bad_date ()) to | #Left e => e | #Right _ => 'Right');"
+      , "  sayn (match to_unix_ms (now ()) to | #Right n => n `>` 0 | #Left _ => false);"
+      , "  sayn (monotonic_ms () `>=` 0);"
+      , "  sayn (unix_ms () `>` 0);"
+      , "  sayn (cpu_ms () `>=` 0);"
+      , "  sayn (sleep_ms 1)"
+      ]
+    expectOutput
+      [ "1970-01-01T00:00:00.000"
+      , "1970-01-01T00:00:00.000Z"
+      , "2023-11-14T22:13:20.123"
+      , "Right 1700000000123"
+      , "1969-12-31T23:59:59.999"
+      , "Right -86400000"
+      , "1970-01-01T00:00:00.000+01:30"
+      , "1970-01-01T00:00:00.000-01:30"
+      , "Right -5400000"
+      , "month is not in 1..12"
+      , "true"
+      , "true"
+      , "true"
+      , "true"
+      , "()"
+      ] r
+
   it "finds the stdlib without `app/stdlib` on disk" $
     withTempDir $ \dir ->
     withCurrentDirectory dir $ do
@@ -788,6 +1131,29 @@ expectOutput expected result = case result of
   where
     isReport line = "EVENTS:" `T.isPrefixOf` T.pack line
 
+-- | Run a program with standard error redirected to a temporary file.
+--
+--   'runSource' captures standard output itself; this lets a test check what
+--   `io.esay` wrote without also capturing the report the suite writes.
+runSourceCapturingStderr :: String -> T.Text -> IO (Either String String, String)
+runSourceCapturingStderr input src = do
+  tmp <- getTemporaryDirectory
+  (path, h) <- openTempFile tmp "marran-err.txt"
+  let cleanup = do
+        hClose h
+        r <- try (removeFile path) :: IO (Either IOError ())
+        either (const (pure ())) pure r
+  bracket (hDuplicate stderr) (\saved -> hDuplicateTo saved stderr >> hClose saved) $ \saved -> do
+    hDuplicateTo h stderr
+    hSetBuffering stderr LineBuffering
+    r <- runSource "test/StdlibSpec.marr" input (withModuleHeader src)
+    hFlush stderr
+    hDuplicateTo saved stderr
+    hSeek h AbsoluteSeek 0
+    err <- TIO.hGetContents h
+    pure (r, T.unpack err)
+    `finally` cleanup
+
 -- | A fresh directory that is removed when the action ends.
 withTempDir :: (FilePath -> IO a) -> IO a
 withTempDir action = do
@@ -796,4 +1162,6 @@ withTempDir action = do
   hClose handle
   removeFile path
   createDirectory path
-  action path `finally` removeDirectoryRecursive path
+  action path `finally` do
+    r <- try (removeDirectoryRecursive path) :: IO (Either IOError ())
+    either (const (pure ())) pure r

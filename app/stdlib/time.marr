@@ -1,0 +1,190 @@
+module Time [
+  Date Clock DateTime
+  cpu_ms monotonic_ms unix_ms sleep_ms
+  local_offset_minutes now
+  from_unix_ms to_unix_ms
+  to_iso8601 to_rfc3339
+]
+
+//| Clocks and civil dates.
+//|
+//|   Three clocks are native: CPU time (`cpu_ms`, the old `time_ms`),
+//|   a non-decreasing monotonic clock, and wall-clock milliseconds since the
+//|   Unix epoch.  Everything that turns a millisecond count into a date is
+//|   ordinary Mårran, so the rules are the same on every host and a test can
+//|   check them.
+//|
+//|   There is no IANA time-zone database: a program gets the host's current
+//|   offset, not the offset of a historical or future date.
+
+import @native Time [
+  time_ms as native_time_ms
+  sleep as native_sleep
+  time_monotonic_ms
+  time_unix_ms
+  time_local_offset_minutes
+]
+import @native Strings [++]
+import @native Conv [show == !=]
+import @native Booleans [&& ||]
+import @native Numbers [+ - * / % < > <= >= abs]
+import @native Error [error]
+import text [pad_left]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+
+type Date = #{
+  val year Int;
+  val month Int;
+  val day Int
+}
+
+type Clock = #{
+  val hour Int;
+  val minute Int;
+  val second Int;
+  val millisecond Int
+}
+
+type DateTime = #{
+  val date Date;
+  val clock Clock;
+  val offset_minutes Int
+}
+
+funct cpu_ms () : {Time} Int = native_time_ms ()
+
+funct monotonic_ms () : {Time} Int = time_monotonic_ms ()
+
+funct unix_ms () : {Time} Int = time_unix_ms ()
+
+funct sleep_ms (n Int) : {Time} () =
+  if n `<=` 0 then () else native_sleep (n `*` 1000)
+
+funct local_offset_minutes () : {Time} Int = time_local_offset_minutes ()
+
+funct now () : {Time} DateTime =
+  val offset = time_local_offset_minutes ();
+  val utc = time_unix_ms ();
+  val local = from_unix_ms (utc `+` (offset `*` 60000));
+  with_offset local offset
+
+//| A record literal in an effectful block takes the block's row; building it
+//|   in a pure helper keeps `now` free to perform only `Time`.
+funct with_offset (dt DateTime) (offset Int) : DateTime =
+  #{val date = dt@date; val clock = dt@clock; val offset_minutes = offset}
+
+funct from_unix_ms (ms Int) : DateTime =
+  val days = floor_div ms 86400000;
+  val rem = ms `-` (days `*` 86400000);
+  #{
+    val date = civil_from_days days;
+    val clock = #{
+      val hour = idiv rem 3600000;
+      val minute = idiv (irem rem 3600000) 60000;
+      val second = idiv (irem rem 60000) 1000;
+      val millisecond = irem rem 1000
+    };
+    val offset_minutes = 0
+  }
+
+funct to_unix_ms (dt DateTime) : Either#[String; Int] =
+  match validate dt to
+  | #Some msg => Left msg
+  | #None =>
+      val d = dt@date;
+      val c = dt@clock;
+      val days = days_from_civil d@year d@month d@day;
+      val ms = ((((days `*` 86400000) `+` (c@hour `*` 3600000))
+                 `+` (c@minute `*` 60000)) `+` (c@second `*` 1000))
+               `+` c@millisecond;
+      Right (ms `-` (dt@offset_minutes `*` 60000))
+
+funct to_iso8601 (dt DateTime) : String =
+  val d = dt@date;
+  val c = dt@clock;
+  pad_year d@year `++` '-' `++` pad 2 d@month `++` '-' `++` pad 2 d@day
+    `++` 'T' `++` pad 2 c@hour `++` ':' `++` pad 2 c@minute
+    `++` ':' `++` pad 2 c@second `++` '.' `++` pad 3 c@millisecond
+
+funct to_rfc3339 (dt DateTime) : String =
+  val offset = dt@offset_minutes;
+  if offset `==` 0 then to_iso8601 dt `++` 'Z'
+  else
+    (val sign = if offset `<` 0 then '-' else '+';
+     val total = abs offset;
+     to_iso8601 dt `++` sign `++` pad 2 (idiv total 60) `++` ':' `++` pad 2 (irem total 60))
+
+//| Host-exact helpers stay here; the export list above is the public surface.
+
+funct validate (dt DateTime) : Maybe#[String] =
+  val d = dt@date;
+  val c = dt@clock;
+  if (d@month `<` 1) `||` (d@month `>` 12) then Some 'month is not in 1..12'
+  else if (d@day `<` 1) `||` (d@day `>` days_in_month d@year d@month) then
+    Some 'day is not in the month'
+  else if (c@hour `<` 0) `||` (c@hour `>` 23) then Some 'hour is not in 0..23'
+  else if (c@minute `<` 0) `||` (c@minute `>` 59) then Some 'minute is not in 0..59'
+  else if (c@second `<` 0) `||` (c@second `>` 59) then Some 'second is not in 0..59'
+  else if (c@millisecond `<` 0) `||` (c@millisecond `>` 999) then
+    Some 'millisecond is not in 0..999'
+  else None
+
+funct is_leap (year Int) : Boolean =
+  ((irem year 4 `==` 0) `&&` (irem year 100 `!=` 0)) `||` (irem year 400 `==` 0)
+
+funct days_in_month (year Int) (month Int) : Int =
+  match month to
+  | 2 => if is_leap year then 29 else 28
+  | 4 6 9 11 => 30
+  | _ => 31
+
+//| Howard Hinnant's civil-from-days algorithm.  The floor division keeps
+//|   dates before 1970 correct: `/` in Mårran truncates toward zero.
+funct civil_from_days (days Int) : Date =
+  val z = days `+` 719468;
+  val era = floor_div z 146097;
+  val doe = z `-` (era `*` 146097);
+  val yoe = idiv (((doe `-` idiv doe 1460 `+` idiv doe 36524) `-` idiv doe 146096)) 365;
+  val year0 = yoe `+` (era `*` 400);
+  val doy = (doe `-` (((365 `*` yoe) `+` idiv yoe 4) `-` idiv yoe 100));
+  val mp = idiv ((5 `*` doy) `+` 2) 153;
+  val day = (doy `-` idiv ((153 `*` mp) `+` 2) 5) `+` 1;
+  val month = if mp `<` 10 then mp `+` 3 else mp `-` 9;
+  #{
+    val year = if month `<=` 2 then year0 `+` 1 else year0;
+    val month = month;
+    val day = day
+  }
+
+funct days_from_civil (year Int) (month Int) (day Int) : Int =
+  val y = if month `<=` 2 then year `-` 1 else year;
+  val era = floor_div y 400;
+  val yoe = y `-` (era `*` 400);
+  val mp = if month `>` 2 then month `-` 3 else month `+` 9;
+  val doy = idiv ((153 `*` mp) `+` 2) 5 `+` (day `-` 1);
+  val doe = (((yoe `*` 365) `+` idiv yoe 4) `-` idiv yoe 100) `+` doy;
+  (era `*` 146097) `+` (doe `-` 719468)
+
+//| Native division performs `Error` on a zero divisor.  Every caller here
+//|   divides by a nonzero constant, so the fallback is unreachable; it keeps
+//|   the public date functions pure.
+funct idiv (a Int) (b Int) : Int =
+  under Error to (a `/` b) handle
+  | error e => 0
+  | then q => q
+
+funct irem (a Int) (b Int) : Int =
+  under Error to (a `%` b) handle
+  | error e => 0
+  | then r => r
+
+funct floor_div (a Int) (b Int) : Int =
+  val q = idiv a b;
+  val r = irem a b;
+  if r `!=` 0 `&&` ((r `<` 0) `!=` (b `<` 0)) then q `-` 1 else q
+
+funct pad (width Int) (n Int) : String = pad_left width '0' (show n)
+
+funct pad_year (year Int) : String =
+  if year `<` 0 then '-' `++` pad 4 (abs year) else pad 4 year

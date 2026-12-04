@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.0 - 2026-12-04
+
+The system half of the standard library.  Group 5 adds `io`, `file`, `path`,
+`args`, `env`, `process` and `time`, with the native plumbing they need, the
+reference, a guide example and the design record.
+
+- `app/stdlib` gains seven modules.  `io` covers the standard streams and
+  `read_line_opt`/`read_lines` stop at EOF instead of turning it into an error;
+  `file` wraps text, bytes, directories, rename, size and mtime as
+  `Either[String; T]` with a total `exists`; `path` is a pure lexical POSIX
+  subset; `args` parses flags, options and positionals over the strings
+  `System.args` returns; `env` is a total `Maybe` layer over the environment;
+  `process` runs a child directly and captures both streams; `time` adds the
+  monotonic and wall clocks, civil-date conversion and ISO 8601/RFC 3339
+  formatting.  Every module is embedded in the executable like the earlier
+  groups.
+- The native modules gain `input_eof` and `read_all` for `Input`, `esay` and
+  `esayn` for `Output`, `env_has`, `unset_env` and `env_names` for `Env`,
+  byte, rename, directory, size and mtime operations for `File`, and
+  `time_monotonic_ms`, `time_unix_ms` and `time_local_offset_minutes` for
+  `Time`.  A new native `Process` module provides `process_run` and
+  `process_run_in` under a `Process` effect; the command is run without a
+  shell and the child inherits the environment without stdin.
+- The stdlib wrappers force the native result before building `Right`, so a
+  host failure is a `Left` rather than an `Error` hidden in an unforced value.
+- The parser accepts the documented `try {() = ...} {msg = ...}` handler and
+  parenthesised multi-parameter lambdas, `{(a; b) = ...}`.  Both forms were
+  used by the new modules and are now part of the tested grammar.
+- `package.yaml` adds the `time` and `network` Haskell packages for the clocks
+  and the upcoming socket work.  `Stack` regenerates `Marran.cabal`.
+- The reference documents the new native names and the seven source modules;
+  `docs/guide/16-stdlib.md` gains a system-module example, and
+  `design/stdlib-0.2.8.md` records the accepted D1–D13 decisions.
+- The suite passes 761 examples.  The 0.2.6 performance benchmarks remain
+  open; they are not part of this release.
+
 ## 0.2.7.2 - 2026-12-04
 
 The documentation record for the text and data library.  The eleven modules

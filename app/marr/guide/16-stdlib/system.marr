@@ -1,0 +1,29 @@
+module Main
+
+import @native Output [sayn]
+import file [write_text read_text delete]
+import path [join basename dirname extension is_absolute]
+import env [get_or]
+import time [from_unix_ms to_iso8601 to_unix_ms]
+import either [Either Left Right]
+
+funct main () : {Output; File; Env; Time} () =
+  val path = join '/tmp' 'marran-guide-note.txt';
+  sayn (match write_text path 'system modules' to
+    | #Right _ => 'written'
+    | #Left msg => msg);
+  sayn (match read_text path to
+    | #Right text => text
+    | #Left msg => msg);
+  sayn (match delete path to
+    | #Right _ => 'deleted'
+    | #Left msg => msg);
+  sayn (basename path);
+  sayn (dirname path);
+  sayn (extension path);
+  sayn (if is_absolute path then 'absolute' else 'relative');
+  sayn (get_or 'MARRAN_GUIDE_MISSING' 'default');
+  sayn (to_iso8601 (from_unix_ms 1700000000123));
+  sayn (match to_unix_ms (from_unix_ms 1700000000123) to
+    | #Right n => n
+    | #Left _ => 0)

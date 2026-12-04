@@ -97,7 +97,7 @@ release themes, ordering and exit criteria.
 | 0.2.7.0 | stdlib: text | group 3a: `text`, `bytes`, `encoding`, `parse`, `format` | shipped in `0.2.7.1` |
 | 0.2.7.1 | stdlib: data | group 3b: `json`, `csv`, `regex`; group 4: `math`, `sort`, `random` | groups 3–4 are stable (released) |
 | 0.2.7.2 | stdlib: docs | design record, reference, guide chapters; benchmarks stay open | documentation recorded (2026-12-04) |
-| 0.2.8.0 | stdlib: system | group 5: `io`, `file`, `path`, `args`, `env`, `process`, `time` | group 5 |
+| 0.2.8.0 | stdlib: system | group 5: `io`, `file`, `path`, `args`, `env`, `process`, `time` | group 5 is stable (released 2026-12-04) |
 | 0.2.8.1 | stdlib: test/log | group 6; `marran test`; logging in the configuration | group 6 |
 | 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a |
 | 0.2.9.0 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
@@ -269,8 +269,15 @@ containers are still open; they are not part of the documentation increment.
 ## 0.2.8 — stdlib: system, tests, network
 
 **0.2.8.0. Group 5.** `io`, `file`, `path`, `args`, `env`, `process`,
-`time`. `args` is finally connected to the configuration; `time` covers
-monotonic and calendar clocks and formatting.
+`time`, recorded by `design/stdlib-0.2.8.md` and released on 4 December 2026.
+The group adds small native operations to `Input`, `Output`, `Env`, `File` and
+`Time`, and a native `Process` module with the `Process` effect.  `args` parses
+the strings `System.args` already returns; it is not a schema for `marr.av`
+(D7).  `path` is a pure lexical POSIX subset, and `time` does civil-date
+arithmetic in Mårran over the native clocks.  The stdlib wrappers return
+`Either[String; T]` for ordinary failures while the native operations perform
+`Error` (D4).  Sockets and a native `Net` module follow in `0.2.8.2`; process
+streaming and a process handle wait for the concurrency work in `0.2.9.3`.
 
 **0.2.8.1. Group 6.** `test`, `log`; the command `marran test`. Logging
 returns to the `marr.av` schema as a working subsystem, not a promise.
