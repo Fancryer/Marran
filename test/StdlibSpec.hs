@@ -8,13 +8,16 @@
 --   does, so the test also checks that the modules import each other cleanly.
 module StdlibSpec (stdlibSpec) where
 
-import Control.Exception (bracket, finally, try)
+import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (SomeException, bracket, finally, try)
 import Control.Monad (forM)
 import qualified Data.ByteString as BS
 import qualified Data.Map as Map
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
+import Data.List (isInfixOf)
 import System.Directory
   ( createDirectory
   , getTemporaryDirectory
@@ -37,6 +40,8 @@ import System.IO
   , stderr
   )
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import qualified Network.Socket as NS
+import qualified Network.Socket.ByteString as NSB
 import Test.Hspec
 
 import qualified StdlibSources
@@ -1201,6 +1206,132 @@ stdlibSpec = describe "standard library" $ do
       expectOutput [] r
       err `shouldBe` "INFO shown\n"
 
+  it "Net resolves, connects to a loopback echo server and reports the peer" $ do
+    withEchoServer $ \port -> do
+      r <- run $ T.unlines
+        [ "import @native Output [sayn]"
+        , "import @native Conv [show]"
+        , "import either [Either Left Right]"
+        , "import net [connect send_text send_all recv_text peer_address close resolve]"
+        , "funct main () : {Output; Net} () ="
+        , "  sayn (resolve '127.0.0.1');"
+        , "  match connect '127.0.0.1' " <> T.pack (show port) <> " to"
+        , "  | #Left e => sayn e"
+        , "  | #Right sock =>"
+        , "      (match send_all sock [] to"
+        , "       | #Left e => sayn e"
+        , "       | #Right _ => sayn 'empty write');"
+        , "      (match send_text sock 'hello' to"
+        , "       | #Left e => sayn e"
+        , "       | #Right _ =>"
+        , "           match recv_text sock 5 to"
+        , "           | #Left e => sayn e"
+        , "           | #Right text => sayn text);"
+        , "      (match peer_address sock to"
+        , "       | #Left e => sayn e"
+        , "       | #Right a => sayn a@host);"
+        , "      close sock"
+        ]
+      expectOutput ["Right [127.0.0.1]", "empty write", "hello", "127.0.0.1"] r
+
+  it "Http parses URLs, responses, requests and headers without the network" $ do
+    r <- run $ T.unlines
+      [ "import @native Output [sayn]"
+      , "import @native Strings [++]"
+      , "import either [Either Left Right]"
+      , "import maybe [Maybe Some None]"
+      , "import http ["
+      , "  Url parse_url show_url Response"
+      , "  parse_response parse_request header"
+      , "]"
+      , "funct show_parsed (s String) : {Output} () ="
+      , "  match parse_url s to"
+      , "  | #Left e => sayn ('left: ' `++` e)"
+      , "  | #Right u => sayn (show_url u)"
+      , "funct show_status (raw String) : {Output} () ="
+      , "  match parse_response raw to"
+      , "  | #Left e => sayn ('left: ' `++` e)"
+      , "  | #Right r => sayn (show r@status `++` ' ' `++` r@body)"
+      , "funct main () : {Output} () ="
+      , "  show_parsed 'http://example.com';"
+      , "  show_parsed 'http://example.com:8080/a/b?x=1';"
+      , "  show_parsed 'https://example.com/';"
+      , "  show_parsed 'http://';"
+      , "  show_status 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi';"
+      , "  show_status 'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n';"
+      , "  show_status 'HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n';"
+      , "  show_status 'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhi';"
+      , "  match parse_request 'POST /x?q=1 HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc' to"
+      , "  | #Left e => sayn ('left: ' `++` e)"
+      , "  | #Right request =>"
+      , "      sayn (request@method `++` ' ' `++` request@path `++` ' ' `++` request@body);"
+      , "      match parse_response 'HTTP/1.1 201 Created\r\nX-A: one\r\nContent-Length: 0\r\n\r\n' to"
+      , "      | #Left e => sayn ('left: ' `++` e)"
+      , "      | #Right response =>"
+      , "          match header 'x-a' response to"
+      , "          | #Some value => sayn value"
+      , "          | #None => sayn 'missing'"
+      ]
+    expectOutput
+      [ "http://example.com/"
+      , "http://example.com:8080/a/b?x=1"
+      , "left: https is not supported in this release"
+      , "left: the URL has no host"
+      , "200 hi"
+      , "200 Wikipedia"
+      , "left: the Transfer-Encoding `gzip` is not supported"
+      , "left: the body is shorter than Content-Length"
+      , "POST /x?q=1 abc"
+      , "one"
+      ] r
+
+  it "Http reads a loopback response with Content-Length" $ do
+    withHttpServer $ \port -> do
+      r <- run $ T.unlines
+        [ "import @native Output [sayn]"
+        , "import @native Strings [++]"
+        , "import either [Either Left Right]"
+        , "import http [get]"
+        , "funct main () : {Output; Net} () ="
+        , "  match get 'http://127.0.0.1:" <> T.pack (show port) <> "/hello' to"
+        , "  | #Left e => sayn e"
+        , "  | #Right r => sayn (show r@status `++` ' ' `++` r@body)"
+        ]
+      expectOutput ["200 hello there"] r
+
+  it "Http serve_once answers a loopback client" $ do
+    port <- freePort
+    setEnv "MARR_TEST_HTTP_PORT" (show port)
+    result <- newEmptyMVar
+    _ <- forkIO $ httpClient port result
+    r <- run $ T.unlines
+      [ "import @native Output [sayn]"
+      , "import @native Strings [++]"
+      , "import @native Conv [show]"
+      , "import env [get_or]"
+      , "import parse [parse_or]"
+      , "import either [Either Left Right]"
+      , "import http [Request Response serve_once]"
+      , "import net [listen local_port close_listener]"
+      , "funct main () : {Output; Env; Net} () ="
+      , "  val port = parse_or with [Int] 0 (get_or 'MARR_TEST_HTTP_PORT' '0');"
+      , "  match listen '127.0.0.1' port to"
+      , "  | #Left e => sayn e"
+      , "  | #Right listener =>"
+      , "      (match serve_once listener answer to"
+      , "       | #Left e => sayn e"
+      , "       | #Right _ => close_listener listener)"
+      , "funct answer (request Request) : Response ="
+      , "  #{val status = 200; val reason = 'OK';"
+      , "    val headers = [('Content-Type', 'text/plain')];"
+      , "    val body = 'pong'}"
+      ]
+    received <- takeMVar result
+    unsetEnv "MARR_TEST_HTTP_PORT"
+    expectOutput [] r
+    received `shouldSatisfy` (\x -> "200" `isInfixOf` show x)
+    received `shouldSatisfy` (\x -> "pong" `isInfixOf` show x)
+
   it "finds the stdlib without `app/stdlib` on disk" $
     withTempDir $ \dir ->
     withCurrentDirectory dir $ do
@@ -1235,6 +1366,115 @@ failingMain = T.unlines
   , "funct main () : {Output; System} () ="
   , "  run_main [test 'case' {() = assert_eq 1 2}]"
   ]
+
+-- | A loopback echo server: every chunk is sent back unchanged.
+withEchoServer :: (Int -> IO a) -> IO a
+withEchoServer action =
+  bracket open close $ \(listener, port, done) -> do
+    _ <- forkIO $ (echoLoop listener `finally` putMVar done ())
+    action port
+  where
+    open = do
+      listener <- NS.socket NS.AF_INET NS.Stream 0
+      NS.setSocketOption listener NS.ReuseAddr 1
+      NS.bind listener (NS.SockAddrInet 0 (NS.tupleToHostAddress (127, 0, 0, 1)))
+      NS.listen listener 1
+      port <- socketPort listener
+      done <- newEmptyMVar
+      pure (listener, port, done)
+    close (listener, _, done) = do
+      NS.close listener
+      _ <- try (takeMVar done) :: IO (Either SomeException ())
+      pure ()
+    echoLoop listener = do
+      (client, _) <- NS.accept listener
+      let pump = do
+            chunk <- NSB.recv client 4096
+            if BS.null chunk then pure () else NSB.sendAll client chunk >> pump
+      pump `finally` NS.close client
+
+-- | A loopback HTTP server that answers one request with a fixed response.
+withHttpServer :: (Int -> IO a) -> IO a
+withHttpServer action =
+  bracket open close $ \(listener, port, done) -> do
+    _ <- forkIO $ (serveOne listener `finally` putMVar done ())
+    action port
+  where
+    open = do
+      listener <- NS.socket NS.AF_INET NS.Stream 0
+      NS.setSocketOption listener NS.ReuseAddr 1
+      NS.bind listener (NS.SockAddrInet 0 (NS.tupleToHostAddress (127, 0, 0, 1)))
+      NS.listen listener 1
+      port <- socketPort listener
+      done <- newEmptyMVar
+      pure (listener, port, done)
+    close (listener, _, done) = do
+      NS.close listener
+      _ <- try (takeMVar done) :: IO (Either SomeException ())
+      pure ()
+    serveOne listener = do
+      (client, _) <- NS.accept listener
+      _ <- readUntilHeaders client BS.empty
+      NSB.sendAll client
+        "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello there"
+      NS.close client
+
+-- | A port that was free a moment ago.  The test binds it, reads the number
+--   and releases it, then hands the number to the interpreter.
+freePort :: IO Int
+freePort = bracket (NS.socket NS.AF_INET NS.Stream 0) NS.close $ \sock -> do
+  NS.setSocketOption sock NS.ReuseAddr 1
+  NS.bind sock (NS.SockAddrInet 0 (NS.tupleToHostAddress (127, 0, 0, 1)))
+  socketPort sock
+
+socketPort :: NS.Socket -> IO Int
+socketPort sock = do
+  addr <- NS.getSocketName sock
+  case addr of
+    NS.SockAddrInet port _ -> pure (fromIntegral port)
+    _ -> fail "loopback: expected an IPv4 address"
+
+readUntilHeaders :: NS.Socket -> BS.ByteString -> IO BS.ByteString
+readUntilHeaders sock acc
+  | "\r\n\r\n" `BS.isInfixOf` acc = pure acc
+  | otherwise = do
+      chunk <- NSB.recv sock 4096
+      if BS.null chunk then pure acc else readUntilHeaders sock (acc <> chunk)
+
+-- | A Haskell client for the `serve_once` test.  It retries the connection
+--   while the interpreter is still starting.
+httpClient :: Int -> MVar (Either String String) -> IO ()
+httpClient port result = do
+  outcome <- try (do
+    sock <- connectRetry port
+    NSB.sendAll sock
+      "GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    response <- readUntilClosed sock BS.empty
+    NS.close sock
+    pure (T.unpack (TE.decodeUtf8 response))
+    ) :: IO (Either SomeException String)
+  putMVar result (either (Left . show) Right outcome)
+
+connectRetry :: Int -> IO NS.Socket
+connectRetry port = go (200 :: Int)
+  where
+    address =
+      NS.SockAddrInet (fromIntegral port) (NS.tupleToHostAddress (127, 0, 0, 1))
+    go 0 = ioError (userError "http client: the server did not start")
+    go n = do
+      attempt <- try (do
+        sock <- NS.socket NS.AF_INET NS.Stream 0
+        NS.connect sock address
+        pure sock
+        ) :: IO (Either SomeException NS.Socket)
+      case attempt of
+        Right sock -> pure sock
+        Left _ -> threadDelay 50000 >> go (n - 1)
+
+readUntilClosed :: NS.Socket -> BS.ByteString -> IO BS.ByteString
+readUntilClosed sock acc = do
+  chunk <- NSB.recv sock 4096
+  if BS.null chunk then pure acc else readUntilClosed sock (acc <> chunk)
 
 -- | Compare the printed lines, ignoring the interpreter's event report.
 --

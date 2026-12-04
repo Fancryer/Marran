@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.8.1`.  The Av profile itself is described in
+Status: reference for `0.2.8.2`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one

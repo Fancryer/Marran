@@ -625,6 +625,11 @@ buildNativeScope visible _args = do
       ints = TArray TInt (RClosed [])
       -- `(code, (stdout, stderr))`, the shape a finished process reports.
       processResult = TPair TInt (TPair TString TString (RClosed [])) (RClosed [])
+      -- `Nat` handles are raw `Int`s (D2); `net` wraps them in the
+      -- transparent `Socket` and `Listener` records.  A peer is a
+      -- `(host, port)` pair.
+      netPeer = TPair TString TInt (RClosed [])
+      netAccept = TPair TInt netPeer (RClosed [])
 
       -- The arithmetic, the strings and the booleans: monomorphic, so each
       -- entry is one declared type and needs no quantification.
@@ -749,6 +754,18 @@ buildNativeScope visible _args = do
         , operation "process_run" TString (tfunc strings processResult) ["Process", "Error"]
         , operation "process_run_in" TString
             (tfunc strings (tfunc TString processResult)) ["Process", "Error"]
+        -- `Net`: TCP sockets.  Every failure is `Error`, so the source `net`
+        -- module can turn it into `Either`; `close` is total and idempotent.
+        , operation "net_connect" TString (tfunc TInt TInt) ["Net", "Error"]
+        , operation "net_listen" TString (tfunc TInt TInt) ["Net", "Error"]
+        , operation "net_accept" TInt netAccept ["Net", "Error"]
+        , operation "net_local_port" TInt TInt ["Net", "Error"]
+        , operation "net_resolve" TString strings ["Net", "Error"]
+        , operation "net_send_bytes" TInt (tfunc ints TInt) ["Net", "Error"]
+        , operation "net_recv_bytes" TInt (tfunc TInt ints) ["Net", "Error"]
+        , operation "net_peer_address" TInt netPeer ["Net", "Error"]
+        , operation "net_close" TInt TNil ["Net"]
+        , operation "net_close_listener" TInt TNil ["Net"]
         -- `args` is an operation, not a constant: the command line is read when
         -- the program asks for it, and a program that does not name `System`
         -- cannot see it.

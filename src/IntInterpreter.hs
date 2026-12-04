@@ -7,6 +7,7 @@
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE DefaultSignatures #-}
 {-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 module IntInterpreter (interpret, interpretProgram, prepareSnapshotBenchmark, InterpError(..), errorCodeOf, heapError) where
 
@@ -71,6 +72,8 @@ import System.Environment (lookupEnv, setEnv, unsetEnv, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
 import qualified System.Directory as Dir
 import qualified System.Process as Proc
+import qualified Network.Socket as NS
+import qualified Network.Socket.ByteString as NSB
 import System.Info (os)
 import qualified Data.Text.IO as TIO
 import qualified Data.ByteString as BS
@@ -509,7 +512,15 @@ data InterpState = InterpState
   , sSpan       :: Span                  -- ^ where the interpreter currently is
   , sCmdArgs    :: [String]              -- ^ the command line, read by `System@args`
   , sVarCtors   :: Set Text              -- ^ constructors that allocate a `var` field
+  , sNetHandles :: IntMap NetHandle      -- ^ open sockets and listeners, by handle
+  , sNextNetHandle :: Int                -- ^ the next handle number
   }
+
+-- | An open TCP socket or listening socket.  The language sees only the
+--   number; the interpreter keeps the real socket here.
+data NetHandle
+  = NetSocket NS.Socket
+  | NetListener NS.Socket
 
 type Clause = [Address] -> (Address -> Interp Address) -> Interp Address
 
@@ -594,14 +605,16 @@ interpret chunk cmdArgs = do
   rootRef <- newIORef (Env Map.empty Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
       state = (initialInterpState root) {sCmdArgs = cmdArgs}
-  result <- try $ fst <$> runInterp (do
+  outcome <- try $ runInterp (do
     modify $ \st -> st {sEnv = root}
     _ <- buildInitialEnv cmdArgs
     evalChunk chunk
     ) state
 
-  case result of
-    Right ok -> pure ok
+  case outcome of
+    Right (result, finalState) -> do
+      closeAllNetHandles finalState
+      pure result
     Left e -> case fromException e of
       Just async | async == HeapOverflow || async == StackOverflow ->
         pure (Left (heapError (mainSpan chunk) async))
@@ -625,7 +638,7 @@ interpretProgram prog cmdArgs = do
   rootRef <- newIORef (Env Map.empty Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
       state = (initialInterpState root) {sCmdArgs = cmdArgs}
-  result <- try $ fst <$> runInterp (do
+  outcome <- try $ runInterp (do
     modify $ \st -> st {sEnv = root}
     _ <- buildInitialEnv cmdArgs
     envs <- evalProgram prog root
@@ -639,8 +652,10 @@ interpretProgram prog cmdArgs = do
         runEntry (findMainOf prog) eid
     ) state
 
-  case result of
-    Right ok -> pure ok
+  case outcome of
+    Right (result, finalState) -> do
+      closeAllNetHandles finalState
+      pure result
     Left e -> case fromException e of
       Just async | async == HeapOverflow || async == StackOverflow ->
         pure (Left (heapError (programMainSpan prog) async))
@@ -1178,6 +1193,126 @@ globalOps = [
           runProcessOp "process_run_in" cmdAddr argsAddr
             (if T.null cwd then Nothing else Just (T.unpack cwd))
         args -> \_ -> arityError "process_run_in" 3 args)
+    ]),
+    -- `Net`: blocking TCP.  A failure is `Error`; the source `net` module
+    -- turns it into `Either`.  `close` is total and idempotent.
+    (Eff.elabel "Net", [
+      ("net_connect", Op 2 $ \case
+        [hostAddr, portAddr] -> \_ -> do
+          host <- forceString "net_connect" hostAddr
+          port <- forceInt "net_connect" portAddr
+          openConnection host port >>= \case
+            Left msg -> callError ("`net_connect` " <> msg)
+            Right sock -> do
+              h <- registerNetHandle (NetSocket sock)
+              alloc $ VInt (fromIntegral h)
+        args -> \_ -> arityError "net_connect" 2 args),
+      ("net_listen", Op 2 $ \case
+        [hostAddr, portAddr] -> \_ -> do
+          host <- forceString "net_listen" hostAddr
+          port <- forceInt "net_listen" portAddr
+          openListener host port >>= \case
+            Left msg -> callError ("`net_listen` " <> msg)
+            Right sock -> do
+              h <- registerNetHandle (NetListener sock)
+              alloc $ VInt (fromIntegral h)
+        args -> \_ -> arityError "net_listen" 2 args),
+      ("net_accept", Op 1 $ \case
+        [listenerAddr] -> \_ -> do
+          handle <- forceInt "net_accept" listenerAddr
+          lookupNetHandle handle >>= \case
+            Just (NetListener listener) -> do
+              r <- liftIO $ try (NS.accept listener) :: Interp (Either IOException (NS.Socket, NS.SockAddr))
+              case r of
+                Left e -> callError $ "`net_accept`: " <> ioMessage e
+                Right (client, peer) -> do
+                  h <- registerNetHandle (NetSocket client)
+                  let (host, port) = sockAddrHostPort peer
+                  handleAddr <- alloc $ VInt (fromIntegral h)
+                  hostAddr' <- alloc $ VString host
+                  portAddr' <- alloc $ VInt (fromIntegral port)
+                  peerAddr <- alloc $ VPair hostAddr' portAddr'
+                  alloc $ VPair handleAddr peerAddr
+            Just (NetSocket _) ->
+              callError "`net_accept` received a socket, not a listener"
+            Nothing -> callError "`net_accept`: the listener is closed"
+        args -> \_ -> arityError "net_accept" 1 args),
+      ("net_local_port", Op 1 $ \case
+        [listenerAddr] -> \_ -> do
+          handle <- forceInt "net_local_port" listenerAddr
+          lookupNetHandle handle >>= \case
+            Just (NetListener listener) -> do
+              r <- liftIO $ try (NS.getSocketName listener) :: Interp (Either IOException NS.SockAddr)
+              case r of
+                Left e -> callError $ "`net_local_port`: " <> ioMessage e
+                Right addr -> alloc $ VInt $ fromIntegral (sockAddrPort addr)
+            Just (NetSocket _) ->
+              callError "`net_local_port` received a socket, not a listener"
+            Nothing -> callError "`net_local_port`: the listener is closed"
+        args -> \_ -> arityError "net_local_port" 1 args),
+      ("net_resolve", Op 1 $ \case
+        [hostAddr] -> \_ -> do
+          host <- forceString "net_resolve" hostAddr
+          resolveHost host >>= \case
+            Left msg -> callError ("`net_resolve` " <> msg)
+            Right hosts -> do
+              addrs <- mapM (alloc . VString) hosts
+              alloc $ VArray addrs
+        args -> \_ -> arityError "net_resolve" 1 args),
+      ("net_send_bytes", Op 2 $ \case
+        [sockAddr, bytesAddr] -> \_ -> do
+          handle <- forceInt "net_send_bytes" sockAddr
+          readBytesValue "net_send_bytes" bytesAddr >>= \case
+            Left msg -> callError msg
+            Right bytes -> lookupNetHandle handle >>= \case
+              Just (NetSocket sock) -> do
+                r <- liftIO $ try (NSB.send sock bytes) :: Interp (Either IOException Int)
+                case r of
+                  Left e -> callError $ "`net_send_bytes`: " <> ioMessage e
+                  Right n -> alloc $ VInt $ fromIntegral n
+              Just (NetListener _) ->
+                callError "`net_send_bytes` received a listener, not a socket"
+              Nothing -> callError "`net_send_bytes`: the socket is closed"
+        args -> \_ -> arityError "net_send_bytes" 2 args),
+      ("net_recv_bytes", Op 2 $ \case
+        [sockAddr, countAddr] -> \_ -> do
+          handle <- forceInt "net_recv_bytes" sockAddr
+          count <- forceInt "net_recv_bytes" countAddr
+          lookupNetHandle handle >>= \case
+            Just (NetSocket sock)
+              | count <= 0 -> bytesAddress BS.empty
+              | otherwise -> do
+                  r <- liftIO $ try (NSB.recv sock count) :: Interp (Either IOException BS.ByteString)
+                  case r of
+                    Left e -> callError $ "`net_recv_bytes`: " <> ioMessage e
+                    Right bytes -> bytesAddress bytes
+            Just (NetListener _) ->
+              callError "`net_recv_bytes` received a listener, not a socket"
+            Nothing -> callError "`net_recv_bytes`: the socket is closed"
+        args -> \_ -> arityError "net_recv_bytes" 2 args),
+      ("net_peer_address", Op 1 $ \case
+        [sockAddr] -> \_ -> do
+          handle <- forceInt "net_peer_address" sockAddr
+          lookupNetHandle handle >>= \case
+            Just (NetSocket sock) -> do
+              r <- liftIO $ try (NS.getPeerName sock) :: Interp (Either IOException NS.SockAddr)
+              case r of
+                Left e -> callError $ "`net_peer_address`: " <> ioMessage e
+                Right addr -> do
+                  let (host, port) = sockAddrHostPort addr
+                  hostAddr' <- alloc $ VString host
+                  portAddr' <- alloc $ VInt (fromIntegral port)
+                  alloc $ VPair hostAddr' portAddr'
+            Just (NetListener _) ->
+              callError "`net_peer_address` received a listener, not a socket"
+            Nothing -> callError "`net_peer_address`: the socket is closed"
+        args -> \_ -> arityError "net_peer_address" 1 args),
+      ("net_close", Op 1 $ \case
+        [sockAddr] -> \_ -> closeHandle "net_close" sockAddr
+        args -> \_ -> arityError "net_close" 1 args),
+      ("net_close_listener", Op 1 $ \case
+        [listenerAddr] -> \_ -> closeHandle "net_close_listener" listenerAddr
+        args -> \_ -> arityError "net_close_listener" 1 args)
     ])
   ]
 
@@ -2014,6 +2149,140 @@ readBytesValue op addr = do
       other -> rtError $ T.concat [
           "`", op, "` expected an array of bytes, but an element is ", describe other
         ]
+
+-- | Force a value that must be an Int.
+forceInt :: Text -> Address -> Interp Int
+forceInt op addr = do
+  v <- forceValue addr
+  case v of
+    VInt n -> pure (fromIntegral n)
+    other -> rtError $ "`" <> op <> "` expected an Int, but got " <> describe other
+
+-- | The text of a host exception, without the Haskell constructor noise that
+--   `show` sometimes adds around it.
+ioMessage :: IOException -> Text
+ioMessage = T.pack . show
+
+-- | Register an open socket and return the number the language sees.
+registerNetHandle :: NetHandle -> Interp Int
+registerNetHandle handle = do
+  n <- gets sNextNetHandle
+  modify $ \s -> s {
+      sNextNetHandle = n + 1
+    , sNetHandles = IM.insert n handle (sNetHandles s)
+    }
+  pure n
+
+-- | The handle a program passed, if it is still open.
+lookupNetHandle :: Int -> Interp (Maybe NetHandle)
+lookupNetHandle h = IM.lookup h <$> gets sNetHandles
+
+-- | Close a handle if it is open; the second close is a no-op.
+closeHandle :: Text -> Address -> Interp Address
+closeHandle op addr = do
+  h <- forceInt op addr
+  handles <- gets sNetHandles
+  case IM.lookup h handles of
+    Nothing -> alloc VNil
+    Just handle -> do
+      modify $ \s -> s {sNetHandles = IM.delete h (sNetHandles s)}
+      liftIO $ closeQuietly (netSocketOf handle)
+      alloc VNil
+
+-- | Close every socket still open when the program ends.  A program that
+--   forgets `close` must not leak the host descriptor past the interpreter.
+closeAllNetHandles :: InterpState -> IO ()
+closeAllNetHandles st =
+  mapM_ (closeQuietly . netSocketOf) (IM.elems (sNetHandles st))
+
+netSocketOf :: NetHandle -> NS.Socket
+netSocketOf = \case
+  NetSocket s -> s
+  NetListener s -> s
+
+closeQuietly :: NS.Socket -> IO ()
+closeQuietly s = void (try (NS.close s) :: IO (Either IOException ()))
+
+-- | The numeric host and port of a socket address.
+sockAddrHostPort :: NS.SockAddr -> (Text, Int)
+sockAddrHostPort = \case
+  NS.SockAddrInet p h ->
+    let (a, b, c, d) = NS.hostAddressToTuple h
+    in (T.intercalate "." (map (T.pack . show) [a, b, c, d]), fromIntegral p)
+  NS.SockAddrInet6 p _ h _ ->
+    let (a, b, c, d, e, f, g, h') = NS.hostAddress6ToTuple h
+    in ( T.intercalate ":" (map (T.pack . printf "%x") [a, b, c, d, e, f, g, h'])
+       , fromIntegral p
+       )
+  NS.SockAddrUnix path -> (T.pack path, 0)
+
+sockAddrPort :: NS.SockAddr -> Int
+sockAddrPort = \case
+  NS.SockAddrInet p _ -> fromIntegral p
+  NS.SockAddrInet6 p _ _ _ -> fromIntegral p
+  NS.SockAddrUnix _ -> 0
+
+-- | Resolve a host to its numeric addresses, in the order the resolver
+--   returned them.
+resolveHost :: Text -> Interp (Either Text [Text])
+resolveHost host = liftIO $ NS.withSocketsDo $ do
+  r <- try (NS.getAddrInfo (Just hints) (Just (T.unpack host)) Nothing)
+    :: IO (Either IOException [NS.AddrInfo])
+  pure $ case r of
+    Left e -> Left (ioMessage e)
+    Right infos ->
+      Right (nub [fst (sockAddrHostPort (NS.addrAddress ai)) | ai <- infos])
+  where
+    hints = NS.defaultHints {NS.addrSocketType = NS.Stream}
+
+-- | Open a TCP connection, trying the addresses the resolver returned in
+--   order.
+openConnection :: Text -> Int -> Interp (Either Text NS.Socket)
+openConnection host port = liftIO $ NS.withSocketsDo $ do
+  r <- try $ do
+    infos <- NS.getAddrInfo (Just hints) (Just (T.unpack host)) (Just (show port))
+    tryAddresses [] infos
+  pure $ either (Left . ioMessage) Right r
+  where
+    hints = NS.defaultHints {NS.addrSocketType = NS.Stream}
+    tryAddresses errors [] = ioError $ userError $ case reverse errors of
+      (e : _) -> e
+      [] -> "no addresses"
+    tryAddresses errors (ai : rest) = do
+      s <- NS.socket (NS.addrFamily ai) (NS.addrSocketType ai) (NS.addrProtocol ai)
+      r <- try (NS.connect s (NS.addrAddress ai)) :: IO (Either IOException ())
+      case r of
+        Right () -> pure s
+        Left e -> do
+          closeQuietly s
+          tryAddresses (show e : errors) rest
+
+-- | Bind and listen.  An empty host means every interface.
+openListener :: Text -> Int -> Interp (Either Text NS.Socket)
+openListener host port = liftIO $ NS.withSocketsDo $ do
+  r <- try $ do
+    infos <- NS.getAddrInfo (Just hints)
+      (if T.null host then Nothing else Just (T.unpack host))
+      (Just (show port))
+    tryListen infos
+  pure $ either (Left . ioMessage) Right r
+  where
+    hints = NS.defaultHints {
+        NS.addrSocketType = NS.Stream
+      , NS.addrFlags = [NS.AI_PASSIVE]
+      }
+    tryListen [] = ioError $ userError "no addresses"
+    tryListen (ai : rest) = do
+      s <- NS.socket (NS.addrFamily ai) (NS.addrSocketType ai) (NS.addrProtocol ai)
+      r <- try (do
+        NS.setSocketOption s NS.ReuseAddr 1
+        NS.bind s (NS.addrAddress ai)
+        NS.listen s 128) :: IO (Either IOException ())
+      case r of
+        Right () -> pure s
+        Left _ -> do
+          closeQuietly s
+          tryListen rest
 
 -- | Force an array that must contain Strings.
 readStringArray :: Text -> Address -> Interp [String]
@@ -3959,7 +4228,9 @@ initialInterpState root = InterpState {
   sForcing    = Set.empty,
   sSpan       = noSpan,
   sCmdArgs    = [],
-  sVarCtors   = Set.empty
+  sVarCtors   = Set.empty,
+  sNetHandles = IM.empty,
+  sNextNetHandle = 0
 }
 
 prepareSnapshotBenchmark :: Int -> [(Int, Int)] -> IO (IO (Int, Int, Int))

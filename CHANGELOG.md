@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.2 - 2026-12-04
+
+The network half of the standard library.  Group 7a adds `net` and `http`, the
+native `Net` module they need, and the draft structure of the reference
+manual.  The release adds no language surface and no new Haskell dependency;
+`network` was already in `package.yaml`.
+
+- `app/stdlib/net.marr` wraps blocking TCP as `Either[String; T]`:
+  `connect`, `listen`, `accept`, `local_port`, `resolve`, `send_bytes`,
+  `send_text`, `send_all`, `recv_bytes`, `recv_text`, `peer_address`,
+  `close` and `close_listener`.  `Socket` and `Listener` are transparent
+  `#{ val raw Int }` records; `Address` is `#{ val host String; val port Int }`.
+  The interpreter keeps a per-run table from the number to the host socket and
+  closes anything still open when the program ends.
+- The native `Net` module provides the ten raw operations
+  `net_connect`, `net_listen`, `net_accept`, `net_local_port`, `net_resolve`,
+  `net_send_bytes`, `net_recv_bytes`, `net_peer_address`, `net_close` and
+  `net_close_listener`.  They perform `Error` on a host failure and block; a
+  stale handle is a diagnostic.  `send_all`, `send_text` and `recv_text` are
+  written in Mårran.
+- `app/stdlib/http.marr` is HTTP/1.1 over `net`, also in Mårran.  It adds
+  `Url`, `Request`, `Response`, `parse_url`/`show_url`, a client
+  (`request`, `get`, `post`), case-insensitive `header`, the parser and
+  printer for both messages, and a one-connection-at-a-time server
+  (`serve_once`, `serve`).  Responses use `Content-Length`, `chunked` or
+  read-until-close; header bytes are capped at 64 KiB and a body at 8 MiB.
+- The client sends `Host`, `Content-Length` and `Connection: close` unless the
+  caller supplied them.  The server reads one request, calls the handler and
+  closes.  There is no keep-alive, redirect, cookie jar, compression, HTTPS or
+  HTTP/2.
+- `docs/reference-manual.md` is the structure of the reference manual: the
+  chapter list and the scope of each chapter, with the normative text reserved
+  for `0.2.9.9`.
+- The reference and the guide gain `net` and `http` sections and a pure
+  network example; `design/stdlib-0.2.8.md` records the raw-handle split.
+  `test/StdlibSpec.hs` gains a loopback echo server, a loopback HTTP server
+  and a Haskell client for `serve_once`.
+- The suite passes with the two new modules, the native table check and the
+  loopback cases.
+
 ## 0.2.8.1 - 2026-12-04
 
 The test and logging half of the standard library.  Group 6 adds `test` and

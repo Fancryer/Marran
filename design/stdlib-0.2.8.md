@@ -1,9 +1,8 @@
 # Standard library 0.2.8 — system, test and network (draft)
 
 Status: **accepted**, 2026-12-04.  Every decision in §19 is settled; the
-recommendations marked below are the chosen behaviour.  Group 5 (`0.2.8.0`)
-and group 6 (`0.2.8.1`) are implemented and released; group 7a follows in
-`0.2.8.2`.
+recommendations marked below are the chosen behaviour.  Group 5 (`0.2.8.0`),
+group 6 (`0.2.8.1`) and group 7a (`0.2.8.2`) are implemented and released.
 
 The release line is the one in `ROADMAP.md`:
 
@@ -12,6 +11,8 @@ The release line is the one in `ROADMAP.md`:
 | `0.2.8.0` | 5 | `io`, `file`, `path`, `args`, `env`, `process`, `time` |
 | `0.2.8.1` | 6 | `test`, `log`; the `marran test` command |
 | `0.2.8.2` | 7a | `net`, `http`; a draft reference manual |
+| `0.2.8.3` | 7b | native `Bytes` in a `Bytes` module beside the source `bytes` |
+| `0.2.8.4` | 7c | full standard-library revision |
 
 The open `0.2.6.2` performance budgets are still a separate task; this
 document does not assign them to a release.
@@ -89,8 +90,8 @@ path.  The same rule applies to every `Either` wrapper below.
 Native handles are `Int`s.  The stdlib wraps them in transparent records:
 
 ```marr
-type Socket   = #{ val handle Int }
-type Listener = #{ val handle Int }
+type Socket   = #{ val raw Int }
+type Listener = #{ val raw Int }
 ```
 
 This follows the `Map`/`Set` precedent: the representation is visible in
@@ -220,25 +221,27 @@ A missing executable, a bad working directory or a wait failure performs
 ```text
 net_connect   : String -> Int -> {Net; Error} Int
 net_listen    : String -> Int -> {Net; Error} Int
-net_accept    : Int -> {Net; Error} (Int, String)
+net_accept    : Int -> {Net; Error} (Int, (String, Int))
 net_local_port : Int -> {Net; Error} Int
 net_resolve   : String -> {Net; Error} [String]
-net_send      : Int -> [Int] -> {Net; Error} Int
-net_recv      : Int -> Int -> {Net; Error} [Int]
-net_peer      : Int -> {Net; Error} String
+net_send_bytes : Int -> [Int] -> {Net; Error} Int
+net_recv_bytes : Int -> Int -> {Net; Error} [Int]
+net_peer_address : Int -> {Net; Error} (String, Int)
 net_close     : Int -> {Net} ()
+net_close_listener : Int -> {Net} ()
 ```
 
 `net_connect host port` resolves the host and opens a TCP connection.
 `net_listen host port` binds and listens; port 0 asks the host for an
 ephemeral port, which `net_local_port` returns.  `net_accept` blocks and
-returns the socket and the peer address as `"host:port"`.  `net_resolve`
-returns numeric addresses.
+returns the socket and the peer as `(host, port)`.  `net_resolve` returns
+numeric addresses.  A handle is a raw `Int`; the source `net` module wraps it
+in a `Socket` or `Listener` record (D2).
 
-`net_send` writes as much as the host accepts and returns the count;
-`net_recv n` returns at most `n` bytes, and `[]` means the peer closed.
-`net_close` is idempotent.  All operations are blocking; there are no
-timeouts, no UDP and no TLS.
+`net_send_bytes` writes as much as the host accepts and returns the count;
+`net_recv_bytes n` returns at most `n` bytes, and `[]` means the peer closed.
+`net_close` and `net_close_listener` are idempotent.  All operations are
+blocking; there are no timeouts, no UDP and no TLS.
 
 ### 4.8 Host implementation notes
 
@@ -595,8 +598,8 @@ is rejected with `E0022` otherwise.
 ## 14. `net`
 
 ```marr
-type Socket   = #{ val handle Int }
-type Listener = #{ val handle Int }
+type Socket   = #{ val raw Int }
+type Listener = #{ val raw Int }
 type Address  = #{ val host String; val port Int }
 ```
 
@@ -623,6 +626,8 @@ close_listener : Listener -> {Net} ()
 - `accept` blocks and returns the peer.  `resolve` returns numeric addresses.
 - `send_bytes` may send fewer bytes than requested; `send_all` loops until
   the whole array is written and reports `Left` if a send makes no progress.
+  An empty array is already written, so `send_all` accepts it without a host
+  call.
 - `recv_bytes n` returns at most `n` bytes; `Right []` means EOF, and
   `n <= 0` returns `Right []` without blocking.
 - `recv_text` decodes UTF-8 strictly.  A TCP stream may split a code point
@@ -632,6 +637,15 @@ close_listener : Listener -> {Net} ()
 - `close` and `close_listener` are idempotent.
 - IPv4 and IPv6 literals are accepted as host strings.  UDP, timeouts and TLS
   are not part of this release.
+
+The `net` module is the `Either`-returning surface above.  It wraps a native
+`Net` module whose operations perform `Error` and return the raw values:
+`net_connect`, `net_listen`, `net_accept`, `net_local_port`, `net_resolve`,
+`net_send_bytes`, `net_recv_bytes`, `net_peer_address`, `net_close` and
+`net_close_listener`.  `send_all`, `send_text`, `recv_text` and the record
+types are written in Mårran.  Handles are the `Int` of D2.  Every native
+failure, including a stale handle, becomes `Left` in the source surface; the
+two closes are idempotent and do not fail.
 
 ## 15. `http`
 
@@ -714,7 +728,7 @@ serve      : Int -> (Request -> Response) -> {Net; Error} ()
 | `time` | `Time` | `time_monotonic_ms`, `time_unix_ms`, `time_local_offset_minutes` + `time_ms`, `sleep` |
 | `test` | `Output` (`run_main` also `System`) | none |
 | `log` | `Env`, `Output` | none |
-| `net` | `Net` | the eight `net_*` names |
+| `net` | `Net` | the ten `net_*` names |
 | `http` | `Net` (`serve` also `Error`) | none |
 
 ## 17. Tests and exit criteria

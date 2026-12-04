@@ -49,6 +49,7 @@ looks for the native module.
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` | text, bytes, directories, rename, size and mtime | `File`; failures also `Error` |
 | `Process` | `process_run`, `process_run_in` | `Process`; failures also `Error` |
+| `Net` | TCP connect, listen, accept, resolve and the byte operations | `Net`; failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 
@@ -91,6 +92,8 @@ The source modules add types and functions that the natives do not provide:
 | `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting |
 | `test` | cases, assertions, a runner and the `marran test` entry point |
 | `log` | four levels with a threshold and the `MARR_LOG_LEVEL` default |
+| `net` | `Either` wrappers over blocking TCP |
+| `http` | HTTP/1.1 client and single-connection server over `net` |
 
 ```marr
 module Main
@@ -210,6 +213,37 @@ logger's.  `default ()` reads `MARR_LOG_LEVEL` and falls back to `Info` when
 the variable is unset, empty or unknown; the command line sets that variable
 from `marr.av`'s `log.level` before it runs a program, and leaves it alone when
 the field is absent.
+
+### 2.5 The network modules
+
+`net` is blocking TCP and `http` is HTTP/1.1 built on top of it, both in
+Mårran.  A socket is a number in a transparent record; the interpreter keeps
+the host socket and closes anything the program forgets when the program ends.
+A failure is ordinary data: `connect`, `send_all` and `recv_bytes` return
+`Either`, while `close` is total and idempotent.
+
+`http` has a client and a one-connection-at-a-time server.  The client
+understands `Content-Length`, `chunked` and read-until-close; the server reads
+one request, calls a handler and writes the response.  There is no HTTPS,
+keep-alive, redirect, cookie jar, compression or HTTP/2 in this release.
+
+```marr
+--8<-- "app/marr/guide/16-stdlib/network.marr"
+```
+
+```text
+--8<-- "app/marr/guide/16-stdlib/network.out"
+```
+
+The example parses a URL and a response without touching the network.  A real
+client calls `get url` or `request method url body headers`; a real server
+calls `serve port handler` (or `serve_once listener handler` for one
+connection).  Both need the `Net` effect, so a program that uses them names
+`Net` in its row.
+
+A TCP stream is a sequence of bytes, not messages.  `recv_bytes n` may return
+fewer than `n` bytes, and a UTF-8 code point may be split across reads; a line
+protocol should frame the bytes itself and decode only complete messages.
 
 ## 3. A tour through the values
 

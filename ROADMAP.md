@@ -99,7 +99,9 @@ release themes, ordering and exit criteria.
 | 0.2.7.2 | stdlib: docs | design record, reference, guide chapters; benchmarks stay open | documentation recorded (2026-12-04) |
 | 0.2.8.0 | stdlib: system | group 5: `io`, `file`, `path`, `args`, `env`, `process`, `time` | group 5 is stable (released 2026-12-04) |
 | 0.2.8.1 | stdlib: test/log | group 6; `marran test`; logging in the configuration | group 6 is stable (released 2026-12-04) |
-| 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a |
+| 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a is stable (released 2026-12-04) |
+| 0.2.8.3 | stdlib: bytes | native opaque `Bytes` on a contiguous buffer; native `Bytes` module beside source `bytes`; `net`, `file` and `encoding` use it | bytes move without per-element boxing |
+| 0.2.8.4 | stdlib: revision | full standard-library revision: bugs, optimization, missing native operations | audit complete; follow-ups recorded |
 | 0.2.9.0 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
 | 0.2.9.1 | Packages | the stdlib becomes seven packages, semver, publication, project template | the stdlib installs through Mörkö |
 | 0.2.9.2 | TUI | ANSI, `Term`/`Input` effects, the first external package | the TUI installs through Mörkö |
@@ -293,7 +295,23 @@ effect or dependency is added.
 **0.2.8.2. Group 7a.** `net`, `http`. Start with TCP and HTTP/1.1 without
 TLS; TLS is a separate decision (a native builtin over a Haskell library or
 a post-FFI feature). A draft reference manual: grammar, types, effects,
-dynamics, configuration.
+dynamics, configuration.  The draft is the structure and the section list;
+the full text follows in `0.2.9.9`.
+
+**0.2.8.3. Native bytes.** Replace the source alias `Bytes = [Int]` with an
+opaque native type backed by a contiguous buffer, so bytes move between the
+program, the filesystem and the network without one heap cell per element.
+The native primitives live in a `Bytes` module next to the source `bytes`
+module; the source module keeps its API and wraps the primitives.  `net`,
+`file` and `encoding` consume the new representation.  The scalar `Byte`
+(0–255) is wanted for the future FFI and, possibly, graphics; it is not part
+of this increment.
+
+**0.2.8.4. Standard-library revision.** A full pass over the standard
+library: bugs, avoidable work, places where the native modules are missing an
+operation the source modules have to emulate, and places where the API cannot
+express the intended use.  The output is a list of fixes and follow-ups, not
+new language surface without a decision.
 
 ## 0.2.9 — the ecosystem
 

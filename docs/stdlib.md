@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.8.1`.
+`0.2.8.2`.
 
 ## Reading a signature
 
@@ -458,6 +458,37 @@ environment and does not receive standard input.
 A missing executable, a bad working directory or a wait failure performs
 `Error`; a non-zero exit is an ordinary result.  The call waits for the child
 and captures its whole output, so it is not a streaming or interactive API.
+
+## Net
+
+These are operations of the effect `Net`:
+
+```text
+net_connect   : String -> Int -> {Net; Error} Int
+net_listen    : String -> Int -> {Net; Error} Int
+net_accept    : Int -> {Net; Error} (Int, (String, Int))
+net_local_port : Int -> {Net; Error} Int
+net_resolve   : String -> {Net; Error} [String]
+net_send_bytes : Int -> [Int] -> {Net; Error} Int
+net_recv_bytes : Int -> Int -> {Net; Error} [Int]
+net_peer_address : Int -> {Net; Error} (String, Int)
+net_close     : Int -> {Net} ()
+net_close_listener : Int -> {Net} ()
+```
+
+A handle is a raw `Int`; the Mårran `net` module wraps it in a transparent
+record, and a program should use that module rather than the numbers.
+`net_connect host port` resolves the host and opens a TCP connection;
+`net_listen host port` binds and listens, where port `0` asks the host for an
+ephemeral port that `net_local_port` reports.  `net_accept` blocks until a
+client arrives and returns its handle and `(host, port)`.  `net_resolve`
+returns numeric addresses.
+
+`net_send_bytes` writes as much as the host accepts and returns the count;
+`net_recv_bytes n` returns at most `n` bytes, and an empty array means the peer
+closed the connection.  `net_close` and `net_close_listener` are idempotent.
+Every call except the two closes can perform `Error`; `net` turns that into
+`Left`.  The operations block; there are no timeouts, no UDP and no TLS.
 
 ## System
 
@@ -1810,6 +1841,145 @@ before it runs a program; the field is described in
 command leaves the caller's `MARR_LOG_LEVEL` alone, so a program can be
 started with a different level from the shell.
 
+### Net
+
+```marr
+import net [
+  Socket Listener Address
+  connect listen accept local_port resolve
+  send_bytes send_text send_all recv_bytes recv_text peer_address
+  close close_listener
+]
+```
+
+```marr
+type Socket   = #{ val raw Int }
+type Listener = #{ val raw Int }
+type Address  = #{ val host String; val port Int }
+```
+
+```text
+connect      : String -> Int -> {Net} Either[String; Socket]
+listen       : String -> Int -> {Net} Either[String; Listener]
+accept       : Listener -> {Net} Either[String; (Socket, Address)]
+local_port   : Listener -> {Net} Either[String; Int]
+resolve      : String -> {Net} Either[String; [String]]
+
+send_bytes   : Socket -> Bytes -> {Net} Either[String; Int]
+send_text    : Socket -> String -> {Net} Either[String; Int]
+send_all     : Socket -> Bytes -> {Net} Either[String; ()]
+recv_bytes   : Socket -> Int -> {Net} Either[String; Bytes]
+recv_text    : Socket -> Int -> {Net} Either[String; String]
+peer_address : Socket -> {Net} Either[String; Address]
+
+close          : Socket -> {Net} ()
+close_listener : Listener -> {Net} ()
+```
+
+`connect` resolves the host and opens a TCP connection; `listen` binds and
+listens.  Port `0` asks for an ephemeral port, which `local_port` reports, so a
+test can bind a free port and tell a client where it is.  `accept` blocks and
+returns the client and its peer address.  `resolve` returns numeric addresses.
+
+`send_bytes` may write fewer bytes than it was given; `send_all` loops until
+the whole array is written and reports `Left` if a write makes no progress.
+An empty array is already written, so `send_all` accepts it without a call.
+`recv_bytes n` returns at most `n` bytes; `Right []` means the peer closed, and
+`n <= 0` returns `Right []` without blocking.  `recv_text` decodes UTF-8
+strictly.  A TCP stream may split a code point between reads, so a line
+protocol should frame bytes itself and reserve `recv_text` for a complete,
+small message.  `peer_address` reports the other end of a connection.
+
+`close` and `close_listener` are idempotent.  IPv4 and IPv6 literals are
+accepted as host strings; UDP, timeouts and TLS are not part of this release.
+Every function except the two closes reports a failure as `Left`, including a
+handle that is already closed; the two closes never fail and may be called
+twice.
+
+### Http
+
+```marr
+import http [
+  Url Request Response
+  parse_url show_url
+  request get post
+  header
+  parse_request parse_response show_request show_response
+  serve_once serve
+]
+```
+
+```marr
+type Url = #{
+  val scheme String;
+  val host String;
+  val port Int;
+  val path String;
+  val query String
+}
+
+type Request = #{
+  val method String;
+  val path String;
+  val headers [(String, String)];
+  val body String
+}
+
+type Response = #{
+  val status Int;
+  val reason String;
+  val headers [(String, String)];
+  val body String
+}
+```
+
+```text
+parse_url  : String -> Either[String; Url]
+show_url   : Url -> String
+
+request : String -> Url -> String -> [(String, String)] -> {Net} Either[String; Response]
+get     : String -> {Net} Either[String; Response]
+post    : String -> String -> [(String, String)] -> {Net} Either[String; Response]
+
+header : String -> Response -> Maybe[String]
+
+parse_request  : String -> Either[String; Request]
+parse_response : String -> Either[String; Response]
+show_request   : Request -> String
+show_response  : Response -> String
+
+serve_once : Listener -> (Request -> Response) -> {Net} Either[String; ()]
+serve      : Int -> (Request -> Response) -> {Net; Error} ()
+```
+
+`parse_url` accepts `http://host[:port][/path][?query]`; the default port is
+`80` and the default path is `/`.  `https` is
+`Left "https is not supported in this release"`.  `show_url` prints the same
+shape and omits the default port.
+
+`request method url body headers` adds `Host`, `Content-Length` and
+`Connection: close` unless the caller already supplied them, sends the
+request, reads the response until the server closes and parses it.  `get` and
+`post` are the two usual spellings; `post` takes the body and extra headers.
+`header name response` compares names without case and returns the first
+value.
+
+`parse_response` understands `Content-Length`, `Transfer-Encoding: chunked`
+and read-until-close; any other transfer encoding is `Left`.  `parse_request`
+reads the body according to `Content-Length`.  Header bytes are capped at
+64 KiB and a body at 8 MiB.  The bodies cross the surface as `String`, decoded
+as UTF-8, so a binary body is `Left`.
+
+`serve_once listener handler` accepts one connection, reads one request, calls
+the handler, writes the response and closes.  `show_response` adds
+`Content-Length` and `Connection: close` when they are missing.  `serve port
+handler` binds `0.0.0.0` and loops over `serve_once`, one connection at a time;
+a slow client blocks the server, and concurrency is a later release.  A
+malformed request is skipped and the server keeps accepting; failing to bind
+performs `Error`.
+
+There is no keep-alive, redirect, cookie jar, compression, HTTPS or HTTP/2.
+
 ## Effects and modules at a glance
 
 Native modules:
@@ -1831,6 +2001,7 @@ Native modules:
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
 | `Process` | `process_run`, `process_run_in` | `Process`, failures also `Error` |
+| `Net` | the ten `net_*` operations | `Net`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 
@@ -1867,6 +2038,8 @@ Mårran modules:
 | `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting | `Time` |
 | `test` | cases, assertions, a runner and the `marran test` entry point | `Output`; `run_main` also `System` |
 | `log` | four levels, a threshold and the `MARR_LOG_LEVEL` default | `Env` and `Output` |
+| `net` | `Either` wrappers over blocking TCP | `Net`; failures are `Left` |
+| `http` | HTTP/1.1 client and single-connection server over `net` | `Net`; `serve` also `Error` |
 
 Importing a module of operations brings its effect name and its operations
 together.  Importing a value module brings only names.  A selective

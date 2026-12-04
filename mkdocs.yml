@@ -102,6 +102,7 @@ nav:
       - Diagnostics: guide/17-diagnostics.md
       - A worked program: guide/18-capstone.md
   - Reference:
+      - Manual (draft): reference-manual.md
       - Syntax: syntax.md
       - Names: names.md
       - Standard library: stdlib.md

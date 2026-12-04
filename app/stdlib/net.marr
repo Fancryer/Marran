@@ -1,0 +1,118 @@
+module Net [
+  Socket Listener Address
+  connect listen accept local_port resolve
+  send_bytes send_text send_all recv_bytes recv_text peer_address
+  close close_listener
+]
+
+//| Blocking TCP over the native `Net` module.
+//|
+//|   Every failure is data: the native operations perform `Error`, and this
+//|   module turns that into `Left`.  A handle is a number in a transparent
+//|   record; the interpreter keeps the real socket, and a program can pass the
+//|   record around like any other value.
+//|
+//|   `send_bytes` may write fewer bytes than it was given, so `send_all` loops;
+//|   an empty array is already written and succeeds without a host call.
+//|   `recv_bytes n` returns at most `n` bytes, and `Right []` means the peer
+//|   closed.  `recv_text` decodes UTF-8 strictly and is meant for a complete,
+//|   small message: a TCP stream may split a code point between reads, so a
+//|   line protocol should frame bytes itself.  A stale handle becomes `Left`,
+//|   and the two closes are idempotent.
+
+import @native Net [
+  net_connect net_listen net_accept net_local_port net_resolve
+  net_send_bytes net_recv_bytes net_peer_address
+  net_close net_close_listener
+]
+import @native Error [try]
+import @native Memory [force]
+import @native Strings [++]
+import @native Numbers [+ - <=]
+import @native Conv [==]
+import @native Arrays [drop]
+import @native Pairs [fst snd]
+import bytes [Bytes length]
+import either [Either Left Right]
+import encoding [encode_utf8 decode_utf8]
+
+type Socket = #{ val raw Int }
+
+type Listener = #{ val raw Int }
+
+type Address = #{
+  val host String;
+  val port Int
+}
+
+//| A record literal carries an open row; typed helpers keep every branch at
+//| the same type.
+funct make_socket (raw Int) : Socket = #{val raw = raw}
+
+funct make_listener (raw Int) : Listener = #{val raw = raw}
+
+funct make_address (host String) (port Int) : Address =
+  #{val host = host; val port = port}
+
+funct connection (sock Socket) (address Address) : (Socket, Address) =
+  (sock, address)
+
+//| Run a body that performs `Error` and turn the failure into `Left`.  The
+//| body is forced, because `try` catches only the effects performed while the
+//| result is demanded.
+funct attempt [A] (body () -> {Error; Net} A) : {Net} Either#[String; A] =
+  try ({() = (val value = body (); force value; Right value)}) {msg = Left msg}
+
+funct connect (host String) (port Int) : {Net} Either#[String; Socket] =
+  attempt {() = make_socket (net_connect host port)}
+
+funct listen (host String) (port Int) : {Net} Either#[String; Listener] =
+  attempt {() = make_listener (net_listen host port)}
+
+funct accept (listener Listener) : {Net} Either#[String; (Socket, Address)] =
+  attempt {() =
+    val pair = net_accept listener@raw;
+    val address = make_address (fst (snd pair)) (snd (snd pair));
+    connection (make_socket (fst pair)) address}
+
+funct local_port (listener Listener) : {Net} Either#[String; Int] =
+  attempt {() = net_local_port listener@raw}
+
+funct resolve (host String) : {Net} Either#[String; [String]] =
+  attempt {() = net_resolve host}
+
+funct send_bytes (sock Socket) (bs Bytes) : {Net} Either#[String; Int] =
+  attempt {() = net_send_bytes sock@raw bs}
+
+funct send_text (sock Socket) (text String) : {Net} Either#[String; Int] =
+  send_bytes sock (encode_utf8 text)
+
+funct send_all (sock Socket) (bs Bytes) : {Net} Either#[String; ()] =
+  if length bs `==` 0 then
+    Right ()
+  else
+    match send_bytes sock bs to
+    | #Left e => Left e
+    | #Right n =>
+        if n `<=` 0 then Left 'the socket accepted no bytes'
+        else if n `==` length bs then Right ()
+        else send_all sock (drop n bs)
+
+funct recv_bytes (sock Socket) (n Int) : {Net} Either#[String; Bytes] =
+  attempt {() = net_recv_bytes sock@raw n}
+
+funct recv_text (sock Socket) (n Int) : {Net} Either#[String; String] =
+  match recv_bytes sock n to
+  | #Left e => Left e
+  | #Right bs => decode_utf8 bs
+
+funct peer_address (sock Socket) : {Net} Either#[String; Address] =
+  attempt {() =
+    val pair = net_peer_address sock@raw;
+    make_address (fst pair) (snd pair)}
+
+funct close (sock Socket) : {Net} () =
+  match net_close sock@raw to | _ => ()
+
+funct close_listener (listener Listener) : {Net} () =
+  match net_close_listener listener@raw to | _ => ()

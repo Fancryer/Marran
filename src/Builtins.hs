@@ -255,6 +255,19 @@ builtins = [
     Builtin "Process" "process_run" (Op "Process"),
     Builtin "Process" "process_run_in" (Op "Process"),
 
+    -- Net: TCP sockets.  The operations perform `Error`; the source `net`
+    -- module turns the failures into `Either`.
+    Builtin "Net" "net_connect" (Op "Net"),
+    Builtin "Net" "net_listen" (Op "Net"),
+    Builtin "Net" "net_accept" (Op "Net"),
+    Builtin "Net" "net_local_port" (Op "Net"),
+    Builtin "Net" "net_resolve" (Op "Net"),
+    Builtin "Net" "net_send_bytes" (Op "Net"),
+    Builtin "Net" "net_recv_bytes" (Op "Net"),
+    Builtin "Net" "net_peer_address" (Op "Net"),
+    Builtin "Net" "net_close" (Op "Net"),
+    Builtin "Net" "net_close_listener" (Op "Net"),
+
     -- System
     Builtin "System" "args" (Op "System"),
     Builtin "System" "hostname" (Op "System"),
