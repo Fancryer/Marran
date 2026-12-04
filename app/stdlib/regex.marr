@@ -1,0 +1,582 @@
+module Regex [
+  Regex
+  compile
+  matches full_match find find_all replace
+]
+
+import @native Strings [++ slen sub chars ord]
+import @native Numbers [+ - * < <= > >=]
+import @native Conv [== show]
+import @native Booleans [not && ||]
+import @native Arrays [concat alen]
+import @native Error [error]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+import list [List Nil Cons reverse of_array to_array]
+import text [of_chars]
+
+//| A compiled pattern.  `source` is what the reader wrote; `program` is the
+//| Thompson NFA, a flat array of three-int instructions followed by the
+//| character-class tables.
+type Regex = #{
+  val source String;
+  val program [Int]
+}
+
+//| The syntax tree the parser produces.  Groups are non-capturing, so the
+//| tree does not record them.
+enum Node
+| NEmpty
+| NChar (val c Int)
+| NAny
+| NClass (val neg Boolean) (val ranges [Int])
+| NStart
+| NEnd
+| NCat (val a Node) (val b Node)
+| NAlt (val a Node) (val b Node)
+| NStar (val n Node)
+| NPlus (val n Node)
+| NOpt (val n Node)
+
+//| The instructions the NFA is built from, with symbolic labels.  A label is
+//| resolved to an instruction offset by 'assemble'.
+enum Inst
+| IChar (val c Int) (val next Int)
+| IAny (val next Int)
+| IClass (val neg Boolean) (val ranges [Int]) (val next Int)
+| IStart (val next Int)
+| IEnd (val next Int)
+| ISplit (val a Int) (val b Int)
+| IJump (val a Int)
+| IMatch
+| ILabel (val l Int)
+
+type Parsed = #{ val node Node; val rest [String] }
+type CharRead = #{ val c Int; val rest [String] }
+type Comp = #{ val code List#[Inst]; val entry Int; val next Int }
+type Emission = #{ val out List#[Int]; val table List#[Int]; val tableLen Int }
+type Span = #{ val start Int; val stop Int }
+
+funct code (c String) : Int =
+  under Error to (ord c) handle
+  | error e => 0
+  | then n => n
+
+funct pos_of (n Int) (cs [String]) : Int = n `-` alen cs
+
+funct regex_err (n Int) (cs [String]) (what String) : String =
+  'at ' `++` show (pos_of n cs) `++` ': ' `++` what
+
+//| Small list builders, so the compiler can spell a fragment literally.
+funct l2 [A] (a A) (b A) : List#[A] = Cons a (Cons b Nil)
+
+//| Parsing.
+
+funct escape_value (c String) : Maybe#[Int] =
+  match c to
+  | 'n' => Some 10
+  | 't' => Some 9
+  | 'r' => Some 13
+  | '\\' => Some 92
+  | '.' => Some 46
+  | '*' => Some 42
+  | '+' => Some 43
+  | '?' => Some 63
+  | '(' => Some 40
+  | ')' => Some 41
+  | '[' => Some 91
+  | ']' => Some 93
+  | '{' => Some 123
+  | '}' => Some 125
+  | '|' => Some 124
+  | '^' => Some 94
+  | '$' => Some 36
+  | '-' => Some 45
+  | _ => None
+
+funct escape_read (n Int) (cs [String]) : Either#[String; CharRead] =
+  match cs to
+  | [] => Left (regex_err n cs 'unexpected end of input after a backslash')
+  | [c; rest] =>
+      (match escape_value c to
+       | #Some v => Right (#{val c = v; val rest = rest})
+       | #None => Left (regex_err n cs 'unknown escape'))
+
+funct class_char (n Int) (cs [String]) : Either#[String; CharRead] =
+  match cs to
+  | [] => Left (regex_err n cs 'unterminated character class')
+  | [c; rest] =>
+      match c to
+      | '\\' => escape_read n rest
+      | _ => Right (#{val c = code c; val rest = rest})
+
+funct parse_class (n Int) (cs [String]) : Either#[String; Parsed] =
+  match cs to
+  | [] => Left (regex_err n cs 'unterminated character class')
+  | [c; rest] =>
+      match c to
+      | '^' => class_items n true rest []
+      | _ => class_items n false cs []
+
+funct class_items (n Int) (neg Boolean) (cs [String]) (ranges [Int])
+    : Either#[String; Parsed] =
+  match cs to
+  | [] => Left (regex_err n cs 'unterminated character class')
+  | [c; rest] =>
+      match c to
+      | ']' =>
+          (if alen ranges `==` 0
+             then Left (regex_err n cs 'empty character class')
+             else Right (#{val node = NClass neg ranges; val rest = rest}))
+      | _ =>
+          (match class_char n cs to
+           | #Left e => Left e
+           | #Right cr =>
+               (match cr@rest to
+                | [d; after] =>
+                    if d `==` '-' then
+                      (match after to
+                       | [e; more] =>
+                           if e `==` ']' then
+                             class_items n neg after
+                               (concat [ranges, [cr@c, cr@c, 45, 45]])
+                           else
+                             (match class_char n after to
+                              | #Left err => Left err
+                              | #Right cr2 =>
+                                  if cr@c `>` cr2@c
+                                    then Left (regex_err n after
+                                          'a range has its lower bound above its upper bound')
+                                    else class_items n neg cr2@rest
+                                           (concat [ranges, [cr@c, cr2@c]]))
+                       | [] => Left (regex_err n after 'unterminated character class'))
+                    else class_items n neg cr@rest
+                           (concat [ranges, [cr@c, cr@c]])
+                | [] => class_items n neg cr@rest
+                          (concat [ranges, [cr@c, cr@c]])))
+
+funct parse_atom (n Int) (cs [String]) : Either#[String; Parsed] =
+  match cs to
+  | [] => Left (regex_err n cs 'unexpected end of input')
+  | [c; rest] =>
+      match c to
+      | '(' =>
+          (match parse_alt n rest to
+           | #Left e => Left e
+           | #Right p =>
+               (match p@rest to
+                | [d; more] =>
+                    (match d to
+                     | ')' => Right (#{val node = p@node; val rest = more})
+                     | _ => Left (regex_err n p@rest 'expected `)`'))
+                | [] => Left (regex_err n p@rest 'expected `)`')))
+      | '[' => parse_class n rest
+      | '\\' =>
+          (match escape_read n rest to
+           | #Left e => Left e
+           | #Right cr => Right (#{val node = NChar cr@c; val rest = cr@rest}))
+      | '.' => Right (#{val node = NAny; val rest = rest})
+      | '^' => Right (#{val node = NStart; val rest = rest})
+      | '$' => Right (#{val node = NEnd; val rest = rest})
+      | '{' => Left (regex_err n cs 'counted repetition is not supported')
+      | '*' => Left (regex_err n cs 'nothing to repeat')
+      | '+' => Left (regex_err n cs 'nothing to repeat')
+      | '?' => Left (regex_err n cs 'nothing to repeat')
+      | ')' => Left (regex_err n cs 'unmatched `)`')
+      | _ => Right (#{val node = NChar (code c); val rest = rest})
+
+funct parse_rep (n Int) (cs [String]) : Either#[String; Parsed] =
+  match parse_atom n cs to
+  | #Left e => Left e
+  | #Right p =>
+      (match p@rest to
+       | [c; rest] =>
+           (match c to
+            | '*' => Right (#{val node = NStar p@node; val rest = rest})
+            | '+' => Right (#{val node = NPlus p@node; val rest = rest})
+            | '?' => Right (#{val node = NOpt p@node; val rest = rest})
+            | _ => Right p)
+       | [] => Right p)
+
+funct parse_cat (n Int) (cs [String]) : Either#[String; Parsed] =
+  cat_go n NEmpty cs
+
+funct cat_go (n Int) (acc Node) (cs [String]) : Either#[String; Parsed] =
+  match cs to
+  | [] => Right (#{val node = acc; val rest = []})
+  | [c; rest] =>
+      match c to
+      | ')' => Right (#{val node = acc; val rest = cs})
+      | '|' => Right (#{val node = acc; val rest = cs})
+      | _ =>
+          (match parse_rep n cs to
+           | #Left e => Left e
+           | #Right p => cat_go n (cat_add acc p@node) p@rest)
+
+funct cat_add (acc Node) (n Node) : Node =
+  match acc to
+  | #NEmpty => n
+  | _ => NCat acc n
+
+funct parse_alt (n Int) (cs [String]) : Either#[String; Parsed] =
+  match parse_cat n cs to
+  | #Left e => Left e
+  | #Right p =>
+      (match p@rest to
+       | [c; rest] =>
+           (match c to
+            | '|' =>
+                (match parse_alt n rest to
+                 | #Left e => Left e
+                 | #Right q =>
+                     Right (#{val node = NAlt p@node q@node; val rest = q@rest}))
+            | _ => Right p)
+       | [] => Right p)
+
+//| Compiling: each node is compiled with the label of its continuation, so a
+//| fragment has one entry and no dangling exits.
+
+funct compile_node (node Node) (k Int) (next Int) : Comp =
+  match node to
+  | #NEmpty => #{val code = Nil; val entry = k; val next = next}
+  | #NChar c =>
+      #{val code = l2 (ILabel next) (IChar c k); val entry = next; val next = next `+` 1}
+  | #NAny =>
+      #{val code = l2 (ILabel next) (IAny k); val entry = next; val next = next `+` 1}
+  | #NClass neg ranges =>
+      #{val code = l2 (ILabel next) (IClass neg ranges k)
+      ; val entry = next
+      ; val next = next `+` 1}
+  | #NStart =>
+      #{val code = l2 (ILabel next) (IStart k); val entry = next; val next = next `+` 1}
+  | #NEnd =>
+      #{val code = l2 (ILabel next) (IEnd k); val entry = next; val next = next `+` 1}
+  | #NCat a b =>
+      val rb = compile_node b k next;
+      val ra = compile_node a rb@entry rb@next;
+      #{val code = list_append ra@code rb@code; val entry = ra@entry; val next = ra@next}
+  | #NAlt a b =>
+      val ra = compile_node a k (next `+` 1);
+      val rb = compile_node b k ra@next;
+      #{ val code = list_append
+                       (l2 (ILabel next) (ISplit ra@entry rb@entry))
+                       (list_append ra@code rb@code)
+       ; val entry = next
+       ; val next = rb@next
+      }
+  | #NStar n =>
+      val j = next `+` 1;
+      val rn = compile_node n next (next `+` 2);
+      #{ val code = list_append
+                       (l2 (ILabel next) (ISplit rn@entry j))
+                       (list_append rn@code (Cons (ILabel j) Nil))
+       ; val entry = next
+       ; val next = rn@next
+      }
+  | #NPlus n =>
+      val j = next `+` 1;
+      val rn = compile_node n next (next `+` 2);
+      #{ val code = list_append
+                       (l2 (ILabel next) (ISplit rn@entry j))
+                       (list_append rn@code (Cons (ILabel j) Nil))
+       ; val entry = rn@entry
+       ; val next = rn@next
+      }
+  | #NOpt n =>
+      val rn = compile_node n k (next `+` 1);
+      #{ val code = list_append
+                       (l2 (ILabel next) (ISplit rn@entry k))
+                       rn@code
+       ; val entry = next
+       ; val next = rn@next
+      }
+
+funct list_append [A] (a List#[A]) (b List#[A]) : List#[A] =
+  match a to
+  | #Nil => b
+  | #Cons x rest => Cons x (list_append rest b)
+
+funct inst_count (code List#[Inst]) : Int =
+  match code to
+  | #Nil => 0
+  | #Cons i rest =>
+      (match i to
+       | #ILabel _ => 0
+       | _ => 1) `+` inst_count rest
+
+funct labels_of (code List#[Inst]) (pc Int) : List#[(Int, Int)] =
+  match code to
+  | #Nil => Nil
+  | #Cons i rest =>
+      (match i to
+       | #ILabel l => Cons (l, pc) (labels_of rest pc)
+       | _ => labels_of rest (pc `+` 3))
+
+funct label_pc (l Int) (labels List#[(Int, Int)]) : Int =
+  match labels to
+  | #Nil => 0
+  | #Cons p rest =>
+      (match p to
+       | (k, v) => if k `==` l then v else label_pc l rest)
+
+funct push3 (op Int) (a Int) (b Int) (out List#[Int]) : List#[Int] =
+  Cons b (Cons a (Cons op out))
+
+funct assemble_go (code List#[Inst]) (labels List#[(Int, Int)]) (base Int)
+    (acc Emission) : Emission =
+  match code to
+  | #Nil => acc
+  | #Cons i rest =>
+      (match i to
+       | #ILabel _ => assemble_go rest labels base acc
+       | #IChar c k =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 0 c (label_pc k labels) acc@out})
+       | #IAny k =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 1 0 (label_pc k labels) acc@out})
+       | #IClass neg ranges k =>
+           assemble_go rest labels base
+             (#{ acc
+              | val out = push3 (if neg then 8 else 2)
+                            (base `+` acc@tableLen) (label_pc k labels) acc@out
+              ; val table = list_append acc@table (Cons (alen ranges) (of_array ranges))
+              ; val tableLen = acc@tableLen `+` alen ranges `+` 1
+              })
+       | #IStart k =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 6 0 (label_pc k labels) acc@out})
+       | #IEnd k =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 7 0 (label_pc k labels) acc@out})
+       | #ISplit a b =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 3 (label_pc a labels) (label_pc b labels) acc@out})
+       | #IJump a =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 4 (label_pc a labels) 0 acc@out})
+       | #IMatch =>
+           assemble_go rest labels base
+             (#{acc | val out = push3 5 0 0 acc@out}))
+
+funct assemble (code List#[Inst]) : [Int] =
+  val base = 3 `*` inst_count code;
+  val labels = labels_of code 0;
+  val acc = assemble_go code labels base
+              (#{val out = Nil; val table = Nil; val tableLen = 0});
+  concat [to_array (reverse acc@out), to_array acc@table]
+
+funct build_program (node Node) : [Int] =
+  val comp = compile_node node 1 2;
+  //| The root label is followed by a jump to the fragment's entry, because a
+  //| compiled fragment does not always start at its own entry (`+` starts at
+  //| the body after emitting the loop split first).
+  val code = Cons (ILabel 0)
+               (Cons (IJump comp@entry)
+                 (list_append comp@code (l2 (ILabel 1) IMatch)));
+  assemble code
+
+//| The design calls this function `match`; `match` is a keyword of the
+//| language, so the standard library spells it `matches`.
+funct compile (src String) : Either#[String; Regex] =
+  val cs = chars src;
+  val n = alen cs;
+  match parse_alt n cs to
+  | #Left e => Left e
+  | #Right p =>
+      (match p@rest to
+       | [] => Right (#{val source = src; val program = build_program p@node})
+       | _ => Left (regex_err n p@rest 'unmatched `)`'))
+
+//| Matching: a Pike-style simulation of the NFA.  A thread is an instruction
+//| offset; the live set is deduplicated at every step.
+
+funct nth_int (i Int) (xs [Int]) : Int =
+  match xs to
+  | [] => 0
+  | [x; rest] => if i `<=` 0 then x else nth_int (i `-` 1) rest
+
+funct drop_chars (k Int) (cs [String]) : [String] =
+  if k `<=` 0 then cs
+  else
+    (match cs to
+     | [] => []
+     | [c; rest] => drop_chars (k `-` 1) rest)
+
+funct member_int (x Int) (xs List#[Int]) : Boolean =
+  match xs to
+  | #Nil => false
+  | #Cons y rest => if x `==` y then true else member_int x rest
+
+funct class_has (prog [Int]) (off Int) (count Int) (c Int) : Boolean =
+  if count `<` 2 then false
+  else
+    (val lo = nth_int off prog;
+     val hi = nth_int (off `+` 1) prog;
+     if (lo `<=` c) `&&` (c `<=` hi) then true
+     else class_has prog (off `+` 2) (count `-` 2) c)
+
+//| Add a thread and follow its epsilon transitions, including the anchors,
+//| which depend on the current position.
+funct add_thread (prog [Int]) (pc Int) (pos Int) (len Int)
+    (seen List#[Int]) : List#[Int] =
+  if member_int pc seen then seen
+  else add_thread_new prog pc pos len seen
+
+funct add_thread_new (prog [Int]) (pc Int) (pos Int) (len Int)
+    (seen List#[Int]) : List#[Int] =
+  val op = nth_int pc prog;
+  match op to
+  | 4 => add_thread prog (nth_int (pc `+` 1) prog) pos len (Cons pc seen)
+  | 3 =>
+    add_thread prog (nth_int (pc `+` 1) prog) pos len
+      (add_thread prog (nth_int (pc `+` 2) prog) pos len (Cons pc seen))
+  | 6 =>
+    if pos `==` 0
+      then add_thread prog (nth_int (pc `+` 2) prog) pos len (Cons pc seen)
+      else Cons pc seen
+  | 7 =>
+    if pos `==` len
+      then add_thread prog (nth_int (pc `+` 2) prog) pos len (Cons pc seen)
+      else Cons pc seen
+  | _ => Cons pc seen
+
+funct step (prog [Int]) (pos Int) (len Int) (cs [String])
+    (threads List#[Int]) : List#[Int] =
+  step_go prog pos len cs threads Nil
+
+//| Walk the live threads left to right, accumulating the next live set in
+//| `acc`.  Adding to the accumulated set, rather than to the not-yet-walked
+//| tail, is what keeps the set deduplicated: two threads that lead to the
+//| same instruction must not both add it.
+funct step_go (prog [Int]) (pos Int) (len Int) (cs [String])
+    (threads List#[Int]) (acc List#[Int]) : List#[Int] =
+  match threads to
+  | #Nil => acc
+  | #Cons pc rest =>
+      (val op = nth_int pc prog;
+       val target = nth_int (pc `+` 2) prog;
+       match op to
+       | 0 =>
+         (match cs to
+          | [ch; _] =>
+              if code ch `==` nth_int (pc `+` 1) prog
+                then step_advance prog pos len cs rest acc target
+                else step_go prog pos len cs rest acc
+          | [] => step_go prog pos len cs rest acc)
+       | 1 =>
+         (match cs to
+          | [ch; _] =>
+              if not (ch `==` '\n')
+                then step_advance prog pos len cs rest acc target
+                else step_go prog pos len cs rest acc
+          | [] => step_go prog pos len cs rest acc)
+       | 2 =>
+         (match cs to
+          | [ch; _] =>
+              val off = nth_int (pc `+` 1) prog;
+              val count = nth_int off prog;
+              if class_has prog (off `+` 1) count (code ch)
+                then step_advance prog pos len cs rest acc target
+                else step_go prog pos len cs rest acc
+          | [] => step_go prog pos len cs rest acc)
+       | 8 =>
+         (match cs to
+          | [ch; _] =>
+              val off = nth_int (pc `+` 1) prog;
+              val count = nth_int off prog;
+              if not (class_has prog (off `+` 1) count (code ch))
+                then step_advance prog pos len cs rest acc target
+                else step_go prog pos len cs rest acc
+          | [] => step_go prog pos len cs rest acc)
+       | _ => step_go prog pos len cs rest acc)
+
+funct step_advance (prog [Int]) (pos Int) (len Int) (cs [String])
+    (rest List#[Int]) (acc List#[Int]) (target Int) : List#[Int] =
+  step_go prog pos len cs rest
+    (add_thread prog target (pos `+` 1) len acc)
+
+funct any_match (prog [Int]) (threads List#[Int]) : Boolean =
+  match threads to
+  | #Nil => false
+  | #Cons pc rest =>
+      if nth_int pc prog `==` 5 then true else any_match prog rest
+
+//| Simulate from `start` and report the longest end where a match completes.
+funct eat (prog [Int]) (len Int) (pos Int) (cs [String])
+    (threads List#[Int]) (best Maybe#[Int]) : Maybe#[Int] =
+  val best1 = if any_match prog threads then Some pos else best;
+  if pos `>=` len then best1
+  else
+    (match cs to
+     | [] => best1
+     | [ch; rest] =>
+         eat prog len (pos `+` 1) rest (step prog pos len cs threads) best1)
+
+funct run_at (prog [Int]) (start Int) (len Int) (cs [String]) : Maybe#[Int] =
+  val threads = add_thread prog 0 start len Nil;
+  eat prog len start cs threads None
+
+funct search_from (prog [Int]) (len Int) (s [String]) (start Int)
+    : Maybe#[Span] =
+  if start `>` len then None
+  else
+    (match run_at prog start len (drop_chars start s) to
+     | #Some en => Some (#{val start = start; val stop = en})
+     | #None => search_from prog len s (start `+` 1))
+
+//| Public operations.
+
+funct matches (r Regex) (s String) : Boolean =
+  val cs = chars s;
+  match search_from r@program (alen cs) cs 0 to
+  | #Some _ => true
+  | #None => false
+
+funct full_match (r Regex) (s String) : Boolean =
+  val cs = chars s;
+  val len = alen cs;
+  match run_at r@program 0 len cs to
+  | #Some en => en `==` len
+  | #None => false
+
+funct find (r Regex) (s String) : Maybe#[String] =
+  val cs = chars s;
+  match search_from r@program (alen cs) cs 0 to
+  | #Some sp => Some (sub sp@start (sp@stop `-` sp@start) s)
+  | #None => None
+
+funct find_all_go (prog [Int]) (len Int) (s String) (cs [String]) (pos Int)
+    (acc List#[String]) : List#[String] =
+  if pos `>` len then acc
+  else
+    (match search_from prog len cs pos to
+     | #None => acc
+     | #Some sp =>
+         find_all_go prog len s cs
+           (if sp@stop `==` sp@start then sp@start `+` 1 else sp@stop)
+           (Cons (sub sp@start (sp@stop `-` sp@start) s) acc))
+
+funct find_all (r Regex) (s String) : [String] =
+  val cs = chars s;
+  to_array (reverse (find_all_go r@program (alen cs) s cs 0 Nil))
+
+funct replace_go (prog [Int]) (len Int) (s String) (repl String) (cs [String])
+    (pos Int) (acc String) : String =
+  if pos `>` len then acc
+  else
+    (match search_from prog len cs pos to
+     | #None => acc `++` sub pos (len `-` pos) s
+     | #Some sp =>
+         replace_go prog len s repl cs
+           (if sp@stop `==` sp@start then sp@start `+` 1 else sp@stop)
+           (acc
+            `++` sub pos (sp@start `-` pos) s
+            `++` repl
+            `++` (if sp@stop `==` sp@start
+                    then (if sp@start `<` len then sub sp@start 1 s else '')
+                    else '')))
+
+funct replace (r Regex) (repl String) (s String) : String =
+  val cs = chars s;
+  replace_go r@program (alen cs) s repl cs 0 ''

@@ -1,0 +1,38 @@
+module Math [
+  pi e
+  sqrt cbrt pow exp log log2 log10
+  sin cos tan asin acos atan atan2
+  floor ceil round trunc
+  clamp sign
+]
+
+import @native Numbers [
+  sqrt cbrt exp log log2 log10 pow
+  sin cos tan asin acos atan atan2
+  floor ceil round trunc
+  <. <=. >. >=. feq
+]
+import @native Booleans [not]
+import ordering [Ordering LT EQ GT]
+
+//| The ratio of a circle's circumference to its diameter.
+//|
+//| The language has no top-level `val` in 0.2.7, so the constants are nullary
+//| functions: write `pi ()` and `e ()`.
+funct pi () : Float = 3.141592653589793
+
+//| The base of the natural logarithm; `e ()`.
+funct e () : Float = 2.718281828459045
+
+funct clamp (lo Float) (hi Float) (x Float) : Float =
+  if lo `>.` hi then lo
+  else if x `<.` lo then lo
+  else if x `>.` hi then hi
+  else x
+
+//| `LT` for a negative number, `EQ` for zero and `GT` for a positive one.
+//| A NaN takes the `GT` branch, as it does in the total order of D10.
+funct sign (x Float) : Ordering =
+  if x `<.` 0.0 then LT
+  else if feq x 0.0 then EQ
+  else GT

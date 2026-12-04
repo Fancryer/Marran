@@ -623,6 +623,10 @@ find_all   : Regex -> String -> [String]
 replace    : Regex -> String -> String -> String
 ```
 
+`match` is a reserved keyword, so a module cannot export a function under that
+name.  The implementation exports the predicate as `matches`; the other names
+are unchanged.  The reference and the changelog record the deviation.
+
 Syntax and semantics:
 
 - Literals, `.` (any code point except `\n`), character classes `[abc]`,

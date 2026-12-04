@@ -1,6 +1,6 @@
 # Roadmap: the 0.2 line
 
-State as of 3 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
+State as of 4 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
 list and implementation details live in `TODO.md`; this file records only
 release themes, ordering and exit criteria.
 
@@ -88,9 +88,9 @@ release themes, ordering and exit criteria.
 | 0.2.6.0 | stdlib: core and containers | groups 1–2: `prelude`, `maybe`, `either`, `ordering`, `array`, `list`, `map`, `set`, `iter` | groups 1–2 are stable (released) |
 | 0.2.6.1 | stdlib: docs | reference, guide chapter, doc tests | shipped in `0.2.6.0` |
 | 0.2.6.2 | stdlib: benchmarks | performance budgets for strings and containers | deferred to `0.2.7.2` |
-| 0.2.7.0 | stdlib: text | group 3a: `text`, `bytes`, `encoding`, `parse`, `format` | group 3a |
-| 0.2.7.1 | stdlib: data | group 3b: `json`, `csv`, `regex`; group 4: `math`, `sort`, `random` | round-trip and property tests |
-| 0.2.7.2 | stdlib: docs | reference, guide chapters, benchmarks | performance budgets met |
+| 0.2.7.0 | stdlib: text | group 3a: `text`, `bytes`, `encoding`, `parse`, `format` | shipped in `0.2.7.1` |
+| 0.2.7.1 | stdlib: data | group 3b: `json`, `csv`, `regex`; group 4: `math`, `sort`, `random` | groups 3–4 are stable (released) |
+| 0.2.7.2 | stdlib: docs | reference, guide chapters, benchmarks | documentation shipped in `0.2.7.1`; benchmarks remain |
 | 0.2.8.0 | stdlib: system | group 5: `io`, `file`, `path`, `args`, `env`, `process`, `time` | group 5 |
 | 0.2.8.1 | stdlib: test/log | group 6; `marran test`; logging in the configuration | group 6 |
 | 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a |
@@ -243,14 +243,17 @@ performance budgets were not part of this release; they moved to `0.2.7.2`.
 **0.2.7.0. Group 3a.** `text`, `bytes`, `encoding`, `parse`, `format`.
 `parse` wraps the type-directed `Conv@parse`; define the error policy
 (`Either`), the encodings and the formatting of numbers and dates.
+Shipped in `0.2.7.1`.
 
 **0.2.7.1. Group 3b and 4.** `json`, `csv`, `regex`; `math`, `sort`,
 `random`. JSON and CSV get round-trip property tests. Regex has an
 explicitly bounded subset of syntax; the implementation may be a native
-builtin over a Haskell library.
+builtin over a Haskell library.  Released on 4 December 2026; regex is
+implemented in Mårran as a Thompson NFA rather than as a native builtin.
 
 **0.2.7.2. Documentation and benchmarks.** The reference, guide chapters and
-performance budgets for strings and containers.
+performance budgets for strings and containers.  The reference and the guide
+chapter shipped with `0.2.7.1`; the benchmarks remain open.
 
 ## 0.2.8 — stdlib: system, tests, network
 

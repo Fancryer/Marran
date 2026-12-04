@@ -1,0 +1,49 @@
+module Random [
+  random_float random_boolean random_string
+  checked_random_int as random_int
+  choose shuffle
+]
+
+import @native Random [random_int random_float random_boolean random_string]
+import @native Numbers [+ - >]
+import @native Conv [==]
+import @native Arrays [alen at]
+import @native Error [error]
+import list [List Nil Cons length reverse of_array to_array]
+import maybe [Maybe Some None]
+
+funct checked_random_int (lo Int) (hi Int) : {Random; Error} Int =
+  if lo `>` hi
+    then error 'random_int: the lower bound is greater than the upper bound'
+    else random_int lo hi
+
+funct choose [A] (xs [A]) : {Random; Error} A =
+  if alen xs `==` 0
+    then error 'choose: the array is empty'
+    else at xs (random_int 0 (alen xs `-` 1))
+
+//| Remove the element at @i@, if there is one.  The shuffle only asks for an
+//| index that exists; the `Maybe` keeps the helper total without an `Error`.
+funct remove_at [A] (i Int) (l List#[A]) : Maybe#[(A, List#[A])] =
+  match l to
+  | #Nil => None
+  | #Cons x xs =>
+      if i `==` 0 then Some (x, xs)
+      else
+        (match remove_at (i `-` 1) xs to
+         | #Some (y, ys) => Some (y, Cons x ys)
+         | #None => None)
+
+funct shuffle_go [A] (acc List#[A]) (rest List#[A]) : {Random} List#[A] =
+  val n = length rest;
+  if n `==` 0 then reverse acc
+  else
+    (val i = random_int 0 (n `-` 1);
+     match remove_at i rest to
+     | #Some (x, more) => shuffle_go (Cons x acc) more
+     | #None => reverse acc)
+
+//| Fisher-Yates on an immutable list: each step removes the chosen element
+//| from the remaining list, so the cost is O(n²) in the worst case.
+funct shuffle [A] (xs [A]) : {Random} [A] =
+  to_array (shuffle_go Nil (of_array xs))

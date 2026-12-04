@@ -21,10 +21,13 @@ not wrap at 64 bits, and `* 999999999999999 999999999999999` prints
 `999999999998000000000000001` exactly.  The `-` in a negative number is the
 ordinary `neg` or `-` operation, not part of the literal.
 
-A `Float` is a decimal floating-point number.  It is not binary IEEE 754:
-`+. 0.1 0.2` prints `0.3`, not `0.30000000000000004`.  Division keeps fifteen
-decimal places.  There is no implicit conversion between `Int` and `Float`;
-`+` is integer addition and `+.` is float addition.
+A `Float` is a decimal floating-point number.  Finite values are exact
+decimals, not binary IEEE 754: `+. 0.1 0.2` prints `0.3`, not
+`0.30000000000000004`.  Dividing by a finite non-zero value keeps fifteen
+decimal places; a zero divisor follows IEEE division and gives `Infinity` or
+`NaN`, both of which are ordinary values that print by name.  There is no
+implicit conversion between `Int` and `Float`; `+` is integer addition and
+`+.` is float addition.
 
 `String` literals use single quotes.  The escapes are `\n`, `\t`, `\r`, `\\`
 and `\'`; a backslash before any other character stays two characters.  A

@@ -10,7 +10,7 @@ module Map [
 ]
 
 import @native Pairs [fst snd]
-import @native Conv [== != show as show_value]
+import @native Conv [== != show]
 import ordering [Ordering]
 import maybe [Maybe map as map_maybe is_some]
 import array [find alen concat map foldl filter]
@@ -78,5 +78,5 @@ funct union [K V]
   : Map#[K; V]
   = foldl {acc e = if member (fst e) acc then acc else insert (fst e) (snd e) acc} r l@m
 
-funct show [K V] (r Map#[K; V]) : String = show_value r@m
+funct show [K V] (r Map#[K; V]) : String = Conv::show r@m
 funct equal [K V] (a Map#[K; V]) (b Map#[K; V]) : Boolean = a@m `==` b@m

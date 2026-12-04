@@ -70,6 +70,17 @@ The source modules add types and functions that the natives do not provide:
 | `iter` | a lazy `Iter` stream with `take`, `drop`, `map`, `filter`, `zip` and folds |
 | `map` | a key-value container that stores its key comparator |
 | `set` | the key-only counterpart of `map` |
+| `text` | code-point length, splitting, padding and comparison |
+| `bytes` | a validated `[Int]` byte string |
+| `encoding` | UTF-8, hex and base64, with total decoders |
+| `parse` | `parse_text` and the concrete parsers built on it |
+| `format` | builders and `{}` templates |
+| `json` | the `Json` tree, its parser and typed accessors |
+| `csv` | RFC 4180 rows, with line and column errors |
+| `regex` | a Thompson NFA with `matches`, `find` and `replace` |
+| `math` | floating-point functions, constants and `clamp` |
+| `sort` | stable comparison and radix sorts |
+| `random` | checked bounds, choice and shuffle |
 
 ```marr
 module Main
@@ -85,6 +96,30 @@ constructors (`empty`, `singleton`, `of_array`) take it; `insert`, `lookup`,
 `member`, `delete`, `filter` and `fold` read it.  Structural `==` compares the
 comparator field, which is a function, so these two modules export `show` and
 `equal` instead; import them with `as` when the native `show` is also in use.
+
+### 2.2 Text, data and numbers
+
+The newer modules are aimed at programs that read and write data.  The next
+example uses `text` for code-point operations, `json` for a document and
+`format` for a message:
+
+```marr
+--8<-- "app/marr/guide/16-stdlib/data.marr"
+```
+
+```text
+--8<-- "app/marr/guide/16-stdlib/data.out"
+```
+
+`encoding` turns bytes into text and back; every decoder is total and returns
+`Either`, so a bad file is a value, not an exception.  `csv` and `regex` follow
+the same rule: `parse_csv` and `compile` return `Either` with the position of
+the problem.  `bytes` is a transparent `[Int]` whose `check` reports the first
+element outside 0–255.  `math` adds the usual floating-point functions and
+`sort` adds stable sorts; `random` checks its bounds and its choices.
+
+The full signatures and the error messages are in the
+[reference](../stdlib.md#the-marran-modules).
 
 ## 3. A tour through the values
 

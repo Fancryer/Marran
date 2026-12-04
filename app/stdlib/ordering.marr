@@ -6,7 +6,7 @@ module Ordering [
 ]
 
 import @native Conv [==]
-import @native Numbers [< <.]
+import @native Numbers [< compare_float_total as native_compare_float]
 import @native Strings [compare]
 
 enum Ordering | LT | EQ | GT
@@ -14,8 +14,10 @@ enum Ordering | LT | EQ | GT
 funct compare_int (a Int) (b Int) : Ordering =
   if a `<` b then LT else if a `==` b then EQ else GT
 
+//| The total order of D10: `NaN` equals itself and sorts after every number.
 funct compare_float (a Float) (b Float) : Ordering =
-  if a `<.` b then LT else if a `==` b then EQ else GT
+  val o = native_compare_float a b;
+  if o `<` 0 then LT else if o `==` 0 then EQ else GT
 
 funct compare_string (a String) (b String) : Ordering =
   val o = compare a b;

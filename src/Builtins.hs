@@ -102,6 +102,28 @@ builtins = [
 
     Builtin "Numbers" "to_int" Native,
     Builtin "Numbers" "to_float" Native,
+    Builtin "Numbers" "compare_float_total" Native,
+
+    -- Numbers: the floating-point functions `math` is built on.  The host
+    -- library supplies the algorithms; the language supplies the names.
+    Builtin "Numbers" "sqrt" Native,
+    Builtin "Numbers" "cbrt" Native,
+    Builtin "Numbers" "pow" Native,
+    Builtin "Numbers" "exp" Native,
+    Builtin "Numbers" "log" Native,
+    Builtin "Numbers" "log2" Native,
+    Builtin "Numbers" "log10" Native,
+    Builtin "Numbers" "sin" Native,
+    Builtin "Numbers" "cos" Native,
+    Builtin "Numbers" "tan" Native,
+    Builtin "Numbers" "asin" Native,
+    Builtin "Numbers" "acos" Native,
+    Builtin "Numbers" "atan" Native,
+    Builtin "Numbers" "atan2" Native,
+    Builtin "Numbers" "floor" Native,
+    Builtin "Numbers" "ceil" Native,
+    Builtin "Numbers" "round" Native,
+    Builtin "Numbers" "trunc" Native,
 
     -- Strings
     Builtin "Strings" "++" Native,
@@ -117,6 +139,9 @@ builtins = [
     Builtin "Strings" "seq" Native,
     Builtin "Strings" "sneq" Native,
     Builtin "Strings" "compare" Native,
+    Builtin "Strings" "chars" Native,
+    Builtin "Strings" "ord" Native,
+    Builtin "Strings" "chr" Native,
 
     -- Booleans.  `and` is the conjunction the paper's examples are written
     -- with; `&&` is the C spelling of the same operation, and both stay.

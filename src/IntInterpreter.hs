@@ -19,13 +19,16 @@ import Types (
     AtomLetPattern(..),
     LetPatternRecordProp(..),
     LambdaParam(..), EffRow (..),
+    TypeArg(..),
+    TARecordProp(..),
+    tasteName,
     enumCases, enumCaseName, enumCaseFields
   )
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Scientific (Scientific, fromFloatDigits, normalize, scientific)
+import Data.Scientific (Scientific, fromFloatDigits, normalize, scientific, toRealFloat)
 import Control.Monad.Cont (ContT(..), callCC)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Span (Span, noSpan)
@@ -87,10 +90,87 @@ class Stringify a where
   default stringify :: (Pretty a) => a -> Interp Text
   stringify = pure . pretty
 
+-- | The run-time value of a @Float@.  A finite value keeps the exact decimal
+--   `Scientific` representation the language prints and compares; the three
+--   IEEE specials are separate because `Scientific` cannot hold them.  `math`
+--   produces them (`sqrt` of a negative, `log` of zero), and `compare_float`
+--   orders them (D10 of @design/stdlib-0.2.7.md@).
+data FloatValue
+  = Finite !Scientific
+  | PosInfinity
+  | NegInfinity
+  | NotANumber
+  deriving (Show)
+
+-- | The text @show@ writes for a float.
+floatText :: FloatValue -> Text
+floatText = \case
+  Finite f -> T.pack (show f)
+  PosInfinity -> "Infinity"
+  NegInfinity -> "-Infinity"
+  NotANumber -> "NaN"
+
+-- | IEEE equality: a NaN is equal to nothing, not even itself, and the
+--   infinities are equal to themselves.
+floatEquals :: FloatValue -> FloatValue -> Bool
+floatEquals NotANumber _ = False
+floatEquals _ NotANumber = False
+floatEquals (Finite x) (Finite y) = x == y
+floatEquals PosInfinity PosInfinity = True
+floatEquals NegInfinity NegInfinity = True
+floatEquals _ _ = False
+
+-- | IEEE order: `Nothing` means an unordered pair, which every relational
+--   operation answers with `False`.
+floatOrder :: FloatValue -> FloatValue -> Maybe Ordering
+floatOrder NotANumber _ = Nothing
+floatOrder _ NotANumber = Nothing
+floatOrder NegInfinity NegInfinity = Just EQ
+floatOrder NegInfinity _ = Just LT
+floatOrder _ NegInfinity = Just GT
+floatOrder PosInfinity PosInfinity = Just EQ
+floatOrder PosInfinity _ = Just GT
+floatOrder _ PosInfinity = Just LT
+floatOrder (Finite x) (Finite y) = Just (compare x y)
+
+-- | The total order of D10: `NaN` equals itself and sorts after `+Infinity`,
+--   so a `Map[Float]` or a sort over floats is total.
+floatTotalOrder :: FloatValue -> FloatValue -> Ordering
+floatTotalOrder NotANumber NotANumber = EQ
+floatTotalOrder NotANumber _ = GT
+floatTotalOrder _ NotANumber = LT
+floatTotalOrder x y = maybe EQ id (floatOrder x y)
+
+-- | Convert to the host double.  This is only the bridge to a host function or
+--   to the IEEE result of an operation with a special; finite decimals stay in
+--   `Scientific` on the ordinary path.
+floatToDouble :: FloatValue -> Double
+floatToDouble = \case
+  Finite f -> toRealFloat f
+  PosInfinity -> 1 / 0
+  NegInfinity -> -1 / 0
+  NotANumber -> 0 / 0
+
+-- | A host double back to a run-time float: a NaN or an infinity becomes the
+--   matching special, and a finite result is stored as the decimal the host
+--   printed.
+floatFromDouble :: Double -> FloatValue
+floatFromDouble x
+  | isNaN x = NotANumber
+  | isInfinite x = if x > 0 then PosInfinity else NegInfinity
+  | otherwise = Finite (fromFloatDigits x)
+
+-- | A total order as the -1/0/1 an `Int`-returning native reports.
+orderingToInt :: Ordering -> Integer
+orderingToInt = \case
+  LT -> -1
+  EQ -> 0
+  GT -> 1
+
 -- | Значения во время выполнения
 data Value
   = VInt Integer
-  | VFloat Scientific
+  | VFloat FloatValue
   | VBoolean Bool
   | VString Text
   | VNil
@@ -147,7 +227,7 @@ instance Show Value where
 instance Pretty Value where
   pretty = \case
     VInt i -> T.pack $ show i
-    VFloat f -> T.pack $ show f
+    VFloat f -> floatText f
     VBoolean True -> "true"
     VBoolean False -> "false"
     VString s -> s
@@ -169,7 +249,7 @@ instance Pretty Value where
 instance Stringify Value where
   stringify = \case
     VInt i -> pure $ pretty i
-    VFloat f -> pure $ pretty f
+    VFloat f -> pure $ floatText f
     VBoolean True -> pure "true"
     VBoolean False -> pure "false"
     VString s -> pure s
@@ -379,7 +459,10 @@ data Stage = Whole | Partial
 
 data Code
   = CodeLam IR.Lambda
-  | CodeFun Stage Text [Text] IR.Block
+  -- | The hidden type parameters still to be consumed, then the value
+  --   arguments.  Keeping the two lists apart lets a snapshot rebuild the
+  --   chain and lets an ordinary `apply` say why it cannot call the value.
+  | CodeFun Stage Text [Text] [Text] IR.Block
   | CodeNative Stage Text
 
 -- | How a function prints.  A value with no recorded code (a continuation, an
@@ -387,8 +470,8 @@ data Code
 --   is true and says nothing it cannot support.
 codeName :: Maybe Code -> Text
 codeName = \case
-  Just (CodeFun Whole n _ _) -> n
-  Just (CodeFun Partial n _ _) -> partialName n
+  Just (CodeFun Whole n _ _ _) -> n
+  Just (CodeFun Partial n _ _ _) -> partialName n
   Just (CodeLam _) -> "<lambda>"
   Just (CodeNative Whole n) -> n
   Just (CodeNative Partial n) -> partialName n
@@ -641,7 +724,8 @@ evalModule env0 chunk = do
           _ -> Just IM.empty
     fn <- makeTopLevelClosure env0 fd
     void $ bindValIn env0 (IR.fName fd) $ VClosure env0 cache
-          (Just (CodeFun Whole (IR.fName fd) (map fst $ IR.fArgs fd) (IR.fBlock fd))) fn
+          (Just (CodeFun Whole (IR.fName fd) fd.fHiddenTypes
+            (map fst $ IR.fArgs fd) (IR.fBlock fd))) fn
 
   -- The constructors of a declared enumeration are ordinary functions of the
   -- module's scope, so a value is built by applying one: `Some 5`.
@@ -765,7 +849,7 @@ globalOps = [
         input <- readInputLine "read_float"
         case Parser.parseFromText Parser.floatLiteral input of
           Left _ -> rtError $ "`read_float` could not parse the line " <> quoted input
-          Right f -> alloc $ VFloat f),
+          Right f -> alloc $ VFloat (Finite f)),
       ("read_boolean", Op 1 $ \_ _ -> do
         input <- readInputLine "read_boolean"
         case Parser.parseFromText Parser.bool input of
@@ -785,7 +869,7 @@ globalOps = [
         args -> \_ -> arityError "random_int" 2 args),
       ("random_float", Op 1 $ \_ _ -> do
         r <- liftIO $ fromFloatDigits <$> (randomRIO (0.0, 1.0) :: IO Double)
-        alloc $ VFloat r),
+        alloc $ VFloat (Finite r)),
       ("random_boolean", Op 1 $ \_ _ -> alloc . VBoolean =<< randomIO),
       ("random_string", Op 1 $ \case
         [addr] -> \_ -> do
@@ -1047,7 +1131,7 @@ buildInitialEnv _cmdArgs = do
         VInt i -> k i
         other -> rtError $ "`" <> what <> "` expected an Int, but got " <> describe other
 
-      withFloat :: Text -> Address -> (Scientific -> Interp a) -> Interp a
+      withFloat :: Text -> Address -> (FloatValue -> Interp a) -> Interp a
       withFloat what addr k = valueOfArg addr >>= \case
         VFloat f -> k f
         other -> rtError $ "`" <> what <> "` expected a Float, but got " <> describe other
@@ -1079,17 +1163,87 @@ buildInitialEnv _cmdArgs = do
       intFun name f = native1 name $ \a ->
         withInt name a $ \x -> alloc $ VInt (f x)
 
-      floatOp :: Text -> (Scientific -> Scientific -> Scientific) -> Interp Address
-      floatOp name f = native2 name $ \a b ->
-        withFloat name a $ \x -> withFloat name b $ \y -> alloc $ VFloat (f x y)
+      -- A binary float operation.  Two finite decimals use the exact decimal
+      -- operation the language had before; a special operand goes through the
+      -- host double, so the IEEE result (an infinity or a NaN) is the one the
+      -- host produces.
+      floatOpWith :: Text
+                  -> (Scientific -> Scientific -> Scientific)
+                  -> (Double -> Double -> Double)
+                  -> Interp Address
+      floatOpWith name exact approx = native2 name $ \a b ->
+        withFloat name a $ \x -> withFloat name b $ \y -> alloc $ VFloat $
+          case (x, y) of
+            (Finite p, Finite q) -> Finite (exact p q)
+            _ -> floatFromDouble (approx (floatToDouble x) (floatToDouble y))
 
-      floatCmp :: Text -> (Scientific -> Scientific -> Bool) -> Interp Address
-      floatCmp name f = native2 name $ \a b ->
-        withFloat name a $ \x -> withFloat name b $ \y -> alloc $ VBoolean (f x y)
+      -- `fmax`/`fmin` let a NaN win, as the host's `Math.max` does, instead
+      -- of letting the order of the arguments decide.
+      floatMinMax :: Text
+                  -> (Scientific -> Scientific -> Scientific)
+                  -> (Double -> Double -> Double)
+                  -> Interp Address
+      floatMinMax name exact approx = native2 name $ \a b ->
+        withFloat name a $ \x -> withFloat name b $ \y -> alloc $ VFloat $
+          case (x, y) of
+            (NotANumber, _) -> NotANumber
+            (_, NotANumber) -> NotANumber
+            (Finite p, Finite q) -> Finite (exact p q)
+            _ -> floatFromDouble (approx (floatToDouble x) (floatToDouble y))
 
-      floatFun :: Text -> (Scientific -> Scientific) -> Interp Address
-      floatFun name f = native1 name $ \a ->
-        withFloat name a $ \x -> alloc $ VFloat (f x)
+      -- Relational comparison: an unordered pair (anything with NaN) answers
+      -- `False`, exactly as IEEE does.
+      floatCmp :: Text -> (Ordering -> Bool) -> Interp Address
+      floatCmp name p = native2 name $ \a b ->
+        withFloat name a $ \x -> withFloat name b $ \y ->
+          alloc $ VBoolean $ case floatOrder x y of
+            Nothing -> False
+            Just o -> p o
+
+      floatEqCmp :: Text -> (Bool -> Bool) -> Interp Address
+      floatEqCmp name p = native2 name $ \a b ->
+        withFloat name a $ \x -> withFloat name b $ \y ->
+          alloc $ VBoolean (p (floatEquals x y))
+
+      floatFun :: Text
+               -> (Scientific -> Scientific)
+               -> (FloatValue -> FloatValue)
+               -> Interp Address
+      floatFun name exact special = native1 name $ \a ->
+        withFloat name a $ \x -> alloc $ VFloat $ case x of
+          Finite f -> Finite (exact f)
+          _ -> special x
+
+      -- The maths of `math` is the host `Double` library.  A finite result is
+      -- stored in the exact-decimal `Float` the runtime uses; a NaN or an
+      -- infinity becomes the matching special.
+      toDouble :: Text -> Address -> Interp Double
+      toDouble name a = withFloat name a (pure . floatToDouble)
+
+      doubleFun :: Text -> (Double -> Double) -> Interp Address
+      doubleFun name f = native1 name $ \a -> do
+        x <- toDouble name a
+        alloc $ VFloat (floatFromDouble (f x))
+
+      doubleOp :: Text -> (Double -> Double -> Double) -> Interp Address
+      doubleOp name f = native2 name $ \a b -> do
+        x <- toDouble name a
+        y <- toDouble name b
+        alloc $ VFloat (floatFromDouble (f x y))
+
+      doubleToInt :: Text -> (Double -> Integer) -> Interp Address
+      doubleToInt name f = native1 name $ \a -> do
+        x <- toDouble name a
+        if isNaN x || isInfinite x
+          then programError $ "`" <> name <> "` cannot convert a non-finite Float to Int"
+          else alloc $ VInt (f x)
+
+      -- `round` is nearest with ties away from zero, unlike Haskell's
+      -- `round`, which sends a tie to the even neighbour.
+      roundAway :: Double -> Integer
+      roundAway x
+        | x >= 0 = floor (x + 0.5)
+        | otherwise = ceiling (x - 0.5)
 
       boolOp :: Text -> (Bool -> Bool -> Bool) -> Interp Address
       boolOp name f = native2 name $ \a b ->
@@ -1141,38 +1295,83 @@ buildInitialEnv _cmdArgs = do
   ileAddr <- intCmp "<=" (<=)
   igeAddr <- intCmp ">=" (>=)
 
-  -- Floats.  `Scientific` is exact in decimal, so `/.' rounds to fifteen
-  -- decimal places instead of pretending to be binary: the alternative, a
-  -- `Double`, would make `0.1 +. 0.2` print `0.30000000000000004`, and the
-  -- language has no notation for that.
-  fplusAddr <- floatOp "+." (+)
-  fminusAddr <- floatOp "-." (-)
-  ftimesAddr <- floatOp "*." (*)
-  fdivAddr <- floatOp "/." floatDiv
+  -- Floats.  `Scientific` is exact in decimal, and dividing two finite
+  -- non-zero values rounds to fifteen decimal places instead of pretending to
+  -- be binary: the alternative, a `Double`, would make `0.1 +. 0.2` print
+  -- `0.30000000000000004`, and the language has no notation for that.
+  fplusAddr <- floatOpWith "+." (+) (+)
+  fminusAddr <- floatOpWith "-." (-) (-)
+  ftimesAddr <- floatOpWith "*." (*) (*)
+  -- IEEE division: a zero divisor gives an infinity, and 0/0 a NaN, instead
+  -- of the zero `floatDiv` would otherwise produce.
+  fdivAddr <- native2 "/." $ \a b ->
+    withFloat "/." a $ \x -> withFloat "/." b $ \y ->
+      alloc $ VFloat $ case (x, y) of
+        (Finite p, Finite q)
+          | q /= 0 -> Finite (floatDiv p q)
+          | p == 0 -> NotANumber
+          | p > 0 -> PosInfinity
+          | otherwise -> NegInfinity
+        _ -> floatFromDouble (floatToDouble x / floatToDouble y)
   fremAddr <- native2 "%." $ \a b ->
     withFloat "%." a $ \x -> withFloat "%." b $ \y ->
-      if y == 0
-        then programError "division by zero"
-        -- The quotient must be computed on `Rational`, not on `Scientific`:
-        -- `Scientific`'s `Fractional` instance goes through `fromRational`,
-        -- which throws on a repeating decimal, so `5.7 %. 6.28` would crash
-        -- the interpreter instead of returning a Float.
-        else alloc $ VFloat (x - y * fromInteger (truncate (toRational x / toRational y)))
-  fnegAddr <- floatFun "fneg" negate
-  fabsAddr <- floatFun "fabs" abs
-  fmaxAddr <- floatOp "fmax" max
-  fminAddr <- floatOp "fmin" min
-  feqAddr <- floatCmp "feq" (==)
-  fneqAddr <- floatCmp "fneq" (/=)
-  fltAddr <- floatCmp "<." (<)
-  fgtAddr <- floatCmp ">." (>)
-  fleAddr <- floatCmp "<=." (<=)
-  fgeAddr <- floatCmp ">=." (>=)
+      case (x, y) of
+        (Finite p, Finite q) ->
+          if q == 0
+            then programError "division by zero"
+            -- The quotient must be computed on `Rational`, not on `Scientific`:
+            -- `Scientific`'s `Fractional` instance goes through `fromRational`,
+            -- which throws on a repeating decimal, so `5.7 %. 6.28` would crash
+            -- the interpreter instead of returning a Float.
+            else alloc $ VFloat $ Finite
+              (p - q * fromInteger (truncate (toRational p / toRational q)))
+        -- IEEE `fmod` of a non-finite value has no useful decimal result.
+        _ -> alloc $ VFloat NotANumber
+  fnegAddr <- floatFun "fneg" negate $ \case
+    PosInfinity -> NegInfinity
+    NegInfinity -> PosInfinity
+    v -> v
+  fabsAddr <- floatFun "fabs" abs $ \case
+    NotANumber -> NotANumber
+    _ -> PosInfinity
+  fmaxAddr <- floatMinMax "fmax" max max
+  fminAddr <- floatMinMax "fmin" min min
+  feqAddr <- floatEqCmp "feq" id
+  fneqAddr <- floatEqCmp "fneq" not
+  fltAddr <- floatCmp "<." (== LT)
+  fgtAddr <- floatCmp ">." (== GT)
+  fleAddr <- floatCmp "<=." (/= GT)
+  fgeAddr <- floatCmp ">=." (/= LT)
+  fcompareAddr <- native2 "compare_float_total" $ \a b ->
+    withFloat "compare_float_total" a $ \x -> withFloat "compare_float_total" b $ \y ->
+      alloc $ VInt (orderingToInt (floatTotalOrder x y))
 
   toIntAddr <- native1 "to_int" $ \a ->
-    withFloat "to_int" a $ \x -> alloc $ VInt (truncate x)
+    withFloat "to_int" a $ \case
+      Finite x -> alloc $ VInt (truncate x)
+      _ -> programError "`to_int` cannot convert a non-finite Float to Int"
   toFloatAddr <- native1 "to_float" $ \a ->
-    withInt "to_float" a $ \x -> alloc $ VFloat (fromInteger x)
+    withInt "to_float" a $ \x -> alloc $ VFloat (Finite (fromInteger x))
+
+  -- Floating-point functions.
+  sqrtAddr <- doubleFun "sqrt" sqrt
+  cbrtAddr <- doubleFun "cbrt" (\x -> signum x * (abs x ** (1 / 3 :: Double)))
+  expAddr <- doubleFun "exp" exp
+  logAddr <- doubleFun "log" log
+  log2Addr <- doubleFun "log2" (logBase 2)
+  log10Addr <- doubleFun "log10" (logBase 10)
+  powAddr <- doubleOp "pow" (**)
+  sinAddr <- doubleFun "sin" sin
+  cosAddr <- doubleFun "cos" cos
+  tanAddr <- doubleFun "tan" tan
+  asinAddr <- doubleFun "asin" asin
+  acosAddr <- doubleFun "acos" acos
+  atanAddr <- doubleFun "atan" atan
+  atan2Addr <- doubleOp "atan2" atan2
+  floorAddr <- doubleToInt "floor" floor
+  ceilAddr <- doubleToInt "ceil" ceiling
+  roundAddr <- doubleToInt "round" roundAway
+  truncAddr <- doubleToInt "trunc" truncate
 
   -- Strings.
   concatAddr <- string2 "++" (<>)
@@ -1218,6 +1417,22 @@ buildInitialEnv _cmdArgs = do
         LT -> -1
         EQ -> 0
         GT -> 1
+  charsAddr <- native1 "chars" $ \a ->
+    withString "chars" a $ \s -> do
+      xs <- mapM (alloc . VString . T.singleton) (T.unpack s)
+      alloc $ VArray xs
+  ordAddr <- native1 "ord" $ \a ->
+    withString "ord" a $ \s -> case T.unpack s of
+      [c] -> alloc $ VInt (fromIntegral (fromEnum c))
+      _ -> callError $ T.concat [
+          "`ord` needs a one-character string, but got ",
+          T.pack (show (T.length s)), " characters"
+        ]
+  chrAddr <- native1 "chr" $ \a ->
+    withInt "chr" a $ \n ->
+      if n >= 0 && n <= 0x10FFFF && not (n >= 0xD800 && n <= 0xDFFF)
+        then alloc $ VString (T.singleton (toEnum (fromIntegral n)))
+        else callError $ "`chr`: " <> T.pack (show n) <> " is not a Unicode code point"
 
   -- Booleans.
   notAddr <- native1 "not" $ \a ->
@@ -1468,6 +1683,25 @@ buildInitialEnv _cmdArgs = do
           (">=.", fgeAddr),
           ("to_int", toIntAddr),
           ("to_float", toFloatAddr),
+          ("compare_float_total", fcompareAddr),
+          ("sqrt", sqrtAddr),
+          ("cbrt", cbrtAddr),
+          ("pow", powAddr),
+          ("exp", expAddr),
+          ("log", logAddr),
+          ("log2", log2Addr),
+          ("log10", log10Addr),
+          ("sin", sinAddr),
+          ("cos", cosAddr),
+          ("tan", tanAddr),
+          ("asin", asinAddr),
+          ("acos", acosAddr),
+          ("atan", atanAddr),
+          ("atan2", atan2Addr),
+          ("floor", floorAddr),
+          ("ceil", ceilAddr),
+          ("round", roundAddr),
+          ("trunc", truncAddr),
           ("++", concatAddr),
           ("slen", slenAddr),
           ("sub", subAddr),
@@ -1481,6 +1715,9 @@ buildInitialEnv _cmdArgs = do
           ("seq", seqAddr),
           ("sneq", sneqAddr),
           ("compare", compareAddr),
+          ("chars", charsAddr),
+          ("ord", ordAddr),
+          ("chr", chrAddr),
           ("not", notAddr),
           ("||", orAddr),
           ("&&", andAddr),
@@ -1602,7 +1839,8 @@ evalChunk mod'@(Module _ chunk) = do
           _ -> Just IM.empty
     fn <- makeTopLevelClosure env0 fd
     void $ bindValIn env0 fd.fName $ VClosure env0 cache
-          (Just (CodeFun Whole fd.fName (map fst $ IR.fArgs fd) (IR.fBlock fd))) fn
+          (Just (CodeFun Whole fd.fName fd.fHiddenTypes
+            (map fst $ IR.fArgs fd) (IR.fBlock fd))) fn
 
   -- The constructors of a declared enumeration are ordinary functions of the
   -- program's scope, so a value is built by applying one: `Some 5`.
@@ -1634,7 +1872,7 @@ findMain (Module _ decls) = find isMain decls
 
 makeTopLevelClosure :: EnvId -> IR.FunctDecl -> Interp (Address -> Interp Address)
 makeTopLevelClosure env fd =
-  makeClosureChain env fd.fName (map fst $ IR.fArgs fd) (IR.fBlock fd)
+  makeClosureChain env fd.fName fd.fHiddenTypes (map fst $ IR.fArgs fd) (IR.fBlock fd)
 
 -- | A curried function, as nested lambdas: each argument extends the scope of
 --   the previous one, and the first extends the scope where the function is
@@ -1642,33 +1880,50 @@ makeTopLevelClosure env fd =
 --   call sees only its lexical parents, and a tail call would otherwise append
 --   the caller's environment to the callee's, which made a long loop grow
 --   without bound.
-makeClosureChain :: EnvId -> Text -> [Text] -> IR.Block -> Interp (Address -> Interp Address)
-makeClosureChain _ _ [] _ =
+--
+--   A type-directed function first consumes one `VType` per hidden type
+--   parameter, binding the parameter's name in its environment.  The body's
+--   `with [T]` then resolves `T` through that binding.  A value that reaches
+--   this stage through an ordinary application (there is no type to bind) is
+--   reported instead of being silently treated as an argument.
+makeClosureChain :: EnvId -> Text -> [Text] -> [Text] -> IR.Block -> Interp (Address -> Interp Address)
+makeClosureChain _ _ _ [] _ =
   rtError "internal error: a top-level function was declared with no arguments"
-makeClosureChain env _ [argName] block = pure $ \argAddr -> do
+makeClosureChain env name hidden args block = pure $ \argAddr -> do
+  let (isTypeArg, argName, hidden', args') = nextParam hidden args
+  when isTypeArg $ do
+    v <- whnf argAddr >>= readCell
+    case v of
+      VType _ -> pure ()
+      _ -> rtError $ T.concat [
+          "`", name, "` is type-directed: apply it with `", name,
+          " with [T] ...`, because its body needs the type argument at run time"
+        ]
   outer <- gets sEnv
   eid <- newEnv Env {
       bindings = Map.singleton argName (Val, argAddr),
       parent = Just env
     }
   modify $ \s -> s {sEnv = eid}
-  result <- evalBlock block pure
-  modify $ \s -> s {sEnv = outer}
-  pure result
-makeClosureChain env name (argName:rest) block = pure $ \argAddr -> do
-  outer <- gets sEnv
-  eid <- newEnv Env {
-      bindings = Map.singleton argName (Val, argAddr),
-      parent = Just env
-    }
-  modify $ \s -> s {sEnv = eid}
-  -- The rest of the function closes over this argument's scope.
-  restClosure <- makeClosureChain eid name rest block
-  -- The closure this stage returns is the rest of the function, not the
-  -- function: it is missing an argument, and printing says so.
-  result <- allocClosure eid (Just IM.empty) (CodeFun Partial name rest block) restClosure
-  modify $ \s -> s {sEnv = outer}
-  pure result
+  if null hidden' && null args'
+    then do
+      result <- evalBlock block pure
+      modify $ \s -> s {sEnv = outer}
+      pure result
+    else do
+      -- The rest of the function closes over this argument's scope.
+      restClosure <- makeClosureChain eid name hidden' args' block
+      -- The closure this stage returns is the rest of the function, not the
+      -- function: it is missing an argument, and printing says so.
+      result <- allocClosure eid (Just IM.empty)
+        (CodeFun Partial name hidden' args' block) restClosure
+      modify $ \s -> s {sEnv = outer}
+      pure result
+  where
+    nextParam (h:hs) as = (True, h, hs, as)
+    nextParam [] (a:as) = (False, a, [], as)
+    nextParam [] [] =
+      error "makeClosureChain: no parameter to bind"
 
 -- | Замыкание с кодом: код нужен снимку, чтобы переписать функцию (модель: freezeV на замыканиях)
 allocClosure :: EnvId -> Maybe (IntMap Address) -> Code -> (Address -> Interp Address) -> Interp Address
@@ -1683,6 +1938,95 @@ applyTypeArgs f = foldM step f
     step g rep = do
       typeAddr <- alloc (VType rep)
       applyValue g typeAddr
+
+-- | Resolve the type variables a `with` carries.
+--
+--   Inside a type-directed function, the representation written in the body
+--   is a 'ShapeVar' for the function's own parameter.  The closure that
+--   consumes the type argument binds the parameter's name to a 'VType', so the
+--   value is found by an ordinary environment lookup.  An unbound variable is
+--   left as it is: the `parse` native reports it, which is the same diagnostic
+--   the reader got before type-directed functions existed.
+resolveTypeRep :: TypeRep -> Interp TypeRep
+resolveTypeRep rep = case trShape rep of
+  ShapeVar v -> do
+    env <- gets sEnv
+    findBindingEnvMaybe env v >>= \case
+      Just (_, _, addr) -> do
+        addr' <- whnf addr
+        v' <- readCell addr'
+        case v' of
+          VType r -> resolveTypeRep r
+          _ -> rtError $ T.concat [
+              "`", v, "` is used as a type here, but the binding of that name ",
+              "is a value; apply the enclosing function with `with` to supply it"
+            ]
+      Nothing -> pure rep
+  ShapeArray t -> do
+    t' <- resolveTypeRep t
+    pure (TypeRep (ShapeArray t') (trEnums rep <> trEnums t'))
+  ShapePair a b -> do
+    a' <- resolveTypeRep a
+    b' <- resolveTypeRep b
+    pure (TypeRep (ShapePair a' b') (trEnums rep <> trEnums a' <> trEnums b'))
+  ShapeRecord props -> do
+    props' <- mapM (\p -> (\t -> p {trpTyp = t}) <$> resolveTypeRep (trpTyp p)) props
+    pure (TypeRep (ShapeRecord props') (Map.unions (trEnums rep : map (trEnums . trpTyp) props')))
+  ShapeEnum n args -> do
+    resolved <- mapM resolveTypeArg args
+    pure (TypeRep (ShapeEnum n (map fst resolved))
+      (Map.unions (trEnums rep : map snd resolved)))
+  _ -> pure rep
+  where
+    resolveTypeArg :: TypeArg -> Interp (TypeArg, Map Text IR.EnumDef)
+    resolveTypeArg = \case
+      TAVar v -> do
+        env <- gets sEnv
+        findBindingEnvMaybe env (tasteName v) >>= \case
+          Just (_, _, addr) -> do
+            addr' <- whnf addr
+            v' <- readCell addr'
+            case v' of
+              VType r -> do
+                r' <- resolveTypeRep r
+                pure (typeArgOfRep r', trEnums r')
+              _ -> pure (TAVar v, Map.empty)
+          Nothing -> pure (TAVar v, Map.empty)
+      TAArray t -> do
+        (t', envs) <- resolveTypeArg t
+        pure (TAArray t', envs)
+      TAPair a b -> do
+        (a', ea) <- resolveTypeArg a
+        (b', eb) <- resolveTypeArg b
+        pure (TAPair a' b', Map.union ea eb)
+      TAFunct a b -> do
+        (a', ea) <- resolveTypeArg a
+        (b', eb) <- resolveTypeArg b
+        pure (TAFunct a' b', Map.union ea eb)
+      TARecord ps -> do
+        ps' <- mapM
+          (\(TARecordProp m n t) -> do
+            (t', envs) <- resolveTypeArg t
+            pure (TARecordProp m n t', envs)) ps
+        pure (TARecord (map fst ps'), Map.unions (map snd ps'))
+      TAEnum n ts -> do
+        ts' <- mapM resolveTypeArg ts
+        pure (TAEnum n (map fst ts'), Map.unions (map snd ts'))
+      other -> pure (other, Map.empty)
+
+    typeArgOfRep = \case
+      TypeRep (ShapeInt) _ -> TAInt
+      TypeRep (ShapeFloat) _ -> TAFloat
+      TypeRep (ShapeBoolean) _ -> TABoolean
+      TypeRep (ShapeString) _ -> TAString
+      TypeRep (ShapeNil) _ -> TANil
+      TypeRep (ShapeArray t) _ -> TAArray (typeArgOfRep t)
+      TypeRep (ShapePair a b) _ -> TAPair (typeArgOfRep a) (typeArgOfRep b)
+      TypeRep (ShapeRecord ps) _ -> TARecord
+        [TARecordProp (trpMut p) (trpName p) (typeArgOfRep (trpTyp p)) | p <- ps]
+      TypeRep (ShapeEnum n ts) _ -> TAEnum n ts
+      TypeRep (ShapeUnsupported what) _ -> TAFlat what
+      TypeRep (ShapeVar v) _ -> TAFlat v
 
 -- | Apply a value to an argument, unwrapping pending type arguments first.
 --   Used where the callee may be the result of `with`, which the ordinary
@@ -1738,7 +2082,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       cont =<< alloc (VInt i)
     TEFloat f -> do
       traceEval $ "evalExpr [TEFloat] | " <> show f
-      cont =<< alloc (VFloat f)
+      cont =<< alloc (VFloat (Finite f))
     TEBoolean b -> do
       traceEval $ "evalExpr [TEBoolean] | " <> show b
       cont =<< alloc (VBoolean b)
@@ -1975,9 +2319,14 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       traceEval $ "evalExpr [TEWith] | types: " <> T.unpack (T.intercalate ", " (map pretty reps))
       a <- evalExpr e pure
       -- An ordinary polymorphic name erases its type arguments; a
-      -- type-directed native is applied to them first.
+      -- type-directed value is applied to them first.  A representation may
+      -- mention one of the enclosing function's type parameters, which the
+      -- runtime binds as a hidden argument; resolve it here, where the
+      -- environment is still the caller's.
       if passed
-        then cont =<< alloc (VTypeApp a reps)
+        then do
+          reps' <- mapM resolveTypeRep reps
+          cont =<< alloc (VTypeApp a reps')
         else cont a
 
 -- | Mark a cell whose value is being computed, and report a cycle when the
@@ -2132,19 +2481,28 @@ effectName :: ECons -> Text
 effectName (ECons n _) = n
 
 evalLambda :: EnvId -> IR.Lambda -> Interp (Address -> Interp Address)
-evalLambda eid lam =
-  pure $ \addr -> do
-    -- модель (E-App): каждый вызов получает собственное окружение с параметром;
-    -- окружение замыкания не меняется
-    outer <- gets sEnv
-    callEnv <- newEnv Env {
-        bindings = Map.singleton lam.lArg (Val, addr),
-        parent = Just eid
-      }
-    modify $ \s -> s {sEnv = callEnv}
-    result <- evalBlock lam.lBlock pure
-    modify $ \s -> s {sEnv = outer}
-    pure result
+evalLambda eid lam
+  -- A type-directed lambda consumes its type parameters first, exactly like a
+  -- type-directed function; the body then sees them as bindings of its
+  -- environment.
+  | lam.lTypeDirected && not (null lam.lTvars) =
+      makeClosureChain eid "<lambda>"
+        (map tasteName lam.lTvars)
+        [lam.lArg]
+        lam.lBlock
+  | otherwise =
+      pure $ \addr -> do
+        -- модель (E-App): каждый вызов получает собственное окружение с параметром;
+        -- окружение замыкания не меняется
+        outer <- gets sEnv
+        callEnv <- newEnv Env {
+            bindings = Map.singleton lam.lArg (Val, addr),
+            parent = Just eid
+          }
+        modify $ \s -> s {sEnv = callEnv}
+        result <- evalBlock lam.lBlock pure
+        modify $ \s -> s {sEnv = outer}
+        pure result
 
 makeEffectClosure ::
   EnvId
@@ -2364,8 +2722,11 @@ snapshotEnv scope names = do
 -- | Свободные переменные кода замыкания
 codeFreeVars :: Code -> Set Text
 codeFreeVars = \case
-  CodeLam lam -> Set.delete lam.lArg (freeVarsBlock lam.lBlock)
-  CodeFun _ _ args block -> foldr Set.delete (freeVarsBlock block) args
+  CodeLam lam ->
+    foldr Set.delete (Set.delete lam.lArg (freeVarsBlock lam.lBlock))
+      (map tasteName lam.lTvars)
+  CodeFun _ _ hidden args block ->
+    foldr Set.delete (freeVarsBlock block) (hidden <> args)
   -- A native function's code is Haskell, not a block: it closes over nothing
   -- the snapshot has to rewrite.
   CodeNative _ _ -> Set.empty
@@ -2377,10 +2738,10 @@ freezeCode env' = \case
     let lam' = freezeLambda lam
     fn <- evalLambda env' lam'
     pure (CodeLam lam', fn)
-  CodeFun stage name args block -> do
+  CodeFun stage name hidden args block -> do
     let block' = freezeBlock block
-    fn <- makeClosureChain env' name args block'
-    pure (CodeFun stage name args block', fn)
+    fn <- makeClosureChain env' name hidden args block'
+    pure (CodeFun stage name hidden args block', fn)
   CodeNative _ name -> do
     -- Unreachable: 'freezeCell' keeps a native function as the atom it is,
     -- because it captures no bindings for a snapshot to copy.
@@ -2721,14 +3082,39 @@ lookupMut e name = do
   (_, m, _) <- findBindingEnv e name
   pure m
 
+-- | The type variables a representation mentions.  They are ordinary names of
+--   the environment (each type-directed binder stores its `VType` there), so a
+--   snapshot has to treat them as free variables of the code.
+typeRepVars :: TypeRep -> Set Text
+typeRepVars rep = case trShape rep of
+  ShapeVar v -> Set.singleton v
+  ShapeArray t -> typeRepVars t
+  ShapePair a b -> Set.union (typeRepVars a) (typeRepVars b)
+  ShapeRecord props -> Set.unions (map (typeRepVars . trpTyp) props)
+  ShapeEnum _ args -> Set.unions (map typeArgVars args)
+  _ -> Set.empty
+  where
+    typeArgVars = \case
+      TAVar v -> Set.singleton (tasteName v)
+      TAArray t -> typeArgVars t
+      TAPair a b -> Set.union (typeArgVars a) (typeArgVars b)
+      TAFunct a b -> Set.union (typeArgVars a) (typeArgVars b)
+      TARecord ps -> Set.unions [typeArgVars t | TARecordProp _ _ t <- ps]
+      TAEnum _ ts -> Set.unions (map typeArgVars ts)
+      _ -> Set.empty
+
 freeVars :: TypedExpr -> Set Text
 freeVars = \case
   TEXVar n _ -> Set.singleton n
   TEArray _ _ es -> Set.unions (map freeVars es)
   TEPair _ l r -> Set.union (freeVars l) (freeVars r)
   TEXLambda lam ->
+    -- The argument and the lambda's own type parameters are bound by the
+    -- closure itself; a type parameter of an enclosing function is not bound
+    -- here and stays in the set, so a snapshot copies its `VType`.
     let bodyFV = freeVarsBlock lam.lBlock
-    in Set.delete lam.lArg bodyFV  -- аргумент связан
+    in foldr Set.delete (Set.delete lam.lArg bodyFV)
+         (map tasteName lam.lTvars)
   TEApply f x -> Set.union (freeVars f) (freeVars x)
   TERecord _ props _ -> Set.unions [freeVars (terExpr p) | p <- props]
   TEHandle handler _ -> freeVarsHandler handler
@@ -2748,6 +3134,10 @@ freeVars = \case
   TEAnnot e _ -> freeVars e
   TEMatch e _ cs ->
     Set.unions $ freeVars e : map clauseVars cs
+  -- The type variables a `with` names are values of the environment at run
+  -- time: a snapshot that captures the expression must copy them too.
+  TEWith e reps _ ->
+    Set.union (freeVars e) (Set.unions (map typeRepVars reps))
   _ -> Set.empty
   where
     clauseVars (TMatchClause ps g b) =
@@ -2979,8 +3369,8 @@ buildParsedValue :: TypeRep -> ParsedValue -> Interp Address
 buildParsedValue rep value =
   case (trShape rep, value) of
     (ShapeInt, ParsedInt i) -> alloc (VInt i)
-    (ShapeFloat, ParsedInt i) -> alloc (VFloat (fromInteger i))
-    (ShapeFloat, ParsedFloat f) -> alloc (VFloat f)
+    (ShapeFloat, ParsedInt i) -> alloc (VFloat (Finite (fromInteger i)))
+    (ShapeFloat, ParsedFloat f) -> alloc (VFloat (Finite f))
     (ShapeBoolean, ParsedBoolean b) -> alloc (VBoolean b)
     (ShapeString, ParsedString s) -> alloc (VString s)
     (ShapeNil, ParsedUnit) -> alloc VNil
@@ -3063,7 +3453,7 @@ matchTPattern (MkTPattern _ node) addr = go node
       TPWildcard -> pure $ Just []
       TPName n _ -> pure $ Just [(n, addr)]
       TPInt i -> literal $ \case VInt i' -> i == i'; _ -> False
-      TPFloat f -> literal $ \case VFloat f' -> f == f'; _ -> False
+      TPFloat f -> literal $ \case VFloat (Finite f') -> f == f'; _ -> False
       TPString s -> literal $ \case VString s' -> s == s'; _ -> False
       TPBoolean b -> literal $ \case VBoolean b' -> b == b'; _ -> False
       TPNil -> literal $ \case VNil -> True; _ -> False
@@ -3181,7 +3571,7 @@ equalValues seen a b
       let seen' = Set.insert (addrId a, addrId b) seen
       case (va, vb) of
         (VInt x, VInt y) -> pure $ x == y
-        (VFloat x, VFloat y) -> pure $ x == y
+        (VFloat x, VFloat y) -> pure $ floatEquals x y
         (VBoolean x, VBoolean y) -> pure $ x == y
         (VString x, VString y) -> pure $ x == y
         (VNil, VNil) -> pure True

@@ -520,7 +520,103 @@ data Interface = Interface {
     inValues  :: Map.Map Text TypeScheme
   , inEnums   :: Map.Map Text EnumDef
   , inEffects :: Map.Map Text EffDef
+    -- | The functions that need their type arguments at run time.  An
+    --   importer has to keep the call rule; the property is a fact about the
+    --   body, so it is read off the declarations while a cycle is still
+    --   unresolved and off the checked bindings afterwards.
+  , inTypeDirected :: Set.Set Text
   }
+
+-- | The type parameters a body feeds to a type-directed call.
+--
+--   `isValue name` says whether a free name denotes a value in the scope the
+--   body is checked in.  A parameterised effect operation takes `with [T]` for
+--   its effect parameter, not for a value the operation builds, so it does not
+--   make the enclosing body type-directed.  Local names shadow that answer.
+--
+--   The variables are compared by 'Taste', not by spelling: the elaborator
+--   gives every binder a distinct variable, so a nested lambda that declares
+--   its own `T` cannot be confused with the enclosing one.
+usedRuntimeTypes :: (Text -> Bool) -> Set.Set Taste -> Types.Block -> Set.Set Taste
+usedRuntimeTypes isValue own = goBlock Set.empty
+  where
+    goBlock bound (stats, result) =
+      Set.unions (map (goStat bound) stats) <> goExpr bound result
+
+    goStat bound = \case
+      Types.Expr e -> goExpr bound e
+      Types.Bind _ n _ e -> goExpr (Set.insert n bound) e
+      Types.Assign _ _ e -> goExpr bound e
+
+    goExpr bound = \case
+      With callee ts _ _ ->
+        (if calleeIsValue bound callee then fromArgs ts else Set.empty)
+          <> goExpr bound callee
+      Array es -> Set.unions (map (goExpr bound) es)
+      Pair l r -> goExpr bound l <> goExpr bound r
+      XLambda lam -> goLambda bound lam
+      Apply f x -> goExpr bound f <> goExpr bound x
+      Record anchor props ->
+        maybe Set.empty (goExpr bound) anchor
+          <> Set.unions [goExpr bound (erExpr p) | p <- props]
+      Handle (Types.Handler _ block clauses thenLam) ->
+        goBlock bound block
+          <> Set.unions [goLambda bound l | (_, l) <- clauses]
+          <> goLambda bound thenLam
+      Paren block -> goBlock bound block
+      Resume e -> goExpr bound e
+      Let pat rhs body ->
+        goExpr bound rhs <> goExpr (bound <> letPatternNames pat) body
+      PropAccess e _ -> goExpr bound e
+      IfElse p t f -> Set.unions [goExpr bound p, goExpr bound t, goExpr bound f]
+      Annot e _ -> goExpr bound e
+      Match e clauses ->
+        goExpr bound e <> Set.unions
+          [ mconcat
+              [ maybe Set.empty (goExpr (bound <> names)) guard
+              , goBlock (bound <> names) b
+              ]
+          | Types.MatchClause ps guard b <- clauses
+          , let names = Set.unions (map patternNames ps)
+          ]
+      _ -> Set.empty
+
+    goLambda bound lam =
+      goBlock (Set.insert lam.lArg bound) lam.lBlock
+
+    calleeIsValue bound = \case
+      XVar n
+        | Set.member n bound -> True
+        | otherwise -> isValue n
+      _ -> True
+
+    fromArgs = Set.unions . map fromArg
+    fromArg = \case
+      TAVar v -> Set.singleton v
+      TAArray t -> fromArg t
+      TAPair a b -> fromArg a <> fromArg b
+      TAFunct a b -> fromArg a <> fromArg b
+      TARecord props -> Set.unions [fromArg t | TARecordProp _ _ t <- props]
+      TAEnum _ args -> Set.unions (map fromArg args)
+      _ -> Set.empty
+
+    patternNames (Types.MkPattern _ node) = case node of
+      Types.PName n -> Set.singleton n
+      Types.PArray ps t ->
+        Set.unions (map patternNames ps)
+          <> maybe Set.empty patternNames t
+      Types.PTuple ps -> Set.unions (map patternNames ps)
+      Types.PCon _ ps -> Set.unions (map patternNames ps)
+      Types.PAs p n -> Set.insert n (patternNames p)
+      Types.PCast p _ -> patternNames p
+      Types.PStarts l r -> patternNames l <> patternNames r
+      Types.PEnds l r -> patternNames l <> patternNames r
+      _ -> Set.empty
+
+-- | The type parameters a function declaration quantifies, as the tastes the
+--   body writes in `with [T]`.
+functTypeParams :: Types.FunctDecl -> Set.Set Taste
+functTypeParams d = Set.fromList (_ts (functScheme d))
 
 -- | The interface a module's declarations describe, without checking them.
 --
@@ -538,6 +634,11 @@ declaredInterface (Module _ stats) =
         [ (enumName d, d) | Types.SEnumDef _ d <- stats ]
     , inEffects = Map.fromList
         [ (effName d, d) | Types.SEffDef _ d <- stats ]
+    , inTypeDirected = Set.fromList
+        [ d.fName
+        | Types.SFunctDef _ d <- stats
+        , not (Set.null (usedRuntimeTypes (const True) (functTypeParams d) d.fBlock))
+        ]
     }
 
 -- | The constructors of an enumeration, as the schemes of ordinary functions.
@@ -618,8 +719,8 @@ moduleScope args tables header = do
   where
     addAlias sc (qualified, alias) =
       case Scope.findBindingWithRow False sc (qaLocal alias) of
-        Just (ValueBinding scheme expr mut row) ->
-          Scope.addBindingWithRow qualified scheme expr mut row sc
+        Just (ValueBinding scheme expr mut row td) ->
+          Scope.addBindingWithTypeDirected qualified scheme expr mut td row sc
         Nothing -> pure sc
 
     addImport renames base sc (local, imp) = case imOrigin imp of
@@ -629,8 +730,8 @@ moduleScope args tables header = do
         -- because it is what marks a type-directed native.
         | local /= imName imp ->
             case Scope.findBindingWithRow False base (imName imp) of
-              Just (ValueBinding scheme expr mut row) ->
-                Scope.addBindingWithRow local (renameScheme renames scheme) expr mut row sc
+              Just (ValueBinding scheme expr mut row td) ->
+                Scope.addBindingWithTypeDirected local (renameScheme renames scheme) expr mut td row sc
               Nothing -> pure sc
         | otherwise -> pure sc
       FromModule path -> case Map.lookup path tables of
@@ -639,7 +740,14 @@ moduleScope args tables header = do
       where
         addFrom face s = case imKind imp of
           KindFunct -> case Map.lookup (imName imp) (inValues face) of
-            Just scheme -> Scope.addBinding local (renameScheme renames scheme) (XVar local) Val s
+            Just scheme -> Scope.addBindingWithTypeDirected
+              local
+              (renameScheme renames scheme)
+              (XVar local)
+              Val
+              (Set.member (imName imp) (inTypeDirected face))
+              Eff.empty
+              s
             Nothing -> pure s
           KindEnum -> case Map.lookup (imName imp) (inEnums face) of
             Just def -> Scope.addEnum (renameEnum renames local def) s
@@ -778,6 +886,24 @@ inferModule globalScope (Module header chunk) = do
       _ -> pure (sc, sigs)
     ) (programScope, []) chunk
 
+  -- A function is type-directed when its body builds a value from one of its
+  -- own type parameters.  The answer has to be known before any body is
+  -- checked, or a recursive call would not know that it must pass the
+  -- representation; `scope1` has every declaration by now.
+  let tdNames = Set.fromList
+        [ d.fName
+        | (d, _, _) <- funSigs
+        , let own = functTypeParams d
+              used = usedRuntimeTypes
+                (\n -> case Scope.findBindingWithRow True scope1 n of
+                    Just _ -> True
+                    Nothing -> False)
+                own
+                d.fBlock
+        , not (Set.null (Set.intersection own used))
+        ]
+      scope1' = foldl (\sc n -> Scope.setTypeDirected n True sc) scope1 (Set.toList tdNames)
+
   -- Второй проход: типизируем тела функций и обновляем схемы
   (finalScope, typedFuns) <- foldM (\(sc, acc) (functDecl, retFxs, retTyp) -> do
       let funScope = enterScope sc
@@ -846,7 +972,10 @@ inferModule globalScope (Module header chunk) = do
           -- A function name is not a delayed computation: its latent row is
           -- paid at application, not by looking the name up.  Its pending row
           -- is therefore empty.
-          updatedValues = Map.insert functDecl.fName (ValueBinding finalScheme (XVar functDecl.fName) Val Eff.empty) (values sc)
+          updatedValues = Map.insert functDecl.fName
+            (ValueBinding finalScheme (XVar functDecl.fName) Val Eff.empty
+              (Set.member functDecl.fName tdNames))
+            (values sc)
 
           finalArgs = zip (map fst functDecl.fArgs) finalArgTypes
 
@@ -858,9 +987,12 @@ inferModule globalScope (Module header chunk) = do
               finalArgs
               (finalRetFxs, finalRetTyp)
               typedBlock
+              (if Set.member functDecl.fName tdNames
+                then map tasteName tvars
+                else [])
 
       pure (sc {values = updatedValues}, acc <> [TypedIR.SFunctDef typedFunctDecl])
-    ) (scope1, []) funSigs
+    ) (scope1', []) funSigs
 
   -- Собираем остальные топ-левел статы
   otherStats <- forM chunk $ \case
@@ -874,18 +1006,19 @@ inferModule globalScope (Module header chunk) = do
   -- the effects.  A signature is mandatory, so this is the same interface
   -- 'declaredInterface' reads off the declarations, now with the rows the
   -- checker solved.
-  let funNames = [ n | TypedIR.SFunctDef (TypedIR.FunctDecl n _ _ _ _ _) <- typedFuns ]
+  let funNames = [ n | TypedIR.SFunctDef (TypedIR.FunctDecl n _ _ _ _ _ _) <- typedFuns ]
       enumDefs = [ d | Types.SEnumDef _ d <- chunk ]
       face = Interface
         { inValues = Map.fromList $
             [ (name, scheme)
             | name <- funNames
-            , Just (ValueBinding scheme _ _ _) <- [Map.lookup name (values finalScope)]
+            , Just (ValueBinding scheme _ _ _ _) <- [Map.lookup name (values finalScope)]
             ]
             <> concatMap constructors enumDefs
         , inEnums = Map.fromList [ (enumName d, d) | d <- enumDefs ]
         , inEffects = Map.fromList
             [ (effName d, d) | Types.SEffDef _ d <- chunk ]
+        , inTypeDirected = Set.intersection tdNames (Set.fromList funNames)
         }
 
   pure (Module header $ catMaybes (otherStats <> map Just typedFuns), face)
@@ -953,7 +1086,7 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
           , T.intercalate ", " [ "`" <> n <> "`" | (n, _, _) <- candidates ]
           , "), so a use of it is ambiguous: name its effect in a row, or handle it"
           ]
-      Just (ValueBinding scheme _ mut' row) -> do
+      Just (ValueBinding scheme _ mut' row _) -> do
         -- The pending row belongs to the delayed computation, so it must be
         -- instantiated together with the scheme: a @val@ binding can be
         -- polymorphic in the row of the thunk it stores.
@@ -1108,8 +1241,17 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     scope3' <- case recMeta of
       Just placeholder -> unifyTypes scope3 placeholder lpT
       Nothing -> pure scope3
+    -- A `let` name that stores a type-directed value carries the same call
+    -- rule as the value: `f with [Int]` must feed the representation.
+    let tdNames =
+          if valueIsTypeDirected scope1 wht
+            then letPatternNames lp
+            else Set.empty
+        scope3'' = foldl (\sc n -> Scope.setTypeDirected n True sc)
+          scope3'
+          (Set.toList tdNames)
     -- 5. Типизируем тело с уже доступными bindings.
-    InferResult whrT whrFxs scope4 <- inferExpr scope3' whr
+    InferResult whrT whrFxs scope4 <- inferExpr scope3'' whr
     wrapInferResultWithCell $
       InferResult
         (TypedIR.TELet lp whtT whrT)
@@ -1636,10 +1778,67 @@ inferLetPattern row scope = \case
 --   the same builtin.  The binding's expression keeps the declared name, which
 --   is what the builtin table knows.
 isTypeDirectedBinding :: ValueBinding -> Bool
-isTypeDirectedBinding (ValueBinding _ expr _ _) =
+isTypeDirectedBinding (ValueBinding _ expr _ _ td) =
+  td || case expr of
+    NLambda (NativeLambdaSign n _ _ _) -> Builtins.isTypeDirected n
+    _ -> False
+
+-- | Is the binding the builtin `parse`-style native that needs a type argument
+--   to know what to build?
+isNativeTypeDirectedBinding :: ValueBinding -> Bool
+isNativeTypeDirectedBinding (ValueBinding _ expr _ _ _) =
   case expr of
     NLambda (NativeLambdaSign n _ _ _) -> Builtins.isTypeDirected n
     _ -> False
+
+-- | Add a lambda's explicit type parameters to the scheme of the binding that
+--   stores it.  They are bound tastes rather than inference metas, so
+--   'generalize' does not see them even though every use must instantiate
+--   them.  A parameter the type does not mention is left out: it could not be
+--   supplied meaningfully.
+addLambdaTypeParams :: TypedExpr -> TypeScheme -> TypeScheme
+addLambdaTypeParams expr scheme =
+  case lambdaTvars expr of
+    [] -> scheme
+    own ->
+      let mentioned = collectTvarsFromType [] scheme._a
+          keep = [v | v <- own, v `elem` mentioned]
+      in scheme {_ts = keep <> [v | v <- scheme._ts, v `notElem` keep]}
+  where
+    lambdaTvars = \case
+      TEXLambda lam -> lam.lTvars
+      TEParen ([], inner) -> lambdaTvars inner
+      TEAnnot inner _ -> lambdaTvars inner
+      _ -> []
+
+-- | The same question about an already-typed expression.
+typedValueIsTypeDirected :: Scope -> TypedExpr -> Bool
+typedValueIsTypeDirected scope = \case
+  TEXLambda lam -> lam.lTypeDirected
+  TEXVar v _ -> maybe False isTypeDirectedBinding (Scope.findBindingWithRow True scope v)
+  TEParen ([], inner) -> typedValueIsTypeDirected scope inner
+  TEAnnot inner _ -> typedValueIsTypeDirected scope inner
+  _ -> False
+
+-- | Does this expression denote a value that consumes type arguments?
+--
+--   A binding inherits the property from the value it stores: a `val` of a
+--   type-directed lambda has to accept `with` at its own uses, even though the
+--   name says nothing about it.  An alias of a type-directed name inherits it
+--   too.  A value that has already consumed its type arguments (`f with [T]`)
+--   is an ordinary function again.
+valueIsTypeDirected :: Scope -> Expr -> Bool
+valueIsTypeDirected scope = \case
+  XLambda lam ->
+    let own = Set.fromList lam.lTvars
+        isValue n = case Scope.findBindingWithRow True scope n of
+          Just _ -> True
+          Nothing -> False
+    in not (Set.null (Set.intersection own (usedRuntimeTypes isValue own lam.lBlock)))
+  XVar v -> maybe False isTypeDirectedBinding (Scope.findBindingWithRow True scope v)
+  Paren ([], inner) -> valueIsTypeDirected scope inner
+  Annot inner _ -> valueIsTypeDirected scope inner
+  _ -> False
 
 -- | The first part of a type that a type-directed native cannot build.
 --   Enums are not expanded: their fields are known per constructor, and a
@@ -1655,27 +1854,38 @@ firstUnsupported rep = case trShape rep of
     listToMaybe (catMaybes [firstUnsupported (trpTyp p) | p <- props])
   _ -> Nothing
 
--- | `name with [T]`: a type-directed builtin, whose value is the parsed one.
+-- | `name with [T]`: a type-directed value.  The representation is passed to
+--   the callee at run time, so every type parameter has to be supplied.
+--
+--   The builtin and the user-written function share the rule; only the native
+--   can check that the representation is one it knows how to build.
 inferWithTypeDirected
   :: Scope -> Text -> ValueBinding -> [TypeArg] -> [EffCons] -> [EffRow]
   -> InferM TypedExpr
-inferWithTypeDirected scope v (ValueBinding scheme _ _ _) ts es rs = do
+inferWithTypeDirected scope v b@(ValueBinding scheme _ _ _ _) ts es rs = do
   unless (null es && null rs) $
     throwTypeCheckError $ ApplicationError $ T.concat [
         "`", v, "` takes no effect or row arguments"
       ]
   case (_ts scheme, ts) of
-    ([_], [ta]) -> do
-      let ty = typeArgToTyp ta
-          rep = typeRepOfTyp (Scope.findEnum True scope) ty
-      case firstUnsupported rep of
-        Just what -> throwTypeCheckError $ ApplicationError $ T.concat [
-            "`", v, "` cannot build a value of ", what,
-            "; it supports Int, Float, Boolean, String, (), arrays, pairs, records and enums"
-          ]
-        Nothing -> pure ()
-      (t, _, sc) <- instantiateTypeSchemeExplicit scope scheme [ty] [] [] Eff.empty
-      pure $ InferResult (TEWith (TEXVar v t) [rep] True) Eff.empty sc
+    (tvars, args) | null tvars && null args ->
+      throwTypeCheckError $ ApplicationError $ T.concat [
+          "`", v, "` is type-directed but its type has no type parameter to supply"
+        ]
+    (tvars, args) | length tvars == length args -> do
+      let tys = map typeArgToTyp args
+          reps = map (typeRepOfTyp (Scope.findEnum True scope)) tys
+      when (isNativeTypeDirectedBinding b) $
+        case reps of
+          [rep] -> case firstUnsupported rep of
+            Just what -> throwTypeCheckError $ ApplicationError $ T.concat [
+                "`", v, "` cannot build a value of ", what,
+                "; it supports Int, Float, Boolean, String, (), arrays, pairs, records and enums"
+              ]
+            Nothing -> pure ()
+          _ -> pure ()
+      (t, _, sc) <- instantiateTypeSchemeExplicit scope scheme tys [] [] Eff.empty
+      pure $ InferResult (TEWith (TEXVar v t) reps True) Eff.empty sc
     (tvars, args) ->
       throwTypeCheckError $ ApplicationError $ T.concat [
           "`", v, "` needs exactly ", T.pack (show (length tvars)),
@@ -1688,7 +1898,7 @@ inferWithTypeDirected scope v (ValueBinding scheme _ _ _) ts es rs = do
 inferWithBinding
   :: Scope -> Text -> ValueBinding -> [TypeArg] -> [EffCons] -> [EffRow]
   -> InferM TypedExpr
-inferWithBinding scope v (ValueBinding scheme _ mut row) ts es rs = do
+inferWithBinding scope v (ValueBinding scheme _ mut row _) ts es rs = do
   let tys = map typeArgToTyp ts
   when (length tys > length (_ts scheme)) $
     throwTypeCheckError $ ApplicationError $ T.concat [
@@ -2402,6 +2612,16 @@ inferLambda scope lam = withNewLevel $ do
   argT'' <- applyTypeSubst scope5 argT'
   retT'' <- applyTypeSubst scope5 retT'
 
+  -- A lambda that builds a value from one of its own type parameters consumes
+  -- those parameters before its value argument.  The test is syntactic and
+  -- uses the same variable identities the body writes in `with [T]`.
+  let own = Set.fromList lam.lTvars
+      isValue n = case Scope.findBindingWithRow True scope2 n of
+        Just _ -> True
+        Nothing -> False
+      typeDirected =
+        not (Set.null (Set.intersection own (usedRuntimeTypes isValue own lam.lBlock)))
+
   pure $ InferResult
     (TypedIR.Lambda
       lam.lTvars
@@ -2410,7 +2630,8 @@ inferLambda scope lam = withNewLevel $ do
       argT''
       retT''
       fxs''
-      blockT)
+      blockT
+      typeDirected)
     Eff.empty
     -- модель: лямбда открывает область, выход из неё сохраняет только подстановки
     (Scope.keepSubst scope5 scope)
@@ -2674,13 +2895,28 @@ inferStatNode scope stat =
       Nothing -> pure scope4
 
     -- 5. Generalize (only for val/imm)
-    finalScheme <-
+    finalScheme0 <-
       if m /= Var
         then generalize scope4' schemeForScope._a
         else pure schemeForScope
 
+    -- A lambda's explicit type parameters are bound tastes, not inference
+    -- metas, so `generalize` leaves them out.  They belong to the value the
+    -- binding stores: every use has to instantiate them, and `with [T]` on
+    -- such a use must find them in the scheme.
+    let finalScheme =
+          if m /= Var then addLambdaTypeParams exprForBinding finalScheme0
+          else finalScheme0
+
     -- 6. Add binding to Scope
-    scope5 <- Scope.addBindingWithRow n finalScheme (XVar n) m bindingRow scope4'
+    scope5 <- Scope.addBindingWithTypeDirected
+      n
+      finalScheme
+      (XVar n)
+      m
+      (typedValueIsTypeDirected scope4' exprForBinding)
+      bindingRow
+      scope4'
 
     -- 7. Final effects
     let finalFxs = fxsForBinding
@@ -2694,7 +2930,7 @@ inferStatNode scope stat =
     (scheme, mut, pending) <- case Scope.findBindingWithRow True scope n of
       Nothing -> throwTypeCheckErrorWithNotes (UndefinedVariable n)
         (maybe [] pure (suggestionNote (Scope.bindingNames scope) n))
-      Just (ValueBinding scheme _ mut' row) -> pure (scheme, mut', row)
+      Just (ValueBinding scheme _ mut' row _) -> pure (scheme, mut', row)
     (varT, pending', scope') <- instantiateTypeSchemeWithRow scope scheme pending
     -- A plain `x := e` rebinds `x` without reading it (T-Rebind).  A path
     -- assignment has to reach the record first, so the name and the fields on
@@ -3036,7 +3272,7 @@ classifyMention :: Scope -> Text -> TypeCheckM MentionClass
 classifyMention scope n =
   case Scope.findBindingWithRow True scope n of
     Nothing -> pure MentionPure
-    Just (ValueBinding (Scheme _ _ _ _ _ t) _ mut row)
+    Just (ValueBinding (Scheme _ _ _ _ _ t) _ mut row _)
       | mut == Var -> pure MentionState
       | otherwise -> do
           row' <- applyEffRowSubst scope row

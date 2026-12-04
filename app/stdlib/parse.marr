@@ -1,0 +1,21 @@
+module Parse [
+  parse_text parse_int parse_float parse_boolean parse_unit
+  parse_or
+]
+
+import @native Conv [parse]
+
+funct parse_text [T] (s String) : {Error} T = parse with [T] s
+
+funct parse_int (s String) : {Error} Int = parse with [Int] s
+
+funct parse_float (s String) : {Error} Float = parse with [Float] s
+
+funct parse_boolean (s String) : {Error} Boolean = parse with [Boolean] s
+
+funct parse_unit (s String) : {Error} () = parse with [()] s
+
+funct parse_or [T] (default T) (s String) : T =
+  under Error to (parse with [T] s) handle
+  | error e => default
+  | then v => v

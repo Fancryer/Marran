@@ -22,6 +22,8 @@ module Scope (
   hasHandler,
   addBinding,
   addBindingWithRow,
+  addBindingWithTypeDirected,
+  setTypeDirected,
   bindLocal,
   bindLocalWithRow,
   findOperations,
@@ -105,7 +107,7 @@ isTopLevel canBeGlobal sc = case sc.parent of
 
 findBinding :: Bool -> Scope -> Text -> Maybe (TypeScheme, Expr, Mutability)
 findBinding uptop sc name =
-  (\(ValueBinding scheme expr mut _) -> (scheme, expr, mut)) <$>
+  (\(ValueBinding scheme expr mut _ _) -> (scheme, expr, mut)) <$>
     findBindingWithRow uptop sc name
 
 -- | Like 'findBinding', but also returns the pending row of the binding.
@@ -218,10 +220,27 @@ addBinding name typ expr mut = addBindingWithRow name typ expr mut Eff.empty
 --   @imm@ bindings.
 addBindingWithRow :: Text -> TypeScheme -> Expr -> Mutability -> EffRow -> Scope -> TypeCheckM Scope
 addBindingWithRow name typ expr mut row scope =
+  addBindingWithTypeDirected name typ expr mut False row scope
+
+-- | Add a binding and record whether applying it needs its type arguments at
+--   run time.  A type-directed native always does; a user function or lambda
+--   inherits the property from its body, and an importer has to know it or a
+--   `with` call would erase the representations the callee needs.
+addBindingWithTypeDirected
+  :: Text -> TypeScheme -> Expr -> Mutability -> Bool -> EffRow -> Scope
+  -> TypeCheckM Scope
+addBindingWithTypeDirected name typ expr mut td row scope =
   if hasBinding False scope name then
     throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow a `" <> name <> "` binding in the same scope!"
   else
-    pure $ scope {values = Map.insert name (ValueBinding typ expr mut row) scope.values}
+    pure $ scope {values = Map.insert name (ValueBinding typ expr mut row td) scope.values}
+
+-- | Mark an existing binding as type-directed (or not).  The declaration pass
+--   computes the property for every function before any body is checked, so a
+--   recursive or mutually recursive call already sees it.
+setTypeDirected :: Text -> Bool -> Scope -> Scope
+setTypeDirected name td scope =
+  scope {values = Map.adjust (\b -> b {vbTypeDirected = td}) name scope.values}
 
 -- | Insert a binding, shadowing whatever the current scope already has under
 --   that name.
@@ -232,7 +251,7 @@ addBindingWithRow name typ expr mut row scope =
 --   repeats a name in one scope is a mistake 'addBinding' reports.
 bindLocal :: Text -> TypeScheme -> Expr -> Mutability -> Scope -> Scope
 bindLocal name typ expr mut scope =
-  scope {values = Map.insert name (ValueBinding typ expr mut Eff.empty) scope.values}
+  scope {values = Map.insert name (ValueBinding typ expr mut Eff.empty False) scope.values}
 
 -- | Like 'bindLocal', but keeps the pending row of the binding.
 --
@@ -241,7 +260,7 @@ bindLocal name typ expr mut scope =
 --   being defined, so it has to carry the same row the final binding will.
 bindLocalWithRow :: Text -> TypeScheme -> Expr -> Mutability -> EffRow -> Scope -> Scope
 bindLocalWithRow name typ expr mut row scope =
-  scope {values = Map.insert name (ValueBinding typ expr mut row) scope.values}
+  scope {values = Map.insert name (ValueBinding typ expr mut row False) scope.values}
 
 -- | The operations this name denotes, from the innermost scope that declares
 --   any.
@@ -618,6 +637,14 @@ buildNativeScope visible _args = do
         , ("feq", f2b), ("fneq", f2b)
         , ("<.", f2b), (">.", f2b), ("<=.", f2b), (">=.", f2b)
         , ("to_int", tfunc TFloat TInt), ("to_float", tfunc TInt TFloat)
+        , ("compare_float_total", tfunc TFloat (tfunc TFloat TInt))
+        , ("sqrt", f1f), ("cbrt", f1f), ("exp", f1f), ("log", f1f)
+        , ("log2", f1f), ("log10", f1f)
+        , ("pow", f2f)
+        , ("sin", f1f), ("cos", f1f), ("tan", f1f)
+        , ("asin", f1f), ("acos", f1f), ("atan", f1f), ("atan2", f2f)
+        , ("floor", tfunc TFloat TInt), ("ceil", tfunc TFloat TInt)
+        , ("round", tfunc TFloat TInt), ("trunc", tfunc TFloat TInt)
         , ("++", tfunc TString s2s)
         , ("slen", tfunc TString TInt)
         -- start, length, string
@@ -629,6 +656,9 @@ buildNativeScope visible _args = do
         , ("contains", s2b), ("replace", s3s)
         , ("seq", s2b), ("sneq", s2b)
         , ("compare", tfunc TString (tfunc TString TInt))
+        , ("chars", tfunc TString strings)
+        , ("ord", TFunct $ Funct TString TInt Eff.fxError)
+        , ("chr", TFunct $ Funct TInt TString Eff.fxError)
         , ("not", b2b)
         , ("||", tfunc TBoolean b2b), ("&&", tfunc TBoolean b2b)
         , ("^", tfunc TBoolean b2b), ("nor", tfunc TBoolean b2b)

@@ -18,7 +18,7 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTempor
 import System.FilePath (takeDirectory, (</>))
 import Test.Hspec
 
-import Suite (runSource)
+import Suite (runSource, runSourceWithInput)
 
 -- | Run a program whose files are given as a map from a relative path to its
 --   source.  The program itself is the file called @main.marr@.
@@ -815,6 +815,52 @@ iSpec = describe "imports" $ do
       , "funct main () : {Output} () = sayn (pick (cell ()))"
       ]
     printed r `shouldBe` Right ["4"]
+
+  it "passes the caller's type argument to a type-directed function in another module" $ do
+    let lib = T.unlines
+          [ "module Lib [funct parse_text]"
+          , "import @native Conv [parse]"
+          , ""
+          , "funct parse_text [T] (s String) : {Error} T ="
+          , "  parse with [T] s"
+          ]
+    r <- runFiles [ ("lib.marr", lib) ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import lib [funct parse_text]"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (parse_text with [Int] '42')"
+      ]
+    printed r `shouldBe` Right ["42"]
+
+  it "rejects a type-directed function called without its type argument" $ do
+    let lib = T.unlines
+          [ "module Lib [funct parse_text]"
+          , "import @native Conv [parse]"
+          , ""
+          , "funct parse_text [T] (s String) : {Error} T ="
+          , "  parse with [T] s"
+          ]
+    r <- runFiles [ ("lib.marr", lib) ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import lib [funct parse_text]"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (parse_text '42')"
+      ]
+    case r of
+      Left err -> err `shouldSatisfy` ("needs a type argument" `isInfixOf`)
+      Right _ -> expectationFailure "a type-directed call without `with` must be rejected"
+
+  it "lets a bound lambda use its own type parameter at run time" $ do
+    r <- runSourceWithInput "typed_lambda.marr" "" $ T.unlines
+      [ "funct main () : {Output; Error} () ="
+      , "  imm read = {[T] (s String) : T = parse with [T] s};"
+      , "  sayn (read with [Int] '42')"
+      ]
+    printed r `shouldBe` Right ["42"]
 
 -- | A module that declares one spelling twice: a function and a type under
 --   `cell`, which is legal because a use tells the two apart by position.

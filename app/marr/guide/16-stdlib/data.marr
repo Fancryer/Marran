@@ -1,0 +1,20 @@
+module Main
+import @native
+import text [length words pad_left]
+import format [format]
+import json [Json parse_json show_json]
+import either [Either Left Right]
+
+//| Turn a parse result into something printable; this keeps the example
+//| total without an unwrap that could fail.
+funct rendered (e Either#[String; Json]) : String =
+  match e to
+  | #Left msg => 'error: ' `++` msg
+  | #Right j => show_json j
+
+funct main () : {Output; Error} () =
+  sayn (length 'héllo');
+  sayn (words ' one  two ');
+  sayn (pad_left 6 '.' 'ab');
+  sayn (rendered (parse_json '{"a": [1, true]}'));
+  sayn (format '{} + {} = {}' [show 1, show 2, show 3])

@@ -617,7 +617,7 @@ genExpr depth
 
 genLambda :: Int -> Gen Lambda
 genLambda depth =
-  Lambda [] [] "x" TInt TInt (RClosed []) <$> genBlock depth
+  Lambda [] [] "x" TInt TInt (RClosed []) <$> genBlock depth <*> pure False
 
 genBlock :: Int -> Gen Block
 genBlock depth = do

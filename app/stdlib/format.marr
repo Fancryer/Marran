@@ -1,0 +1,89 @@
+module Format [
+  Builder
+  empty text int float boolean
+  pad_left pad_right
+  append concat build
+  format printf printfln
+]
+
+import @native Output [say sayn]
+import @native Strings [++ join chars]
+import @native Numbers [+ -]
+import @native Conv [show ==]
+import @native Error [error]
+import array [concat as array_concat]
+import text [pad_left as text_pad_left pad_right as text_pad_right]
+
+//| A builder is a list of pieces; `build` joins them into the final text.
+type Builder = [String]
+
+funct empty () : Builder = []
+
+funct text (s String) : Builder = [s]
+
+funct int (n Int) : Builder = [show n]
+
+funct float (x Float) : Builder = [show x]
+
+funct boolean (b Boolean) : Builder = [show b]
+
+funct build (b Builder) : String = join '' b
+
+funct pad_left (width Int) (fill String) (b Builder) : Builder =
+  [text_pad_left width fill (build b)]
+
+funct pad_right (width Int) (fill String) (b Builder) : Builder =
+  [text_pad_right width fill (build b)]
+
+funct append (a Builder) (b Builder) : Builder = array_concat [a, b]
+
+funct concat (bs [Builder]) : Builder = array_concat bs
+
+//| The template parser.  `i` is the code-point index of `cs` in the template,
+//| so an error names the position the reader sees.
+
+funct too_few (i Int) : {Error} String =
+  error ('format: too few arguments at position ' `++` show i)
+
+funct too_many (i Int) : {Error} String =
+  error ('format: too many arguments at position ' `++` show i)
+
+funct lone (i Int) (c String) : {Error} String =
+  error ('format: lone `' `++` c `++` '` at position ' `++` show i)
+
+funct format_go (i Int) (cs [String]) (args [String]) : {Error} String =
+  match cs to
+  | [] =>
+      (match args to
+       | [] => ''
+       | _ => too_many i)
+  | [c; rest] =>
+      match c to
+      | '{' =>
+          (match rest to
+           | [c2; rest2] =>
+               (match c2 to
+                | '{' => '{' `++` format_go (i `+` 2) rest2 args
+                | '}' =>
+                    (match args to
+                     | [] => too_few i
+                     | [arg; more] => arg `++` format_go (i `+` 2) rest2 more)
+                | _ => lone i '{')
+           | _ => lone i '{')
+      | '}' =>
+          (match rest to
+           | [c2; rest2] =>
+               (match c2 to
+                | '}' => '}' `++` format_go (i `+` 2) rest2 args
+                | _ => lone i '}')
+           | _ => lone i '}')
+      | _ => c `++` format_go (i `+` 1) rest args
+
+funct format (template String) (args [String]) : {Error} String =
+  format_go 0 (chars template) args
+
+funct printf (template String) (args [String]) : {Output; Error} () =
+  say (format template args)
+
+funct printfln (template String) (args [String]) : {Output; Error} () =
+  sayn (format template args)

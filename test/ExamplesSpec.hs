@@ -691,9 +691,10 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           err `shouldSatisfy` ("cannot build a value of a function type" `isInfixOf`)
         Right _ -> expectationFailure "a function has no literal spelling"
 
-    it "reports a type variable that only the caller knows" $ do
-      -- The representation is built where `with` is written, so inside the
-      -- body `a` is still abstract and the failure can only be a run-time one.
+    it "passes a type argument that only the caller knows" $ do
+      -- A function whose body builds a value from its own type parameter is
+      -- type-directed: `with` hands the representation to the callee, so the
+      -- caller's `Int` is what the body parses.
       r <- runSourceWithInput "parse_var.marr" "" $ T.unlines
         [ "funct read[a] (s String) : {Error} a ="
         , "  parse with [a] s"
@@ -702,9 +703,8 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , "  sayn (read with [Int] '42')"
         ]
       case r of
-        Left err ->
-          err `shouldSatisfy` ("type variable `a` is not known at run time" `isInfixOf`)
-        Right _ -> expectationFailure "no value can be built for an abstract type"
+        Left err -> expectationFailure ("the call should parse as Int: " <> err)
+        Right out -> out `shouldSatisfy` ("42" `isInfixOf`)
 
     it "shares an implicit type variable between the occurrences in one signature" $ do
       -- Without `[T]`, the parameter's `` `T `` and the result's `` `T `` are
@@ -2224,6 +2224,24 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> expectationFailure $ "`%.` must not crash on 5.7 %. 6.28: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe`
           ["5.7", "-1.5", "0.28"]
+
+    it "keeps the float specials as values and orders NaN totally" $ do
+      r <- runSourceWithInput "float_specials.marr" "" $ T.unlines
+        [ "import ordering [Ordering compare_float]"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (1.0 `/.` 0.0);"
+        , "  sayn ((fneg 1.0) `/.` 0.0);"
+        , "  sayn (0.0 `/.` 0.0);"
+        , "  sayn (feq (0.0 `/.` 0.0) (0.0 `/.` 0.0));"
+        , "  sayn (compare_float (0.0 `/.` 0.0) (0.0 `/.` 0.0));"
+        , "  sayn (compare_float (1.0 `/.` 0.0) 100.0);"
+        , "  sayn (compare_float (0.0 `/.` 0.0) (1.0 `/.` 0.0))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "float specials must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["Infinity", "-Infinity", "NaN", "false", "EQ", "GT", "GT"]
 
     it "an uncaught `error` is a diagnostic with a code of its own" $ do
       r <- runSourceWithInput "uncaught_error.marr" "" $ T.unlines

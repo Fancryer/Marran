@@ -270,7 +270,14 @@ data ValueBinding = ValueBinding {
     vbScheme :: TypeScheme,
     vbExpr   :: Expr,
     vbMut    :: Mutability,
-    vbRow    :: EffRow
+    vbRow    :: EffRow,
+    -- | Does applying this value require its type arguments at run time?
+    --
+    --   A type-directed native (@parse@) always does.  A user function or
+    --   lambda becomes type-directed when its body builds a value from one of
+    --   its own type parameters; a binding that holds such a value inherits
+    --   the flag, so `f with [T]` still feeds the representations.
+    vbTypeDirected :: Bool
   } deriving Show
 
 type ValueScope = TextMap ValueBinding
@@ -510,11 +517,14 @@ data Lambda = Lambda {
     lArgT  ::  Typ,
     lRetT  ::  Typ,
     lFxs   ::  EffRow,
-    lBlock ::  Block
+    lBlock ::  Block,
+    -- | Does the lambda use one of its own type parameters to build a value?
+    --   Such a lambda consumes its type arguments before its value argument.
+    lTypeDirected :: Bool
   }
 
 instance Show Lambda where
-  show (Lambda ts es arg argT retT fxs block) =
+  show (Lambda ts es arg argT retT fxs block _) =
     concat [
       "(Lambda",
       if null ts then "" else " [" <> unwords (map show ts) <> "]",
@@ -526,7 +536,7 @@ instance Show Lambda where
     ]
 
 instance Pretty Lambda where
-  pretty (Lambda ts es arg argT retT fxs block) =
+  pretty (Lambda ts es arg argT retT fxs block _) =
     T.concat [
       "{",
       if null ts then "" else " [" <> T.unwords (map pretty ts) <> "]",
@@ -603,11 +613,16 @@ data FunctDecl = FunctDecl {
     fEvars  :: [Text],
     fArgs  :: [(Text, Typ)],
     fRet    :: (Maybe EffRow, Typ),
-    fBlock :: Block
+    fBlock :: Block,
+    -- | The type parameters the function consumes at run time, in the order
+    --   the call supplies them.  Empty for an ordinary function; for a
+    --   type-directed one it is the scheme's type variables, which is exactly
+    --   what a call writes after `with`.
+    fHiddenTypes :: [Text]
   }
 
 instance Show FunctDecl where
-  show (FunctDecl n ts es args (retR, retT) block) =
+  show (FunctDecl n ts es args (retR, retT) block _) =
     concat [
       "(FunctDecl ", show n,
       if null ts then "" else " [" <> unwords (map show ts) <> "]",
@@ -620,7 +635,7 @@ instance Show FunctDecl where
     ]
 
 instance Pretty FunctDecl where
-  pretty (FunctDecl n ts es args (retR, retT) block) =
+  pretty (FunctDecl n ts es args (retR, retT) block _) =
     T.concat [
       "funct ", n,
       if null ts then "" else " [" <> T.unwords ts <> "]",
@@ -768,7 +783,7 @@ typeOfTypedExpr = \case
   -- because its element type `Nothing` unifies with anything.
   TEArray t r _ -> Right (TArray t r)
   TEPair r l e -> TPair <$> typeOfTypedExpr l <*> typeOfTypedExpr e <*> pure r
-  TEXLambda (TypedIR.Lambda _ _ _ argT retT fxs _) -> Right . TFunct $ Funct argT retT fxs
+  TEXLambda (TypedIR.Lambda _ _ _ argT retT fxs _ _) -> Right . TFunct $ Funct argT retT fxs
   TENLambda (NativeLambdaSign _ argT retT fxs) -> Right . TFunct $ Funct argT retT fxs
   TEApply f _ ->
     typeOfTypedExpr f >>= \case

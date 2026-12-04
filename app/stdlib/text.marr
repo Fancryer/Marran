@@ -1,0 +1,120 @@
+module Text [
+  length is_empty
+  append concat split join
+  sub slice trim upper lower
+  contains replace starts_with ends_with index_of
+  chars of_chars lines words
+  repeat pad_left pad_right
+  compare
+]
+
+import @native Strings [
+  ++ slen
+  sub as native_sub
+  split as native_split
+  join as native_join
+  trim as native_trim
+  upper as native_upper
+  lower as native_lower
+  contains as native_contains
+  replace as native_replace
+  seq
+  compare as native_compare
+  chars as native_chars
+]
+import @native Numbers [- + < >]
+import @native Conv [==]
+import @native Booleans [not && ||]
+import @native Arrays [concat as array_concat]
+import array [filter as array_filter]
+import maybe [Maybe Some None]
+import ordering [Ordering LT EQ GT]
+
+funct length (s String) : Int = slen s
+
+funct is_empty (s String) : Boolean = slen s `==` 0
+
+funct append (a String) (b String) : String = a `++` b
+
+funct concat (xs [String]) : String = native_join '' xs
+
+funct split (sep String) (s String) : [String] = native_split sep s
+
+funct join (sep String) (xs [String]) : String = native_join sep xs
+
+funct sub (start Int) (len Int) (s String) : String = native_sub start len s
+
+funct slice (start Int) (len Int) (s String) : String = native_sub start len s
+
+funct trim (s String) : String = native_trim s
+
+funct upper (s String) : String = native_upper s
+
+funct lower (s String) : String = native_lower s
+
+funct contains (needle String) (hay String) : Boolean = native_contains needle hay
+
+funct replace (pat String) (replacement String) (s String) : String =
+  native_replace pat replacement s
+
+funct starts_with (prefix String) (s String) : Boolean =
+  if slen prefix `>` slen s then false
+  else seq prefix (native_sub 0 (slen prefix) s)
+
+funct ends_with (suffix String) (s String) : Boolean =
+  if slen suffix `>` slen s then false
+  else seq suffix (native_sub (slen s `-` slen suffix) (slen suffix) s)
+
+funct index_of (needle String) (hay String) : Maybe#[Int] =
+  val n = slen needle;
+  val h = slen hay;
+  val go : Int -> Maybe#[Int] = {(i Int) =
+    if i `+` n `>` h then None
+    else if seq needle (native_sub i n hay) then Some i
+    else go (i `+` 1)};
+  if n `==` 0 then Some 0 else go 0
+
+funct chars (s String) : [String] = native_chars s
+
+funct of_chars (xs [String]) : String = native_join '' xs
+
+//| Drop the carriage return a CRLF line ending leaves at the end of a line.
+funct strip_cr (s String) : String =
+  val n = slen s;
+  if n `>` 0 `&&` seq '\r' (native_sub (n `-` 1) 1 s)
+    then native_sub 0 (n `-` 1) s
+    else s
+
+funct lines_go (xs [String]) : [String] =
+  match xs to
+  | [] => []
+  | [x] => if seq x '' then [] else [strip_cr x]
+  | [x; rest] => array_concat [[strip_cr x], lines_go rest]
+
+funct lines (s String) : [String] = lines_go (native_split '\n' s)
+
+funct words (s String) : [String] =
+  val spaced = native_replace '\n' ' ' (native_replace '\r' ' ' (native_replace '\t' ' ' s));
+  array_filter {piece = not $ seq piece ''} (native_split ' ' spaced)
+
+funct repeat (n Int) (s String) : String =
+  if n `<` 1 then '' else s `++` repeat (n `-` 1) s
+
+//| @fill_to n fill@ is the first @n@ code points of an endless repetition of
+//| @fill@.  An empty fill cannot make a string longer, so it contributes
+//| nothing rather than looping.
+funct fill_to (n Int) (fill String) : String =
+  if (n `<` 1) `||` (slen fill `==` 0) then ''
+  else native_sub 0 n (fill `++` fill_to (n `-` slen fill) fill)
+
+funct pad_left (width Int) (fill String) (s String) : String =
+  val need = width `-` slen s;
+  if need `<` 1 then s else fill_to need fill `++` s
+
+funct pad_right (width Int) (fill String) (s String) : String =
+  val need = width `-` slen s;
+  if need `<` 1 then s else s `++` fill_to need fill
+
+funct compare (a String) (b String) : Ordering =
+  val o = native_compare a b;
+  if o `<` 0 then LT else if 0 `<` o then GT else EQ

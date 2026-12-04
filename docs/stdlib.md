@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.6`.
+`0.2.7.1`.
 
 ## Reading a signature
 
@@ -104,9 +104,13 @@ to_float : Int -> Float
 ```
 
 A `Float` is a decimal value, not binary IEEE 754: `+. 0.1 0.2` prints `0.3`.
-`/.` rounds its quotient to fifteen decimal places.  `%.` is the truncated
-remainder `x - y * truncate (x / y)`.  A zero divisor of `%.` is `E0020`; `/.`
-currently returns `0.0` for a zero divisor, which a program should not rely on.
+The finite values are exact decimals; `NaN`, `Infinity` and `-Infinity` are
+values too, and arithmetic propagates them.  `/.` is IEEE division, so
+`1.0 /. 0.0` is `Infinity` and `0.0 /. 0.0` is `NaN`, while `show` prints the
+three names above.  `%.` is the truncated remainder
+`x - y * truncate (x / y)`.  A zero divisor of `%.` is `E0020`.  `feq` and the
+native `==` compare `NaN` as unequal to everything, including itself;
+`ordering.compare_float` is the total order, described below.
 `to_int` truncates toward zero (`3.9` becomes `3`, `-3.9` becomes `-3`).
 There is no implicit conversion: use `to_int` or `to_float`.
 
@@ -492,9 +496,11 @@ reverse : Ordering -> Ordering
 type.  `compare_int` and `compare_float` use the native comparisons;
 `compare_string` uses `Strings.compare`, which orders by Unicode code point,
 case-sensitively and without normalisation, so the result does not depend on
-the locale.  `compare_float` is not total on `NaN`: a `NaN` key has no useful
-order, and an ordered container with a `NaN` key is unsupported in this
-release.  `chain a b` is `a` unless `a` is `EQ`, in which case it is `b`; it
+the locale.  `compare_float` is total: `NaN` compares `EQ` with itself and
+`GT` with every number, in the Java `Double.compare` style, so `NaN` is a
+valid key in `Map[Float]` and `Set[Float]` and sorts after `+Inf`.  The native
+`==.` and `==` keep the IEEE answers, so equality and ordering deliberately
+disagree on `NaN`.  `chain a b` is `a` unless `a` is `EQ`, in which case it is `b`; it
 orders by several fields in turn.  `reverse` swaps `LT` and `GT` and leaves
 `EQ`.
 
@@ -908,6 +914,457 @@ The costs match `Map`: O(1) for the constructors, `size` and `to_array`; O(n)
 for `insert`, `member`, `delete`, `fold`, `show` and `equal`; O(n²) for
 `of_array`, the set operations, `map` and `filter`.
 
+### Text
+
+```marr
+import text [
+  length is_empty
+  append concat split join
+  sub slice trim upper lower
+  contains replace starts_with ends_with index_of
+  chars of_chars lines words
+  repeat pad_left pad_right
+  compare
+]
+```
+
+```text
+length : String -> Int
+is_empty : String -> Boolean
+
+append : String -> String -> String
+concat : [String] -> String
+split : String -> String -> [String]
+join : String -> [String] -> String
+
+sub : Int -> Int -> String -> String
+slice : Int -> Int -> String -> String
+trim : String -> String
+upper : String -> String
+lower : String -> String
+
+contains : String -> String -> Boolean
+replace : String -> String -> String -> String
+starts_with : String -> String -> Boolean
+ends_with : String -> String -> Boolean
+index_of : String -> String -> Maybe[Int]
+
+chars : String -> [String]
+of_chars : [String] -> String
+lines : String -> [String]
+words : String -> [String]
+
+repeat : Int -> String -> String
+pad_left : Int -> String -> String -> String
+pad_right : Int -> String -> String -> String
+
+compare : String -> String -> Ordering
+```
+
+`text` is a total layer over `Strings` for the operations that a program
+usually wants.  `length` counts Unicode code points.  `sub start len` drops
+what falls outside the string instead of failing, and `slice` is the same
+function under the name a reader expects.
+
+`split sep s` splits on every occurrence of `sep`; `split "" s` is `[s]`,
+and `join` is its inverse.  `index_of needle hay` is the code-point index of
+the first match, or `None`; an empty needle matches at `0`.  `chars` gives one
+one-character string per code point, and `of_chars` joins them.
+
+`lines` splits on `\n`, removes a trailing `\r` from each line and drops the
+final empty line.  `words` splits on runs of space, tab, CR and LF and drops
+the empty pieces.  `trim`, `upper` and `lower` are locale-independent.
+
+`repeat n s` is `""` for a non-positive `n`.  `pad_left width fill s` repeats
+and truncates `fill` to the missing width; a fill of `""` cannot widen the
+string.  `pad_right` is the mirror.  `compare` is the native code-point order
+that `ordering.compare_string` also uses.
+
+`replace` collides with the native `Strings.replace`, so a file that imports
+both spells the import with `as`.
+
+### Bytes
+
+```marr
+import bytes [Bytes empty length at slice concat repeat is_byte check compare]
+```
+
+```marr
+type Bytes = [Int]
+```
+
+```text
+empty : () -> Bytes
+length : Bytes -> Int
+
+at : Bytes -> Int -> {Error} Int
+slice : Int -> Int -> Bytes -> Bytes
+concat : [Bytes] -> Bytes
+repeat : Int -> Bytes -> Bytes
+
+is_byte : Int -> Boolean
+check : [Int] -> Either[String; Bytes]
+compare : Bytes -> Bytes -> Ordering
+```
+
+A byte string is an array whose elements are in 0–255.  The alias is
+transparent: `show` prints the integers and `==` compares element by element.
+`empty ()` is `[]`; the nullary spelling keeps it a function in this release.
+`at` is the native array index and performs `Error` outside the range.
+`slice start len` is total, `concat` joins the arrays, and `repeat n bs` is
+`empty ()` for a non-positive `n`.
+
+`is_byte n` tests one integer.  `check xs` returns the first element outside
+0–255 as `Left "byte at index i is not in 0..255"`, and otherwise `Right xs`.
+`compare` is lexicographic with the shorter prefix first.  `check` is the
+boundary to use for integers that come from outside; `encoding` returns valid
+bytes by construction.
+
+### Encoding
+
+```marr
+import encoding [
+  encode_utf8 decode_utf8
+  encode_hex decode_hex
+  encode_base64 decode_base64
+  encode_base64url decode_base64url
+]
+```
+
+```text
+encode_utf8 : String -> Bytes
+decode_utf8 : Bytes -> Either[String; String]
+
+encode_hex : Bytes -> String
+decode_hex : String -> Either[String; Bytes]
+
+encode_base64 : Bytes -> String
+decode_base64 : String -> Either[String; Bytes]
+encode_base64url : Bytes -> String
+decode_base64url : String -> Either[String; Bytes]
+```
+
+`encode_utf8` emits the shortest form for every code point.  `decode_utf8`
+rejects a truncated sequence, an overlong form, a surrogate and a code point
+above `U+10FFFF`, naming the byte offset.
+
+`encode_hex` writes lowercase ASCII; `decode_hex` accepts either case and
+rejects an odd length or a character outside `0-9a-fA-F` with the offset.
+Base64 uses the standard alphabet and `=` padding.  The URL-safe form uses
+`-` and `_` and omits padding.  Both decoders accept missing padding when the
+remaining length is unambiguous, and reject an invalid character, a bad length
+and non-zero unused bits.
+
+Every decoder is total and returns `Left message`; the encoders cannot fail.
+The implementation uses division and modulo by constants, because the
+language has no bitwise operators.
+
+### Parse
+
+```marr
+import parse [parse_text parse_int parse_float parse_boolean parse_unit parse_or]
+```
+
+```text
+parse_text : [T] String -> {Error} T
+parse_int : String -> {Error} Int
+parse_float : String -> {Error} Float
+parse_boolean : String -> {Error} Boolean
+parse_unit : String -> {Error} ()
+parse_or : [T] T -> String -> T
+```
+
+`parse_text` wraps the type-directed native `parse`.  The call writes its
+type argument: `parse_text with [User] text`.  It accepts every shape that
+`parse` accepts: the base types, arrays, pairs, records and enums.
+
+`parse_int`, `parse_float`, `parse_boolean` and `parse_unit` are the concrete
+spellings for callers that do not want the `with` form.  `parse_or default s`
+returns the parsed value, or `default` when parsing performs `Error`; the
+default is not forced when parsing succeeds and also needs a type argument:
+`parse_or with [Int] 0 s`.
+
+There is no `parse_either`: a handler around a lazy result catches only the
+effects performed while the result is forced.  A caller that wants to catch
+the diagnostic writes `under Error` itself.
+
+### Format
+
+```marr
+import format [
+  Builder
+  empty text int float boolean
+  pad_left pad_right
+  append concat build
+  format printf printfln
+]
+```
+
+```marr
+type Builder = [String]
+```
+
+```text
+empty : () -> Builder
+text : String -> Builder
+int : Int -> Builder
+float : Float -> Builder
+boolean : Boolean -> Builder
+
+pad_left : Int -> String -> Builder -> Builder
+pad_right : Int -> String -> Builder -> Builder
+
+append : Builder -> Builder -> Builder
+concat : [Builder] -> Builder
+build : Builder -> String
+
+format : String -> [String] -> {Error} String
+printf : String -> [String] -> {Output; Error} ()
+printfln : String -> [String] -> {Output; Error} ()
+```
+
+A builder is a list of pieces; `build` joins them.  `int`, `float` and
+`boolean` use `show`, so a builder and `show` agree.  `pad_left width fill b`
+pads the built text on the left to `width` code points, repeating and
+truncating `fill` like `text.pad_left`; `pad_right` is the mirror.
+
+`format template args` replaces `{}` with the arguments in order, `{{` with a
+literal `{` and `}}` with a literal `}`.  Too few or too many arguments, and a
+lone brace, are `Error` with the position.  `printf` is `format` followed by
+`say`, and `printfln` uses `sayn`.
+
+There is no date or numeric-precision formatting in this release.
+
+### Json
+
+```marr
+import json [
+  Json
+  parse_json show_json
+  field index
+  as_object as_array as_string as_float as_int as_boolean
+]
+```
+
+```marr
+enum Json
+| JNull
+| JBool (val value Boolean)
+| JNumber (val value Float)
+| JString (val value String)
+| JArray (val value [Json])
+| JObject (val value [(String, Json)])
+```
+
+```text
+parse_json : String -> Either[String; Json]
+show_json : Json -> String
+
+field : String -> Json -> Either[String; Json]
+index : Int -> Json -> Either[String; Json]
+
+as_object : Json -> Either[String; [(String, Json)]]
+as_array : Json -> Either[String; [Json]]
+as_string : Json -> Either[String; String]
+as_float : Json -> Either[String; Float]
+as_int : Json -> Either[String; Int]
+as_boolean : Json -> Either[String; Boolean]
+```
+
+`parse_json` accepts RFC 8259: `null`, `true`, `false`, numbers, strings with
+the standard escapes and `\uXXXX` surrogate pairs, arrays and objects.  It
+rejects trailing commas, comments, a leading `+`, a leading zero, an
+unescaped control character and trailing input, with the offset in the
+message.
+
+`JNumber` stores a `Float`.  A finite number that is integral and within
+`Int` range prints without a fractional part; other finite numbers print with
+`show`; `NaN` and the infinities print as `null`.  Finite values are kept as
+exact decimals, so an integer literal beyond the exact range of a binary
+double is still exact, and `1e400` is a very large finite value rather than an
+infinity.
+
+An object preserves member order and duplicate keys; `field` returns the
+first match.  A missing key, a non-object, a negative index and an index out
+of range are `Left`.  `as_int` accepts only a finite integral number in
+`Int` range.
+
+`show_json` writes a compact value, escaping only what JSON requires.  It is
+the inverse of `parse_json` for the values the parser produces.
+
+### Csv
+
+```marr
+import csv [parse_csv show_csv]
+```
+
+```text
+parse_csv : String -> Either[String; [[String]]]
+show_csv : [[String]] -> String
+```
+
+`parse_csv` reads RFC 4180.  A field is quoted when it starts with `"`; a
+quoted field ends at the next undoubled `"`, and `""` inside it is one `"`.
+A record ends at CRLF, LF or CR.  A quoted field may contain commas, CR and
+LF.  Rows may differ in length, and a trailing newline adds no empty final
+row.
+
+An unclosed quoted field, a `"` inside an unquoted field and a control
+character other than CR or LF are `Left` with the line and column.
+
+`show_csv` quotes a field when it contains a comma, a quote, CR or LF, or
+when it starts or ends with a space; a quote inside it is doubled.  It writes
+CRLF between records and no trailing newline.
+
+### Regex
+
+```marr
+import regex [Regex compile matches full_match find find_all replace]
+```
+
+```marr
+type Regex = #{
+  val source String;
+  val program [Int]
+}
+```
+
+```text
+compile : String -> Either[String; Regex]
+
+matches : Regex -> String -> Boolean
+full_match : Regex -> String -> Boolean
+find : Regex -> String -> Maybe[String]
+find_all : Regex -> String -> [String]
+replace : Regex -> String -> String -> String
+```
+
+The record is transparent in this release.  `source` is the pattern the
+reader wrote and `program` is the compiled Thompson NFA; neither field is part
+of the interface.  `compile` reports a syntax error with its offset.
+
+The syntax is literals, `.` (any code point except `\n`), character classes
+`[abc]`, ranges `[a-z]`, negation `[^...]`, the escapes
+`\n \t \r \\ \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$`, grouping `(...)`,
+alternation `|`, `*`, `+`, `?`, and the anchors `^` and `$`.
+
+There are no capture groups, backreferences, lookaround or counted
+repetition.  Matching is leftmost-longest and uses a Thompson NFA, so it has
+no catastrophic backtracking.  `matches` answers whether any substring
+matches; `full_match` requires the whole string.  `find`, `find_all` and
+`replace` work on code-point offsets and use the leftmost-longest span.
+
+The design spells the predicate `match`; `match` is a language keyword, so
+the module exports it as `matches`.
+
+### Math
+
+```marr
+import math [
+  pi e
+  sqrt cbrt pow exp log log2 log10
+  sin cos tan asin acos atan atan2
+  floor ceil round trunc
+  clamp sign
+]
+```
+
+```text
+pi : () -> Float
+e : () -> Float
+
+sqrt cbrt : Float -> Float
+pow : Float -> Float -> Float
+exp log log2 log10 : Float -> Float
+
+sin cos tan : Float -> Float
+asin acos atan : Float -> Float
+atan2 : Float -> Float -> Float
+
+floor ceil round trunc : Float -> Int
+
+clamp : Float -> Float -> Float -> Float
+sign : Float -> Ordering
+```
+
+The trigonometric functions use radians; `atan2 y x` is the two-argument
+arctangent.  The constants are nullary functions in this release, so write
+`pi ()` and `e ()`.
+
+`round` is nearest with ties away from zero; `floor`, `ceil` and `trunc` go
+in the usual directions.  A value outside the `Int` range is a runtime error,
+not a silent wrap.  `clamp lo hi x` returns `lo` when `x < lo`, `hi` when
+`x > hi`, and `x` otherwise; if `lo > hi` it returns `lo`.  `sign x` is `LT`
+for a negative number, `EQ` for zero and `GT` for a positive one.
+
+`sqrt` of a negative number and `log` of a non-positive number produce the
+IEEE result, `NaN` or an infinity.  `NaN` has no total order in the native
+comparisons, but `ordering.compare_float` is total: `NaN` equals itself and
+sorts after every number.
+
+### Sort
+
+```marr
+import sort [sort sort_by insertion_sort_by merge_sort_by timsort_by radix_sort]
+```
+
+```text
+sort : [Int] -> [Int]
+sort_by : (A -> A -> Ordering) -> [A] -> [A]
+
+insertion_sort_by : (A -> A -> Ordering) -> [A] -> [A]
+merge_sort_by : (A -> A -> Ordering) -> [A] -> [A]
+timsort_by : (A -> A -> Ordering) -> [A] -> [A]
+radix_sort : [Int] -> [Int]
+```
+
+All variants are stable: elements that compare `EQ` keep their input order.
+`sort` is `radix_sort` and `sort_by` is `timsort_by`.
+
+`insertion_sort_by` is O(n²) comparisons and O(1) extra space beyond the
+result.  `merge_sort_by` is a top-down merge: O(n log n) comparisons and O(n)
+extra space on lists.  `timsort_by` is the hybrid used by `sort_by`:
+insertion sort for short runs, then merges; it is O(n) on already sorted input
+and O(n log n) in the worst case.
+
+`radix_sort` is a stable least-significant-digit radix sort over decimal
+digits.  It partitions negative values, sorts their magnitudes in descending
+order and the non-negative values in ascending order, so the result is
+ascending and equal values keep their order.  It is O(n × digits)
+comparisons-free work, and the digit count grows with the largest magnitude.
+
+The comparison sorts convert the array to a `List` once, because a merge over
+arrays built from `take` and `drop` would copy at every step.  The conversion
+is O(n) and the list sort is O(n log n).
+
+### Random
+
+```marr
+import random [random_int random_float random_boolean random_string choose shuffle]
+```
+
+```text
+random_int : Int -> Int -> {Random; Error} Int
+random_float : () -> {Random} Float
+random_boolean : () -> {Random} Boolean
+random_string : Int -> {Random} String
+
+choose : [A] -> {Random; Error} A
+shuffle : [A] -> {Random} [A]
+```
+
+`random_int lo hi` is inclusive and performs `Error` when `lo > hi`.
+`random_float ()` is in `[0, 1]`, and `random_boolean ()` is fair.
+`random_string n` is `n` printable ASCII characters; `n <= 0` is `""`.
+
+`choose xs` picks a uniformly random element; an empty array is `Error`.
+`shuffle xs` is a Fisher–Yates shuffle over the immutable array, so it removes
+the chosen element from a list at each step and is O(n²) in the worst case.
+
+The native module also has a `random_int`, so `random` exports its checked
+version under that name and keeps the native one as `checked_random_int`.
+A selective import can rename either side with `as`.
+
 ## Effects and modules at a glance
 
 Native modules:
@@ -944,6 +1401,17 @@ Mårran modules:
 | `iter` | `Iter`, `of_array`, `repeat` and the productive stream operations | callbacks carry their row |
 | `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `set` | `Set` with the comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
+| `text` | code-point operations, splitting, padding and comparison | none |
+| `bytes` | `[Int]` validation and array operations | `at` may perform `Error` |
+| `encoding` | UTF-8, hex and base64 | none; the decoders return `Either` |
+| `parse` | the type-directed `parse_text`, the concrete parsers and `parse_or` | the parsers perform `Error`; `parse_or` does not |
+| `format` | builders and `{}` templates | `format` may perform `Error`; `printf`/`printfln` also `Output` |
+| `json` | the `Json` tree, its parser, accessors and printer | none; errors are `Either` |
+| `csv` | RFC 4180 rows | none; errors are `Either` |
+| `regex` | a Thompson NFA | none; `compile` returns `Either` |
+| `math` | floating-point functions, `pi`, `e`, `clamp` and `sign` | none |
+| `sort` | five stable sorts | the comparator's row |
+| `random` | bounds, choice and shuffle | `Random`, and `Error` for a bad range or an empty choice |
 
 Importing a module of operations brings its effect name and its operations
 together.  Importing a value module brings only names.  A selective

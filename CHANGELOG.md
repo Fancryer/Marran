@@ -6,6 +6,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.7.1 - 2026-12-04
+
+The text and data half of the standard library.  The two increments planned as
+`0.2.7.0` and `0.2.7.1` ship together; the reference and the guide chapter are
+here too, and only the benchmarks remain for `0.2.7.2`.
+
+- `app/stdlib` gains eleven modules: `text`, `bytes`, `encoding`, `parse`,
+  `format`, `json`, `csv`, `regex`, `math`, `sort` and `random`.  Every module
+  declares its exports, imports only what it uses, and is embedded in the
+  executable like the `0.2.6` modules.
+- `bytes` is a transparent `[Int]` with values in 0–255, because the language
+  has no native byte type yet.  `check` reports the first element outside the
+  range and `at` is the array index, so a byte string can always be validated
+  at the boundary.
+- `encoding` writes and reads UTF-8, hex and base64.  Every decoder is total
+  and returns `Either[String; Bytes]` with the byte offset of the problem;
+  `decode_utf8` rejects truncated, overlong, surrogate and out-of-range
+  sequences.
+- `parse` wraps the type-directed native `parse` as `parse_text` and adds
+  `parse_int`, `parse_float`, `parse_boolean`, `parse_unit` and `parse_or`.
+  The call writes its type argument: `parse_text with [User] text`.
+- `format` builds strings from pieces and fills `{}` templates.  `{{` and `}}`
+  are literal braces; too few or too many arguments and a lone brace are
+  `Error` with the position.  Numeric precision and dates are not part of this
+  release.
+- `json` defines the `Json` enum with `JNull`, `JBool`, `JNumber`, `JString`,
+  `JArray` and `JObject`.  `parse_json` accepts RFC 8259, rejects trailing
+  commas, comments, leading zeros and trailing input with an offset, and
+  decodes surrogate pairs.  `JNumber` stores a `Float`; an integral finite
+  value prints without a fractional part.  The accessors (`field`, `index`,
+  `as_*`) return `Either`.
+- `csv` parses and prints RFC 4180.  A record ends at CRLF, LF or CR; quoted
+  fields may contain commas and newlines and double their quotes.  Malformed
+  input is `Left` with the line and column, never a partial result.
+- `regex` is implemented in Mårran as a Thompson NFA over a `[Int]` program.
+  The subset is literals, `.`, classes and negated classes, ranges, grouping,
+  alternation, `*`, `+`, `?` and the `^`/`$` anchors; there are no capture
+  groups, backreferences, lookaround or counted repetition.  Matching is
+  leftmost-longest and does not backtrack catastrophically.  The design calls
+  the predicate `match`; `match` is a keyword, so the module exports it as
+  `matches`.
+- `math` adds `pi`, `e`, the float functions, `floor`/`ceil`/`round`/`trunc`,
+  `clamp` and `sign`.  The constants are nullary functions in this release, so
+  the spelling is `pi ()` and `e ()`.
+- `sort` provides stable `insertion_sort_by`, `merge_sort_by`, `timsort_by`
+  and `radix_sort`, with `sort` and `sort_by` as the defaults.
+- `random` adds checked `random_int`, `random_float`, `random_boolean`,
+  `random_string`, `choose` and `shuffle`.  A reversed range and an empty
+  choice are `Error`; `shuffle` is a Fisher–Yates shuffle over the immutable
+  array.
+- Functions and lambdas that use a type-directed native on their own type
+  parameter are now type-directed themselves, so a wrapper such as
+  `parse_text` works with `with` instead of needing a concrete helper.
+- `Float` grows a value that keeps `NaN`, `+Infinity` and `-Infinity` distinct
+  from finite numbers.  Arithmetic propagates them and `/.` follows IEEE
+  division.  `compare_float_total` makes the standard-library order total:
+  `NaN` equals itself and sorts after every number, so `Map[Float]` and
+  `Set[Float]` accept it.  The native `==` and `==.` keep the IEEE answers and
+  still report `NaN` as unequal to itself.
+- New natives back the library: `Strings.chars`, `ord` and `chr`, and
+  `Numbers.sqrt`, `cbrt`, `pow`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`,
+  `tan`, `asin`, `acos`, `atan`, `atan2`, `floor`, `ceil`, `round`, `trunc`
+  and `compare_float_total`.
+- `docs/stdlib.md` documents all eleven modules with signatures, effect rows,
+  semantics and cost, and records the `NaN` order, the `Float` precision of
+  `JNumber`, the RFC 4180 choices and the regex subset.  The guide chapter
+  gains a text/JSON/format example.
+
+Tests: 751 examples, 0 failures.
+
 ## 0.2.6.0 - 2026-12-03
 
 The Mårran standard library, its reference, and the fixes the library needed.
