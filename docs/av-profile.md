@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: current for `0.2.8.0`; the configuration and the interfaces are implemented.
+Status: current for `0.2.8.1`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -82,15 +82,18 @@ one atom, string, integer, list or map; there is no application.
 ### 2.2. Schema v1
 
 Only fields that the compiler actually uses are in the schema.  The first
-slice has two:
+slice has three:
 
 | Key | Type | Meaning |
 |---|---|---|
 | `inputFile` | string | the source file the command starts from |
 | `args` | list of strings | arguments passed to the Mårran program |
+| `log` | map | the logging level as `log.level` |
 
 `inputFile` defaults to `main.marr` when neither the configuration nor the
-command line names one.  `args` defaults to the empty list.
+command line names one.  `args` defaults to the empty list.  `log` is absent by
+default; its one key, `level`, is `debug`, `info`, `warn` or `error` in any
+case and is rejected otherwise.
 
 Relative paths written in a configuration file are resolved against the
 directory of that file, not against the current working directory.  A path
@@ -134,6 +137,7 @@ The command line accepts the global `--config FILE` and `--input-file FILE`
 (`-i`), then one command:
 
 - `run [FILE] [-- ARGS...]`, with `--run` as the long spelling;
+- `test [FILE] [-- ARGS...]`, which defaults to `tests.marr`;
 - `check [FILE]`;
 - `dump PHASE [--format pretty|sexp] [FILE]`, where the phase is `lex`,
   `parse`, `elaborate`, `infer` or `interpret`;
@@ -210,7 +214,7 @@ from module keys and aliases to unit files.
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.8.0"
+  compilerVersion: "0.2.8.1"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -393,7 +397,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.8.0"
+  compilerVersion: "0.2.8.1"
   units: [
     {
       key: "src/Base.marr"
@@ -427,7 +431,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.8.0"
+  compilerVersion: "0.2.8.1"
   index: [
     {
       module: "src/Base.marr"

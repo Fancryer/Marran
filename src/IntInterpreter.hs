@@ -1155,9 +1155,15 @@ globalOps = [
         [addr] -> \_ -> do
           v <- forceValue addr
           case v of
-            VInt n -> liftIO $ exitWith $ if n == 0
-              then ExitSuccess
-              else ExitFailure (fromIntegral n)
+            VInt n -> liftIO $ do
+              -- `exit` leaves the process without running the rest of the
+              -- program, so the standard streams must be flushed here; a
+              -- line-buffered `sayn` inside `run_main` would otherwise be lost.
+              SIO.hFlush SIO.stdout
+              SIO.hFlush SIO.stderr
+              exitWith $ if n == 0
+                then ExitSuccess
+                else ExitFailure (fromIntegral n)
             other -> rtError $ "`exit` expected an Int, but got " <> describe other
         args -> \_ -> arityError "exit" 1 args)
     ]),

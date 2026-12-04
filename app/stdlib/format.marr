@@ -30,10 +30,10 @@ funct boolean (b Boolean) : Builder = [show b]
 funct build (b Builder) : String = join '' b
 
 funct pad_left (width Int) (fill String) (b Builder) : Builder =
-  [text_pad_left width fill (build b)]
+  [text_pad_left width fill $ build b]
 
 funct pad_right (width Int) (fill String) (b Builder) : Builder =
-  [text_pad_right width fill (build b)]
+  [text_pad_right width fill $ build b]
 
 funct append (a Builder) (b Builder) : Builder = array_concat [a, b]
 
@@ -53,37 +53,34 @@ funct lone (i Int) (c String) : {Error} String =
 
 funct format_go (i Int) (cs [String]) (args [String]) : {Error} String =
   match cs to
-  | [] =>
-      (match args to
-       | [] => ''
-       | _ => too_many i)
+  | [] => (match args to | [] => '' | _ => too_many i)
   | [c; rest] =>
-      match c to
-      | '{' =>
-          (match rest to
-           | [c2; rest2] =>
-               (match c2 to
-                | '{' => '{' `++` format_go (i `+` 2) rest2 args
-                | '}' =>
-                    (match args to
-                     | [] => too_few i
-                     | [arg; more] => arg `++` format_go (i `+` 2) rest2 more)
-                | _ => lone i '{')
-           | _ => lone i '{')
-      | '}' =>
-          (match rest to
-           | [c2; rest2] =>
-               (match c2 to
-                | '}' => '}' `++` format_go (i `+` 2) rest2 args
-                | _ => lone i '}')
-           | _ => lone i '}')
-      | _ => c `++` format_go (i `+` 1) rest args
+    match c to
+    | '{' =>
+      (match rest to
+        | [c2; rest2] =>
+          (match c2 to
+          | '{' => '{' `++` format_go (i `+` 2) rest2 args
+          | '}' =>
+            (match args to
+              | [] => too_few i
+              | [arg; more] => arg `++` format_go (i `+` 2) rest2 more)
+          | _ => lone i '{')
+        | _ => lone i '{')
+    | '}' =>
+      (match rest to
+        | [c2; rest2] =>
+          (match c2 to
+          | '}' => '}' `++` format_go (i `+` 2) rest2 args
+          | _ => lone i '}')
+        | _ => lone i '}')
+    | _ => c `++` format_go (i `+` 1) rest args
 
 funct format (template String) (args [String]) : {Error} String =
   format_go 0 (chars template) args
 
 funct printf (template String) (args [String]) : {Output; Error} () =
-  say (format template args)
+  say $ format template args
 
 funct printfln (template String) (args [String]) : {Output; Error} () =
-  sayn (format template args)
+  sayn $ format template args

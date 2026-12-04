@@ -9,7 +9,7 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import Data.Version (showVersion)
-import System.Environment (getArgs, withArgs)
+import System.Environment (getArgs, setEnv, withArgs)
 import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitFailure, exitWith)
 import System.IO (hPutStrLn, stderr)
 
@@ -20,7 +20,7 @@ import qualified Ilyn
 import Lsp.Server (runLanguageServer)
 import Paths_Marran (version)
 import Suite (Failure(..), checkProgram, dumpProgram, prepareInterfaces,
-              programPath, runProgramDetailed, runSuite)
+              programPath, runProgramStreaming, runSuite)
 
 main :: IO ()
 main = getArgs >>= \case
@@ -41,6 +41,8 @@ dispatch cli = case cliCommand cli of
         runCommand cli Nothing []
   CommandRun target args ->
     runCommand cli target args
+  CommandTest target args ->
+    testCommand cli target args
   CommandCheck target ->
     checkCommand cli target
   CommandDump phase format target ->
@@ -52,14 +54,33 @@ dispatch cli = case cliCommand cli of
     putStrLn ("marran-exe " ++ showVersion version)
 
 runCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
-runCommand cli target args = withConfig cli $ \cfg -> do
-  let name = fromMaybe (cfgInputFile cfg) target
-      programArgs = if null args then map T.unpack (cfgArgs cfg) else args
-  runProgramDetailed name "" programArgs >>= \case
+runCommand cli target args = withConfig cli $ \cfg ->
+  runResolved cfg (fromMaybe (cfgInputFile cfg) target) args
+
+-- | @test@ is @run@ with a different default file.  The configured
+--   @inputFile@ names the program, not the tests, so an explicit target or
+--   @--input-file@ is the only thing that can replace @tests.marr@.
+testCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
+testCommand cli target args = withConfig cli $ \cfg ->
+  runResolved cfg (testTarget cli target) args
+
+runResolved :: Config -> FilePath -> [String] -> IO ()
+runResolved cfg name args = do
+  applyLogLevel cfg
+  let programArgs = if null args then map T.unpack (cfgArgs cfg) else args
+  runProgramStreaming name "" programArgs >>= \case
     Left failure -> failFailure failure
-    Right out -> do
-      putStr out >> putStrLn "(done)"
+    Right _ -> do
+      putStrLn "(done)"
       writeIlyn name
+
+-- | The configuration is the bridge to the language: the CLI sets the
+--   environment variable that @log.default@ reads.  An absent @log.level@
+--   leaves the caller's environment alone.
+applyLogLevel :: Config -> IO ()
+applyLogLevel cfg = case cfgLogLevel cfg of
+  Nothing -> pure ()
+  Just level -> setEnv "MARR_LOG_LEVEL" (T.unpack level)
 
 checkCommand :: CliOptions -> Maybe FilePath -> IO ()
 checkCommand cli target = withConfig cli $ \cfg -> do

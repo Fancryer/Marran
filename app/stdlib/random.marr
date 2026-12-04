@@ -28,11 +28,11 @@ funct remove_at [A] (i Int) (l List#[A]) : Maybe#[(A, List#[A])] =
   match l to
   | #Nil => None
   | #Cons x xs =>
-      if i `==` 0 then Some (x, xs)
-      else
-        (match remove_at (i `-` 1) xs to
-         | #Some (y, ys) => Some (y, Cons x ys)
-         | #None => None)
+    if i `==` 0 then Some (x, xs)
+    else
+      match remove_at (i `-` 1) xs to
+      | #Some (y, ys) => Some (y, Cons x ys)
+      | #None => None
 
 funct shuffle_go [A] (acc List#[A]) (rest List#[A]) : {Random} List#[A] =
   val n = length rest;
@@ -46,4 +46,4 @@ funct shuffle_go [A] (acc List#[A]) (rest List#[A]) : {Random} List#[A] =
 //| Fisher-Yates on an immutable list: each step removes the chosen element
 //| from the remaining list, so the cost is O(n²) in the worst case.
 funct shuffle [A] (xs [A]) : {Random} [A] =
-  to_array (shuffle_go Nil (of_array xs))
+  to_array $ shuffle_go Nil $ of_array xs

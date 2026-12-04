@@ -440,14 +440,14 @@ funct escape_char (c String) : String =
   | '"' => '\\"'
   | '\\' => '\\\\'
   | _ =>
-      val n = code c;
-      (match n to
-       | 8 => '\\b'
-       | 9 => '\\t'
-       | 10 => '\\n'
-       | 12 => '\\f'
-       | 13 => '\\r'
-       | _ => if n `<` 0x20 then '\\u00' `++` hex_byte n else c)
+    val n = code c;
+    (match n to
+      | 8 => '\\b'
+      | 9 => '\\t'
+      | 10 => '\\n'
+      | 12 => '\\f'
+      | 13 => '\\r'
+      | _ => if n `<` 0x20 then '\\u00' `++` hex_byte n else c)
 
 funct escape_chars (cs [String]) : String =
   match cs to

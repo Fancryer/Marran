@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.5.2`.  The Av profile itself is described in
+Status: reference for `0.2.8.1`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -18,6 +18,7 @@ marran-exe --version | -V
 | *(no command)* | run the bundled example suite |
 | `run [FILE] [-- ARGS...]` | elaborate, type-check and interpret a program |
 | `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
+| `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
 | `check [FILE]` | elaborate and type-check without running |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `lsp` | run the language server on stdin/stdout |
@@ -31,6 +32,14 @@ otherwise `main.marr`.  A bare name is tried as written and then under the
 bundled example directories (`app/marr`, `../app/marr`, `../../app/marr`); a
 name that contains a path separator is used exactly as written.  The `.marr`
 suffix is added when the target omits it.
+
+`test` is the exception: its target is `FILE` when given, otherwise
+`--input-file`, otherwise `tests.marr`.  The configured `inputFile` names the
+program that `run` executes, not the test suite, so `test` does not consult it.
+The test file is an ordinary program whose `main` calls `test.run_main`; there
+is no discovery and no separate effect, and the per-case lines and the summary
+go to standard output.  `test` exits with 0 when every case passed and 1 when
+one failed.
 
 `--` ends option parsing.  Everything after it is passed to the interpreted
 program as `System.args`; it overrides the configured `args` for this run.
@@ -158,6 +167,13 @@ string, integer, list or map; there is no application.
 |---|---|---|---|
 | `inputFile` | string | `main.marr` | the source file a command starts from |
 | `args` | list of strings | `[]` | arguments passed to the interpreted program |
+| `log` | map | unset | the `log.level` used by the command line |
+
+`log` has one key, `level`, which is `debug`, `info`, `warn` or `error` in any
+case.  When it is set, the command line exports it as `MARR_LOG_LEVEL` before
+it runs the program, so `log.default` picks it up; when it is absent, the
+caller's `MARR_LOG_LEVEL` is left alone.  The command line only sets the
+variable for `run` and `test`, not for `check`, `dump` or `lsp`.
 
 `inputFile` must not be empty.  Unknown keys, duplicate keys and values of the
 wrong type are configuration errors (`E0022`).

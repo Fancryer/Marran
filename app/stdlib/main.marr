@@ -3,6 +3,7 @@ module Main
 import @native Output [sayn]
 import ordering [compare_int]
 import map [singleton to_array show]
+import json
 
 funct main () : {Output} () =
   val m = map::singleton compare_int 1 'one';

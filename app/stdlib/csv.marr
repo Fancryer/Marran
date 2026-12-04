@@ -6,7 +6,7 @@ import @native Strings [++ slen sub join contains replace ord chars]
 import @native Numbers [+ - <]
 import @native Conv [== show]
 import @native Booleans [not && ||]
-import @native Arrays [map]
+import @native Arrays [map any]
 import @native Error [error]
 import either [Either Left Right]
 import list [List Nil Cons reverse of_array to_array]
@@ -36,17 +36,17 @@ funct csv_after_quote (cs [String]) (line Int) (col Int)
   match cs to
   | [] => Right (to_array (reverse (Cons (row_of fields cur) rows)))
   | [c; rest] =>
-      match c to
-      | ',' => csv_go rest line (col `+` 1) rows (Cons cur fields) ''
-      | '\n' => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
-      | '\r' =>
-          (match rest to
-           | [d; more] =>
-               (match d to
-                | '\n' => csv_go more (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
-                | _ => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil '')
-           | [] => Right (to_array (reverse (Cons (row_of fields cur) rows))))
-      | _ => Left (csv_err line col 'a character after a closing quote')
+    match c to
+    | ',' => csv_go rest line (col `+` 1) rows (Cons cur fields) ''
+    | '\n' => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
+    | '\r' =>
+      (match rest to
+        | [d; more] =>
+          (match d to
+          | '\n' => csv_go more (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
+          | _ => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil '')
+        | [] => Right $ to_array $ reverse $ Cons (row_of fields cur) rows)
+    | _ => Left $ csv_err line col 'a character after a closing quote'
 
 funct csv_quoted (cs [String]) (line Int) (col Int)
     (rows List#[[String]]) (fields List#[String]) (cur String)
@@ -55,62 +55,62 @@ funct csv_quoted (cs [String]) (line Int) (col Int)
   match cs to
   | [] => Left (csv_err start_line start_col 'unclosed quoted field')
   | [c; rest] =>
-      match c to
-      | '"' =>
-          (match rest to
-           | [d; more] =>
-               (match d to
-                | '"' =>
-                    csv_quoted more line (col `+` 2) rows fields (cur `++` '"')
-                      start_line start_col
-                | _ => csv_after_quote rest line (col `+` 1) rows fields cur)
-           | [] => csv_after_quote rest line (col `+` 1) rows fields cur)
-      | '\n' =>
-          csv_quoted rest (line `+` 1) 1 rows fields (cur `++` c) start_line start_col
-      | '\r' =>
-          (match rest to
-           | [d; more] =>
-               (match d to
-                | '\n' =>
-                    csv_quoted more (line `+` 1) 1 rows fields (cur `++` '\r\n')
-                      start_line start_col
-                | _ =>
-                    csv_quoted rest (line `+` 1) 1 rows fields (cur `++` c)
-                      start_line start_col)
-           | [] =>
-               csv_quoted rest (line `+` 1) 1 rows fields (cur `++` c)
-                 start_line start_col)
-      | _ =>
-          if code c `<` 0x20 then Left (csv_err line col 'a control character')
-          else csv_quoted rest line (col `+` 1) rows fields (cur `++` c)
-            start_line start_col
+    match c to
+    | '"' =>
+      (match rest to
+        | [d; more] =>
+          (match d to
+          | '"' =>
+            csv_quoted more line (col `+` 2) rows fields (cur `++` '"')
+              start_line start_col
+          | _ => csv_after_quote rest line (col `+` 1) rows fields cur)
+        | [] => csv_after_quote rest line (col `+` 1) rows fields cur)
+    | '\n' =>
+        csv_quoted rest (line `+` 1) 1 rows fields (cur `++` c) start_line start_col
+    | '\r' =>
+      (match rest to
+        | [d; more] =>
+          (match d to
+          | '\n' =>
+            csv_quoted more (line `+` 1) 1 rows fields (cur `++` '\r\n')
+              start_line start_col
+          | _ =>
+            csv_quoted rest (line `+` 1) 1 rows fields (cur `++` c)
+              start_line start_col)
+        | [] =>
+          csv_quoted rest (line `+` 1) 1 rows fields (cur `++` c)
+            start_line start_col)
+    | _ =>
+      if code c `<` 0x20 then Left $ csv_err line col 'a control character'
+      else csv_quoted rest line (col `+` 1) rows fields (cur `++` c)
+        start_line start_col
 
 funct csv_go (cs [String]) (line Int) (col Int)
     (rows List#[[String]]) (fields List#[String]) (cur String)
     : Either#[String; [[String]]] =
   match cs to
   | [] =>
-      if is_nil fields `&&` (cur `==` '') then
-        (if is_nil rows then Right [] else Right (to_array (reverse rows)))
-      else Right (to_array (reverse (Cons (row_of fields cur) rows)))
+    if is_nil fields `&&` (cur `==` '') then
+      (if is_nil rows then Right [] else Right $ to_array $ reverse rows)
+    else Right $ to_array $ reverse (Cons (row_of fields cur) rows)
   | [c; rest] =>
-      match c to
-      | ',' => csv_go rest line (col `+` 1) rows (Cons cur fields) ''
-      | '\n' => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
-      | '\r' =>
-          (match rest to
-           | [d; more] =>
-               (match d to
-                | '\n' => csv_go more (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
-                | _ => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil '')
-           | [] => Right (to_array (reverse (Cons (row_of fields cur) rows))))
-      | '"' =>
-          if cur `==` ''
-            then csv_quoted rest line (col `+` 1) rows fields '' line col
-            else Left (csv_err line col 'a quote inside an unquoted field')
-      | _ =>
-          if code c `<` 0x20 then Left (csv_err line col 'a control character')
-          else csv_go rest line (col `+` 1) rows fields (cur `++` c)
+    match c to
+    | ',' => csv_go rest line (col `+` 1) rows (Cons cur fields) ''
+    | '\n' => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
+    | '\r' =>
+      (match rest to
+        | [d; more] =>
+          (match d to
+          | '\n' => csv_go more (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil ''
+          | _ => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil '')
+        | [] => Right $ to_array $ reverse $ Cons (row_of fields cur) rows)
+    | '"' =>
+      if cur `==` ''
+        then csv_quoted rest line (col `+` 1) rows fields '' line col
+        else Left $ csv_err line col 'a quote inside an unquoted field'
+    | _ =>
+      if code c `<` 0x20 then Left $ csv_err line col 'a control character'
+      else csv_go rest line (col `+` 1) rows fields $ cur `++` c
 
 //| RFC 4180 CSV.  A record ends at CRLF, LF or CR; a trailing newline adds no
 //| empty final row, and a quoted field may contain delimiters and newlines.
@@ -118,13 +118,15 @@ funct parse_csv (s String) : Either#[String; [[String]]] =
   csv_go (chars s) 1 1 Nil Nil ''
 
 funct needs_quotes (s String) : Boolean =
-  contains ',' s `||` contains '"' s `||` contains '\r' s `||` contains '\n' s
-    `||` starts_with ' ' s `||` ends_with ' ' s
+  Arrays::any {.} [
+    contains ',' s, contains '"' s, contains '\r' s, contains '\n' s,
+    starts_with ' ' s, ends_with ' ' s
+  ]
 
 funct quote_field (s String) : String =
   if needs_quotes s then '"' `++` replace '"' '""' s `++` '"' else s
 
-funct show_row (fields [String]) : String = join ',' (map quote_field fields)
+funct show_row (fields [String]) : String = join ',' $ map quote_field fields
 
 //| The inverse of `parse_csv`: no trailing newline, CRLF between records.
-funct show_csv (rows [[String]]) : String = join '\r\n' (map show_row rows)
+funct show_csv (rows [[String]]) : String = join '\r\n' $ map show_row rows

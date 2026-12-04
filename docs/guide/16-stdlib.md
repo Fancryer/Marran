@@ -89,6 +89,8 @@ The source modules add types and functions that the natives do not provide:
 | `env` | total `Maybe` access, removal and enumeration of the environment |
 | `process` | run a child directly, capture both streams and check its code |
 | `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting |
+| `test` | cases, assertions, a runner and the `marran test` entry point |
+| `log` | four levels with a threshold and the `MARR_LOG_LEVEL` default |
 
 ```marr
 module Main
@@ -174,6 +176,40 @@ child process and `time` for clocks and civil dates.
   and `process` runs a command without a shell and captures both streams.
 - `time` converts milliseconds to civil dates in Mårran.  There is no IANA
   time-zone database; `now` uses the host's current offset.
+
+### 2.4 Testing and logging
+
+The last two modules are for the program around the program.  `test` collects
+cases and prints a line for each one; `log` writes a tagged message to standard
+error when its level is enabled.
+
+```marr
+--8<-- "app/marr/guide/16-stdlib/testing.marr"
+```
+
+```text
+--8<-- "app/marr/guide/16-stdlib/testing.out"
+```
+
+`test name body` builds a `Case`; `run` executes every case and prints
+`ok name` or `FAIL name: message`, then returns the counts.  The example uses
+the counts instead of `run_main`, which adds the `N passed, M failed` summary
+and exits with 1 when a case failed.  A `tests.marr` file whose `main` calls
+`run_main` is what `marran test` runs; the command has no discovery and uses
+`tests.marr` unless a target or `--input-file` names another file.
+
+The assertions are `assert_eq`, `assert_ne`, `assert_true`, `assert_false` and
+`assert_error`.  The equality assertions show both values in the message; the
+boolean ones use the caller's message verbatim; `assert_error` succeeds only
+when the body performs `Error`.
+
+A `Logger` carries one `Level`: `Debug`, `Info`, `Warn` or `Error`.
+`enabled logger level` compares them, and `debug`, `info`, `warn` and `error`
+write `TAG message` to standard error when the message's level is at least the
+logger's.  `default ()` reads `MARR_LOG_LEVEL` and falls back to `Info` when
+the variable is unset, empty or unknown; the command line sets that variable
+from `marr.av`'s `log.level` before it runs a program, and leaves it alone when
+the field is absent.
 
 ## 3. A tour through the values
 

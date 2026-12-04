@@ -1,0 +1,76 @@
+module Log [
+  Level Logger
+  level_from_string default enabled
+  debug info warn error
+]
+
+//| Leveled logging to standard error.
+//|
+//|   `default` reads `MARR_LOG_LEVEL`, which the command line sets from
+//|   `marr.av`'s `log.level`; a program may also build its own `Logger`.  A
+//|   message is printed only when its level is at least the logger's level.
+
+import @native Output [esayn]
+import @native Numbers [>=]
+import @native Strings [++]
+import text [trim lower]
+import env [get_or]
+import maybe [Maybe Some None]
+
+enum Level
+| Debug
+| Info
+| Warn
+| Error
+
+type Logger = #{ val level Level }
+
+funct level_from_string (s String) : Maybe#[Level] =
+  match lower (trim s) to
+  | 'debug' => Some Debug
+  | 'info' => Some Info
+  | 'warn' => Some Warn
+  | 'error' => Some Error
+  | _ => None
+
+funct default () : {Env} Logger =
+  match level_from_string (get_or 'MARR_LOG_LEVEL' 'info') to
+  | #Some level => make_logger level
+  | #None => make_logger Info
+
+//| A record literal carries an open row until something closes it; the typed
+//|   helper keeps `default`'s branches at the same type.
+funct make_logger (level Level) : Logger =
+  #{val level = level}
+
+funct enabled (logger Logger) (level Level) : Boolean =
+  rank level `>=` rank logger@level
+
+funct rank (level Level) : Int =
+  match level to
+  | #Debug => 0
+  | #Info => 1
+  | #Warn => 2
+  | #Error => 3
+
+funct debug (logger Logger) (message String) : {Output} () =
+  write logger Debug message
+
+funct info (logger Logger) (message String) : {Output} () =
+  write logger Info message
+
+funct warn (logger Logger) (message String) : {Output} () =
+  write logger Warn message
+
+funct error (logger Logger) (message String) : {Output} () =
+  write logger Error message
+
+funct write (logger Logger) (level Level) (message String) : {Output} () =
+  if enabled logger level then esayn (tag level `++` ' ' `++` message) else ()
+
+funct tag (level Level) : String =
+  match level to
+  | #Debug => 'DEBUG'
+  | #Info => 'INFO'
+  | #Warn => 'WARN'
+  | #Error => 'ERROR'

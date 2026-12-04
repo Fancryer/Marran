@@ -23,7 +23,8 @@ import System.Directory
   , removeFile
   , withCurrentDirectory
   )
-import System.Environment (unsetEnv)
+import System.Environment (lookupEnv, setEnv, unsetEnv)
+import System.Exit (ExitCode(..))
 import System.FilePath ((</>), takeExtension)
 import System.IO
   ( BufferMode(LineBuffering)
@@ -1100,6 +1101,106 @@ stdlibSpec = describe "standard library" $ do
       , "()"
       ] r
 
+  it "Test runs every case and reports the counts" $ do
+    r <- run $ T.unlines
+      [ "import test [test assert_eq assert_true run]"
+      , "funct main () : {Output} () ="
+      , "  val cases = ["
+      , "    test 'addition' {() = assert_eq 4 (2 `+` 2)},"
+      , "    test 'truth' {() = assert_true true 'must be true'},"
+      , "    test 'failure' {() = assert_eq 1 2}"
+      , "  ];"
+      , "  val report = run cases;"
+      , "  sayn report@passed;"
+      , "  sayn report@failed"
+      ]
+    expectOutput
+      [ "ok addition"
+      , "ok truth"
+      , "FAIL failure: expected 1, got 2"
+      , "2"
+      , "1"
+      ] r
+
+  it "Test assertions report the documented messages" $ do
+    r <- run $ T.unlines
+      [ "import test [assert_eq assert_ne assert_true assert_false assert_error]"
+      , "funct capture (body () -> {Error; Output} ()) : {Output} String ="
+      , "  try ({() = (body (); 'no error')}) {msg = msg}"
+      , "funct main () : {Output} () ="
+      , "  sayn (capture {() = assert_eq 1 2});"
+      , "  sayn (capture {() = assert_ne 3 3});"
+      , "  sayn (capture {() = assert_true false 'custom'});"
+      , "  sayn (capture {() = assert_false true 'custom'});"
+      , "  sayn (capture {() = assert_error {() = 42}});"
+      , "  sayn (capture {() = assert_error {() = error 'boom'}})"
+      ]
+    expectOutput
+      [ "expected 1, got 2"
+      , "expected values to differ, both are 3"
+      , "custom"
+      , "custom"
+      , "expected an error, got 42"
+      , "no error"
+      ] r
+
+  it "Test.run_main exits with 0 when every case passes" $ do
+    passing <- try (runSource "test/StdlibSpec.marr" "" (withModuleHeader (passingMain)))
+      :: IO (Either ExitCode (Either String String))
+    passing `shouldBe` Left ExitSuccess
+
+  it "Test.run_main exits with 1 when a case fails" $ do
+    failing <- try (runSource "test/StdlibSpec.marr" "" (withModuleHeader (failingMain)))
+      :: IO (Either ExitCode (Either String String))
+    failing `shouldBe` Left (ExitFailure 1)
+
+  it "Log accepts the four level names and filters by threshold" $ do
+    r <- run $ T.unlines
+      [ "import log [level_from_string enabled Logger Level]"
+      , "funct mk (level Level) : Logger = #{val level = level}"
+      , "funct main () : {Output} () ="
+      , "  sayn (level_from_string 'Debug');"
+      , "  sayn (level_from_string '  WARN ');"
+      , "  sayn (level_from_string 'verbose');"
+      , "  sayn (enabled (mk Warn) Info);"
+      , "  sayn (enabled (mk Warn) Warn);"
+      , "  sayn (enabled (mk Warn) Error)"
+      ]
+    expectOutput
+      [ "Some Debug"
+      , "Some Warn"
+      , "None"
+      , "false"
+      , "true"
+      , "true"
+      ] r
+
+  it "Log.default reads MARR_LOG_LEVEL and filters the stderr lines" $
+    withEnv "MARR_LOG_LEVEL" (Just "warn") $ do
+      (r, err) <- runSourceCapturingStderr "" $ T.unlines
+        [ "import log [default debug info warn error as log_error]"
+        , "funct main () : {Output; Env} () ="
+        , "  val logger = default ();"
+        , "  debug logger 'hidden-debug';"
+        , "  info logger 'hidden-info';"
+        , "  warn logger 'shown-warn';"
+        , "  log_error logger 'shown-error'"
+        ]
+      expectOutput [] r
+      err `shouldBe` "WARN shown-warn\nERROR shown-error\n"
+
+  it "Log.default falls back to Info for an unknown MARR_LOG_LEVEL" $
+    withEnv "MARR_LOG_LEVEL" (Just "verbose") $ do
+      (r, err) <- runSourceCapturingStderr "" $ T.unlines
+        [ "import log [default debug info]"
+        , "funct main () : {Output; Env} () ="
+        , "  val logger = default ();"
+        , "  debug logger 'hidden';"
+        , "  info logger 'shown'"
+        ]
+      expectOutput [] r
+      err `shouldBe` "INFO shown\n"
+
   it "finds the stdlib without `app/stdlib` on disk" $
     withTempDir $ \dir ->
     withCurrentDirectory dir $ do
@@ -1118,6 +1219,22 @@ stdlibSpec = describe "standard library" $ do
       raw <- BS.readFile path
       pure (path, TE.decodeUtf8 raw)
     Map.toList StdlibSources.sources `shouldMatchList` onDisk
+
+-- | A test program whose only case passes.
+passingMain :: T.Text
+passingMain = T.unlines
+  [ "import test [test assert_eq run_main]"
+  , "funct main () : {Output; System} () ="
+  , "  run_main [test 'case' {() = assert_eq 1 1}]"
+  ]
+
+-- | A test program whose only case fails.
+failingMain :: T.Text
+failingMain = T.unlines
+  [ "import test [test assert_eq run_main]"
+  , "funct main () : {Output; System} () ="
+  , "  run_main [test 'case' {() = assert_eq 1 2}]"
+  ]
 
 -- | Compare the printed lines, ignoring the interpreter's event report.
 --
@@ -1165,3 +1282,14 @@ withTempDir action = do
   action path `finally` do
     r <- try (removeDirectoryRecursive path) :: IO (Either IOError ())
     either (const (pure ())) pure r
+
+-- | Set an environment variable for the action and restore it afterwards.
+withEnv :: String -> Maybe String -> IO a -> IO a
+withEnv key value action = do
+  old <- lookupEnv key
+  case value of
+    Just v -> setEnv key v
+    Nothing -> unsetEnv key
+  action `finally` case old of
+    Just v -> setEnv key v
+    Nothing -> unsetEnv key

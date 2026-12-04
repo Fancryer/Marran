@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.8.0`.
+`0.2.8.1`.
 
 ## Reading a signature
 
@@ -1695,6 +1695,121 @@ appends `Z` for offset 0 and `±HH:MM` otherwise.  `now` uses `unix_ms` and
 There is no IANA time-zone database: a program gets the host's current offset,
 not the offset of a historical or future date.
 
+### Test
+
+```marr
+import test [
+  Case Report test
+  assert_eq assert_ne assert_true assert_false assert_error
+  run run_main
+]
+```
+
+```marr
+type Case = #{
+  val name String;
+  val body () -> {Error; Output} ()
+}
+
+type Report = #{
+  val passed Int;
+  val failed Int
+}
+```
+
+```text
+test : String -> (() -> {Error; Output} ()) -> Case
+
+assert_eq    : [A] A -> A -> {Error} ()
+assert_ne    : [A] A -> A -> {Error} ()
+assert_true  : Boolean -> String -> {Error} ()
+assert_false : Boolean -> String -> {Error} ()
+assert_error : (() -> {Error; Output} A) -> {Error; Output} ()
+
+run      : [Case] -> {Output} Report
+run_main : [Case] -> {Output; System} ()
+```
+
+`test name body` builds a case; `body` is unit-returning and may perform
+`Error` and `Output`.  `run` executes every case under `try`, prints one line
+per case to standard output and keeps going after a failure:
+
+```text
+ok name
+FAIL name: message
+```
+
+A case that returns is `ok`; one that performs `Error` is `FAIL` with the
+message.  The returned `Report` carries the two counts; there is no summary
+line from `run`.  `run_main` prints the summary
+
+```text
+N passed, M failed
+```
+
+and calls `System.exit` with 0 when no case failed and 1 otherwise.  The count
+is always written in the plural.
+
+`assert_eq expected actual` reports `expected <x>, got <y>`; `assert_ne`
+reports `expected values to differ, both are <y>`.  `assert_true condition
+message` and `assert_false condition message` use the caller's message
+verbatim.  `assert_error body` forces the body and succeeds only when it
+performs `Error`; when the body returns, it reports `expected an error, got
+<value>`.  Forcing matters: a lazy result would otherwise return without
+performing the error it hides.
+
+`marran test [FILE]` runs `FILE`, which defaults to `tests.marr`; the file's
+`main` calls `run_main`.  There is no test discovery and no separate effect.
+The configured `inputFile` names the program, not the tests, so `marran test`
+does not use it; a positional `FILE` or `--input-file` overrides the default.
+
+### Log
+
+```marr
+import log [
+  Level Logger
+  level_from_string default enabled
+  debug info warn error
+]
+```
+
+```marr
+enum Level
+| Debug
+| Info
+| Warn
+| Error
+
+type Logger = #{ val level Level }
+```
+
+```text
+level_from_string : String -> Maybe[Level]
+default : () -> {Env} Logger
+enabled : Logger -> Level -> Boolean
+
+debug : Logger -> String -> {Output} ()
+info  : Logger -> String -> {Output} ()
+warn  : Logger -> String -> {Output} ()
+error : Logger -> String -> {Output} ()
+```
+
+`level_from_string` accepts `debug`, `info`, `warn` and `error` after trimming
+and folding case; anything else is `None`.  `default` reads `MARR_LOG_LEVEL`
+through `Env` and falls back to `Info` when the variable is unset, empty or
+unknown.  `enabled logger level` is true when `level` is at least the logger's
+level, with the order `Debug < Info < Warn < Error`.
+
+`debug`, `info`, `warn` and `error` write `TAG message` to standard error when
+the level is enabled and do nothing otherwise.  The tags are `DEBUG`, `INFO`,
+`WARN` and `ERROR`; there is no timestamp and no module name.
+
+The command line reads `marr.av`'s `log.level` and sets `MARR_LOG_LEVEL`
+before it runs a program; the field is described in
+[`av-profile.md`](av-profile.md#22-schema-v1).  When the field is absent the
+command leaves the caller's `MARR_LOG_LEVEL` alone, so a program can be
+started with a different level from the shell.
+
 ## Effects and modules at a glance
 
 Native modules:
@@ -1750,6 +1865,8 @@ Mårran modules:
 | `env` | total `Maybe` access, removal and enumeration of the environment | `Env` |
 | `process` | run a child directly, capture both streams and check its code | `Process`; a spawn failure is `Left` |
 | `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting | `Time` |
+| `test` | cases, assertions, a runner and the `marran test` entry point | `Output`; `run_main` also `System` |
+| `log` | four levels, a threshold and the `MARR_LOG_LEVEL` default | `Env` and `Output` |
 
 Importing a module of operations brings its effect name and its operations
 together.  Importing a value module brings only names.  A selective

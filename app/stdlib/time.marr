@@ -29,7 +29,7 @@ import @native Conv [show == !=]
 import @native Booleans [&& ||]
 import @native Numbers [+ - * / % < > <= >= abs]
 import @native Error [error]
-import text [pad_left]
+import text [pad_left concat]
 import either [Either Left Right]
 import maybe [Maybe Some None]
 
@@ -103,9 +103,11 @@ funct to_unix_ms (dt DateTime) : Either#[String; Int] =
 funct to_iso8601 (dt DateTime) : String =
   val d = dt@date;
   val c = dt@clock;
-  pad_year d@year `++` '-' `++` pad 2 d@month `++` '-' `++` pad 2 d@day
-    `++` 'T' `++` pad 2 c@hour `++` ':' `++` pad 2 c@minute
-    `++` ':' `++` pad 2 c@second `++` '.' `++` pad 3 c@millisecond
+  text::concat [
+    pad_year d@year, '-', pad 2 d@month, '-', pad 2 d@day,
+    'T', pad 2 c@hour, ':', pad 2 c@minute,
+    ':', pad 2 c@second, '.', pad 3 c@millisecond
+  ]
 
 funct to_rfc3339 (dt DateTime) : String =
   val offset = dt@offset_minutes;

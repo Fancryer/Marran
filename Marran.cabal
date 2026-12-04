@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.2.8.0
+version:        0.2.8.1
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://fancryer.github.io/Marran/
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -38,6 +38,7 @@ extra-source-files:
     app/stdlib/iter.marr
     app/stdlib/json.marr
     app/stdlib/list.marr
+    app/stdlib/log.marr
     app/stdlib/main.marr
     app/stdlib/map.marr
     app/stdlib/math.marr
@@ -51,6 +52,7 @@ extra-source-files:
     app/stdlib/regex.marr
     app/stdlib/set.marr
     app/stdlib/sort.marr
+    app/stdlib/test.marr
     app/stdlib/text.marr
     app/stdlib/time.marr
     test/conformance/manifest.tsv

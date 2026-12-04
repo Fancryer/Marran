@@ -34,7 +34,7 @@ import maybe [Maybe Some None]
 funct read_line () : {Input} String = native_read_string ()
 
 funct read_line_opt () : {Input} Maybe#[String] =
-  if native_input_eof () then None else Some (read_line ())
+  if native_input_eof () then None else Some $ read_line ()
 
 funct read_lines () : {Input} [String] = collect ()
 

@@ -1,0 +1,20 @@
+module Main
+
+import test [test assert_eq run]
+import log [Logger Level enabled]
+import @native Numbers [+]
+import @native Output [sayn]
+
+funct logger (level Level) : Logger =
+  #{val level = level}
+
+funct main () : {Output} () =
+  val cases = [
+    test 'sum' {() = assert_eq 4 (2 `+` 2)},
+    test 'text' {() = assert_eq 'ok' 'ok'}
+  ];
+  val report = run cases;
+  sayn report@passed;
+  sayn report@failed;
+  sayn (enabled (logger Warn) Info);
+  sayn (enabled (logger Warn) Warn)

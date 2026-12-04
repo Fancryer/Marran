@@ -34,6 +34,32 @@ cliSpec = describe "CLI options" $ do
     parseCliOptions ["--run", "--", "x"]
       `shouldBe` Right (CliOptions Nothing Nothing (CommandRun Nothing ["x"]))
 
+  it "reads test with its default target" $
+    parseCliOptions ["test"]
+      `shouldBe` Right (CliOptions Nothing Nothing (CommandTest Nothing []))
+
+  it "reads test with a target and program arguments" $
+    parseCliOptions ["test", "spec.marr", "--", "-q"]
+      `shouldBe`
+        Right (CliOptions Nothing Nothing
+          (CommandTest (Just "spec.marr") ["-q"]))
+
+  it "reads test with only program arguments" $
+    parseCliOptions ["test", "--", "x"]
+      `shouldBe` Right (CliOptions Nothing Nothing (CommandTest Nothing ["x"]))
+
+  it "resolves the test target from the command line" $ do
+    testTarget (CliOptions Nothing Nothing CommandSuite) Nothing
+      `shouldBe` "tests.marr"
+    testTarget (CliOptions Nothing (Just "explicit.marr") CommandSuite) Nothing
+      `shouldBe` "explicit.marr"
+    testTarget (CliOptions Nothing (Just "explicit.marr") CommandSuite)
+      (Just "positional.marr")
+      `shouldBe` "positional.marr"
+
+  it "rejects extra arguments after test" $
+    parseCliOptions ["test", "a", "b"] `shouldSatisfy` isLeft
+
   it "reads check" $
     parseCliOptions ["check", "file.marr"]
       `shouldBe` Right (CliOptions Nothing Nothing (CommandCheck (Just "file.marr")))

@@ -1,8 +1,9 @@
 # Standard library 0.2.8 — system, test and network (draft)
 
 Status: **accepted**, 2026-12-04.  Every decision in §19 is settled; the
-recommendations marked below are the chosen behaviour.  Implementation starts
-with `0.2.8.0` and the order in §18.
+recommendations marked below are the chosen behaviour.  Group 5 (`0.2.8.0`)
+and group 6 (`0.2.8.1`) are implemented and released; group 7a follows in
+`0.2.8.2`.
 
 The release line is the one in `ROADMAP.md`:
 
@@ -500,25 +501,44 @@ assert_eq    : [A] A -> A -> {Error} ()
 assert_ne    : [A] A -> A -> {Error} ()
 assert_true  : Boolean -> String -> {Error} ()
 assert_false : Boolean -> String -> {Error} ()
-assert_error : (() -> {Error; Output} A) -> {Output} ()
+assert_error : (() -> {Error; Output} A) -> {Error; Output} ()
 
 run      : [Case] -> {Output} Report
 run_main : [Case] -> {Output; System} ()
 ```
 
-`assert_eq` reports `expected <x>, got <y>`; `assert_ne` is the negation.
-`assert_error body` succeeds only when `body` performs `Error`, and reports
-`expected an error` otherwise.
+`assert_eq` reports `expected <x>, got <y>`; `assert_ne` is the negation and
+reports `expected values to differ, both are <y>`.  `assert_error body` forces
+the body, because `try` only catches an error performed while the body is
+forced; when the body returns, it reports `expected an error, got <value>`.
+The failed assertion itself performs `Error`, which is why the result row is
+`{Error; Output}`: a case body can only be marked `FAIL` by performing the
+effect.  `assert_true` and `assert_false` fail with the caller's message
+verbatim.
 
 `run` executes every case under `try`: a case that returns is `ok`, a case
 that performs `Error` is `FAIL` with the message.  It prints one line per
-case and returns the counts.  A failure is data, not an exception, so all
-cases run.  `run_main` prints the summary and calls `System.exit` with 0 when
-`failed == 0` and 1 otherwise.
+case and returns the counts.  The lines are exactly
+
+```text
+ok name
+FAIL name: message
+```
+
+A failure is data, not an exception, so all cases run.  `run_main` prints the
+summary `N passed, M failed` (always plural) and calls `System.exit` with 0
+when `failed == 0` and 1 otherwise; both streams are flushed first so the
+summary survives the exit.
 
 `marran test [FILE]` is `run` with `FILE` defaulting to `tests.marr`; the
-file's `main` calls `run_main`.  There is no test discovery and no new
-effect (D9).
+file's `main` calls `run_main`.  The positional target wins over
+`--input-file`, which wins over `tests.marr`; the configured `inputFile` is
+ignored, because it names the program rather than the tests.  There is no test
+discovery and no new effect (D9).  Per-case lines and the summary go to
+standard output.
+
+**Implemented in `0.2.8.1`** as specified; the module is
+`app/stdlib/test.marr`.
 
 ## 13. `log`
 
@@ -542,11 +562,16 @@ warn  : Logger -> String -> {Output} ()
 error : Logger -> String -> {Output} ()
 ```
 
-`default` reads `MARR_LOG_LEVEL` and falls back to `Info`.  The CLI reads
-`marr.av`'s `log.level` and sets `MARR_LOG_LEVEL` before the interpreter
-starts; this keeps the language surface small and gives the configuration a
-working consumer.  `info`, `warn` and `error` write `LEVEL message` to
-standard error when the level is enabled; `debug` is filtered by default.
+`default` reads `MARR_LOG_LEVEL` and falls back to `Info` when the variable is
+unset, empty or unknown.  `level_from_string` trims and folds case, and accepts
+only `debug`, `info`, `warn` and `error`.  The CLI reads `marr.av`'s
+`log.level` and sets `MARR_LOG_LEVEL` before the interpreter starts; this keeps
+the language surface small and gives the configuration a working consumer.  The
+CLI sets it for `run` and `test` only, and an absent `log.level` leaves the
+caller's environment alone, so a shell-set level still works.  `debug`, `info`,
+`warn` and `error` write `TAG message` to standard error when the level is
+enabled; the tags are `DEBUG`, `INFO`, `WARN` and `ERROR`, there is no
+timestamp and no module name, and `debug` is filtered by default.
 
 The alternative is a native `Config` module or a `Log` effect (D10).  The
 draft recommends the `Logger` record plus the environment bridge: it is
@@ -561,7 +586,11 @@ log {
 ```
 
 Only `level` is in the 0.2.8 schema; `format` and a file destination are
-later.
+later.  The field accepts `debug`, `info`, `warn` and `error` in any case and
+is rejected with `E0022` otherwise.
+
+**Implemented in `0.2.8.1`** as specified; the module is
+`app/stdlib/log.marr`.
 
 ## 14. `net`
 

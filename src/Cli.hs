@@ -10,11 +10,13 @@ module Cli
   , OutputFormat(..)
   , CliOptions(..)
   , parseCliOptions
+  , testTarget
   , usage
   ) where
 
 import Data.Char (toLower)
 import Data.List (isPrefixOf)
+import Data.Maybe (fromMaybe)
 
 data Phase
   = PhaseLex
@@ -32,6 +34,7 @@ data OutputFormat
 data Command
   = CommandSuite
   | CommandRun (Maybe FilePath) [String]
+  | CommandTest (Maybe FilePath) [String]
   | CommandCheck (Maybe FilePath)
   | CommandDump Phase OutputFormat (Maybe FilePath)
   | CommandBench [String]
@@ -57,6 +60,7 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
     go opts ("-i" : rest) = inputFile opts rest
     go opts ("run" : rest) = run opts rest
     go opts ("--run" : rest) = run opts rest
+    go opts ("test" : rest) = test opts rest
     go opts ("check" : rest) = check opts rest
     go opts ("dump" : rest) = dump opts rest
     go opts ("lsp" : rest) = lsp opts rest
@@ -80,6 +84,14 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
             _ -> ([], rest')
       noRest rest''
       setCommand opts (CommandRun target programArgs)
+
+    test opts rest = do
+      (target, rest') <- targetArg rest
+      let (programArgs, rest'') = case rest' of
+            "--" : xs -> (xs, [])
+            _ -> ([], rest')
+      noRest rest''
+      setCommand opts (CommandTest target programArgs)
 
     check opts rest = do
       (target, rest') <- targetArg rest
@@ -137,12 +149,21 @@ readFormat name = case map toLower name of
   "sexp" -> Just FormatSexp
   _ -> Nothing
 
+-- | The file @test@ runs.  A positional target wins, then an explicit
+--   @--input-file@, then @tests.marr@.  The configured @inputFile@ is the
+--   program that @run@ executes, not the test suite, so it is not consulted.
+testTarget :: CliOptions -> Maybe FilePath -> FilePath
+testTarget cli target =
+  fromMaybe (fromMaybe "tests.marr" (cliInputFile cli)) target
+
 usage :: String
 usage = unlines
   [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  --run [FILE] [-- PROGRAM_ARGS...]"
+  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  test [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  check [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"

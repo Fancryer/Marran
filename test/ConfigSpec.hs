@@ -33,6 +33,78 @@ configSpec = describe "configuration" $ do
       r <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
       fmap cfgInputFile r `shouldBe` Right "main.marr"
       fmap cfgArgs r `shouldBe` Right []
+      fmap cfgLogLevel r `shouldBe` Right Nothing
+
+  it "reads log.level" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "log {\n  level \"info\"\n}\n"
+      r <- parseConfigLayer file
+      case r of
+        Left e -> expectationFailure ("unexpected error: " <> T.unpack (ceMessage e))
+        Right patch -> cpLogLevel patch `shouldBe` Just "info"
+
+  it "normalises the case of log.level" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "log { level \"WARN\" }\n"
+      r <- parseConfigLayer file
+      case r of
+        Left e -> expectationFailure ("unexpected error: " <> T.unpack (ceMessage e))
+        Right patch -> cpLogLevel patch `shouldBe` Just "warn"
+
+  it "merges log.level by the configuration layers" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" (Just (dir </> "env" </> "marr.av")) $ do
+      let userFile = dir </> "xdg" </> "marr" </> "marr.av"
+          projectFile = dir </> "proj" </> "marr.av"
+          envFile = dir </> "env" </> "marr.av"
+      writeConfig userFile "log { level \"debug\" }"
+      writeConfig projectFile "log { level \"info\" }"
+      writeConfig envFile "log { level \"error\" }"
+      r <- resolveConfig (CliOptions (Just projectFile) Nothing CommandSuite)
+      fmap cfgLogLevel r `shouldBe` Right (Just "error")
+
+  it "reports an unknown log.level" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "log { level \"verbose\" }"
+      r <- parseConfigLayer file
+      case r of
+        Left e ->
+          ceMessage e `shouldBe`
+            "`log.level` must be `debug`, `info`, `warn` or `error`"
+        Right _ -> expectationFailure "expected an invalid-level error"
+
+  it "reports a non-map log" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "log \"info\""
+      r <- parseConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldBe` "`log` must be a map"
+        Right _ -> expectationFailure "expected a log type error"
+
+  it "reports an unknown key in log" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "log { format \"text\" }"
+      r <- parseConfigLayer file
+      case r of
+        Left e ->
+          ceMessage e `shouldBe` "unknown configuration key `format` in `log`"
+        Right _ -> expectationFailure "expected an unknown-log-key error"
+
+  it "reports a duplicate log.level" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "log { level \"info\"\nlevel \"warn\" }"
+      r <- parseConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldBe` "duplicate key `level` in `log`"
+        Right _ -> expectationFailure "expected a duplicate-log-key error"
 
   it "reads --config and resolves inputFile next to it" $
     withTempDir $ \dir ->

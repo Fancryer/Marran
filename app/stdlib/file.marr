@@ -44,22 +44,22 @@ import bytes [Bytes]
 import text [lines as text_lines]
 
 funct read_text (path String) : {File} Either#[String; String] =
-  try ({() = match native_read_file path to | text => Right text}) {msg = Left msg}
+  try {match native_read_file path to | text => Right text} Left
 
 funct write_text (path String) (text String) : {File} Either#[String; ()] =
-  try ({() = native_write_file path text; Right ()}) {msg = Left msg}
+  try {native_write_file path text; Right ()} Left
 
 funct append_text (path String) (text String) : {File} Either#[String; ()] =
-  try ({() = native_append_file path text; Right ()}) {msg = Left msg}
+  try {native_append_file path text; Right ()} Left
 
 funct read_bytes (path String) : {File} Either#[String; Bytes] =
-  try ({() = match native_read_bytes path to | bytes => Right bytes}) {msg = Left msg}
+  try {match native_read_bytes path to | bytes => Right bytes} Left
 
 funct write_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
-  try ({() = native_write_bytes path bytes; Right ()}) {msg = Left msg}
+  try {native_write_bytes path bytes; Right ()} Left
 
 funct append_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
-  try ({() = native_append_bytes path bytes; Right ()}) {msg = Left msg}
+  try {native_append_bytes path bytes; Right ()} Left
 
 funct read_lines (path String) : {File} Either#[String; [String]] =
   match read_text path to
@@ -72,25 +72,25 @@ funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
 funct exists (path String) : {File} Boolean = file_exists path
 
 funct delete (path String) : {File} Either#[String; ()] =
-  try ({() = native_delete_file path; Right ()}) {msg = Left msg}
+  try {native_delete_file path; Right ()} Left
 
 funct rename (source String) (target String) : {File} Either#[String; ()] =
-  try ({() = native_rename_file source target; Right ()}) {msg = Left msg}
+  try {native_rename_file source target; Right ()} Left
 
 funct list (path String) : {File} Either#[String; [String]] =
-  try ({() = match native_list_directory path to | names => Right names}) {msg = Left msg}
+  try {match native_list_directory path to | names => Right names} Left
 
 funct make_directory (path String) : {File} Either#[String; ()] =
-  try ({() = native_make_directory path; Right ()}) {msg = Left msg}
+  try {native_make_directory path; Right ()} Left
 
 funct make_directory_all (path String) : {File} Either#[String; ()] =
-  try ({() = native_make_directory_all path; Right ()}) {msg = Left msg}
+  try {native_make_directory_all path; Right ()} Left
 
 funct remove_directory (path String) : {File} Either#[String; ()] =
-  try ({() = native_remove_directory path; Right ()}) {msg = Left msg}
+  try {native_remove_directory path; Right ()} Left
 
 funct size (path String) : {File} Either#[String; Int] =
-  try ({() = match native_file_size path to | n => Right n}) {msg = Left msg}
+  try {match native_file_size path to | n => Right n} Left
 
 funct modified_ms (path String) : {File} Either#[String; Int] =
-  try ({() = match native_file_modified_ms path to | n => Right n}) {msg = Left msg}
+  try {match native_file_modified_ms path to | n => Right n} Left

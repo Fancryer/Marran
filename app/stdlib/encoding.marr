@@ -218,11 +218,11 @@ funct b64_group4 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String) (c4 S
       | #Some q3 => match b64_value url c4 to
         | #None => b64_invalid (i `+` 3)
         | #Some q4 =>
-            Right
-              (three_bytes
-                ((q1 `*` 4) `+` (idiv q2 16))
-                (((q2 `%` 16) `*` 16) `+` (idiv q3 4))
-                (((q3 `%` 4) `*` 64) `+` q4))
+          Right
+            $ three_bytes
+              ((q1 `*` 4) `+` (idiv q2 16))
+              (((q2 `%` 16) `*` 16) `+` (idiv q3 4))
+              (((q3 `%` 4) `*` 64) `+` q4)
 
 funct b64_group3 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String)
   : Either#[String; [Int]] =
@@ -233,46 +233,46 @@ funct b64_group3 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String)
     | #Some q2 => match b64_value url c3 to
       | #None => b64_invalid (i `+` 2)
       | #Some q3 =>
-          if (q3 `%` 4) `==` 0
-            then
-              Right
-                (two_bytes
-                  ((q1 `*` 4) `+` (idiv q2 16))
-                  (((q2 `%` 16) `*` 16) `+` (idiv q3 4)))
-            else Left ('non-zero unused bits at ' `++` show (i `+` 2))
+        if (q3 `%` 4) `==` 0
+          then
+            Right
+              $ two_bytes
+                ((q1 `*` 4) `+` (idiv q2 16))
+                (((q2 `%` 16) `*` 16) `+` (idiv q3 4))
+          else Left ('non-zero unused bits at ' `++` show (i `+` 2))
 
 funct b64_group2 (url Boolean) (i Int) (c1 String) (c2 String)
   : Either#[String; [Int]] =
   match b64_value url c1 to
   | #None => b64_invalid i
   | #Some q1 => match b64_value url c2 to
-    | #None => b64_invalid (i `+` 1)
+    | #None => b64_invalid $ i `+` 1
     | #Some q2 =>
-        if (q2 `%` 16) `==` 0
-          then Right (one_byte ((q1 `*` 4) `+` (idiv q2 16)))
-          else Left ('non-zero unused bits at ' `++` show (i `+` 1))
+      if (q2 `%` 16) `==` 0
+        then Right $ one_byte ((q1 `*` 4) `+` (idiv q2 16))
+        else Left $ 'non-zero unused bits at ' `++` show (i `+` 1)
 
 funct append_bytes (headBytes [Int]) (rest Either#[String; [Int]]) : Either#[String; [Int]] =
   match rest to
-  | #Right r => Right (array_concat [headBytes, r])
+  | #Right r => Right $ array_concat [headBytes, r]
   | #Left e => Left e
 
 funct b64_decode_go (url Boolean) (i Int) (cs [String]) : Either#[String; [Int]] =
   match cs to
   | [] => Right []
   | [c1 c2 c3 c4; rest] =>
-      (match b64_group4 url i c1 c2 c3 c4 to
-       | #Right bytes => append_bytes bytes (b64_decode_go url (i `+` 4) rest)
-       | #Left e => Left e)
+    (match b64_group4 url i c1 c2 c3 c4 to
+      | #Right bytes => append_bytes bytes $ b64_decode_go url (i `+` 4) rest
+      | #Left e => Left e)
   | [c1 c2 c3] =>
-      (match b64_group3 url i c1 c2 c3 to
-       | #Right bytes => Right bytes
-       | #Left e => Left e)
+    (match b64_group3 url i c1 c2 c3 to
+      | #Right bytes => Right bytes
+      | #Left e => Left e)
   | [c1 c2] =>
-      (match b64_group2 url i c1 c2 to
-       | #Right bytes => Right bytes
-       | #Left e => Left e)
-  | _ => Left ('bad base64 length at ' `++` show i)
+    (match b64_group2 url i c1 c2 to
+      | #Right bytes => Right bytes
+      | #Left e => Left e)
+  | _ => Left $ 'bad base64 length at ' `++` show i
 
 //| Drop trailing `=` and count it.
 funct pad_count (s String) : Int =
@@ -289,7 +289,7 @@ funct b64_decode (url Boolean) (s String) : Either#[String; [Int]] =
   else
     (val data = native_sub 0 (n `-` pad) s;
      if (slen data `%` 4) `==` 1 then Left 'bad base64 length'
-     else b64_decode_go url 0 (chars data))
+     else b64_decode_go url 0 $ chars data)
 
 funct decode_base64 (s String) : Either#[String; [Int]] = b64_decode false s
 

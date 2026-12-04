@@ -17,6 +17,7 @@ module Suite (
   , runProgramWithInput
   , runProgramWithArgs
   , runProgramDetailed
+  , runProgramStreaming
   , checkProgram
   , dumpProgram
   , runUntilPhase
@@ -202,6 +203,21 @@ runProgramDetailed name input args =
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceDetailed path input args src
 
+-- | The same run, but the program writes to the process's own standard
+--   output instead of a temporary file.
+--
+--   The CLI uses this path so that @System.exit@, which ends the process
+--   without returning, cannot discard output that was already written.  The
+--   returned string is always empty; it exists so the failure category is the
+--   same as 'runProgramDetailed'.
+runProgramStreaming :: FilePath -> String -> [String] -> IO (Either Failure String)
+runProgramStreaming name input args =
+  programPath name >>= \case
+    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Just path -> do
+      src <- TE.decodeUtf8 <$> BS.readFile path
+      runSourceWithCapture False path input args src
+
 -- | Parse, elaborate and type-check without interpreting.
 checkProgram :: FilePath -> IO (Either Failure ())
 checkProgram name =
@@ -235,7 +251,16 @@ runSourceWithArgs path input args src = do
   pure (either (Left . failureText) Right result)
 
 runSourceDetailed :: FilePath -> String -> [String] -> T.Text -> IO (Either Failure String)
-runSourceDetailed path input args src =
+runSourceDetailed = runSourceWithCapture True
+
+runSourceWithCapture ::
+     Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceWithCapture capture path input args src =
   loadStage path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
@@ -244,11 +269,18 @@ runSourceDetailed path input args src =
         Right elaborated ->
           inferStage sources elaborated >>= \case
             Left failure -> pure (Left failure)
-            Right inferred -> do
-              result <- captureStdoutWith (withStdin input (interpretProgram inferred args))
-              case result of
-                (Left err, _) -> pure (Left (interpFailure sources err))
-                (Right _, out) -> pure (Right out)
+            Right inferred ->
+              if capture
+                then do
+                  result <- captureStdoutWith (withStdin input (interpretProgram inferred args))
+                  case result of
+                    (Left err, _) -> pure (Left (interpFailure sources err))
+                    (Right _, out) -> pure (Right out)
+                else do
+                  result <- withStdin input (interpretProgram inferred args)
+                  case result of
+                    Left err -> pure (Left (interpFailure sources err))
+                    Right _ -> pure (Right "")
 
 checkSource :: FilePath -> T.Text -> IO (Either Failure ())
 checkSource path src = do

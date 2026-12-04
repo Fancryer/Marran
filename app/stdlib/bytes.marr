@@ -22,7 +22,7 @@ funct length (bs Bytes) : Int = alen bs
 funct at (bs Bytes) (i Int) : {Error} Int = native_at bs i
 
 funct slice (start Int) (len Int) (bs Bytes) : Bytes =
-  take len (drop start bs)
+  take len $ drop start bs
 
 funct concat (parts [Bytes]) : Bytes = array_concat parts
 
@@ -38,7 +38,7 @@ funct first_bad (i Int) (xs [Int]) : Maybe#[Int] =
 
 funct check (xs [Int]) : Either#[String; Bytes] =
   match first_bad 0 xs to
-  | #Some i => Left ('byte at index ' `++` (show i `++` ' is not in 0..255'))
+  | #Some i => Left $ 'byte at index ' `++` (show i `++` ' is not in 0..255')
   | #None => Right xs
 
 funct compare_go (xs Bytes) (ys Bytes) : Ordering =
@@ -47,9 +47,9 @@ funct compare_go (xs Bytes) (ys Bytes) : Ordering =
   | ([], _) => LT
   | (_, []) => GT
   | ([x; xr], [y; yr]) =>
-      if x `<` y then LT
-      else if y `<` x then GT
-      else compare_go xr yr
+    if x `<` y then LT
+    else if y `<` x then GT
+    else compare_go xr yr
   | _ => EQ
 
 funct compare (a Bytes) (b Bytes) : Ordering = compare_go a b

@@ -31,13 +31,13 @@ type Result = #{
 
 funct run (command String) (args [String]) : {Process} Either#[String; Result] =
   try
-    ({() = match native_process_run command args to | r => Right (to_result r)})
-    {msg = Left msg}
+    {match native_process_run command args to | r => Right $ to_result r}
+    Left
 
 funct run_in (cwd String) (command String) (args [String]) : {Process} Either#[String; Result] =
   try
-    ({() = match native_process_run_in command args cwd to | r => Right (to_result r)})
-    {msg = Left msg}
+    {match native_process_run_in command args cwd to | r => Right $ to_result r}
+    Left
 
 funct check (r Result) : Either#[String; Result] =
   if r@code `==` 0 then Right r

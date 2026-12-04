@@ -1,0 +1,93 @@
+module Test [
+  Case Report test
+  assert_eq assert_ne assert_true assert_false assert_error
+  run run_main
+]
+
+//| A small test runner: cases are values, failures are data, and the process
+//|   exits with 1 when any case failed.
+//|
+//|   `run` prints one line per case and keeps going after a failure, so one
+//|   broken case does not hide the rest.  `run_main` adds the summary and calls
+//|   `exit`, which is why a test file's `main` ends with it.
+
+import @native Output [sayn]
+import @native Error [error try]
+import @native Memory [force]
+import @native Strings [++]
+import @native Conv [show ==]
+import @native Numbers [+]
+import @native System [exit]
+import either [Either Left Right]
+
+type Case = #{
+  val name String;
+  val body () -> {Error; Output} ()
+}
+
+type Report = #{
+  val passed Int;
+  val failed Int
+}
+
+funct test (name String) (body () -> {Error; Output} ()) : Case =
+  make_case name body
+
+//| A record literal carries an open row until something closes it; building
+//|   the records in typed helpers keeps the branches from arguing over it.
+funct make_case (name String) (body () -> {Error; Output} ()) : Case =
+  #{val name = name; val body = body}
+
+funct make_report (passed Int) (failed Int) : Report =
+  #{val passed = passed; val failed = failed}
+
+funct assert_eq [A] (expected A) (actual A) : {Error} () =
+  if expected `==` actual then ()
+  else error ('expected ' `++` show expected `++` ', got ' `++` show actual)
+
+funct assert_ne [A] (unexpected A) (actual A) : {Error} () =
+  if unexpected `==` actual
+  then error ('expected values to differ, both are ' `++` show actual)
+  else ()
+
+funct assert_true (condition Boolean) (message String) : {Error} () =
+  if condition then () else error message
+
+funct assert_false (condition Boolean) (message String) : {Error} () =
+  if condition then error message else ()
+
+//| `assert_error` succeeds only when the body performs `Error`.  The body is
+//|   forced with `force`, because a lazy result would otherwise return without
+//|   performing the error it hides.  The failure is raised outside the `try`,
+//|   so the handler does not catch its own report.
+funct assert_error [A] (body () -> {Error; Output} A) : {Error; Output} () =
+  match try ({() = (val value = body (); force value; Right value)}) {msg = Left msg} to
+  | #Right value => error ('expected an error, got ' `++` show value)
+  | #Left _ => ()
+
+funct run (cases [Case]) : {Output} Report =
+  go cases 0 0
+
+funct go (cases [Case]) (passed Int) (failed Int) : {Output} Report =
+  match cases to
+  | [] => make_report passed failed
+  | [c; rest] =>
+    if report_one c
+    then go rest (passed `+` 1) failed
+    else go rest passed (failed `+` 1)
+
+funct report_one (c Case) : {Output} Boolean =
+  match outcome c to
+  | #Right _ => (sayn ('ok ' `++` c@name); true)
+  | #Left msg => (sayn ('FAIL ' `++` c@name `++` ': ' `++` msg); false)
+
+funct outcome (c Case) : {Output} Either#[String; ()] =
+  try ({() = (c@body (); Right ())}) {msg = Left msg}
+
+funct run_main (cases [Case]) : {Output; System} () =
+  val report = run cases;
+  sayn (summary report);
+  exit (if report@failed `==` 0 then 0 else 1)
+
+funct summary (report Report) : String =
+  show report@passed `++` ' passed, ' `++` show report@failed `++` ' failed'

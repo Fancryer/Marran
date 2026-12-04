@@ -48,24 +48,28 @@ import Span (Span(..))
 data Config = Config
   { cfgInputFile :: FilePath
   , cfgArgs      :: [Text]
+  , cfgLogLevel  :: Maybe Text
   } deriving (Eq, Show)
 
 -- | One layer.  Every field is optional, so a layer only says what it changes.
 data ConfigPatch = ConfigPatch
   { cpInputFile :: Maybe FilePath
   , cpArgs      :: Maybe [Text]
+  , cpLogLevel  :: Maybe Text
   } deriving (Eq, Show)
 
 defaultConfig :: Config
 defaultConfig = Config
   { cfgInputFile = "main.marr"
   , cfgArgs = []
+  , cfgLogLevel = Nothing
   }
 
 emptyPatch :: ConfigPatch
 emptyPatch = ConfigPatch
   { cpInputFile = Nothing
   , cpArgs = Nothing
+  , cpLogLevel = Nothing
   }
 
 -- | The first patch wins; the second is the weaker layer.
@@ -73,12 +77,14 @@ mergePatch :: ConfigPatch -> ConfigPatch -> ConfigPatch
 mergePatch high low = ConfigPatch
   { cpInputFile = cpInputFile high <|> cpInputFile low
   , cpArgs = cpArgs high <|> cpArgs low
+  , cpLogLevel = cpLogLevel high <|> cpLogLevel low
   }
 
 applyPatch :: Config -> ConfigPatch -> Config
 applyPatch c p = Config
   { cfgInputFile = fromMaybe (cfgInputFile c) (cpInputFile p)
   , cfgArgs = fromMaybe (cfgArgs c) (cpArgs p)
+  , cfgLogLevel = cpLogLevel p <|> cfgLogLevel c
   }
 
 data ConfigError = ConfigError
@@ -169,13 +175,55 @@ configPatch path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
                "args" -> do
                  args <- stringList "args" value
                  go seen' patch { cpArgs = Just args } rest
+               "log" -> do
+                 level <- logLevel value
+                 go seen' patch { cpLogLevel = level } rest
                _ -> Left ConfigError
                  { ceFile = Just path
                  , ceSource = src
                  , ceSpan = Just keySp
                  , ceMessage = "unknown configuration key `" <> key <> "`"
-                 , ceNotes = ["expected `inputFile` or `args`"]
+                 , ceNotes = ["expected `inputFile`, `args` or `log`"]
                  }
+
+    logLevel value = case valueNode value of
+      VMap entries -> goLog Map.empty Nothing entries
+      _ -> Left (badType "log" "a map" value)
+
+    goLog _ level [] = Right level
+    goLog seen level (Entry key keySp value : rest) =
+      case Map.lookup key seen of
+        Just firstSp -> Left ConfigError
+          { ceFile = Just path
+          , ceSource = src
+          , ceSpan = Just keySp
+          , ceMessage = "duplicate key `" <> key <> "` in `log`"
+          , ceNotes =
+              [ "first defined at line " <> tshow (spanStartLine firstSp)
+                  <> ", column " <> tshow (spanStartColumn firstSp)
+              ]
+          }
+        Nothing -> case key of
+          "level" -> do
+            raw <- stringValue "log.level" value
+            let normalized = T.toLower (T.strip raw)
+            if normalized `elem` ["debug", "info", "warn", "error"]
+              then goLog (Map.insert key keySp seen) (Just normalized) rest
+              else Left ConfigError
+                { ceFile = Just path
+                , ceSource = src
+                , ceSpan = Just (valueSpan value)
+                , ceMessage =
+                    "`log.level` must be `debug`, `info`, `warn` or `error`"
+                , ceNotes = []
+                }
+          _ -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just keySp
+            , ceMessage = "unknown configuration key `" <> key <> "` in `log`"
+            , ceNotes = ["expected `level`"]
+            }
 
     stringValue name value = case valueNode value of
       VString s

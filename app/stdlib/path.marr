@@ -62,9 +62,9 @@ funct dirname (path String) : String =
   | [] => if absolute then '/' else '.'
   | [_] => if absolute then '/' else '.'
   | [_; rest] =>
-      val parent = reverse rest;
-      if absolute then '/' `++` native_join '/' parent
-      else native_join '/' parent
+    val parent = reverse rest;
+    if absolute then '/' `++` native_join '/' parent
+    else native_join '/' parent
 
 funct extension (path String) : String =
   val name = basename path;
@@ -101,8 +101,8 @@ funct step (absolute Boolean) (acc [String]) (part String) : [String] =
   else if part `==` '..' then
     match acc to
     | [] => if absolute then [] else ['..']
-    | [top; rest] =>
-        if top `==` '..' then array_concat [['..'], acc] else rest
+    | ['..'; rest] => array_concat [['..'], acc]
+    | [_; rest] => rest
   else array_concat [[part], acc]
 
 funct last_dot (s String) (i Int) (found Int) : Int =

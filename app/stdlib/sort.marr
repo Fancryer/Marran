@@ -19,25 +19,25 @@ funct insert_by [A] {| R} (cmp A -> A -> `R Ordering) (x A) (l List#[A]) : `R Li
   match l to
   | #Nil => Cons x Nil
   | #Cons y ys =>
-      match cmp x y to
-      | #GT => Cons y (insert_by cmp x ys)
-      | _ => Cons x l
+    match cmp x y to
+    | #GT => Cons y $ insert_by cmp x ys
+    | _ => Cons x l
 
 funct insertion_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
   match l to
   | #Nil => Nil
-  | #Cons x xs => insert_by cmp x (insertion_sort_by cmp xs)
+  | #Cons x xs => insert_by cmp x $ insertion_sort_by cmp xs
 
 //| Merge two sorted lists.  On `EQ` the left element wins, so equal elements
 //| keep their order.
 funct merge_by [A] {| R} (cmp A -> A -> `R Ordering) (a List#[A]) (b List#[A]) : `R List#[A] =
   match (a, b) to
-  | (#Nil), _ => b
-  | _, (#Nil) => a
+  | #Nil, _ => b
+  | _, #Nil => a
   | (#Cons x xs), (#Cons y ys) =>
-      (match cmp x y to
-       | #GT => Cons y (merge_by cmp a ys)
-       | _ => Cons x (merge_by cmp xs b))
+    (match cmp x y to
+      | #GT => Cons y $ merge_by cmp a ys
+      | _ => Cons x $ merge_by cmp xs b)
   | _, _ => a
 
 //| One bottom-up pass: merge the runs in adjacent pairs and carry the last
@@ -47,22 +47,22 @@ funct merge_pass [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]]) : 
   | #Nil => Nil
   | #Cons a rest => (match rest to
     | #Nil => Cons a Nil
-    | #Cons b more => Cons (merge_by cmp a b) (merge_pass cmp more))
+    | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more)
 
 funct merge_all [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]]) : `R List#[A] =
   match runs to
   | #Nil => Nil
   | #Cons a rest => (match rest to
     | #Nil => a
-    | _ => merge_all cmp (merge_pass cmp runs))
+    | _ => merge_all cmp $ merge_pass cmp runs)
 
 funct singleton_runs [A] (l List#[A]) : List#[List#[A]] =
   match l to
   | #Nil => Nil
-  | #Cons x xs => Cons (Cons x Nil) (singleton_runs xs)
+  | #Cons x xs => Cons (Cons x Nil) $ singleton_runs xs
 
 funct merge_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
-  merge_all cmp (singleton_runs l)
+  merge_all cmp $ singleton_runs l
 
 //| Split @l@ into contiguous chunks of at most @size@ elements.  No division
 //| is needed, so the hybrid stays in the comparator's row.
@@ -70,12 +70,12 @@ funct chunks [A] (size Int) (l List#[A]) : List#[List#[A]] =
   match l to
   | #Nil => Nil
   | _ =>
-      if length l `<=` size
-        then Cons l Nil
-        else Cons (take size l) (chunks size (drop size l))
+    if length l `<=` size
+      then Cons l Nil
+      else Cons (take size l) $ chunks size $ drop size l
 
 funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
-  merge_all cmp (map (insertion_sort_by cmp) (chunks 32 l))
+  merge_all cmp $ map (insertion_sort_by cmp) $ chunks 32 l
 
 //| Radix sort.  The digits are decimal, and every pass is stable.
 
@@ -97,16 +97,13 @@ funct bucket (d Int) (k Int) (l List#[Int]) : List#[Int] =
   filter {x = digit_at d x `==` k} l
 
 funct radix_pass (d Int) (l List#[Int]) : List#[Int] =
-  concat (of_array [
-    bucket d 0 l, bucket d 1 l, bucket d 2 l, bucket d 3 l, bucket d 4 l,
-    bucket d 5 l, bucket d 6 l, bucket d 7 l, bucket d 8 l, bucket d 9 l
-  ])
+  concat $ map {bucket d . l} $ of_array [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 funct max_digits (l List#[Int]) : Int =
-  foldl {acc x = max acc (digits x)} 0 l
+  foldl {acc x = max acc $ digits x} 0 l
 
 funct radix_go (d Int) (total Int) (l List#[Int]) : List#[Int] =
-  if d `>=` total then l else radix_go (d `+` 1) total (radix_pass d l)
+  if d `>=` total then l else radix_go (d `+` 1) total $ radix_pass d l
 
 funct sort_nonneg (l List#[Int]) : List#[Int] =
   radix_go 0 (max_digits l) l
@@ -118,10 +115,10 @@ funct radix_sort (xs [Int]) : [Int] =
   val l = of_array xs;
   val negs = filter {x = x `<` 0} l;
   val pos = filter {x = 0 `<=` x} l;
-  val neg_sorted = map neg (reverse (sort_nonneg (map neg negs)));
-  to_array (append neg_sorted (sort_nonneg pos))
+  val neg_sorted = map neg $ reverse $ sort_nonneg $ map neg negs;
+  to_array $ append neg_sorted $ sort_nonneg pos
 
 funct sort (xs [Int]) : [Int] = radix_sort xs
 
 funct sort_by [A] {| R} (cmp A -> A -> `R Ordering) (xs [A]) : `R [A] =
-  to_array (timsort_by cmp (of_array xs))
+  to_array $ timsort_by cmp $ of_array xs

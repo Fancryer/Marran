@@ -33,7 +33,7 @@ the asset for your platform from the
 Linux x86-64:
 
 ```sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.8.0/marran-exe-linux-x64.gz
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.8.1/marran-exe-linux-x64.gz
 gunzip marran-exe-linux-x64.gz
 chmod +x marran-exe-linux-x64
 mv marran-exe-linux-x64 marran-exe
@@ -43,7 +43,7 @@ mv marran-exe-linux-x64 marran-exe
 The last command prints the compiler version:
 
 ```text
-marran-exe 0.2.8.0
+marran-exe 0.2.8.1
 ```
 
 On macOS the commands are the same with `darwin-arm64` or `darwin-x64` in
@@ -68,7 +68,7 @@ The manifest contains the SHA-256 of every archive.  The editor extension
 checks it automatically; check it yourself after a manual download:
 
 ```sh
-curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.2.8.0/server-manifest.json
+curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.2.8.1/server-manifest.json
 sha=$(jq -r '.assets["linux-x64"].sha256' server-manifest.json)
 echo "$sha  marran-exe-linux-x64.gz" | sha256sum -c -
 ```

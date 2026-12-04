@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.1 - 2026-12-04
+
+The test and logging half of the standard library.  Group 6 adds `test` and
+`log`, the command `marran test`, and the `log.level` configuration field.  No
+new native name, effect or dependency is introduced.
+
+- `app/stdlib/test.marr` defines `Case`, `Report`, `test`, the five
+  assertions, `run` and `run_main`.  `run` prints `ok name` or
+  `FAIL name: message` for every case and keeps going after a failure; the
+  returned `Report` carries the counts.  `run_main` adds the `N passed, M
+  failed` summary and exits with 1 when a case failed.  `assert_eq` reports
+  `expected <x>, got <y>`, `assert_ne` reports that both values are equal,
+  `assert_true`/`assert_false` use the caller's message, and `assert_error`
+  forces the body so a lazy error cannot escape the handler.
+- `marran test [FILE]` runs a test program.  The target is the positional
+  file, then `--input-file`, then `tests.marr`; the configured `inputFile`
+  names the program rather than the suite and is not consulted.  The per-case
+  lines and the summary go to standard output.
+- `app/stdlib/log.marr` defines `Level`, `Logger`, `level_from_string`,
+  `default`, `enabled` and the four writers.  A writer prints `TAG message`
+  to standard error when the message's level is at least the logger's;
+  `default` reads `MARR_LOG_LEVEL` and falls back to `Info` when it is unset,
+  empty or unknown.
+- `marr.av` gains `log { level ... }`.  The command line validates
+  `debug`/`info`/`warn`/`error` (any case), exports the value as
+  `MARR_LOG_LEVEL` before `run` and `test`, and leaves the caller's variable
+  alone when the field is absent.  An invalid value is `E0022`.
+- `exit` flushes standard output and standard error before leaving the
+  process, so `run_main`'s summary is not lost on a redirected stream.
+- The reference and the guide gain `test` and `log` sections and an example;
+  `design/stdlib-0.2.8.md` records the implemented formats.  The suite passes
+  with the new module, CLI and configuration examples.
+
 ## 0.2.8.0 - 2026-12-04
 
 The system half of the standard library.  Group 5 adds `io`, `file`, `path`,
