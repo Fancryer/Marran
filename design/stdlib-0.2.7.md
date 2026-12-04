@@ -1,8 +1,10 @@
 # Standard library 0.2.7 — API proposal
 
 Status: accepted design for `0.2.7.0`–`0.2.7.2`, with the decisions in §23
-settled on 2026-12-04.  The implementation is written by the maintainer; this
-document fixes the surface, the signatures and the semantics.
+settled on 2026-12-04.  The implementation shipped in `0.2.7.1`; this revision
+records what the code does.  The signatures and the semantics below are the
+shipped ones, and D17–D21 in §23 name the places where the final surface
+departs from the proposal.
 
 The release covers group 3a (`text`, `bytes`, `encoding`, `parse`, `format`),
 group 3b (`json`, `csv`, `regex`) and group 4 (`math`, `sort`, `random`).
@@ -50,7 +52,9 @@ without a native are added:
 | `Numbers.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` | `Float -> Float`, `Float -> Float -> Float` | trigonometry |
 | `Numbers.floor`, `ceil`, `round`, `trunc` | `Float -> Int` | rounding |
 
-`pi` and `e` are ordinary `val` bindings in `math`, not natives.
+`pi` and `e` are ordinary `funct` bindings in `math`, not natives.  The
+release has no top-level `val`, so they are nullary functions; §14 records the
+spelling.
 
 No `Bytes` type is added.  A byte string is `[Int]` with every element in
 0–255; `bytes` validates and documents that representation (D2).  A future
@@ -79,6 +83,27 @@ header name is the capitalised spelling used in diagnostics.  Every module
 exports an explicit list.  `parse.marr` imports `@native Conv [parse]`; the
 other modules import only what they use.
 
+The shipped dependency graph has no cycles among the source modules:
+
+```text
+text      -> Strings, Numbers, Conv, Booleans, Arrays, array, maybe, ordering
+bytes     -> Arrays, Numbers, Booleans, Strings, Conv, either, maybe, ordering
+encoding  -> Numbers, Booleans, Arrays, Strings, Conv, bytes, either, maybe
+parse     -> Conv
+format    -> Output, Strings, Numbers, Conv, Error, array, text
+json      -> Strings, Numbers, Booleans, Conv, Pairs, Arrays, Error, text,
+             either, maybe, list
+csv       -> Strings, Numbers, Conv, Booleans, Arrays, Error, either, list, text
+regex     -> Strings, Numbers, Conv, Booleans, Arrays, Error, either, maybe,
+             list, text
+math      -> Numbers, Booleans, ordering
+sort      -> Numbers, Conv, Error, ordering, list
+random    -> Random, Numbers, Conv, Arrays, Error, list, maybe
+```
+
+The native modules stay leaves, as in `0.2.6`: no Mårran module changes the
+native interface, and no source module is imported by a native.
+
 ## 4. Conventions
 
 - A metavariable is an uppercase letter: `A`, `T`, `K`, `V`.  An applied type
@@ -86,7 +111,10 @@ other modules import only what they use.
   below write `Maybe[A]` for readability, as `docs/stdlib.md` does.
 - A callback row is written `{R}`; a function that may abort writes
   `{Error}`; a decoder that returns its failure as a value has no row.
-- `Int` is arbitrary precision.  `Float` is the host double.
+- `Int` is arbitrary precision.  `Float` is the runtime's exact decimal
+  value, with `NaN`, `Infinity` and `-Infinity` as distinct values.  The
+  maths functions are computed through the host double and the result is
+  stored back as a decimal (§19).
 - An index is a code-point index, not a byte or UTF-16 offset.
 - `show` and `==` are structural unless the text says otherwise.
 
@@ -200,11 +228,24 @@ module Text [
 ]
 
 import @native Strings [
-  ++ slen sub split join trim upper lower
-  contains replace seq compare chars
+  ++ slen
+  sub as native_sub
+  split as native_split
+  join as native_join
+  trim as native_trim
+  upper as native_upper
+  lower as native_lower
+  contains as native_contains
+  replace as native_replace
+  seq
+  compare as native_compare
+  chars as native_chars
 ]
-import @native Numbers [- == <]
-import @native Booleans [not &&]
+import @native Numbers [- + < >]
+import @native Conv [==]
+import @native Booleans [not && ||]
+import @native Arrays [concat as array_concat]
+import array [filter as array_filter]
 import maybe [Maybe Some None]
 import ordering [Ordering LT EQ GT]
 ```
@@ -274,10 +315,14 @@ module Bytes [
   is_byte check compare
 ]
 
-import @native Arrays [alen at take drop concat as array_concat]
-import @native Numbers [+ - < <=]
+import @native Arrays [alen at as native_at take drop concat as array_concat]
+import @native Numbers [+ - < <= >]
 import @native Booleans [not &&]
-import ordering [Ordering]
+import @native Strings [++]
+import @native Conv [show]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+import ordering [Ordering LT EQ GT]
 ```
 
 ```marr
@@ -285,7 +330,7 @@ type Bytes = [Int]
 ```
 
 ```text
-empty   : Bytes
+empty   : () -> Bytes
 length  : Bytes -> Int
 
 at      : Bytes -> Int -> {Error} Int
@@ -302,7 +347,9 @@ A byte string is an array whose elements are in 0–255.  The type alias is
 transparent: `show` prints the integers and `==` compares element by element.
 `at` uses the native array index and therefore performs `Error` outside the
 range.  `slice start len` is `take len (drop start bs)` and is total.
-`concat` concatenates the arrays.  `repeat n bs` with `n <= 0` is `empty`.
+`concat` concatenates the arrays.  `repeat n bs` with `n <= 0` is
+`empty ()`.  The nullary spelling keeps the constructor a function, as with
+`format.empty`.
 
 `check xs` walks the array and returns `Left "byte at index i is not in
 0..255"` for the first element outside the range; it returns
@@ -324,12 +371,20 @@ module Encoding [
   encode_base64url decode_base64url
 ]
 
-import @native Numbers [+ - * / % == < <= > >= neg]
+import @native Numbers [+ - * / % < <= > >= neg]
 import @native Booleans [not && ||]
-import @native Strings [++ chars]
-import @native Conv [show]
-import bytes [Bytes check]
+import @native Arrays [concat as array_concat]
+import @native Strings [
+  ++ slen chars
+  ord as native_ord
+  chr as native_chr
+  sub as native_sub
+  replace as native_replace
+]
+import @native Conv [show == !=]
+import bytes [Bytes]
 import either [Either Left Right]
+import maybe [Maybe Some None]
 ```
 
 ```text
@@ -373,9 +428,6 @@ module Parse [
 ]
 
 import @native Conv [parse]
-import @native Strings [slen]
-import maybe [Maybe]
-import either [Either Left Right]
 ```
 
 ```marr
@@ -403,8 +455,7 @@ spellings for callers that do not want the `with` form.
 `parse_or default s` returns the parsed value or `default` when `parse`
 performs `Error`.  It is implemented with `under Error to ... handle | error
 _ => default`, so the default itself is not forced when the parse succeeds.
-It needs the type-directed form internally; the type is explicit at the call
-site or inferred from the default.
+The call must still write the type argument: `parse_or with [Int] 0 s`.
 
 There is no `parse_either`.  Turning an effect into an `Either` in the
 presence of laziness is the `attempt` problem from `design/stdlib-0.2.6.md`
@@ -424,11 +475,12 @@ module Format [
 ]
 
 import @native Output [say sayn]
-import @native Strings [++ join]
-import @native Numbers [+ - == > <]
-import @native Booleans [not]
-import @native Conv [show]
+import @native Strings [++ join chars]
+import @native Numbers [+ -]
+import @native Conv [show ==]
+import @native Error [error]
 import array [concat as array_concat]
+import text [pad_left as text_pad_left pad_right as text_pad_right]
 ```
 
 ```marr
@@ -436,7 +488,7 @@ type Builder = [String]
 ```
 
 ```text
-empty   : Builder
+empty   : () -> Builder
 text    : String -> Builder
 int     : Int -> Builder
 float   : Float -> Builder
@@ -483,18 +535,17 @@ module Json [
   as_object as_array as_string as_float as_int as_boolean
 ]
 
-import @native Strings [
-  ++ slen sub trim contains replace split join
-  chars ord
-]
-import @native Numbers [+ - * / % == < <= > >= neg to_int to_float]
+import @native Strings [++ slen sub chars join ord chr]
+import @native Numbers [+ - * / % -. <. < <= > >= neg abs to_int to_float feq fabs]
 import @native Booleans [not && ||]
-import @native Conv [show parse]
+import @native Conv [show parse ==]
 import @native Pairs [fst snd]
+import @native Arrays [map alen drop]
+import @native Error [error]
+import text [of_chars]
 import either [Either Left Right]
-import maybe [Maybe]
-import text [index_of]
-import ordering [Ordering]
+import maybe [Maybe Some None]
+import list [List Nil Cons reverse of_array to_array]
 ```
 
 ```marr
@@ -529,19 +580,22 @@ Semantics:
   arrays and objects.  It rejects trailing commas, comments, a leading `+`,
   a leading zero in a number, an unescaped control character and trailing
   input after the value, with the offset in the message.
-- `JNumber` stores a `Float` (D6).  A number that is integral and within
-  `Int` range prints without a fractional part; other numbers print with
-  `show`.  Integers beyond the exact range of `Float` lose precision; the
-  reference says so.
+- `JNumber` stores a `Float` (D6).  The runtime `Float` is an exact decimal,
+  not a binary double, so parsing does not round a long integer:
+  `123456789012345678901234567890` stays exact and `1e400` is a very large
+  finite value.  A finite number that is integral and small enough for the
+  `Int` conversion prints without a fractional part; other finite numbers
+  print with `show`; `NaN` and the infinities print as `null`.
 - An object preserves the order of its members and keeps duplicate keys.
   `field key` returns the first member with that key; a missing key or a
   non-object is `Left`.  `index i` is the array accessor with the same rule.
-- `as_int` accepts only an integral `JNumber` within `Int` range; a
-  fractional number is `Left`.
+- `as_int` accepts only an integral finite `JNumber` that converts to `Int`;
+  a fractional or non-finite number is `Left`.
 - `show_json` writes a compact value: no spaces, `\u` escaping only where
   JSON requires it (control characters, quote and backslash).  It is the
-  inverse of `parse_json` for every value that `parse_json` can produce,
-  apart from the documented `Float` precision.
+  inverse of `parse_json` for the values the parser produces; the only values
+  it prints as `null` are the non-finite `Float`s, which `parse_json` never
+  produces.
 - The accessors are the typed layer: a program decodes a record by
   `field "name"` and `as_string`, and writes one codec per type in its own
   module.  The stdlib does not add generic codecs, because the language has
@@ -554,11 +608,15 @@ module Csv [
   parse_csv show_csv
 ]
 
-import @native Strings [++ slen sub contains replace split]
-import @native Numbers [+ - ==]
-import @native Booleans [not &&]
+import @native Strings [++ slen sub join contains replace ord chars]
+import @native Numbers [+ - <]
+import @native Conv [== show]
+import @native Booleans [not && ||]
+import @native Arrays [map]
+import @native Error [error]
 import either [Either Left Right]
-import text [chars of_chars]
+import list [List Nil Cons reverse of_array to_array]
+import text [starts_with ends_with]
 ```
 
 ```text
@@ -587,18 +645,19 @@ Semantics:
 module Regex [
   Regex
   compile
-  match full_match find find_all replace
+  matches full_match find find_all replace
 ]
 
 import @native Strings [++ slen sub chars ord]
-import @native Numbers [+ - == < <= neg]
+import @native Numbers [+ - * < <= > >=]
+import @native Conv [== show]
 import @native Booleans [not && ||]
-import @native Conv [show]
+import @native Arrays [concat alen]
+import @native Error [error]
 import either [Either Left Right]
 import maybe [Maybe Some None]
-import array [concat map filter foldl alen]
-import list [List Nil Cons of_array to_array]
-import text [chars of_chars]
+import list [List Nil Cons reverse of_array to_array]
+import text [of_chars]
 ```
 
 ```marr
@@ -616,30 +675,31 @@ use the functions below.
 ```text
 compile : String -> Either[String; Regex]
 
-match      : Regex -> String -> Boolean
+matches    : Regex -> String -> Boolean
 full_match : Regex -> String -> Boolean
 find       : Regex -> String -> Maybe[String]
 find_all   : Regex -> String -> [String]
 replace    : Regex -> String -> String -> String
 ```
 
-`match` is a reserved keyword, so a module cannot export a function under that
-name.  The implementation exports the predicate as `matches`; the other names
-are unchanged.  The reference and the changelog record the deviation.
+The design called the predicate `match`; `match` is a reserved keyword, so the
+shipped module exports it as `matches`.  The other names are unchanged, and
+the reference and the changelog record the deviation (D17).
 
 Syntax and semantics:
 
 - Literals, `.` (any code point except `\n`), character classes `[abc]`,
-  ranges `[a-z]`, negation `[^...]`, the escapes `\n \t \r \\ \. \* \+ \?
-  \( \) \[ \] \{ \} \| \^ \$`, grouping `(...)`, alternation `|`,
-  repetition `*`, `+`, `?`, and the anchors `^` and `$`.
+  ranges `[a-z]`, negation `[^...]`, the escapes
+  `\n \t \r \\ \- \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$`, grouping `(...)`,
+  alternation `|`, repetition `*`, `+`, `?`, and the anchors `^` and `$`.
 - Groups are non-capturing: the language has no match objects in this
-  release.  Backreferences, lookaround and counted repetition `{m,n}` are
-  rejected with a message that names the offset (D14).
+  release.  Backreferences and lookaround are rejected; an unescaped `{` is
+  rejected as unsupported counted repetition, so a literal brace is written
+  `\{` (D14).
 - Matching is leftmost-longest: at the earliest position where a match
   starts, the longest match wins.  This is the natural result of the NFA
   simulation and it is what `find` and `find_all` report.
-- `match` searches anywhere in the string; `full_match` requires the whole
+- `matches` searches anywhere in the string; `full_match` requires the whole
   string.  `find` returns the first match or `None`.  `find_all` returns all
   non-overlapping matches; an empty match advances by one code point so the
   walk terminates.  `replace regex replacement s` replaces every
@@ -663,21 +723,18 @@ module Math [
 ]
 
 import @native Numbers [
-  + - * / % neg abs max min
-  +. -. *. /. %. fneg fabs fmax fmin
   sqrt cbrt exp log log2 log10 pow
   sin cos tan asin acos atan atan2
   floor ceil round trunc
-  to_float to_int
-  <. >. <=. >=. ==.
+  <. <=. >. >=. feq
 ]
-import @native Booleans [not && ||]
+import @native Booleans [not]
 import ordering [Ordering LT EQ GT]
 ```
 
 ```marr
-val pi : Float
-val e  : Float
+funct pi () : Float
+funct e  () : Float
 ```
 
 ```text
@@ -700,13 +757,17 @@ sign  : Float -> Ordering
 ```
 
 - The trigonometric functions use radians.  `atan2 y x` is the native
-  two-argument arctangent.
+  two-argument arctangent.  The constants are nullary functions in this
+  release, so the spelling is `pi ()` and `e ()` (D19).
 - `round` is nearest with ties away from zero; `floor`, `ceil` and `trunc`
-  are the usual directions.  A value outside the `Int` range is a runtime
-  error, not a silent wrap.
+  are the usual directions.  `Int` is arbitrary precision; a non-finite
+  value, or a finite value the host double cannot hold, is a runtime error
+  rather than a silent wrap (D21).
 - `clamp lo hi x` returns `lo` for `x < lo`, `hi` for `x > hi`, and `x`
   otherwise; if `lo > hi` the result is `lo` (documented, not an error).
-- `sign x` is `LT` for negative, `EQ` for zero and `GT` for positive.
+- `sign x` is `LT` for negative, `EQ` for zero and `GT` for positive.  A
+  `NaN` takes the `GT` branch, the same place it has in the total order
+  (§19).
 - `sqrt` of a negative number and `log` of a non-positive number produce
   `NaN` or `-Inf` as the host does; the reference states the IEEE result
   rather than pretending the function is partial.
@@ -722,11 +783,15 @@ module Sort [
   insertion_sort_by merge_sort_by timsort_by radix_sort
 ]
 
-import @native Arrays [alen at concat take drop]
-import @native Numbers [+ - < <= > >= == neg abs]
-import @native Booleans [not && ||]
+import @native Numbers [% * / + - < <= > >= neg max]
+import @native Conv [==]
+import @native Error [error]
 import ordering [Ordering LT EQ GT]
-import list [List Nil Cons to_array of_array]
+import list [
+  List Nil Cons
+  length map filter foldl concat take drop append reverse
+  to_array of_array
+]
 ```
 
 ```text
@@ -739,16 +804,17 @@ timsort_by        : (A -> A -> Ordering) -> [A] -> [A]
 radix_sort        : [Int] -> [Int]
 ```
 
-All five functions are stable: elements that compare `EQ` keep their input
+All six functions are stable: elements that compare `EQ` keep their input
 order.  `sort` is `radix_sort` for `Int`; `sort_by` is `timsort_by` (D9).
 
 - `insertion_sort_by` is O(n²) comparisons and O(1) extra space beyond the
   result.  It is the base case of the hybrid.
 - `merge_sort_by` is a top-down merge sort: O(n log n) comparisons, O(n)
   extra space on lists.
-- `timsort_by` is the hybrid used by `sort_by`: insertion sort for short
-  runs, merge for the runs, O(n) on already sorted input and O(n log n) in
-  the worst case.
+- `timsort_by` is the hybrid used by `sort_by`: it insertion-sorts chunks of
+  32, then merges the runs bottom-up.  It is O(n log n) in the worst case and
+  keeps the low constant of the short runs; it does not detect existing runs,
+  so sorted input is not a special case.
 - `radix_sort` is a stable least-significant-digit radix sort over decimal
   digits.  It partitions negative values, sorts their magnitudes in
   descending order and the non-negative values in ascending order, so the
@@ -758,29 +824,26 @@ order.  `sort` is `radix_sort` for `Int`; `sort_by` is `timsort_by` (D9).
 - The implementation converts the array to a `List` for the comparison
   sorts, because a merge built from `take`/`drop`/`concat` would copy the
   array at every step and become O(n²) in copying.  The conversion is O(n)
-  and the list sort is O(n log n).  If the benchmarks in `0.2.7.2` show that
-  the conversion is the bottleneck, a native `Arrays.sort_by` can replace
-  the implementation without changing these signatures (D13).
+  and the list sort is O(n log n).  If the deferred benchmarks show that the
+  conversion is the bottleneck, a native `Arrays.sort_by` can replace the
+  implementation without changing these signatures (D13).
 
 ## 16. `random`
 
 ```marr
 module Random [
-  random_int random_float random_boolean random_string
+  random_float random_boolean random_string
+  checked_random_int as random_int
   choose shuffle
 ]
 
-import @native Random [
-  random_int as native_random_int
-  random_float as native_random_float
-  random_boolean as native_random_boolean
-  random_string as native_random_string
-]
-import @native Numbers [+ - < <= ==]
-import @native Booleans [not]
-import @native Strings [slen]
-import @native Arrays [alen at take]
-import either [Either]
+import @native Random [random_int random_float random_boolean random_string]
+import @native Numbers [+ - >]
+import @native Conv [==]
+import @native Arrays [alen at]
+import @native Error [error]
+import list [List Nil Cons length reverse of_array to_array]
+import maybe [Maybe Some None]
 ```
 
 ```text
@@ -794,8 +857,10 @@ shuffle : [A] -> {Random} [A]
 ```
 
 - `random_int lo hi` is inclusive and performs `Error` when `lo > hi`; the
-  native would otherwise be given an empty range.
-- `random_float` is in `[0, 1)`.  `random_boolean` is fair.
+  native would otherwise be given an empty range.  The module defines the
+  checked wrapper as `checked_random_int` and exports it as `random_int`; the
+  native unchecked `random_int` is not exported (D18).
+- `random_float` is in `[0, 1]`.  `random_boolean` is fair.
 - `random_string n` is `n` ASCII characters from the printable range, as the
   native produces; `n <= 0` is `""`.
 - `choose xs` picks a uniformly random element; an empty array is `Error`.
@@ -817,7 +882,7 @@ shuffle : [A] -> {Random} [A]
 | `csv` | RFC 4180 rows | none; errors are `Either` |
 | `regex` | Thompson NFA matching | none; `compile` returns `Either` |
 | `math` | floating-point functions, constants, `clamp`, `sign` | none |
-| `sort` | five stable sorts | the comparator's row |
+| `sort` | six stable sorts | the comparator's row |
 | `random` | bounds, choice and shuffle | `Random`, and `Error` for a bad range or an empty choice |
 
 ## 18. Strictness, complexity and performance
@@ -853,21 +918,30 @@ D2 note in `design/stdlib-0.2.6.md` is superseded.
 
 ## 20. Documentation
 
-- `docs/stdlib.md` gains one section per module, in the same style as the
+The reference and the guide shipped with `0.2.7.1`; `0.2.7.2` records the API
+and corrects the places where the proposal and the code disagreed:
+
+- `docs/stdlib.md` has one section per module, in the same style as the
   `0.2.6` section: signatures, effect rows, semantics, cost and the names
   that collide on import.
-- `docs/guide/16-stdlib.md` gains a short example for `text`, `json` and
-  `format`; the full reference stays in `docs/stdlib.md`.
-- The reference states the `NaN` rule, the `Float` precision of `JNumber`,
-  the RFC 4180 choices and the regex subset, because those are the places a
-  reader is most likely to assume another language's behaviour.
-- The signatures in the reference are checked against `app/stdlib` by the
-  stdlib tests; they are not generated.
+- `docs/guide/16-stdlib.md` has the module map, one sentence for each new
+  module and a `text`/`json`/`format` example; the full signatures stay in
+  `docs/stdlib.md`.
+- The reference states the `NaN` rule, the exact-decimal `Float` behind
+  `JNumber`, the RFC 4180 choices and the regex subset, because those are the
+  places a reader is most likely to assume another language's behaviour.
+- The signatures in the reference were audited against `app/stdlib` for this
+  release; they are not generated.
+
+This document is the record of what shipped.  The 0.2.7.2 increment changes
+documentation only: the eleven modules keep the code and the signatures of
+`0.2.7.1`.
 
 ## 21. Tests
 
-`test/StdlibSpec.hs` gains one program per module, plus property-style
-round trips where the property is cheap:
+`test/StdlibSpec.hs` has one program per module, plus property-style round
+trips where the property is cheap.  The shipped suite runs 751 examples with
+0 failures (2026-12-04); these are the cases that cover this group:
 
 - **D1:** a `parse_text` wrapper in one module used from another; a local
   lambda with a type parameter; a call without `with` is rejected; a
@@ -892,7 +966,7 @@ round trips where the property is cheap:
 - **math:** known values, rounding directions, `clamp`, `sign`, `NaN` in
   comparisons and sorting.
 - **sort:** stability with pairs that share a key, negatives, empty and
-  singleton arrays, and agreement of all five functions on values without
+  singleton arrays, and agreement of all six functions on values without
   duplicate keys.
 - **random:** bounds, `choose` on empty and non-empty arrays, `shuffle`
   length and a permutation check that does not depend on a seed.
@@ -909,12 +983,15 @@ The guide examples live in `app/marr/guide/16-stdlib/` and are run by
 4. `json`, `csv`; tests.
 5. `regex`; tests.
 6. `math`, `sort`, `random`; tests.
-7. Reference and guide chapters; benchmarks and budgets (`0.2.7.2`).
-8. Release `0.2.7.0` (group 3a), `0.2.7.1` (group 3b and 4), `0.2.7.2`
-   (documentation and benchmarks).
+7. Reference and guide chapters (shipped in `0.2.7.1`); benchmarks and
+   budgets remain open.
+8. Release `0.2.7.0` (group 3a) and `0.2.7.1` (group 3b and 4) together,
+   then `0.2.7.2` (the documentation record).
 
-Steps 1–2 are the risky part: they change the checker and the interpreter,
-while the rest is ordinary Mårran source.
+Steps 1–2 were the risky part: they changed the checker and the interpreter,
+while the rest is ordinary Mårran source.  Steps 1–6 and the reference shipped
+in `0.2.7.1`; step 8's documentation increment is `0.2.7.2`, and the
+benchmarks are still open.
 
 ## 23. Decisions (accepted 2026-12-04)
 
@@ -932,10 +1009,15 @@ while the rest is ordinary Mårran source.
 | D10 | `NaN` ordering | Total order in the Java style: `NaN` equals itself and sorts after every number; native `==` stays IEEE. |
 | D11 | Date formatting | Not in `0.2.7`; it belongs with `Time` in `0.2.8`. |
 | D12 | New natives | `Strings.chars`/`ord`/`chr`; `Numbers` math functions; no `Bytes` type. |
-| D13 | Array sort performance | Pure Mårran for `0.2.7`; add a native `Arrays.sort_by` only if the `0.2.7.2` benchmarks miss the budgets. |
+| D13 | Array sort performance | Pure Mårran for `0.2.7`; add a native `Arrays.sort_by` only if the deferred benchmarks miss the budgets. |
 | D14 | Regex captures | No capture groups, backreferences or lookaround; `(...)` groups only. |
 | D15 | JSON duplicate keys | Preserve order and duplicates; `field` returns the first match. |
 | D16 | Rounding | `round` is nearest with ties away from zero. |
+| D17 | Regex predicate name | The design spelling `match` is a keyword; the module exports `matches`. |
+| D18 | Random export names | `checked_random_int` is the internal name and is exported as `random_int`; the native unchecked `random_int` is not exported. |
+| D19 | Nullary constructors | `math.pi`, `math.e`, `bytes.empty` and `format.empty` are functions, because `0.2.7` has no top-level `val`. |
+| D20 | `JNumber` precision | `Float` is an exact decimal, so a long integer survives `parse_json`/`show_json` and `1e400` is finite; the earlier note about losing precision is withdrawn. |
+| D21 | Rounding limits | `floor`/`ceil`/`round`/`trunc` fail on a non-finite value or one the host double cannot hold; `Int` itself is arbitrary precision. |
 
 ## 24. Probe evidence
 

@@ -16,6 +16,12 @@ release themes, ordering and exit criteria.
   `Map`/`Set` export `show`/`equal`; other types keep structural `show`/`==`.
   Opaque types at `0.3.1` hide the representation, so the fields stop being
   part of the API; the stored comparator and `show`/`equal` stay.
+- The 0.2.7 standard-library API is recorded by `design/stdlib-0.2.7.md`.
+  `bytes` is `[Int]`, every decoder returns `Either`, `JNumber` is the exact
+  decimal `Float`, and `regex` is a Mårran Thompson NFA.  The shipped names
+  are part of the record: `matches` because `match` is a keyword,
+  `checked_random_int` exported as `random_int`, and the nullary `pi ()`,
+  `e ()` and `empty ()`.
 - The surface is frozen from `0.2.3.2` until `0.3.0`.  Opaque types and
   protocols are new declaration forms, so they cannot land in the 0.2 line;
   their placement after `0.2.9.9` is fixed in "Language surface after the
@@ -87,10 +93,10 @@ release themes, ordering and exit criteria.
 | 0.2.5.3 | Guide I | installation, quickstart, the language | chapters covered by doc tests (released) |
 | 0.2.6.0 | stdlib: core and containers | groups 1–2: `prelude`, `maybe`, `either`, `ordering`, `array`, `list`, `map`, `set`, `iter` | groups 1–2 are stable (released) |
 | 0.2.6.1 | stdlib: docs | reference, guide chapter, doc tests | shipped in `0.2.6.0` |
-| 0.2.6.2 | stdlib: benchmarks | performance budgets for strings and containers | deferred to `0.2.7.2` |
+| 0.2.6.2 | stdlib: benchmarks | performance budgets for strings and containers | deferred; still open after `0.2.7.2` |
 | 0.2.7.0 | stdlib: text | group 3a: `text`, `bytes`, `encoding`, `parse`, `format` | shipped in `0.2.7.1` |
 | 0.2.7.1 | stdlib: data | group 3b: `json`, `csv`, `regex`; group 4: `math`, `sort`, `random` | groups 3–4 are stable (released) |
-| 0.2.7.2 | stdlib: docs | reference, guide chapters, benchmarks | documentation shipped in `0.2.7.1`; benchmarks remain |
+| 0.2.7.2 | stdlib: docs | design record, reference, guide chapters; benchmarks stay open | documentation recorded (2026-12-04) |
 | 0.2.8.0 | stdlib: system | group 5: `io`, `file`, `path`, `args`, `env`, `process`, `time` | group 5 |
 | 0.2.8.1 | stdlib: test/log | group 6; `marran test`; logging in the configuration | group 6 |
 | 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a |
@@ -236,7 +242,8 @@ in the executable (D11), so a downloaded binary carries the library.
 **Documentation.** `docs/stdlib.md` covers both layers by hand, and the guide
 chapter points at it.  `test/StdlibSpec.hs` runs a program per module, so a
 documented signature and its behaviour are checked together.  Benchmarks and
-performance budgets were not part of this release; they moved to `0.2.7.2`.
+performance budgets were not part of this release; they are still open after
+`0.2.7.2`.
 
 ## 0.2.7 — stdlib: text and data
 
@@ -251,9 +258,13 @@ explicitly bounded subset of syntax; the implementation may be a native
 builtin over a Haskell library.  Released on 4 December 2026; regex is
 implemented in Mårran as a Thompson NFA rather than as a native builtin.
 
-**0.2.7.2. Documentation and benchmarks.** The reference, guide chapters and
-performance budgets for strings and containers.  The reference and the guide
-chapter shipped with `0.2.7.1`; the benchmarks remain open.
+**0.2.7.2. Documentation.** The design record, the reference and the guide
+chapter for the eleven modules.  The reference and the guide shipped with
+`0.2.7.1`; this increment records the shipped API in
+`design/stdlib-0.2.7.md`, corrects the reference's release line and the notes
+that did not match the code, and gives every new module a line in the guide's
+module map.  The performance budgets and benchmarks for strings and
+containers are still open; they are not part of the documentation increment.
 
 ## 0.2.8 — stdlib: system, tests, network
 
@@ -432,8 +443,9 @@ plan.
   should not be pulled into 0.2.8.2 by default.
 - **SDL and native artifacts**: packaging for Windows and Linux is work for
   Mörkö, which is why graphics comes after 0.2.9.0.
-- **Standard-library performance** on the interpreter: budgets and
-  benchmarks from 0.2.7.2, or `text`/`json` will be unusable.
+- **Standard-library performance** on the interpreter: budgets and benchmarks
+  are still open after `0.2.7.2`, and without them `text`/`json` may be
+  unusable.
 - **The LSP on a full recheck** may miss the latency target; the interface
   cache is the mandatory fallback.
 - **Guide size**: pages and examples are checked by tests, or the guide will

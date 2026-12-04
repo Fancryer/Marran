@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.7.1`.
+`0.2.7.2`.
 
 ## Reading a signature
 
@@ -1177,17 +1177,17 @@ rejects trailing commas, comments, a leading `+`, a leading zero, an
 unescaped control character and trailing input, with the offset in the
 message.
 
-`JNumber` stores a `Float`.  A finite number that is integral and within
-`Int` range prints without a fractional part; other finite numbers print with
-`show`; `NaN` and the infinities print as `null`.  Finite values are kept as
-exact decimals, so an integer literal beyond the exact range of a binary
-double is still exact, and `1e400` is a very large finite value rather than an
-infinity.
+`JNumber` stores a `Float`.  A finite number that is integral and small
+enough for the `Int` conversion prints without a fractional part; other finite
+numbers print with `show`; `NaN` and the infinities print as `null`.  Finite
+values are kept as exact decimals, so an integer literal beyond the exact
+range of a binary double is still exact, and `1e400` is a very large finite
+value rather than an infinity.
 
 An object preserves member order and duplicate keys; `field` returns the
 first match.  A missing key, a non-object, a negative index and an index out
-of range are `Left`.  `as_int` accepts only a finite integral number in
-`Int` range.
+of range are `Left`.  `as_int` accepts only a finite integral number that
+converts to `Int`.
 
 `show_json` writes a compact value, escaping only what JSON requires.  It is
 the inverse of `parse_json` for the values the parser produces.
@@ -1245,14 +1245,15 @@ of the interface.  `compile` reports a syntax error with its offset.
 
 The syntax is literals, `.` (any code point except `\n`), character classes
 `[abc]`, ranges `[a-z]`, negation `[^...]`, the escapes
-`\n \t \r \\ \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$`, grouping `(...)`,
+`\n \t \r \\ \- \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$`, grouping `(...)`,
 alternation `|`, `*`, `+`, `?`, and the anchors `^` and `$`.
 
-There are no capture groups, backreferences, lookaround or counted
-repetition.  Matching is leftmost-longest and uses a Thompson NFA, so it has
-no catastrophic backtracking.  `matches` answers whether any substring
-matches; `full_match` requires the whole string.  `find`, `find_all` and
-`replace` work on code-point offsets and use the leftmost-longest span.
+There are no capture groups, backreferences or lookaround.  An unescaped `{`
+is rejected as unsupported counted repetition, so a literal brace is written
+`\{`.  Matching is leftmost-longest and uses a Thompson NFA, so it has no
+catastrophic backtracking.  `matches` answers whether any substring matches;
+`full_match` requires the whole string.  `find`, `find_all` and `replace` work
+on code-point positions and use the leftmost-longest span.
 
 The design spells the predicate `match`; `match` is a language keyword, so
 the module exports it as `matches`.
@@ -1292,10 +1293,12 @@ arctangent.  The constants are nullary functions in this release, so write
 `pi ()` and `e ()`.
 
 `round` is nearest with ties away from zero; `floor`, `ceil` and `trunc` go
-in the usual directions.  A value outside the `Int` range is a runtime error,
-not a silent wrap.  `clamp lo hi x` returns `lo` when `x < lo`, `hi` when
-`x > hi`, and `x` otherwise; if `lo > hi` it returns `lo`.  `sign x` is `LT`
-for a negative number, `EQ` for zero and `GT` for a positive one.
+in the usual directions.  `Int` is arbitrary precision; a non-finite value,
+or a finite value the host double cannot hold, is a runtime error rather than
+a silent wrap.  `clamp lo hi x` returns `lo` when `x < lo`, `hi` when `x >
+hi`, and `x` otherwise; if `lo > hi` it returns `lo`.  `sign x` is `LT` for a
+negative number, `EQ` for zero and `GT` for a positive one; a `NaN` takes the
+`GT` branch, as it does in the total order.
 
 `sqrt` of a negative number and `log` of a non-positive number produce the
 IEEE result, `NaN` or an infinity.  `NaN` has no total order in the native
@@ -1323,9 +1326,11 @@ All variants are stable: elements that compare `EQ` keep their input order.
 
 `insertion_sort_by` is O(n²) comparisons and O(1) extra space beyond the
 result.  `merge_sort_by` is a top-down merge: O(n log n) comparisons and O(n)
-extra space on lists.  `timsort_by` is the hybrid used by `sort_by`:
-insertion sort for short runs, then merges; it is O(n) on already sorted input
-and O(n log n) in the worst case.
+extra space on lists.  `timsort_by` is the hybrid used by `sort_by`: it sorts
+chunks of 32 with insertion sort, then merges the runs bottom-up; it is
+O(n log n) comparisons in the worst case and keeps the low constant of the
+short runs.  It does not detect existing runs, so sorted input is not a
+special case.
 
 `radix_sort` is a stable least-significant-digit radix sort over decimal
 digits.  It partitions negative values, sorts their magnitudes in descending
@@ -1361,9 +1366,10 @@ shuffle : [A] -> {Random} [A]
 `shuffle xs` is a Fisher–Yates shuffle over the immutable array, so it removes
 the chosen element from a list at each step and is O(n²) in the worst case.
 
-The native module also has a `random_int`, so `random` exports its checked
-version under that name and keeps the native one as `checked_random_int`.
-A selective import can rename either side with `as`.
+The native module also has a `random_int`, so the source module defines the
+checked wrapper as `checked_random_int` and exports it as `random_int`; the
+unchecked native name is not exported.  A selective import can rename either
+side with `as`.
 
 ## Effects and modules at a glance
 
@@ -1410,7 +1416,7 @@ Mårran modules:
 | `csv` | RFC 4180 rows | none; errors are `Either` |
 | `regex` | a Thompson NFA | none; `compile` returns `Either` |
 | `math` | floating-point functions, `pi`, `e`, `clamp` and `sign` | none |
-| `sort` | five stable sorts | the comparator's row |
+| `sort` | stable radix and comparison sorts | the comparator's row |
 | `random` | bounds, choice and shuffle | `Random`, and `Error` for a bad range or an empty choice |
 
 Importing a module of operations brings its effect name and its operations

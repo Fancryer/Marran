@@ -1,6 +1,6 @@
 # The `ilyn` type schema
 
-Status: current for `0.2.7.1`.  The document envelope, the file layout, the
+Status: current for `0.2.7.2`.  The document envelope, the file layout, the
 canonical writer and the incremental rule live in `docs/av-profile.md` §3.
 This document fixes the payload: how a module's public surface and the types,
 effects and rows it mentions are encoded, canonicalised and hashed.
@@ -387,7 +387,7 @@ funct id[T] (x : T) : T = x
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.7.1"
+  compilerVersion: "0.2.7.2"
   units: [
     {
       key: "src/Base.marr"
@@ -479,7 +479,7 @@ The index document is the same envelope with `index` instead of `units`:
 {
   format: "ilyn"
   formatVersion: 1
-  compilerVersion: "0.2.7.1"
+  compilerVersion: "0.2.7.2"
   index: [
     {
       module: "src/Base.marr"

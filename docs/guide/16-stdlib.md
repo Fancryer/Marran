@@ -111,12 +111,28 @@ example uses `text` for code-point operations, `json` for a document and
 --8<-- "app/marr/guide/16-stdlib/data.out"
 ```
 
-`encoding` turns bytes into text and back; every decoder is total and returns
-`Either`, so a bad file is a value, not an exception.  `csv` and `regex` follow
-the same rule: `parse_csv` and `compile` return `Either` with the position of
-the problem.  `bytes` is a transparent `[Int]` whose `check` reports the first
-element outside 0–255.  `math` adds the usual floating-point functions and
-`sort` adds stable sorts; `random` checks its bounds and its choices.
+- `text` is the total layer over `Strings`: code-point length, splitting,
+  padding, `index_of` and a case-sensitive `compare`.
+- `bytes` is a transparent `[Int]` with values in 0–255; `check` validates a
+  byte string at the boundary.
+- `encoding` covers UTF-8, hex and base64 (standard and URL-safe); the
+  encoders cannot fail and every decoder returns `Either` with an offset.
+- `parse` wraps the type-directed `parse` as `parse_text`, adds the concrete
+  parsers and `parse_or`, and writes its type argument with `with`.
+- `format` builds strings from pieces and fills `{}` templates; `printf` and
+  `printfln` add `Output`.
+- `json` is the `Json` tree, its RFC 8259 parser, the `field`/`index`
+  accessors and the typed `as_*` accessors; errors are `Either`.
+- `csv` reads and writes RFC 4180 rows; a malformed row is `Left` with the
+  line and the column.
+- `regex` compiles to a Thompson NFA and offers `matches`, `full_match`,
+  `find`, `find_all` and `replace`; `compile` returns `Either`.
+- `math` adds the floating-point functions, `pi ()`, `e ()`, `clamp` and
+  `sign`.
+- `sort` provides stable radix and comparison sorts; `sort` is the radix sort
+  for `Int` and `sort_by` is the timsort.
+- `random` adds checked bounds, `choose` and `shuffle` on top of the native
+  generator.
 
 The full signatures and the error messages are in the
 [reference](../stdlib.md#the-marran-modules).

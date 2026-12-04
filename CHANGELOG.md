@@ -6,11 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.7.2 - 2026-12-04
+
+The documentation record for the text and data library.  The eleven modules
+keep the code and the signatures of `0.2.7.1`; this increment records the
+shipped API and corrects the reference where it described a different
+design.
+
+- `design/stdlib-0.2.7.md` now records the shipped surface.  The notes that
+  changed: `Float` is an exact decimal, so `JNumber` keeps a long integer and
+  `1e400` is finite; `pi`, `e`, `bytes.empty` and `format.empty` are nullary
+  functions; `random` defines `checked_random_int` and exports it as
+  `random_int`; `regex` exports `matches`; and the rounding functions fail on
+  a non-finite value rather than on an `Int` range.
+- `docs/stdlib.md` documents release `0.2.7.2` and corrects the `random`
+  export names, the `JNumber` integer limit and the `math` conversion limit.
+- `docs/guide/16-stdlib.md` gives every new module a sentence in the module
+  map, besides the `text`/`json`/`format` example.
+- The 0.2.6 performance benchmarks remain open; they are not part of this
+  documentation increment.
+
 ## 0.2.7.1 - 2026-12-04
 
 The text and data half of the standard library.  The two increments planned as
 `0.2.7.0` and `0.2.7.1` ship together; the reference and the guide chapter are
-here too, and only the benchmarks remain for `0.2.7.2`.
+here too.  `0.2.7.2` records the shipped API in the design document, and the
+benchmarks remain open.
 
 - `app/stdlib` gains eleven modules: `text`, `bytes`, `encoding`, `parse`,
   `format`, `json`, `csv`, `regex`, `math`, `sort` and `random`.  Every module
