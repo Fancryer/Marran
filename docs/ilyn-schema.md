@@ -1,6 +1,6 @@
 # The `ilyn` type schema
 
-Status: current for `0.2.8.2`.  The document envelope, the file layout, the
+Status: current for `0.2.8.3`.  The document envelope, the file layout, the
 canonical writer and the incremental rule live in `docs/av-profile.md` §3.
 This document fixes the payload: how a module's public surface and the types,
 effects and rows it mentions are encoded, canonicalised and hashed.
@@ -9,7 +9,9 @@ effects and rows it mentions are encoded, canonicalised and hashed.
 
 - The schema is structural and semantic.  It is not a dump of the internal
   `Types` constructors; a change to `Typ` must not change the file format.
-- It is versioned by `formatVersion`; the first version is `1`.
+- It is versioned by `formatVersion`; version `1` is the original schema, and
+  version `2` adds the `bytes` type tag.  A reader accepts both versions and
+  rejects a newer one.
 - Names are references, not strings with a resolution rule of their own.
   A reference is either `{ module, name }` or `{ native, name }`.
 - Binders are canonical (`a0`, `a1`, ... for types, `e0`, ... for effects,
@@ -107,6 +109,7 @@ type :=
   | { tag: "float" }
   | { tag: "boolean" }
   | { tag: "string" }
+  | { tag: "bytes" }                      ; TBytes
   | { tag: "unit" }                       ; TNil
   | { tag: "nothing" }                    ; TNothing
   | { tag: "ref", ref: ref }              ; TFlat
@@ -131,6 +134,9 @@ field := { mut: "val" | "var" | "imm", name: "x", type: type }
   may be a `forall`; only the enum/effect argument groups are `type-arg`.
 - `TEnum` and `TFlat` are nominal.  Their `ref` is compared before anything
   else.
+- `{ tag: "bytes" }` is the opaque built-in `Bytes`; it is a base type, not a
+  `ref` to a native or to a user-declared opaque type.  It appears in
+  `formatVersion` 2 and later; a version-1 document cannot contain it.
 - A record field and an enumeration field always carry their mutability, even
   when it is the default `val`; the reader must not have to guess.
 
@@ -386,8 +392,8 @@ funct id[T] (x : T) : T = x
 ```av
 {
   format: "ilyn"
-  formatVersion: 1
-  compilerVersion: "0.2.8.2"
+  formatVersion: 2
+  compilerVersion: "0.2.8.3"
   units: [
     {
       key: "src/Base.marr"
@@ -478,8 +484,8 @@ The index document is the same envelope with `index` instead of `units`:
 ```av
 {
   format: "ilyn"
-  formatVersion: 1
-  compilerVersion: "0.2.8.2"
+  formatVersion: 2
+  compilerVersion: "0.2.8.3"
   index: [
     {
       module: "src/Base.marr"

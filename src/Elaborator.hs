@@ -765,7 +765,7 @@ elaborateFunct renv tenv env (Ast.Funct i o fxs) =
 -- | The type names the language provides by itself, used to suggest a
 --   correction when a declared name is misspelled.
 builtinTypeNames :: [Text]
-builtinTypeNames = ["Int", "Float", "Boolean", "String", "Nil", "Nothing"]
+builtinTypeNames = ["Int", "Float", "Boolean", "String", "Bytes", "Nil", "Nothing"]
 
 elaborateType' :: RowEnv -> TypEnv -> ElabEnv -> [Text] -> Ast.Typ -> ElabM Types.Typ
 elaborateType' renv tenv env visiting = \case
@@ -781,6 +781,7 @@ elaborateType' renv tenv env visiting = \case
     "Float" -> pure Types.TFloat
     "Boolean" -> pure Types.TBoolean
     "String" -> pure Types.TString
+    "Bytes" -> pure Types.TBytes
     "Nil" -> pure Types.TNil
     "Nothing" -> pure Types.TNothing
     _ ->
@@ -903,6 +904,7 @@ elaborateTypeArg' tenv env visiting = \case
     "Float" -> pure Types.TAFloat
     "Boolean" -> pure Types.TABoolean
     "String" -> pure Types.TAString
+    "Bytes" -> pure Types.TABytes
     "Nil" -> pure Types.TANil
     "Nothing" -> pure Types.TANothing
     _ ->

@@ -674,6 +674,18 @@ buildNativeScope visible _args = do
         , ("^", tfunc TBoolean b2b), ("nor", tfunc TBoolean b2b)
         , ("nand", tfunc TBoolean b2b)
         , ("and", tfunc TBoolean b2b)
+        -- Byte strings.  The operations work on the opaque `Bytes` type and
+        -- never expose the buffer; `of_array` and `to_array` are the only
+        -- crossings to `[Int]`.
+        , ("bytes_empty", tfunc TNil TBytes)
+        , ("bytes_length", tfunc TBytes TInt)
+        , ("bytes_at", tfunc TBytes (TFunct $ Funct TInt TInt Eff.fxError))
+        , ("bytes_slice", tfunc TInt (tfunc TInt (tfunc TBytes TBytes)))
+        , ("bytes_concat", tfunc (TArray TBytes (RClosed [])) TBytes)
+        , ("bytes_repeat", tfunc TInt (tfunc TBytes TBytes))
+        , ("bytes_of_array", TFunct $ Funct (TArray TInt (RClosed [])) TBytes Eff.fxError)
+        , ("bytes_to_array", tfunc TBytes ints)
+        , ("bytes_compare", tfunc TBytes (tfunc TBytes TInt))
         ]
 
       -- A value the interpreter builds directly.  Its arrows are opened below,
@@ -740,9 +752,9 @@ buildNativeScope visible _args = do
         , operation "file_exists" TString TBoolean ["File"]
         , operation "delete_file" TString TNil ["File", "Error"]
         , operation "list_directory" TString strings ["File", "Error"]
-        , operation "read_bytes" TString ints ["File", "Error"]
-        , operation "write_bytes" TString (tfunc ints TNil) ["File", "Error"]
-        , operation "append_bytes" TString (tfunc ints TNil) ["File", "Error"]
+        , operation "read_bytes" TString TBytes ["File", "Error"]
+        , operation "write_bytes" TString (tfunc TBytes TNil) ["File", "Error"]
+        , operation "append_bytes" TString (tfunc TBytes TNil) ["File", "Error"]
         , operation "rename_file" TString (tfunc TString TNil) ["File", "Error"]
         , operation "make_directory" TString TNil ["File", "Error"]
         , operation "make_directory_all" TString TNil ["File", "Error"]
@@ -761,8 +773,8 @@ buildNativeScope visible _args = do
         , operation "net_accept" TInt netAccept ["Net", "Error"]
         , operation "net_local_port" TInt TInt ["Net", "Error"]
         , operation "net_resolve" TString strings ["Net", "Error"]
-        , operation "net_send_bytes" TInt (tfunc ints TInt) ["Net", "Error"]
-        , operation "net_recv_bytes" TInt (tfunc TInt ints) ["Net", "Error"]
+        , operation "net_send_bytes" TInt (tfunc TBytes TInt) ["Net", "Error"]
+        , operation "net_recv_bytes" TInt (tfunc TInt TBytes) ["Net", "Error"]
         , operation "net_peer_address" TInt netPeer ["Net", "Error"]
         , operation "net_close" TInt TNil ["Net"]
         , operation "net_close_listener" TInt TNil ["Net"]

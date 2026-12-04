@@ -184,6 +184,9 @@ data Value
   | VFloat FloatValue
   | VBoolean Bool
   | VString Text
+  -- | An immutable, contiguous byte string.  The buffer is shared, never
+  --   copied, by a snapshot; `bytes_to_array` is the only unpacking.
+  | VBytes BS.ByteString
   | VNil
   | VArray [Address]
   | VPair Address Address
@@ -216,12 +219,21 @@ data Value
   | VBottom
   -- deriving Show
 
+-- | The canonical text form of a byte string: lowercase, two-digit hex
+--   literals.  It is exactly what `parse with [Bytes]` accepts.
+prettyBytes :: BS.ByteString -> Text
+prettyBytes b =
+  "[" <> T.intercalate ", " (map byte (BS.unpack b)) <> "]"
+  where
+    byte w = "0x" <> T.pack (printf "%02x" (fromIntegral w :: Int))
+
 instance Show Value where
   show = \case
     VInt i -> concat ["(VInt ", show i, ")"]
     VFloat f -> concat ["(VFloat ", show f, ")"]
     VBoolean b -> concat ["(VBoolean ", show b, ")"]
     VString s -> concat ["(VString '", show s, "')"]
+    VBytes b -> concat ["(VBytes ", show b, ")"]
     VNil -> "VNil"
     VArray as -> concat ["(VArray [", unwords $ map show as, "])"]
     VPair l r -> concat ["(VPair ", show l, " ", show r, ")"]
@@ -242,6 +254,7 @@ instance Pretty Value where
     VBoolean True -> "true"
     VBoolean False -> "false"
     VString s -> s
+    VBytes b -> prettyBytes b
     VNil -> "()"
     VPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
     VArray vals -> "[" <> T.intercalate ", " (map pretty vals) <> "]"
@@ -264,6 +277,7 @@ instance Stringify Value where
     VBoolean True -> pure "true"
     VBoolean False -> pure "false"
     VString s -> pure s
+    VBytes b -> pure (prettyBytes b)
     VNil -> pure "()"
     VPair l r -> do
       l' <- stringify l
@@ -1065,8 +1079,8 @@ globalOps = [
                   alloc $ VArray addrs
             other -> rtError $ "`list_directory` expected a String, but got " <> describe other
         args -> \_ -> arityError "list_directory" 1 args),
-      -- Binary files.  A byte is an `Int` in 0..255; a value outside the range
-      -- is a diagnostic, because writing it would silently truncate it.
+      -- Binary files.  The value is a byte string: the host buffer goes into
+      -- `VBytes` and back without one cell per byte.
       ("read_bytes", Op 1 $ \case
         [addr] -> \_ -> do
           v <- forceValue addr
@@ -1083,11 +1097,9 @@ globalOps = [
           pathV <- forceValue pathAddr
           case pathV of
             VString path -> do
-              readBytesValue "write_bytes" bytesAddr >>= \case
-                Left msg -> callError msg
-                Right bytes -> do
-                  r <- liftIO $ try (BS.writeFile (T.unpack path) bytes) :: Interp (Either IOException ())
-                  either (fileError "write_bytes" path) (const $ alloc VNil) r
+              bytes <- forceBytes "write_bytes" bytesAddr
+              r <- liftIO $ try (BS.writeFile (T.unpack path) bytes) :: Interp (Either IOException ())
+              either (fileError "write_bytes" path) (const $ alloc VNil) r
             other -> rtError $ "`write_bytes` expected a String, but got " <> describe other
         args -> \_ -> arityError "write_bytes" 2 args),
       ("append_bytes", Op 2 $ \case
@@ -1095,11 +1107,9 @@ globalOps = [
           pathV <- forceValue pathAddr
           case pathV of
             VString path -> do
-              readBytesValue "append_bytes" bytesAddr >>= \case
-                Left msg -> callError msg
-                Right bytes -> do
-                  r <- liftIO $ try (BS.appendFile (T.unpack path) bytes) :: Interp (Either IOException ())
-                  either (fileError "append_bytes" path) (const $ alloc VNil) r
+              bytes <- forceBytes "append_bytes" bytesAddr
+              r <- liftIO $ try (BS.appendFile (T.unpack path) bytes) :: Interp (Either IOException ())
+              either (fileError "append_bytes" path) (const $ alloc VNil) r
             other -> rtError $ "`append_bytes` expected a String, but got " <> describe other
         args -> \_ -> arityError "append_bytes" 2 args),
       ("rename_file", Op 2 $ \case
@@ -1262,17 +1272,16 @@ globalOps = [
       ("net_send_bytes", Op 2 $ \case
         [sockAddr, bytesAddr] -> \_ -> do
           handle <- forceInt "net_send_bytes" sockAddr
-          readBytesValue "net_send_bytes" bytesAddr >>= \case
-            Left msg -> callError msg
-            Right bytes -> lookupNetHandle handle >>= \case
-              Just (NetSocket sock) -> do
-                r <- liftIO $ try (NSB.send sock bytes) :: Interp (Either IOException Int)
-                case r of
-                  Left e -> callError $ "`net_send_bytes`: " <> ioMessage e
-                  Right n -> alloc $ VInt $ fromIntegral n
-              Just (NetListener _) ->
-                callError "`net_send_bytes` received a listener, not a socket"
-              Nothing -> callError "`net_send_bytes`: the socket is closed"
+          bytes <- forceBytes "net_send_bytes" bytesAddr
+          lookupNetHandle handle >>= \case
+            Just (NetSocket sock) -> do
+              r <- liftIO $ try (NSB.send sock bytes) :: Interp (Either IOException Int)
+              case r of
+                Left e -> callError $ "`net_send_bytes`: " <> ioMessage e
+                Right n -> alloc $ VInt $ fromIntegral n
+            Just (NetListener _) ->
+              callError "`net_send_bytes` received a listener, not a socket"
+            Nothing -> callError "`net_send_bytes`: the socket is closed"
         args -> \_ -> arityError "net_send_bytes" 2 args),
       ("net_recv_bytes", Op 2 $ \case
         [sockAddr, countAddr] -> \_ -> do
@@ -1353,6 +1362,7 @@ describe = \case
   VFloat _ -> "a Float"
   VBoolean _ -> "a Boolean"
   VString _ -> "a String"
+  VBytes _ -> "a byte string"
   VNil -> "the unit value"
   VArray _ -> "an array"
   VPair _ _ -> "a pair"
@@ -1443,6 +1453,11 @@ buildInitialEnv _cmdArgs = do
       withString what addr k = valueOfArg addr >>= \case
         VString s -> k s
         other -> rtError $ "`" <> what <> "` expected a String, but got " <> describe other
+
+      withBytes :: Text -> Address -> (BS.ByteString -> Interp a) -> Interp a
+      withBytes what addr k = valueOfArg addr >>= \case
+        VBytes bs -> k bs
+        other -> rtError $ "`" <> what <> "` expected a byte string, but got " <> describe other
 
       withArray :: Text -> Address -> ([Address] -> Interp a) -> Interp a
       withArray what addr k = valueOfArg addr >>= \case
@@ -1868,6 +1883,67 @@ buildInitialEnv _cmdArgs = do
     withArray "drop" a $ \xs ->
       alloc $ VArray (drop (max 0 (fromIntegral k)) xs)
 
+  -- Byte strings.  The buffer stays contiguous: `bytes_slice` shares it,
+  -- `bytes_concat` and `bytes_repeat` copy, and only `bytes_to_array` builds
+  -- one cell per byte.
+  bytesEmptyAddr <- native1 "bytes_empty" $ \_ -> alloc (VBytes BS.empty)
+  bytesLengthAddr <- native1 "bytes_length" $ \a ->
+    withBytes "bytes_length" a $ \bs ->
+      alloc $ VInt (fromIntegral (BS.length bs))
+  bytesAtAddr <- native2 "bytes_at" $ \a i ->
+    withBytes "bytes_at" a $ \bs -> withInt "bytes_at" i $ \n ->
+      if n >= 0 && n < fromIntegral (BS.length bs)
+        then alloc $ VInt (fromIntegral (BS.index bs (fromIntegral n)))
+        else callError $ T.concat [
+            "`bytes_at`: index ", T.pack (show n),
+            " is out of range for a byte string of ",
+            T.pack (show (BS.length bs)),
+            if BS.length bs == 1 then " byte" else " bytes"
+          ]
+  bytesSliceAddr <- nativeN "bytes_slice" 3 $ \case
+    [startAddr, lenAddr, a] ->
+      withInt "bytes_slice" startAddr $ \s ->
+        withInt "bytes_slice" lenAddr $ \k ->
+          withBytes "bytes_slice" a $ \bs -> do
+            let size = fromIntegral (BS.length bs) :: Integer
+                start = if s <= 0 then 0
+                        else if s >= size then size
+                        else fromIntegral s
+                len = if k <= 0 then 0
+                      else if k >= size - start then size - start
+                      else fromIntegral k
+            alloc $ VBytes (BS.take (fromIntegral len) (BS.drop (fromIntegral start) bs))
+    args -> arityError "bytes_slice" 3 args
+  bytesConcatAddr <- native1 "bytes_concat" $ \a ->
+    withArray "bytes_concat" a $ \xs -> do
+      parts <- mapM (\x -> withBytes "bytes_concat" x pure) xs
+      alloc $ VBytes (BS.concat parts)
+  bytesRepeatAddr <- native2 "bytes_repeat" $ \n a ->
+    withInt "bytes_repeat" n $ \k ->
+      withBytes "bytes_repeat" a $ \bs ->
+        alloc $ VBytes (BS.concat (replicate (max 0 (fromIntegral k)) bs))
+  bytesOfArrayAddr <- native1 "bytes_of_array" $ \a ->
+    withArray "bytes_of_array" a $ \xs -> do
+      ws <- forM xs $ \x -> valueOfArg x >>= \case
+        VInt n
+          | n >= 0 && n <= 255 -> pure (fromIntegral n :: Word8)
+          | otherwise -> callError (T.concat [
+              "`bytes_of_array` byte ", T.pack (show n), " is not in 0..255"
+            ]) >>= \_ -> pure 0
+        other -> rtError $ T.concat [
+            "`bytes_of_array` expected an array of Int, but an element is ",
+            describe other
+          ]
+      alloc $ VBytes (BS.pack ws)
+  bytesToArrayAddr <- native1 "bytes_to_array" $ \a ->
+    withBytes "bytes_to_array" a $ \bs -> do
+      addrs <- mapM (alloc . VInt . fromIntegral) (BS.unpack bs)
+      alloc $ VArray addrs
+  bytesCompareAddr <- native2 "bytes_compare" $ \a b ->
+    withBytes "bytes_compare" a $ \x ->
+      withBytes "bytes_compare" b $ \y ->
+        alloc $ VInt (orderingToInt (compare x y))
+
   fstAddr <- native1 "fst" $ \p -> do
     p' <- whnf p
     v <- readCell p'
@@ -2049,6 +2125,15 @@ buildInitialEnv _cmdArgs = do
           ("at", atAddr),
           ("take", takeAddr),
           ("drop", dropAddr),
+          ("bytes_empty", bytesEmptyAddr),
+          ("bytes_length", bytesLengthAddr),
+          ("bytes_at", bytesAtAddr),
+          ("bytes_slice", bytesSliceAddr),
+          ("bytes_concat", bytesConcatAddr),
+          ("bytes_repeat", bytesRepeatAddr),
+          ("bytes_of_array", bytesOfArrayAddr),
+          ("bytes_to_array", bytesToArrayAddr),
+          ("bytes_compare", bytesCompareAddr),
           ("fst", fstAddr),
           ("snd", sndAddr),
           ("show", showAddr),
@@ -2123,32 +2208,16 @@ withTwoPaths op fromAddr toAddr k = do
   to <- forceString op toAddr
   k from to
 
--- | Turn a strict byte string into the array of `Int`s the language sees.
+-- | Wrap a strict byte string as the opaque value the language sees.
 bytesAddress :: BS.ByteString -> Interp Address
-bytesAddress bytes = do
-  addrs <- mapM (alloc . VInt . fromIntegral) (BS.unpack bytes)
-  alloc $ VArray addrs
+bytesAddress = alloc . VBytes
 
--- | Force an array of bytes and check that every element is in 0..255.
---   A bad element comes back as the message for `Error`; the caller raises it
---   at the point where the operation's result type is still an address.
-readBytesValue :: Text -> Address -> Interp (Either Text BS.ByteString)
-readBytesValue op addr = do
-  v <- forceValue addr
-  case v of
-    VArray xs -> go [] xs
-    other -> rtError $ "`" <> op <> "` expected an array of bytes, but got " <> describe other
-  where
-    go acc [] = pure $ Right (BS.pack (reverse acc))
-    go acc (a : rest) = forceValue a >>= \case
-      VInt n
-        | n >= 0 && n <= 255 -> go ((fromIntegral n :: Word8) : acc) rest
-        | otherwise -> pure $ Left $ T.concat [
-            "`", op, "` byte ", T.pack (show n), " is not in 0..255"
-          ]
-      other -> rtError $ T.concat [
-          "`", op, "` expected an array of bytes, but an element is ", describe other
-        ]
+-- | Force a value that must be a byte string.  The checker guarantees the
+--   type, so a wrong shape is an internal error, not a program error.
+forceBytes :: Text -> Address -> Interp BS.ByteString
+forceBytes op addr = forceValue addr >>= \case
+  VBytes bytes -> pure bytes
+  other -> rtError $ "`" <> op <> "` expected a byte string, but got " <> describe other
 
 -- | Force a value that must be an Int.
 forceInt :: Text -> Address -> Interp Int
@@ -2549,6 +2618,7 @@ resolveTypeRep rep = case trShape rep of
       TypeRep (ShapeFloat) _ -> TAFloat
       TypeRep (ShapeBoolean) _ -> TABoolean
       TypeRep (ShapeString) _ -> TAString
+      TypeRep (ShapeBytes) _ -> TABytes
       TypeRep (ShapeNil) _ -> TANil
       TypeRep (ShapeArray t) _ -> TAArray (typeArgOfRep t)
       TypeRep (ShapePair a b) _ -> TAPair (typeArgOfRep a) (typeArgOfRep b)
@@ -3764,6 +3834,7 @@ data ParsedValue
 parseTextAs :: TypeRep -> Text -> Interp Address
 parseTextAs rep text =
   case trShape rep of
+    ShapeBytes -> parseBytesText text
     ShapeString | not (startsQuoted (T.unpack text)) ->
       alloc (VString (T.strip text))
     _ -> case parseValueText (T.unpack text) of
@@ -3778,6 +3849,47 @@ parseTextAs rep text =
     startsQuoted s = case skipSpaces s of
       (c:_) -> c == '"' || c == '\''
       [] -> False
+
+-- | Read the canonical `show` form of a byte string: a bracketed, comma-
+--   separated list of lowercase two-digit `0x` literals.  The form is
+--   deliberately narrower than the general value syntax, so `show` and
+--   `parse` round-trip without changing `parse with [Int]`.
+parseBytesText :: Text -> Interp Address
+parseBytesText text = case parseBytesValue (T.unpack text) of
+  Left msg -> callError ("`parse`: " <> msg)
+  Right bytes -> alloc (VBytes bytes)
+
+parseBytesValue :: String -> Either Text BS.ByteString
+parseBytesValue s0 = do
+  (bytes, rest) <- array (skipSpaces s0)
+  case skipSpaces rest of
+    [] -> pure (BS.pack bytes)
+    _ -> Left $ T.concat [
+        "unexpected text after the value: `", T.strip (T.pack rest), "`"
+      ]
+  where
+    array ('[' : rest) = case skipSpaces rest of
+      (']' : r) -> Right ([], r)
+      t -> elements [] t
+    array _ = Left "a byte string is written as `[0x00, 0x0a, ...]`"
+
+    elements acc t = do
+      (w, r) <- byte t
+      case skipSpaces r of
+        (',' : r') -> elements (w : acc) (skipSpaces r')
+        (']' : r') -> Right (reverse (w : acc), r')
+        _ -> Left "expected `,` or `]` after a byte"
+
+    byte ('0' : 'x' : a : b : r)
+      | isLowerHex a && isLowerHex b =
+          Right (fromIntegral (value a * 16 + value b), r)
+    byte _ = Left "expected a two-digit lowercase hex byte such as `0x0a`"
+
+    isLowerHex c = c `elem` ("0123456789abcdef" :: String)
+
+    value c
+      | c >= '0' && c <= '9' = fromEnum c - fromEnum '0'
+      | otherwise = fromEnum c - fromEnum 'a' + 10
 
 -- | A small recursive-descent reader for the value syntax.  It is separated
 --   from the store so that a malformed input is reported as a diagnostic
@@ -4104,6 +4216,7 @@ equalValues seen a b
         (VFloat x, VFloat y) -> pure $ floatEquals x y
         (VBoolean x, VBoolean y) -> pure $ x == y
         (VString x, VString y) -> pure $ x == y
+        (VBytes x, VBytes y) -> pure $ x == y
         (VNil, VNil) -> pure True
         (VType x, VType y) -> pure (x == y)
         (VArray xs, VArray ys)

@@ -107,6 +107,7 @@ data TypeShape
   | ShapeFloat
   | ShapeBoolean
   | ShapeString
+  | ShapeBytes
   | ShapeNil
   | ShapeArray TypeRep
   | ShapePair TypeRep TypeRep
@@ -142,6 +143,7 @@ prettyShape = \case
   ShapeFloat -> "Float"
   ShapeBoolean -> "Boolean"
   ShapeString -> "String"
+  ShapeBytes -> "Bytes"
   ShapeNil -> "()"
   ShapeArray t -> "[" <> pretty t <> "]"
   ShapePair a b -> "(" <> pretty a <> ", " <> pretty b <> ")"
@@ -176,6 +178,7 @@ shapeWith env = \case
   TFloat -> ShapeFloat
   TBoolean -> ShapeBoolean
   TString -> ShapeString
+  TBytes -> ShapeBytes
   TNil -> ShapeNil
   TArray el _ -> ShapeArray (typeRepWithEnums env el)
   TPair a b _ -> ShapePair (typeRepWithEnums env a) (typeRepWithEnums env b)

@@ -1,33 +1,55 @@
 module Bytes [
   Bytes
   empty length at slice concat repeat
+  of_array to_array
   is_byte check compare
 ]
 
-import @native Arrays [alen at as native_at take drop concat as array_concat]
-import @native Numbers [+ - < <= >]
+//| Byte strings.
+//|
+//|   `Bytes` is opaque: it is backed by one contiguous buffer and cannot be
+//|   built by consing an `Int` at a time.  `of_array` and `check` are the way
+//|   in, `to_array` the way out, and the remaining operations stay on the
+//|   buffer.  `show` prints the canonical hex form `[0x00, 0x0a, 0xff]`.
+
+import @native Bytes [
+  bytes_empty as native_empty
+  bytes_length as native_length
+  bytes_at as native_at
+  bytes_slice as native_slice
+  bytes_concat as native_concat
+  bytes_repeat as native_repeat
+  bytes_of_array as native_of_array
+  bytes_to_array as native_to_array
+  bytes_compare as native_compare
+]
+import @native Numbers [+ < <= >]
 import @native Booleans [not &&]
 import @native Strings [++]
 import @native Conv [show]
+import @native Error [try]
 import either [Either Left Right]
 import maybe [Maybe Some None]
 import ordering [Ordering LT EQ GT]
 
-type Bytes = [Int]
+type Bytes = Bytes
 
-funct empty () : Bytes = []
+funct empty () : Bytes = native_empty ()
 
-funct length (bs Bytes) : Int = alen bs
+funct length (bs Bytes) : Int = native_length bs
 
 funct at (bs Bytes) (i Int) : {Error} Int = native_at bs i
 
 funct slice (start Int) (len Int) (bs Bytes) : Bytes =
-  take len $ drop start bs
+  native_slice start len bs
 
-funct concat (parts [Bytes]) : Bytes = array_concat parts
+funct concat (parts [Bytes]) : Bytes = native_concat parts
 
-funct repeat (n Int) (bs Bytes) : Bytes =
-  if n `<` 1 then empty () else array_concat [bs, repeat (n `-` 1) bs]
+funct repeat (n Int) (bs Bytes) : Bytes = native_repeat n bs
+
+funct of_array (xs [Int]) : {Error} Bytes = native_of_array xs
+
+funct to_array (bs Bytes) : [Int] = native_to_array bs
 
 funct is_byte (n Int) : Boolean = (0 `<=` n) `&&` (n `<=` 255)
 
@@ -39,17 +61,10 @@ funct first_bad (i Int) (xs [Int]) : Maybe#[Int] =
 funct check (xs [Int]) : Either#[String; Bytes] =
   match first_bad 0 xs to
   | #Some i => Left $ 'byte at index ' `++` (show i `++` ' is not in 0..255')
-  | #None => Right xs
+  | #None => try {match of_array xs to | b => Right b} Left
 
-funct compare_go (xs Bytes) (ys Bytes) : Ordering =
-  match (xs, ys) to
-  | ([], []) => EQ
-  | ([], _) => LT
-  | (_, []) => GT
-  | ([x; xr], [y; yr]) =>
-    if x `<` y then LT
-    else if y `<` x then GT
-    else compare_go xr yr
-  | _ => EQ
-
-funct compare (a Bytes) (b Bytes) : Ordering = compare_go a b
+funct compare (a Bytes) (b Bytes) : Ordering =
+  val n = native_compare a b;
+  if n `<` 0 then LT
+  else if n `>` 0 then GT
+  else EQ

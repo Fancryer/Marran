@@ -236,7 +236,7 @@ shortHash = T.take 8 . T.drop (T.length ("sha256:" :: Text))
 -- ---------------------------------------------------------------------------
 
 defaultCompilerVersion :: Text
-defaultCompilerVersion = "0.2.8.2"
+defaultCompilerVersion = "0.2.8.3"
 
 data EmitOptions = EmitOptions
   { emitCompilerVersion :: Text
@@ -276,7 +276,7 @@ readEnvelope path src = case parseInterface path src of
     format <- stringField "format" entries
     unless (format == "ilyn") $ bad "the document is not an `ilyn` interface"
     version <- intField "formatVersion" entries
-    when (version > 1) $ bad "the interface uses a newer `formatVersion`"
+    when (version > 2) $ bad "the interface uses a newer `formatVersion`"
     compiler <- stringField "compilerVersion" entries
     pure Envelope
       { envFormat = format
@@ -460,6 +460,7 @@ encTyp r = \case
   TFloat -> pure (tagged "float")
   TBoolean -> pure (tagged "boolean")
   TString -> pure (tagged "string")
+  TBytes -> pure (tagged "bytes")
   TNil -> pure (tagged "unit")
   TNothing -> pure (tagged "nothing")
   TFlat n -> pure $ obj
@@ -534,6 +535,7 @@ encTypeArg r = \case
   TAFloat -> pure (tagged "float")
   TABoolean -> pure (tagged "boolean")
   TAString -> pure (tagged "string")
+  TABytes -> pure (tagged "bytes")
   TANil -> pure (tagged "unit")
   TANothing -> pure (tagged "nothing")
   TAFlat n -> pure $ obj
@@ -960,7 +962,7 @@ emitProgramAt root0 opts program = do
 
     unitDoc u = obj
       [ ("format", text "ilyn")
-      , ("formatVersion", int 1)
+      , ("formatVersion", int 2)
       , ("compilerVersion", text (emitCompilerVersion opts))
       , ("units", list [unitValue u])
       ]
@@ -968,14 +970,14 @@ emitProgramAt root0 opts program = do
     indexDoc us = if emitBundle opts
       then obj
         [ ("format", text "ilyn")
-        , ("formatVersion", int 1)
+        , ("formatVersion", int 2)
         , ("compilerVersion", text (emitCompilerVersion opts))
         , ("index", list (indexEntries us))
         , ("units", list (map unitValue us))
         ]
       else obj
         [ ("format", text "ilyn")
-        , ("formatVersion", int 1)
+        , ("formatVersion", int 2)
         , ("compilerVersion", text (emitCompilerVersion opts))
         , ("index", list (indexEntries us))
         ]

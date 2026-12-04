@@ -13,9 +13,9 @@ module File [
 //|   `Either[String; T]` with the host's message on the left.  `exists` is the
 //|   one total operation; it cannot say why a path is not there.
 //|
-//|   The byte operations use the `Bytes` type of the `bytes` module, which is
-//|   `[Int]` with every element in 0..255.  A text file is read and written as
-//|   UTF-8 by the host, exactly as the native operations do.
+//|   The byte operations use the opaque `Bytes` type of the `bytes` module.
+//|   A text file is read and written as UTF-8 by the host, exactly as the
+//|   native operations do.
 
 import @native File [
   read_file as native_read_file

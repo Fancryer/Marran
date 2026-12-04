@@ -26,7 +26,7 @@ import @native Numbers [+ - * < <= > >= neg]
 import @native Booleans [not && ||]
 import @native Conv [== show]
 import @native Arrays [
-  concat as array_concat any as array_any take drop alen
+  concat as array_concat any as array_any
 ]
 import @native Pairs [fst snd]
 import @native Error [try error]
@@ -37,7 +37,7 @@ import text [
   sub as text_sub chars as text_chars
 ]
 import parse [parse_or]
-import bytes [Bytes length concat as bytes_concat]
+import bytes [Bytes empty length at concat as bytes_concat slice]
 import encoding [encode_utf8 decode_utf8]
 import net [
   Socket Listener connect accept local_port
@@ -275,17 +275,25 @@ funct transfer_encoding (headers [(String, String)]) : Maybe#[String] =
 
 //| ---------------------------------------------------------------- chunked
 
-funct find_crlf (i Int) (bs [Int]) : Int =
-  match bs to
-  | [13 10; _] => i
-  | [_; rest] => find_crlf (i `+` 1) rest
-  | [] => neg 1
+//| The byte at `i`, for a loop that has already checked the length.  A total
+//| helper keeps `at`'s `Error` out of the parser's public rows.
+funct byte_at (bs Bytes) (i Int) : Int =
+  under Error to (at bs i) handle
+  | error e => 0
+  | then b => b
 
-funct find_sep (i Int) (bs [Int]) : Int =
-  match bs to
-  | [13 10 13 10; _] => i
-  | [_; rest] => find_sep (i `+` 1) rest
-  | [] => neg 1
+funct find_crlf (i Int) (bs Bytes) (n Int) : Int =
+  if i `+` 1 `>=` n then neg 1
+  else if (byte_at bs i `==` 13) `&&` (byte_at bs (i `+` 1) `==` 10) then i
+  else find_crlf (i `+` 1) bs n
+
+funct find_sep (i Int) (bs Bytes) (n Int) : Int =
+  if i `+` 3 `>=` n then neg 1
+  else if (byte_at bs i `==` 13)
+      `&&` (byte_at bs (i `+` 1) `==` 10)
+      `&&` (byte_at bs (i `+` 2) `==` 13)
+      `&&` (byte_at bs (i `+` 3) `==` 10) then i
+  else find_sep (i `+` 1) bs n
 
 funct code (c String) : Int =
   under Error to (native_ord c) handle
@@ -316,28 +324,29 @@ funct parse_chunk_size (line String) : Either#[String; Int] =
   | #Some n => Right n
   | #None => Left ('invalid chunk size: ' `++` line)
 
-funct dechunk_go (bs [Int]) (acc [Bytes]) : Either#[String; Bytes] =
-  match find_crlf 0 bs to
+funct dechunk_go (bs Bytes) (acc [Bytes]) : Either#[String; Bytes] =
+  val n = length bs;
+  match find_crlf 0 bs n to
   | i =>
       if i `<` 0 then
         Left 'a chunked body has no CRLF after a chunk size'
       else
-        match decode_utf8 (take i bs) to
+        match decode_utf8 (slice 0 i bs) to
         | #Left e => Left ('a chunk size is not valid text: ' `++` e)
         | #Right sizeLine =>
             match parse_chunk_size sizeLine to
             | #Left e => Left e
             | #Right size =>
-                val rest = drop (i `+` 2) bs;
+                val rest = slice (i `+` 2) (n `-` (i `+` 2)) bs;
                 if size `==` 0 then
                   Right (bytes_concat acc)
                 else if size `>` max_body () then
                   Left 'a chunked body is larger than 8 MiB'
-                else if alen rest `<` (size `+` 2) then
+                else if length rest `<` (size `+` 2) then
                   Left 'a chunked body ends inside a chunk'
                 else
-                  dechunk_go (drop (size `+` 2) rest)
-                    (array_concat [acc, [take size rest]])
+                  dechunk_go (slice (size `+` 2) (length rest `-` (size `+` 2)) rest)
+                    (array_concat [acc, [slice 0 size rest]])
 
 funct dechunk (bs Bytes) : Either#[String; Bytes] = dechunk_go bs []
 
@@ -374,7 +383,7 @@ funct response_body (headers [(String, String)]) (bodyText String)
               else if length bodyBytes `<` n then
                 Left 'the body is shorter than Content-Length'
               else
-                decode_body (take n bodyBytes)
+                decode_body (slice 0 n bodyBytes)
 
 funct request_body (headers [(String, String)]) (bodyText String)
     : Either#[String; String] =
@@ -389,7 +398,7 @@ funct request_body (headers [(String, String)]) (bodyText String)
           else if length bodyBytes `<` n then
             Left 'the body is shorter than Content-Length'
           else
-            decode_body (take n bodyBytes)
+            decode_body (slice 0 n bodyBytes)
 
 funct parse_response (raw String) : Either#[String; Response] =
   match split_head raw to
@@ -511,11 +520,8 @@ funct total_length (chunks [Bytes]) : Int =
 
 //| ---------------------------------------------------------------- server
 
-funct has_sep (bs [Int]) : Boolean =
-  match bs to
-  | [13 10 13 10; _] => true
-  | [_; rest] => has_sep rest
-  | [] => false
+funct has_sep (bs Bytes) : Boolean =
+  find_sep 0 bs (length bs) `>=` 0
 
 funct read_headers (sock Socket) (acc Bytes) : {Net} Either#[String; Bytes] =
   if length acc `>` max_headers () then
@@ -534,7 +540,7 @@ funct read_headers (sock Socket) (acc Bytes) : {Net} Either#[String; Bytes] =
 funct read_more (sock Socket) (acc Bytes) (wanted Int)
     : {Net} Either#[String; Bytes] =
   if length acc `>=` wanted then
-    Right (take wanted acc)
+    Right (slice 0 wanted acc)
   else
     match recv_bytes sock (wanted `-` length acc) to
     | #Left e => Left e
@@ -567,16 +573,16 @@ funct request_length (head String) : Either#[String; Int] =
                         Right n
 
 funct read_request (sock Socket) : {Net} Either#[String; String] =
-  match read_headers sock [] to
+  match read_headers sock (empty ()) to
   | #Left e => Left e
   | #Right headers =>
-      match find_sep 0 headers to
+      match find_sep 0 headers (length headers) to
       | i =>
           if i `<` 0 then
             Left 'the request headers are not terminated'
           else
-            let headBytes = take (i `+` 4) headers in
-            let bodyStart = drop (i `+` 4) headers in
+            let headBytes = slice 0 (i `+` 4) headers in
+            let bodyStart = slice (i `+` 4) (length headers `-` (i `+` 4)) headers in
             match decode_utf8 headBytes to
             | #Left e => Left ('the request headers are not valid text: ' `++` e)
             | #Right headText =>

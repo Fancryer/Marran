@@ -1,6 +1,6 @@
 # The Mårran reference manual (draft)
 
-This page is the structure of the reference manual for release `0.2.8.2`.  It
+This page is the structure of the reference manual for release `0.2.8.3`.  It
 lists the chapters and what each one will contain; the normative text is not
 here yet.  The full text lands in `0.2.9.9`, and until then the chapters link
 to the documents that already describe the same surface from a different

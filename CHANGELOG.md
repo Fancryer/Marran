@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.3 - 2026-12-04
+
+Opaque byte strings.  Group 7b replaces the source alias `Bytes = [Int]` with a
+native type backed by one contiguous buffer, adds a native `Bytes` module and
+moves every byte path in the standard library onto it.  There is no new
+language syntax, no scalar `Byte` and no new Haskell dependency.
+
+- `Types` gains `TBytes` and `TABytes`; `Bytes` is a built-in type name next to
+  `Int`, `String` and the rest.  The source module re-exports it with
+  `type Bytes = Bytes`, so `import bytes [Bytes]` still works and the name is
+  not cyclic.
+- `Value` gains `VBytes BS.ByteString`.  A byte string is immutable and a
+  snapshot shares it; `===` is identity and `==` compares the contents.
+  `show`, `describe` and the stringifier print the canonical form with
+  lowercase, two-digit hex literals: `[0x00, 0x0a, 0xff]`.
+- The native `Bytes` module provides `bytes_empty`, `bytes_length`,
+  `bytes_at`, `bytes_slice`, `bytes_concat`, `bytes_repeat`,
+  `bytes_of_array`, `bytes_to_array` and `bytes_compare`.  `bytes_at`
+  performs `Error` outside the range; `bytes_slice` clamps both ends and
+  shares the buffer; `bytes_of_array` performs `Error` on an element outside
+  0–255.  There is no `from_array`.
+- `app/stdlib/bytes.marr` keeps its API and gains `of_array`/`to_array`.
+  `check` keeps its `Either` contract and the exact
+  `byte at index i is not in 0..255` message and wraps the one `of_array` call
+  in `under Error`, so its public row stays empty.  `is_byte`, `compare`,
+  clamping `slice` and `at : {Error}` are unchanged.
+- `File`, `Net`, `encoding` and the internal `http` parser move to `Bytes`
+  across their interfaces.  `send_all` loops with an O(1) `slice` instead of
+  array `drop`; `encoding` packs once when it constructs a new byte string and
+  never unpacks its input; `http` scans and splits with `length`/`at`/`slice`
+  and accumulates `[Bytes]`.
+- `parse with [Bytes]` accepts exactly the `show` form: comma-separated,
+  lowercase, two-digit `0x` literals with optional whitespace.  Decimal,
+  short and uppercase literals are errors.  `parse with [Int]` is unchanged.
+- Ilyn encodes `TBytes`/`TABytes` as `{ tag: "bytes" }` and bumps
+  `formatVersion` to `2`.  The reader accepts versions 1 and 2 and rejects a
+  newer one; a version-1 document cannot contain the new tag.
+- `docs/stdlib.md`, `docs/guide/16-stdlib.md` and `docs/ilyn-schema.md`
+  describe the opaque type, the new module and the schema addition.  The suite
+  passes with 789 examples, including the binary loopback echo, the canonical
+  parse round-trip, the `===` distinction and the Ilyn writer fixtures.
+
 ## 0.2.8.2 - 2026-12-04
 
 The network half of the standard library.  Group 7a adds `net` and `http`, the

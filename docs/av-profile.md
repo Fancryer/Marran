@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: current for `0.2.8.2`; the configuration and the interfaces are implemented.
+Status: current for `0.2.8.3`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -213,8 +213,8 @@ from module keys and aliases to unit files.
 ```av
 {
   format: "ilyn"
-  formatVersion: 1
-  compilerVersion: "0.2.8.2"
+  formatVersion: 2
+  compilerVersion: "0.2.8.3"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -375,7 +375,8 @@ a span.
 ## 5. Versioning
 
 - `formatVersion` is the interface schema version, independent of the language
-  version.  It starts at `1`.
+  version.  Version `1` is the original schema; version `2` adds the `bytes`
+  type tag, and the current writer emits `2`.
 - `compilerVersion` is the package version.  A mismatch invalidates the cache.
 - A reader refuses a newer `formatVersion`; it may rebuild a file with an
   older one.
@@ -396,8 +397,8 @@ args ["--verbose", "input.dat"]
 ```av
 {
   format: "ilyn"
-  formatVersion: 1
-  compilerVersion: "0.2.8.2"
+  formatVersion: 2
+  compilerVersion: "0.2.8.3"
   units: [
     {
       key: "src/Base.marr"
@@ -430,8 +431,8 @@ args ["--verbose", "input.dat"]
 ```av
 {
   format: "ilyn"
-  formatVersion: 1
-  compilerVersion: "0.2.8.2"
+  formatVersion: 2
+  compilerVersion: "0.2.8.3"
   index: [
     {
       module: "src/Base.marr"

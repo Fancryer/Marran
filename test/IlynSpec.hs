@@ -153,6 +153,25 @@ ilynSpec = describe "ilyn writer" $ do
           doc `shouldSatisfy` T.isInfixOf "kind: \"enum\""
       removePathForcibly dir
 
+    it "writes a Bytes type as the version-2 `bytes` tag" $ do
+      dir <- freshDirectory
+      let source = T.unlines
+            [ "module Main [funct size]"
+            , "import @native"
+            , ""
+            , "funct size (b Bytes) : Int = 0"
+            ]
+      TIO.writeFile (dir </> "Main.marr") source
+      prepareInterfaces (dir </> "Main.marr") source >>= \case
+        Left failure -> expectationFailure (failureText failure)
+        Right program -> do
+          emitProgram (EmitOptions defaultCompilerVersion dir False) program
+          doc <- TIO.readFile
+            (dir </> ".marran" </> "ilyn" </> "Main.ilyn")
+          doc `shouldSatisfy` T.isInfixOf "formatVersion: 2"
+          doc `shouldSatisfy` T.isInfixOf "tag: \"bytes\""
+      removePathForcibly dir
+
     it "writes the same bytes for the same program" $ do
       dir <- freshDirectory
       let source = T.unlines
@@ -212,10 +231,19 @@ ilynSpec = describe "ilyn writer" $ do
       either ieCode (const "") (readEnvelope "test.ilyn" (renderDocument doc))
         `shouldBe` "E0023"
 
-    it "rejects a newer formatVersion with E0023" $ do
+    it "accepts formatVersion 2" $ do
       let doc = obj
             [ ("format", text "ilyn")
             , ("formatVersion", int 2)
+            , ("compilerVersion", text "0.2.8.3")
+            ]
+      fmap envFormatVersion (readEnvelope "test.ilyn" (renderDocument doc))
+        `shouldBe` Right 2
+
+    it "rejects a newer formatVersion with E0023" $ do
+      let doc = obj
+            [ ("format", text "ilyn")
+            , ("formatVersion", int 3)
             , ("compilerVersion", text "9.9.9")
             ]
       either ieCode (const "") (readEnvelope "test.ilyn" (renderDocument doc))

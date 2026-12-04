@@ -3655,6 +3655,7 @@ canHoldStateIn scope = go Set.empty
       TFloat -> pure False
       TBoolean -> pure False
       TString -> pure False
+      TBytes -> pure False
       TNil -> pure False
       TNothing -> pure False
       TArray t r -> (|| effRowBearsState r) <$> go seen t

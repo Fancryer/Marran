@@ -73,7 +73,7 @@ The source modules add types and functions that the natives do not provide:
 | `map` | a key-value container that stores its key comparator |
 | `set` | the key-only counterpart of `map` |
 | `text` | code-point length, splitting, padding and comparison |
-| `bytes` | a validated `[Int]` byte string |
+| `bytes` | an opaque, contiguous byte string |
 | `encoding` | UTF-8, hex and base64, with total decoders |
 | `parse` | `parse_text` and the concrete parsers built on it |
 | `format` | builders and `{}` templates |
@@ -126,8 +126,9 @@ example uses `text` for code-point operations, `json` for a document and
 
 - `text` is the total layer over `Strings`: code-point length, splitting,
   padding, `index_of` and a case-sensitive `compare`.
-- `bytes` is a transparent `[Int]` with values in 0–255; `check` validates a
-  byte string at the boundary.
+- `bytes` is an opaque, immutable byte string on one contiguous buffer;
+  `of_array` and `check` construct it, `to_array` crosses back to `[Int]`, and
+  `show` prints lowercase two-digit hex literals.
 - `encoding` covers UTF-8, hex and base64 (standard and URL-safe); the
   encoders cannot fail and every decoder returns `Either` with an offset.
 - `parse` wraps the type-directed `parse` as `parse_text`, adds the concrete

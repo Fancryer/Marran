@@ -671,7 +671,8 @@ unifyTypes scope t1 t2 = do
     -- `Nothing`; 'subsumesType' and 'joinTypes' are what make the other
     -- positions order-independent.
     (TNothing, _); (TInt, TInt); (TFloat, TFloat);
-      (TBoolean, TBoolean); (TString, TString); (TNil, TNil) ->
+      (TBoolean, TBoolean); (TString, TString); (TBytes, TBytes);
+      (TNil, TNil) ->
       pure scope
     (TVar x, TVar y) | x == y -> pure scope
     (TVar x@Meta{}, t) -> do
@@ -1022,6 +1023,7 @@ unifyTypeArgs scope t1 t2 = do
     (TAFloat, TAFloat) -> pure scope
     (TABoolean, TABoolean) -> pure scope
     (TAString, TAString) -> pure scope
+    (TABytes, TABytes) -> pure scope
     (TANil, TANil) -> pure scope
     (TAFlat x, TAFlat y) | x == y -> pure scope
     (TAArray l1, TAArray l2) -> unifyTypeArgs scope l1 l2

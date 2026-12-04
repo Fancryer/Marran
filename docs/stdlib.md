@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.8.2`.
+`0.2.8.3`.
 
 ## Reading a signature
 
@@ -251,12 +251,12 @@ parse : String -> {Error} A          //| requires `with [A]`
 
 `show` returns the text `say`/`sayn` would print for the value.  A string is
 shown without quotes, so `show 'abc'` is `abc`; an array is `[1, 2]`, a pair
-is `(1, one)`, a record is `#{val x = 1; val y = 2}`, and an enumeration is
-`Some 5`.
+is `(1, one)`, a record is `#{val x = 1; val y = 2}`, an enumeration is
+`Some 5`, and a byte string is `[0x00, 0x0a, 0xff]`.
 
 `parse with [T] text` builds a `T` from text.  The type argument is mandatory;
 without it the checker does not know what to build.  The supported types are
-`Int`, `Float`, `Boolean`, `String`, `()`, arrays, pairs, records and
+`Int`, `Float`, `Boolean`, `String`, `Bytes`, `()`, arrays, pairs, records and
 enumerations.  Text at the top level is read as a value literal:
 
 ```marr
@@ -267,7 +267,13 @@ parse with [[Int]] '[1, 2]'           //| [1, 2]
 parse with [(Int, String)] '(1, "one")'  //| (1, one)
 parse with [P] '#{x = 1; y = "one"}'  //| a record
 parse with [Maybe#[Int]] 'Some 5'     //| Some 5
+parse with [Bytes] '[0x00, 0x0a]'     //| [0x00, 0x0a]
 ```
+
+A `Bytes` value is read only in the canonical `show` form: comma-separated,
+lowercase, two-digit `0x` literals with optional whitespace.  Decimal,
+one-digit and uppercase literals are errors, while `parse with [Int]` keeps
+accepting decimal integers.
 
 A top-level `String` is special: unquoted text is trimmed and returned as the
 string, so `parse with [String] '  hello  '` is `hello`.  Inside an aggregate a
@@ -412,9 +418,9 @@ file_exists      : String -> {File} Boolean
 delete_file      : String -> {File; Error} ()
 list_directory   : String -> {File; Error} [String]
 
-read_bytes       : String -> {File; Error} [Int]
-write_bytes      : String -> [Int] -> {File; Error} ()
-append_bytes     : String -> [Int] -> {File; Error} ()
+read_bytes       : String -> {File; Error} Bytes
+write_bytes      : String -> Bytes -> {File; Error} ()
+append_bytes     : String -> Bytes -> {File; Error} ()
 rename_file      : String -> String -> {File; Error} ()
 make_directory   : String -> {File; Error} ()
 make_directory_all : String -> {File; Error} ()
@@ -469,8 +475,8 @@ net_listen    : String -> Int -> {Net; Error} Int
 net_accept    : Int -> {Net; Error} (Int, (String, Int))
 net_local_port : Int -> {Net; Error} Int
 net_resolve   : String -> {Net; Error} [String]
-net_send_bytes : Int -> [Int] -> {Net; Error} Int
-net_recv_bytes : Int -> Int -> {Net; Error} [Int]
+net_send_bytes : Int -> Bytes -> {Net; Error} Int
+net_recv_bytes : Int -> Int -> {Net; Error} Bytes
 net_peer_address : Int -> {Net; Error} (String, Int)
 net_close     : Int -> {Net} ()
 net_close_listener : Int -> {Net} ()
@@ -485,8 +491,8 @@ client arrives and returns its handle and `(host, port)`.  `net_resolve`
 returns numeric addresses.
 
 `net_send_bytes` writes as much as the host accepts and returns the count;
-`net_recv_bytes n` returns at most `n` bytes, and an empty array means the peer
-closed the connection.  `net_close` and `net_close_listener` are idempotent.
+`net_recv_bytes n` returns at most `n` bytes as an opaque byte string, and an
+empty byte string means the peer closed the connection.  `net_close` and `net_close_listener` are idempotent.
 Every call except the two closes can perform `Error`; `net` turns that into
 `Left`.  The operations block; there are no timeouts, no UDP and no TLS.
 
@@ -1078,11 +1084,11 @@ both spells the import with `as`.
 ### Bytes
 
 ```marr
-import bytes [Bytes empty length at slice concat repeat is_byte check compare]
-```
-
-```marr
-type Bytes = [Int]
+import bytes [
+  Bytes empty length at slice concat repeat
+  of_array to_array
+  is_byte check compare
+]
 ```
 
 ```text
@@ -1094,23 +1100,42 @@ slice : Int -> Int -> Bytes -> Bytes
 concat : [Bytes] -> Bytes
 repeat : Int -> Bytes -> Bytes
 
+of_array : [Int] -> {Error} Bytes
+to_array : Bytes -> [Int]
+
 is_byte : Int -> Boolean
 check : [Int] -> Either[String; Bytes]
 compare : Bytes -> Bytes -> Ordering
 ```
 
-A byte string is an array whose elements are in 0–255.  The alias is
-transparent: `show` prints the integers and `==` compares element by element.
-`empty ()` is `[]`; the nullary spelling keeps it a function in this release.
-`at` is the native array index and performs `Error` outside the range.
-`slice start len` is total, `concat` joins the arrays, and `repeat n bs` is
-`empty ()` for a non-positive `n`.
+`Bytes` is opaque and immutable, backed by one contiguous buffer.  `of_array`
+packs a checked `[Int]`; an element outside 0–255 performs `Error`.
+`to_array` is the explicit way back to `[Int]` and copies, so mutating either
+side cannot affect the other.  `show` prints the canonical form with lowercase,
+two-digit hex literals:
+
+```text
+show (of_array [0, 10, 255])   //| [0x00, 0x0a, 0xff]
+show (of_array [])             //| []
+```
+
+`parse with [Bytes]` accepts exactly that form: a bracketed, comma-separated
+list of `0x00`–`0xff`; whitespace is allowed, while decimal, one-digit and
+uppercase literals are errors.  `show` followed by `parse` therefore
+round-trips.  `==` compares the contents and `===` is identity, like `String`
+and `Int`.
+
+`empty ()` is the zero-length value; the nullary spelling keeps it a function
+in this release.  `length` is O(1).  `at` performs `Error` outside the range.
+`slice start len` is total and clamps both ends; a slice shares its buffer, so
+a small long-lived slice can retain a larger one.  `concat` joins the parts
+into one new buffer, and `repeat n bs` is `empty ()` for a non-positive `n`.
 
 `is_byte n` tests one integer.  `check xs` returns the first element outside
-0–255 as `Left "byte at index i is not in 0..255"`, and otherwise `Right xs`.
-`compare` is lexicographic with the shorter prefix first.  `check` is the
-boundary to use for integers that come from outside; `encoding` returns valid
-bytes by construction.
+0–255 as `Left "byte at index i is not in 0..255"`, and otherwise calls
+`of_array`.  `compare` is lexicographic over unsigned bytes with the shorter
+prefix first.  `check` is the boundary to use for integers that come from
+outside; `encoding` returns valid bytes by construction.
 
 ### Encoding
 
@@ -1168,7 +1193,8 @@ parse_or : [T] T -> String -> T
 
 `parse_text` wraps the type-directed native `parse`.  The call writes its
 type argument: `parse_text with [User] text`.  It accepts every shape that
-`parse` accepts: the base types, arrays, pairs, records and enums.
+`parse` accepts: the base types including `Bytes`, arrays, pairs, records and
+enums.
 
 `parse_int`, `parse_float`, `parse_boolean` and `parse_unit` are the concrete
 spellings for callers that do not want the `with` form.  `parse_or default s`
@@ -1991,6 +2017,7 @@ Native modules:
 | `Booleans` | connectives | none |
 | `Functions` | combinators | row-polymorphic |
 | `Arrays` | collection functions | `at` may perform `Error` |
+| `Bytes` | the nine `bytes_*` operations on the opaque buffer | `bytes_at` and `bytes_of_array` perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
@@ -2019,7 +2046,7 @@ Mårran modules:
 | `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `set` | `Set` with the comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `text` | code-point operations, splitting, padding and comparison | none |
-| `bytes` | `[Int]` validation and array operations | `at` may perform `Error` |
+| `bytes` | the opaque `Bytes` type, construction, slicing and comparison | `at` and `of_array` may perform `Error` |
 | `encoding` | UTF-8, hex and base64 | none; the decoders return `Either` |
 | `parse` | the type-directed `parse_text`, the concrete parsers and `parse_or` | the parsers perform `Error`; `parse_or` does not |
 | `format` | builders and `{}` templates | `format` may perform `Error`; `printf`/`printfln` also `Output` |

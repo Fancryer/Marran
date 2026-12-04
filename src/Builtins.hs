@@ -183,6 +183,19 @@ builtins = [
     Builtin "Pairs" "fst" Native,
     Builtin "Pairs" "snd" Native,
 
+    -- Bytes: the native operations the source `bytes` module wraps.  A byte
+    -- string is opaque; `bytes_of_array` and `bytes_to_array` are the only
+    -- ways across to `[Int]`.
+    Builtin "Bytes" "bytes_empty" Native,
+    Builtin "Bytes" "bytes_length" Native,
+    Builtin "Bytes" "bytes_at" Native,
+    Builtin "Bytes" "bytes_slice" Native,
+    Builtin "Bytes" "bytes_concat" Native,
+    Builtin "Bytes" "bytes_repeat" Native,
+    Builtin "Bytes" "bytes_of_array" Native,
+    Builtin "Bytes" "bytes_to_array" Native,
+    Builtin "Bytes" "bytes_compare" Native,
+
     -- Conv: the comparisons and the conversion to text.  `==` compares content
     -- and `===` compares the values themselves, which is why a reader sees
     -- `1 === 1` as false: the two 1s are different values, even though they

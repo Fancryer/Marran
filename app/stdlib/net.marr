@@ -13,9 +13,9 @@ module Net [
 //|   record around like any other value.
 //|
 //|   `send_bytes` may write fewer bytes than it was given, so `send_all` loops;
-//|   an empty array is already written and succeeds without a host call.
-//|   `recv_bytes n` returns at most `n` bytes, and `Right []` means the peer
-//|   closed.  `recv_text` decodes UTF-8 strictly and is meant for a complete,
+//|   an empty byte string is already written and succeeds without a host call.
+//|   `recv_bytes n` returns at most `n` bytes, and an empty result means the
+//|   peer closed.  `recv_text` decodes UTF-8 strictly and is meant for a complete,
 //|   small message: a TCP stream may split a code point between reads, so a
 //|   line protocol should frame bytes itself.  A stale handle becomes `Left`,
 //|   and the two closes are idempotent.
@@ -30,9 +30,8 @@ import @native Memory [force]
 import @native Strings [++]
 import @native Numbers [+ - <=]
 import @native Conv [==]
-import @native Arrays [drop]
 import @native Pairs [fst snd]
-import bytes [Bytes length]
+import bytes [Bytes length slice]
 import either [Either Left Right]
 import encoding [encode_utf8 decode_utf8]
 
@@ -96,7 +95,7 @@ funct send_all (sock Socket) (bs Bytes) : {Net} Either#[String; ()] =
     | #Right n =>
         if n `<=` 0 then Left 'the socket accepted no bytes'
         else if n `==` length bs then Right ()
-        else send_all sock (drop n bs)
+        else send_all sock (slice n (length bs `-` n) bs)
 
 funct recv_bytes (sock Socket) (n Int) : {Net} Either#[String; Bytes] =
   attempt {() = net_recv_bytes sock@raw n}

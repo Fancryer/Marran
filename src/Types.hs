@@ -179,6 +179,8 @@ data Typ =
   | TFloat
   | TBoolean
   | TString
+  -- | An opaque byte string, backed by one contiguous buffer.
+  | TBytes
   | TNil
   | TNothing
   | TFlat Text
@@ -204,6 +206,7 @@ instance Pretty Typ where
     TFloat -> "Float"
     TBoolean -> "Boolean"
     TString -> "String"
+    TBytes -> "Bytes"
     TNil -> "()"
     TNothing -> "Nothing"
     TFlat n -> n
@@ -553,6 +556,7 @@ data TypeArg =
   | TAFloat
   | TABoolean
   | TAString
+  | TABytes
   | TANil
   | TANothing
   | TAFlat Text
@@ -575,6 +579,7 @@ instance Pretty TypeArg where
     TANil -> "()"
     TANothing -> "Nothing"
     TAString -> "String"
+    TABytes -> "Bytes"
     TAFlat n -> n
     TAArray t -> T.concat ["[", pretty t, "]"]
     TAPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
@@ -1020,6 +1025,7 @@ typeArgToTyp = \case
   TAFloat -> TFloat
   TABoolean -> TBoolean
   TAString -> TString
+  TABytes -> TBytes
   TANil -> TNil
   TANothing -> TNothing
   TAFlat n -> TFlat n
@@ -1041,6 +1047,7 @@ typToTypeArg = \case
   TFloat -> Just TAFloat
   TBoolean -> Just TABoolean
   TString -> Just TAString
+  TBytes -> Just TABytes
   TNil -> Just TANil
   TNothing -> Just TANothing
   TFlat n -> Just (TAFlat n)

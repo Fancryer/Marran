@@ -100,7 +100,7 @@ release themes, ordering and exit criteria.
 | 0.2.8.0 | stdlib: system | group 5: `io`, `file`, `path`, `args`, `env`, `process`, `time` | group 5 is stable (released 2026-12-04) |
 | 0.2.8.1 | stdlib: test/log | group 6; `marran test`; logging in the configuration | group 6 is stable (released 2026-12-04) |
 | 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a is stable (released 2026-12-04) |
-| 0.2.8.3 | stdlib: bytes | native opaque `Bytes` on a contiguous buffer; native `Bytes` module beside source `bytes`; `net`, `file` and `encoding` use it | bytes move without per-element boxing |
+| 0.2.8.3 | stdlib: bytes | native opaque `Bytes` on a contiguous buffer; native `Bytes` module beside source `bytes`; `net`, `file` and `encoding` use it | group 7b is stable (released 2026-12-04) |
 | 0.2.8.4 | stdlib: revision | full standard-library revision: bugs, optimization, missing native operations | audit complete; follow-ups recorded |
 | 0.2.9.0 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
 | 0.2.9.1 | Packages | the stdlib becomes seven packages, semver, publication, project template | the stdlib installs through Mörkö |
