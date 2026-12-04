@@ -55,7 +55,7 @@ import Text.Megaparsec(
     Parsec,
     runParser,
     many,
-    MonadParsec (eof, try, lookAhead, notFollowedBy),
+    MonadParsec (eof, try, lookAhead, notFollowedBy, observing),
     choice,
     optional,
     some,
@@ -1097,9 +1097,30 @@ eCons = do
 
 block :: Parser Block
 block = do
-  Block <$> many (try $ blockStat <* semisym) <*> Parser.exp
-  -- try (Block [] <$> (Parser.exp <* lookAhead semisym))
-  -- <|> try (Block <$> some (blockStat <* semisym) <*> Parser.exp)
+  fast <- observing (blockItems [])
+  case fast of
+    Right b -> pure b
+    Left _ -> blockSpeculative
+  where
+    -- Parse each statement once.  A block ends with an expression, and the
+    -- old grammar discovered that by parsing the expression as a statement,
+    -- failing on the missing semicolon, backtracking, and parsing it again.
+    -- Reusing the parsed expression keeps a block linear; without this every
+    -- nested block re-parsed its whole tail and deeply nested `match`/`if`
+    -- expressions took exponential time.
+    blockItems acc = do
+      s <- blockStat
+      m <- optional semisym
+      case m of
+        Just _ -> blockItems (s : acc)
+        Nothing -> case s of
+          BExp e -> pure (Block (reverse acc) e)
+          _ -> fail "expected `;`"
+
+    -- The shape the block rule had before: it still runs when the fast path
+    -- rejects an input, so malformed blocks keep their diagnostics.
+    blockSpeculative =
+      Block <$> many (try $ blockStat <* semisym) <*> Parser.exp
 
 blockStat :: Parser BlockStat
 blockStat =
@@ -1460,18 +1481,25 @@ parensThing :: Parser Exp
 parensThing = do
   start <- currentPos
   symbol TParenL
-  e <- try tupleInParens <|> (withSpanFrom (spanFromPositions start start) . NParen =<< block)
+  -- Parse the contents once.  Trying a tuple first used to parse the first
+  -- expression, discover the missing comma, and parse the same expression
+  -- again as a block, which doubled every parenthesised level.  A block that
+  -- is just an expression is also the first element of a tuple, so the comma
+  -- decides which shape to build.
+  b <- block
+  e <- case b of
+    Block [] first -> do
+      m <- optional commasym
+      case m of
+        Nothing -> pure (EParen b)
+        Just _ -> do
+          second <- Parser.exp
+          rest <- many (try $ commasym *> Parser.exp)
+          _ <- optional commasym
+          pure (foldr1 EPair (first : second : rest))
+    _ -> pure (EParen b)
   symbol TParenR
   pure $ e {expSpan = mergeSpan (expSpan e) (spanFromPositions start start)}
-
-tupleInParens :: Parser Exp
-tupleInParens = do
-  first <- Parser.exp
-  _ <- commasym
-  second <- Parser.exp
-  rest <- many (try $ commasym *> Parser.exp)
-  _ <- optional commasym
-  pure $ foldr1 EPair (first : second : rest)
 
 -- blockInParens :: Parser Exp
 -- blockInParens =
