@@ -7,9 +7,9 @@ module Iter [
   foldl any all find
 ]
 
-import @native Arrays [concat as array_concat]
 import @native Numbers [+ - <]
 import @native Booleans [&& ||]
+import list [List Nil Cons reverse to_array as list_to_array]
 import maybe [Maybe]
 
 enum Iter[T]
@@ -119,7 +119,12 @@ funct find[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Maybe#[A] =
   | #Done => None
   | #Yield x xs => if p x then Some x else find p xs
 
-funct to_array[A] (it Iter#[A]) : [A] =
+funct to_array[A] (it Iter#[A]) : [A] = to_array_go it Nil
+
+//| Collect into a list and copy once.  `array_concat [[x], to_array xs]`
+//|   copies the whole tail per element, so draining a long iterator moved
+//|   gigabytes.
+funct to_array_go[A] (it Iter#[A]) (acc List#[A]) : [A] =
   match it to
-  | #Done => []
-  | #Yield x xs => array_concat [[x], to_array xs]
+  | #Done => list_to_array (reverse acc)
+  | #Yield x xs => to_array_go xs (Cons x acc)

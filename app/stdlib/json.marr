@@ -10,8 +10,7 @@ import @native Numbers [+ - * / -. <. < <= > >= neg abs to_int to_float feq fabs
 import @native Booleans [not && ||]
 import @native Conv [show parse ==]
 import @native Pairs [fst snd]
-import @native Arrays [map alen drop concat as array_concat]
-import array [reverse as array_reverse]
+import @native Arrays [map alen drop concat]
 import @native Error [error]
 import text [of_chars]
 import either [Either Left Right]
@@ -152,12 +151,12 @@ funct is_number_char (c String) : Boolean =
   is_digit c `||` (c `==` '-') `||` (c `==` '+') `||` (c `==` '.')
     `||` (c `==` 'e') `||` (c `==` 'E')
 
-funct take_number (tok [String]) (cs [String]) : String =
+funct take_number (tok List#[String]) (cs [String]) : String =
   match cs to
-  | [] => join '' (array_reverse tok)
+  | [] => join '' (to_array (reverse tok))
   | [c; rest] =>
-      if is_number_char c then take_number (array_concat [[c], tok]) rest
-      else join '' (array_reverse tok)
+      if is_number_char c then take_number (Cons c tok) rest
+      else join '' (to_array (reverse tok))
 
 funct number_ok_go (state Int) (cs [String]) : Boolean =
   match cs to
@@ -214,7 +213,7 @@ funct token_float (tok String) : Maybe#[Float] =
 funct pair_float (x Float) (rest [String]) : (Float, [String]) = (x, rest)
 
 funct parse_number (n Int) (cs [String]) : Either#[String; (Float, [String])] =
-  val tok = take_number [] cs;
+  val tok = take_number Nil cs;
   val rest = drop (slen tok) cs;
   if number_ok (chars tok) then
     (match token_float tok to
@@ -460,13 +459,13 @@ funct escape_char (c String) : String =
       | _ => if n `<` 0x20 then '\\u00' `++` hex_byte n else c)
 
 funct escape_chars (cs [String]) : String =
-  escape_go cs []
+  escape_go cs Nil
 
-funct escape_go (cs [String]) (acc [String]) : String =
+funct escape_go (cs [String]) (acc List#[String]) : String =
   match cs to
-  | [] => join '' (array_reverse acc)
+  | [] => join '' (to_array (reverse acc))
   | [c; rest] =>
-      escape_go rest (array_concat [[escape_char c], acc])
+      escape_go rest (Cons (escape_char c) acc)
 
 funct quote (s String) : String = '"' `++` escape_chars (chars s) `++` '"'
 

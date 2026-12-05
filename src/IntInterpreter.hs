@@ -55,6 +55,7 @@ import Control.Monad.State.Strict
 import Control.Monad (foldM, forM, forM_, void, unless, when, zipWithM, (>=>))
 import Infer (freezeMutability, freeze, freezeBlock, freezeLambda, touches)
 import qualified Data.Set as Set
+import qualified Data.IntSet as IS
 import Data.Set (Set)
 import qualified Eff
 import qualified Parser
@@ -383,16 +384,38 @@ updateEnv eid env = do
 
 newEnv :: Env -> Interp EnvId
 newEnv env = do
-  n <- gets sNextEnv
-  modify $ \s -> s {sNextEnv = n + 1}
+  n <- nextFrom =<< gets sNextEnv
   ref <- liftIO $ newIORef env
   pure EnvId {envId = n, envCell = ref}
 
+-- | The scope the evaluator is in, and the position it is at.
+--
+--   Both change on almost every expression, call and block, and a state field
+--   is not a variable: writing one copies the whole 'InterpState' record.  A
+--   copy per expression was one of the largest allocations in the evaluator,
+--   so the two hot fields live behind an 'IORef' and a write is a write.
+currentEnv :: Interp EnvId
+currentEnv = gets sEnv >>= liftIO . readIORef
+
+setCurrentEnv :: EnvId -> Interp ()
+setCurrentEnv e = gets sEnv >>= \ref -> liftIO $ writeIORef ref e
+
+currentSpan :: Interp Span
+currentSpan = gets sSpan >>= liftIO . readIORef
+
+-- | Take the next number of a counter.  The interpreter is single-threaded
+--   within one run, so a read and a write are enough.
+nextFrom :: IORef Int -> Interp Int
+nextFrom ref = do
+  n <- liftIO $ readIORef ref
+  liftIO $ writeIORef ref $! n + 1
+  pure n
+
 getCurrentEnv :: Interp Env
-getCurrentEnv = getEnv =<< gets sEnv
+getCurrentEnv = getEnv =<< currentEnv
 
 modifyCurrentEnv :: (Env -> Env) -> Interp EnvId
-modifyCurrentEnv f = flip modifyEnv f =<< gets sEnv
+modifyCurrentEnv f = flip modifyEnv f =<< currentEnv
 
 modifyEnv :: EnvId -> (Env -> Env) -> Interp EnvId
 modifyEnv eid f = updateEnv eid . f =<< getEnv eid
@@ -407,7 +430,7 @@ findBindingEnv eid name = do
       case op of
         Nothing -> rtError $ "`" <> name <> "` is not in scope"
         Just (eff, arity) -> do
-          env <- gets sEnv
+          env <- currentEnv
           a <- makeEffectClosure env arity eff name
           pure (env, Val, a)
 
@@ -479,8 +502,7 @@ writeCell a v = liftIO $ writeIORef (addrCell a) v
 -- | A fresh cell holding @v@.
 freshCell :: Value -> Interp Address
 freshCell v = do
-  n <- gets sNextAddr
-  modify $ \s -> s {sNextAddr = n + 1}
+  n <- nextFrom =<< gets sNextAddr
   ref <- liftIO $ newIORef v
   pure Address {addrId = n, addrCell = ref}
 
@@ -528,20 +550,20 @@ data Event = EvRead | EvRebind | EvCreate | EvSnapRead
   deriving (Eq, Ord, Show)
 
 data InterpState = InterpState
-  { sEnv        :: EnvId
+  { sEnv        :: IORef EnvId           -- ^ the scope the evaluator is in
   , sKstack     :: [HandlerFrame]
-  , sNextAddr   :: Int
-  , sNextEnv    :: Int
-  , sNextCont   :: Int                   -- ^ identifies a handler continuation
-  , sUsedConts  :: Set Int               -- ^ continuations already resumed
-  , sContAddrs  :: Set Int               -- ^ heap addresses holding a continuation
-  , sNextHandler :: Int                  -- ^ identifies an installed handler
+  , sNextAddr   :: IORef Int
+  , sNextEnv    :: IORef Int
+  , sNextCont   :: IORef Int             -- ^ identifies a handler continuation
+  , sUsedConts  :: IS.IntSet            -- ^ continuations already resumed
+  , sContAddrs  :: IS.IntSet            -- ^ heap addresses holding a continuation
+  , sNextHandler :: IORef Int            -- ^ identifies an installed handler
   , sFreezeMemo :: IntMap Address        -- было Map Address Address
   , sTrace      :: Bool
   , sEvents     :: Map Event Int
   , sNoMemo     :: Bool
-  , sForcing    :: Set Int               -- ^ cells whose value is being computed
-  , sSpan       :: Span                  -- ^ where the interpreter currently is
+  , sForcing    :: IORef IS.IntSet      -- ^ cells whose value is being computed
+  , sSpan       :: IORef Span            -- ^ where the interpreter currently is
   , sCmdArgs    :: [String]              -- ^ the command line, read by `System@args`
   , sVarCtors   :: Set Text              -- ^ constructors that allocate a `var` field
   , sNetHandles :: IntMap NetHandle      -- ^ open sockets and listeners, by handle
@@ -591,7 +613,7 @@ instance Show InterpError where
 -- | Raise a runtime error at the node currently being evaluated.
 rtError :: Text -> Interp a
 rtError msg = do
-  sp <- gets sSpan
+  sp <- currentSpan
   raise sp msg
 
 -- | Raise a runtime error at a known node.
@@ -606,7 +628,7 @@ raise sp msg = lift $ throwError (InterpError msg sp Nothing)
 --   is not an interpreter bug, so it must not read like one.
 programError :: Text -> Interp a
 programError msg = do
-  sp <- gets sSpan
+  sp <- currentSpan
   lift $ throwError (InterpError msg sp (Just "E0020"))
 
 -- | The diagnostic code a runtime error is reported under.  A program that is
@@ -636,9 +658,9 @@ interpret :: IR.Chunk -> [String] -> IO (Either InterpError Value)
 interpret chunk cmdArgs = do
   rootRef <- newIORef (Env Map.empty Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
-      state = (initialInterpState root) {sCmdArgs = cmdArgs}
+  state <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
   outcome <- try $ runInterp (do
-    modify $ \st -> st {sEnv = root}
+    setCurrentEnv root
     _ <- buildInitialEnv cmdArgs
     evalChunk chunk
     ) state
@@ -675,9 +697,9 @@ interpretProgram prog cmdArgs = do
   SIO.hSetEncoding SIO.stderr SIO.utf8
   rootRef <- newIORef (Env Map.empty Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
-      state = (initialInterpState root) {sCmdArgs = cmdArgs}
+  state <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
   outcome <- try $ runInterp (do
-    modify $ \st -> st {sEnv = root}
+    setCurrentEnv root
     _ <- buildInitialEnv cmdArgs
     envs <- evalProgram prog root
     case Map.lookup (progEntry prog) envs of
@@ -686,7 +708,7 @@ interpretProgram prog cmdArgs = do
           "` is not part of the program"
         ]
       Just eid -> do
-        modify $ \st -> st {sEnv = eid}
+        setCurrentEnv eid
         runEntry (findMainOf prog) eid
     ) state
 
@@ -949,6 +971,16 @@ globalOps = [
         contents <- liftIO $ TIO.hGetContents SIO.stdin
         _ <- liftIO $ evaluate (T.length contents)
         alloc $ VString contents)
+      , ("read_all_lines", Op 1 $ \_ _ -> do
+        result <- liftIO readInputLines
+        case result of
+          Left e -> rtError $ "`read_all_lines` could not read the input: " <> T.pack (show e)
+          Right ls -> do
+            let cells acc [] = alloc (VArray (V.fromList (reverse acc)))
+                cells acc (l : rest) = do
+                  a <- alloc (VString l)
+                  cells (a : acc) rest
+            cells [] ls)
     ]),
     (Eff.elabel "Random", [
       ("random_int", Op 2 $ \case
@@ -1457,6 +1489,32 @@ readInputLine op = do
       | isEOFError e -> rtError $ "`" <> op <> "` reached the end of the input"
       | otherwise -> rtError $ "`" <> op <> "` could not read the input: " <> T.pack (show e)
 
+-- | Every line that is left, in order.
+--
+--   The loop is in `IO`, not in `Interp`: a loop in the continuation monad
+--   keeps a frame per line, and a file of a hundred thousand lines turned
+--   into hundreds of megabytes of live continuation chain.
+--
+--   The text is read once and split, rather than collected line by line.
+--   Reading a line with @getLine@ builds a 'String' that is then copied into
+--   'Text', and every line kept its own array; a split copies the file once
+--   and each line is a slice that shares that array.  The result is the same:
+--   a trailing newline does not produce an empty last line, and an empty input
+--   has no lines.
+readInputLines :: IO (Either IOException [Text])
+readInputLines = try $ do
+  contents <- TIO.hGetContents SIO.stdin
+  _ <- evaluate (T.length contents)
+  pure $ splitInputLines contents
+
+splitInputLines :: Text -> [Text]
+splitInputLines contents =
+  let ls = T.splitOn "\n" contents
+  in case reverse ls of
+       [] -> []
+       ("" : rest) -> reverse rest
+       _ -> ls
+
 -- | The argument list of an operation whose arity is fixed did not match.
 arityError :: Text -> Int -> [Address] -> Interp a
 arityError op expected args =
@@ -1525,12 +1583,12 @@ buildInitialEnv :: [String] -> Interp EnvId
 buildInitialEnv _cmdArgs = do
   -- замыкания операций строятся из той же таблицы, что и клаузы (арность не дублируется)
   let allocEffectCall eff (op, o) = do
-        env <- gets sEnv
+        env <- currentEnv
         addr <- makeEffectClosure env o.opArity eff op
         pure (op, (Val, addr))
   opBindings <- fmap concat $ forM globalOps $ \(eff, ops) -> mapM (allocEffectCall eff) ops
   let operations = Map.fromList opBindings
-  st <- get
+  rootEnv <- currentEnv
 
   let emptyCache = Just (IM.empty :: IntMap Address)
 
@@ -1540,7 +1598,7 @@ buildInitialEnv _cmdArgs = do
       -- of the function and says whether it is the whole function or the rest
       -- of one, so `sayn (map f)` says `map` is applied, not that it is `map`.
       nativeN :: Text -> Int -> ([Address] -> Interp Address) -> Interp Address
-      nativeN name n body = alloc $ VPartial st.sEnv name [] n body
+      nativeN name n body = alloc $ VPartial rootEnv name [] n body
 
       native1 name f = nativeN name 1 $ \case [a] -> f a; _ -> arityError name 1 []
       native2 name f = nativeN name 2 $ \case [a, b] -> f a b; _ -> arityError name 2 []
@@ -1549,7 +1607,7 @@ buildInitialEnv _cmdArgs = do
   -- normal form and then asks for the value it needs; a wrong shape is a bug in
   -- the checker, not in the program, so the message says what it wanted.
   let valueOfArg :: Address -> Interp Value
-      valueOfArg = forceValue
+      valueOfArg = forceShallow
 
       withInt :: Text -> Address -> (Integer -> Interp a) -> Interp a
       withInt what addr k = valueOfArg addr >>= \case
@@ -1908,8 +1966,8 @@ buildInitialEnv _cmdArgs = do
   -- examples of the paper use it, and it means the same as `&&`.
   legacyAndAddr <- shortCircuit "and" False
 
-  forceAddr <- alloc $ VClosure st.sEnv emptyCache (Just (CodeNative Whole "force")) force
-  whnfBuiltinAddr <- alloc $ VClosure st.sEnv emptyCache (Just (CodeNative Whole "whnf")) whnf
+  forceAddr <- alloc $ VClosure rootEnv emptyCache (Just (CodeNative Whole "force")) force
+  whnfBuiltinAddr <- alloc $ VClosure rootEnv emptyCache (Just (CodeNative Whole "whnf")) whnf
   predAddr <- intFun "pred" (subtract 1)
   assertAddr <- native2 "assert" $ \a b ->
     withBool "assert" a $ \ok ->
@@ -1986,13 +2044,23 @@ buildInitialEnv _cmdArgs = do
       else alloc $ VArray (V.tail xs)
   emptyAddr <- native1 "empty" $ \a -> withArray "empty" a $ \xs -> alloc $ VBoolean (V.null xs)
   alenAddr <- native1 "alen" $ \a -> withArray "alen" a $ \xs -> alloc $ VInt (fromIntegral (V.length xs))
+  -- The loops below are written out rather than with `V.mapM`/`V.foldM`.
+  --   Those build the whole chain of continuations before running it, so a
+  --   native `map` over a hundred thousand elements held a frame per element
+  --   and exhausted the heap.  A hand-written loop creates the continuation
+  --   of one step at a time, so only the result is live.
   mapAddr <- native2 "map" $ \f a -> withArray "map" a $ \xs -> do
-    ys <- V.mapM (applyTo "map" f) xs
-    alloc $ VArray ys
+    let go i acc
+          | i >= V.length xs = alloc (VArray (V.fromList (reverse acc)))
+          | otherwise = applyTo "map" f (xs V.! i) >>= \y -> go (i + 1) (y : acc)
+    go 0 []
   filterAddr <- native2 "filter" $ \f a -> withArray "filter" a $ \xs -> do
-    flags <- V.mapM (applyBool "filter" f) xs
-    let kept = V.map fst $ V.filter snd $ V.zip xs flags
-    alloc $ VArray kept
+    let go i acc
+          | i >= V.length xs = alloc (VArray (V.fromList (reverse acc)))
+          | otherwise = do
+              b <- applyBool "filter" f (xs V.! i)
+              go (i + 1) (if b then xs V.! i : acc else acc)
+    go 0 []
   -- `any` and `all` stop at the first decisive element, like `||`, `&&`,
   -- `List.any` and `Iter.any`; the predicate is not called after that point.
   anyAddr <- native2 "any" $ \f a -> withArray "any" a $ \xs -> do
@@ -2010,24 +2078,34 @@ buildInitialEnv _cmdArgs = do
               if b then go (i + 1) else alloc $ VBoolean False
     go 0
   foldlAddr <- nativeN "foldl" 3 $ \case
-    [f, z, a] -> withArray "foldl" a $ \xs ->
-      V.foldM (\acc x -> applyTo "foldl" f acc >>= \g -> applyTo "foldl" g x) z xs
+    [f, z, a] -> withArray "foldl" a $ \xs -> do
+      let go i acc
+            | i >= V.length xs = pure acc
+            | otherwise =
+                applyTo "foldl" f acc >>= \g ->
+                  applyTo "foldl" g (xs V.! i) >>= \r -> go (i + 1) r
+      go 0 z
     args -> arityError "foldl" 3 args
   foldrAddr <- nativeN "foldr" 3 $ \case
     [f, z, a] -> withArray "foldr" a $ \xs -> do
       -- Folded from the right: the accumulator is the last element first.
-      let step acc x = do
-            g <- applyTo "foldr" f x
-            applyTo "foldr" g acc
-      V.foldM step z (V.reverse xs)
+      let go i acc
+            | i < 0 = pure acc
+            | otherwise =
+                applyTo "foldr" f (xs V.! i) >>= \g ->
+                  applyTo "foldr" g acc >>= \r -> go (i - 1) r
+      go (V.length xs - 1) z
     args -> arityError "foldr" 3 args
   concatAddr' <- native1 "concat" $ \a -> withArray "concat" a $ \xs -> do
     parts <- mapM (\x -> withArray "concat" x pure) (V.toList xs)
     alloc $ VArray (V.concat parts)
   zipAddr <- native2 "zip" $ \a b -> withArray "zip" a $ \as ->
     withArray "zip" b $ \bs -> do
-      pairs <- V.zipWithM pairOf as bs
-      alloc $ VArray pairs
+      let n = min (V.length as) (V.length bs)
+          go i acc
+            | i >= n = alloc (VArray (V.fromList (reverse acc)))
+            | otherwise = pairOf (as V.! i) (bs V.! i) >>= \p -> go (i + 1) (p : acc)
+      go 0 []
   atAddr <- native2 "at" $ \a i -> withArray "at" a $ \xs ->
     withInt "at" i $ \n ->
       if n >= 0 && n < fromIntegral (V.length xs)
@@ -2042,6 +2120,10 @@ buildInitialEnv _cmdArgs = do
   dropAddr <- native2 "drop" $ \n a -> withInt "drop" n $ \k ->
     withArray "drop" a $ \xs ->
       alloc $ VArray (V.drop (max 0 (fromIntegral k)) xs)
+  prependAddr <- native2 "prepend" $ \x a ->
+    withArray "prepend" a $ \xs -> alloc $ VArray (V.cons x xs)
+  appendAddr <- native2 "append" $ \x a ->
+    withArray "append" a $ \xs -> alloc $ VArray (V.snoc xs x)
 
   -- Byte strings.  The buffer stays contiguous: `bytes_slice` shares it,
   -- `bytes_concat` and `bytes_repeat` copy, and only `bytes_to_array` builds
@@ -2181,17 +2263,18 @@ buildInitialEnv _cmdArgs = do
   -- `TEHandle`, because the body is a value the program passes, not a block the
   -- checker saw: nothing about it is known until it runs.
   tryAddr <- native2 "try" $ \body onError -> do
-    env <- gets sEnv
+    env <- currentEnv
     kstack0 <- gets sKstack
-    handlerId <- gets sNextHandler
-    modify $ \s -> s {sNextHandler = handlerId + 1}
+    handlerId <- nextFrom =<< gets sNextHandler
     callCC $ \finish -> do
       let finishWithThen result = do
-            modify $ \s -> s {sKstack = kstack0, sEnv = env}
+            modify $ \s -> s {sKstack = kstack0}
+            setCurrentEnv env
             finish result
           catchClause args k = case args of
             [msgAddr] -> do
-              modify $ \s -> s {sKstack = kstack0, sEnv = env}
+              modify $ \s -> s {sKstack = kstack0}
+              setCurrentEnv env
               applyTo "try" onError msgAddr >>= (whnf >=> finishWithThen)
             args -> arityError "error" 1 args
           handler = HandlerFrame
@@ -2312,6 +2395,8 @@ buildInitialEnv _cmdArgs = do
           ("at", atAddr),
           ("take", takeAddr),
           ("drop", dropAddr),
+          ("prepend", prependAddr),
+          ("append", appendAddr),
           ("bytes_empty", bytesEmptyAddr),
           ("bytes_length", bytesLengthAddr),
           ("bytes_at", bytesAtAddr),
@@ -2741,8 +2826,7 @@ floatDiv x y = normalize (scientific n (-15))
 -- | Выполнение чанка (игнорируем декларации, просто идём дальше)
 evalChunk :: IR.Chunk -> Interp Value
 evalChunk mod'@(Module _ chunk) = do
-  st <- get
-  let env0 = st.sEnv
+  env0 <- currentEnv
 
   let functDefs = [fd | IR.SFunctDef fd <- chunk, fd.fName /= "main"]
   forM_ functDefs $ \fd -> do
@@ -2811,16 +2895,16 @@ makeClosureChain env name hidden args block = pure $ \argAddr -> do
           "`", name, "` is type-directed: apply it with `", name,
           " with [T] ...`, because its body needs the type argument at run time"
         ]
-  outer <- gets sEnv
+  outer <- currentEnv
   eid <- newEnv Env {
       bindings = Map.singleton argName (Val, argAddr),
       parent = Just env
     }
-  modify $ \s -> s {sEnv = eid}
+  setCurrentEnv eid
   if null hidden' && null args'
     then do
       result <- evalBlock block pure
-      modify $ \s -> s {sEnv = outer}
+      setCurrentEnv outer
       pure result
     else do
       -- The rest of the function closes over this argument's scope.
@@ -2829,7 +2913,7 @@ makeClosureChain env name hidden args block = pure $ \argAddr -> do
       -- function: it is missing an argument, and printing says so.
       result <- allocClosure eid (Just IM.empty)
         (CodeFun Partial name hidden' args' block) restClosure
-      modify $ \s -> s {sEnv = outer}
+      setCurrentEnv outer
       pure result
   where
     nextParam (h:hs) as = (True, h, hs, as)
@@ -2862,7 +2946,7 @@ applyTypeArgs f = foldM step f
 resolveTypeRep :: TypeRep -> Interp TypeRep
 resolveTypeRep rep = case trShape rep of
   ShapeVar v -> do
-    env <- gets sEnv
+    env <- currentEnv
     findBindingEnvMaybe env v >>= \case
       Just (_, _, addr) -> do
         addr' <- whnf addr
@@ -2893,7 +2977,7 @@ resolveTypeRep rep = case trShape rep of
     resolveTypeArg :: TypeArg -> Interp (TypeArg, Map Text IR.EnumDef)
     resolveTypeArg = \case
       TAVar v -> do
-        env <- gets sEnv
+        env <- currentEnv
         findBindingEnvMaybe env (tasteName v) >>= \case
           Just (_, _, addr) -> do
             addr' <- whnf addr
@@ -2970,10 +3054,10 @@ applyPartial env name args arity run argAddr
 
 runInEnv :: EnvId -> Interp a -> Interp a
 runInEnv env action = do
-  oldEnv <- gets sEnv
-  modify $ \s -> s {sEnv = env}
+  oldEnv <- currentEnv
+  setCurrentEnv env
   result <- action
-  modify $ \s -> s {sEnv = oldEnv}
+  setCurrentEnv oldEnv
   pure result
 
 -- | Run an action as if the interpreter stood at this node, so that a runtime
@@ -2981,10 +3065,11 @@ runInEnv env action = do
 --   restored afterwards: the caller is still evaluating its own node.
 atSpan :: Span -> Interp a -> Interp a
 atSpan sp action = do
-  old <- gets sSpan
-  modify $ \s -> s {sSpan = sp}
+  ref <- gets sSpan
+  old <- liftIO $ readIORef ref
+  liftIO $ writeIORef ref sp
   result <- action
-  modify $ \s -> s {sSpan = old}
+  liftIO $ writeIORef ref old
   pure result
 
 -- | Выполнение выражения
@@ -3007,23 +3092,23 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       cont =<< alloc VNil
     TEXVar n _ -> do
       traceEval $ "evalExpr [TEXVar] | " <> T.unpack n
-      env <- gets sEnv
+      env <- currentEnv
       (_, m, a) <- findBindingEnv env n
       when (m == Var) $ logEvent EvRead
       cont a
     TEArray _ _ xs -> do
       traceEval $ "evalExpr [TEArray] | [" <> T.unpack (T.intercalate ", " $ map pretty xs) <> "]"
-      st <- get
-      xs' <- mapM (\x -> alloc $ VThunk x st.sEnv) xs
+      env <- currentEnv
+      xs' <- mapM (\x -> alloc $ VThunk x env) xs
       cont =<< alloc (vArrayValue xs')
     TEPair _ l r -> do
-      env <- gets sEnv
+      env <- currentEnv
       traceEval $ "evalExpr [TEPair] | l: " <> T.unpack (pretty l) <> ", r: " <> T.unpack (pretty r)
       l' <- alloc $ VThunk l env
       r' <- alloc $ VThunk r env
       cont =<< alloc (VPair l' r')
     TEXLambda lam -> do
-      env <- gets sEnv
+      env <- currentEnv
       traceEval $ "evalExpr [TEXLambda] | " <> T.unpack (pretty lam)
       body <- evalLambda env lam
       let cache = if isPureClosure lam.lFxs then Just IM.empty else Nothing
@@ -3060,10 +3145,10 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
                 ]
               pure cached
             _ -> do
-              oldEnv <- gets sEnv
-              modify $ \s -> s {sEnv = env'}
+              oldEnv <- currentEnv
+              setCurrentEnv env'
               result <- clos xAddr
-              modify $ \s -> s {sEnv = oldEnv}
+              setCurrentEnv oldEnv
               -- Memoisation keeps one entry, not a growing table: an argument
               -- is a fresh cell on every call of a function written as a
               -- recursion, so a table keyed by argument address would only
@@ -3077,9 +3162,9 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
         VPartial {} -> applyValue fAddr xAddr
         _ -> rtError $ "the left side of an application is not a function: it is " <> describe v
     TERecord _ ps _ -> do
-      st <- get
       when (any (\p -> p.terMut == Var) ps) $ logEvent EvCreate
-      triples <- mapM (\p -> (p.terMut, p.terName, ) <$> alloc (VThunk p.terExpr st.sEnv)) ps
+      env <- currentEnv
+      triples <- mapM (\p -> (p.terMut, p.terName, ) <$> alloc (VThunk p.terExpr env)) ps
       eid <- newEnv Env {
         bindings = Map.fromList [(n, (m, a)) | (m, n, a) <- triples],
         parent = Nothing
@@ -3098,18 +3183,17 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
             Nothing -> rtError $ "this record has no field `" <> x <> "`"
         _ -> rtError $ "cannot read the field `" <> x <> "` of " <> describe v <> "; only records have fields"
     TEHandle (IR.Handler fx b clauses thenLam) _ -> do
-      env <- gets sEnv
+      env <- currentEnv
       thenFn <- evalLambda env thenLam
       kstack0 <- gets sKstack
-      handlerId <- gets sNextHandler
-      modify $ \s -> s {sNextHandler = handlerId + 1}
+      handlerId <- nextFrom =<< gets sNextHandler
       callCC $ \finish -> do
         let finishWithThen result = do
               traceEval "running then"
               -- обработчик снимается до then: эффекты в then обрабатывает внешний обработчик
               modify $ \s -> s {sKstack = kstack0}
               thenResult <- thenFn result
-              modify $ \s -> s {sEnv = env}
+              setCurrentEnv env
               finish thenResult
         -- операции эффекта живут в собственном окружении, а не в текущем
         opsEnv <- newEnv Env {bindings = Map.empty, parent = Just env}
@@ -3127,7 +3211,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
             handler = HandlerFrame handlerId fx clausesMap
               (Map.fromList [(name, arity) | (name, _, _, arity) <- clauses])
               finishWithThen
-        modify $ \s -> s {sEnv = opsEnv, sKstack = handler : s.sKstack}
+        setCurrentEnv opsEnv
+        modify $ \s -> s {sKstack = handler : s.sKstack}
         -- The body is evaluated to weak head normal form while the handler is
         -- still installed: a thunk returned by the body must not escape and
         -- perform its effects after the handler has been popped.  The model
@@ -3136,11 +3221,11 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
         result' <- whnf result
         finishWithThen result'
     p@(TEParen _) -> do
-      env <- gets sEnv
+      env <- currentEnv
       cont =<< alloc (VThunk p env)
     TEResume t _ -> do
       -- resume живёт в окружении клаузы, а вызов идёт в его потомке: ищем по цепочке
-      env <- gets sEnv
+      env <- currentEnv
       rAddr <- lookupRef env "resume"
       rVal <- readCell rAddr
       case rVal of
@@ -3152,14 +3237,14 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       -- An annotated single name is recursive: the thunk closes over the scope
       -- that already contains the name, so forcing it can call itself.
       LPParam (LambdaParam name (Just _)) -> do
-        outer <- gets sEnv
+        outer <- currentEnv
         letEnv <- newEnv Env {bindings = Map.empty, parent = Just outer}
-        modify $ \s -> s {sEnv = letEnv}
+        setCurrentEnv letEnv
         thunk <- alloc (VThunk bound letEnv)
         void $ modifyEnv letEnv $ \env ->
           env {bindings = Map.insert name (Val, thunk) env.bindings}
         result <- evalExpr body pure
-        modify $ \s -> s {sEnv = outer}
+        setCurrentEnv outer
         cont result
       _ -> do
         -- A destructuring pattern inspects the *value* of the right-hand side, so
@@ -3171,18 +3256,18 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
         addr <- if needsValue pat then whnf addr0 else pure addr0
         bindings' <- matchPattern pat addr
         -- модель: let открывает область; привязки паттерна не выходят за тело
-        outer <- gets sEnv
+        outer <- currentEnv
         letEnv <- newEnv Env {
           bindings = Map.fromList [(n, (m, a)) | (n, m, a) <- bindings'],
           parent = Just outer
         }
-        modify $ \s -> s {sEnv = letEnv}
+        setCurrentEnv letEnv
         result <- evalExpr body pure
-        modify $ \s -> s {sEnv = outer}
+        setCurrentEnv outer
         cont result
     TEIfElse cond thenExpr elseExpr -> do
       condVal <- forceValue =<< evalExpr cond pure
-      env <- gets sEnv
+      env <- currentEnv
       case condVal of
         VBoolean True -> cont =<< alloc (VThunk thenExpr env)
         VBoolean False -> cont =<< alloc (VThunk elseExpr env)
@@ -3194,7 +3279,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
     TEMatch subject _ clauses -> do
       traceEval "evalExpr [TEMatch]"
       subjectAddr <- whnf =<< evalExpr subject pure
-      subjectEnv <- gets sEnv
+      subjectEnv <- currentEnv
       -- The patterns of one clause are alternatives of the same value: the
       -- first one that accepts it supplies the names the block sees.
       let tryPatterns [] = pure Nothing
@@ -3209,8 +3294,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
               Nothing -> runClauses rest
               Just bindings -> do
                 clauseEnv <- newEnv Env {bindings = Map.fromList bindings, parent = Just subjectEnv}
-                oldEnv <- gets sEnv
-                modify $ \s -> s {sEnv = clauseEnv}
+                oldEnv <- currentEnv
+                setCurrentEnv clauseEnv
                 guardOk <- case guard of
                   Nothing -> pure True
                   Just g -> do
@@ -3221,10 +3306,10 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
                 if guardOk
                   then do
                     result <- evalBlock block pure
-                    modify $ \s -> s {sEnv = oldEnv}
+                    setCurrentEnv oldEnv
                     cont result
                   else do
-                    modify $ \s -> s {sEnv = oldEnv}
+                    setCurrentEnv oldEnv
                     runClauses rest
       runClauses clauses
     TEAnnot e _ -> evalExpr e cont
@@ -3253,11 +3338,12 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
 --   position is what a reader can act on.
 withForcing :: Address -> Interp a -> Interp a
 withForcing a action = do
-  forcing <- gets sForcing
-  when (Set.member (addrId a) forcing) $ blackholeError a
-  modify $ \s -> s {sForcing = Set.insert (addrId a) s.sForcing}
+  cell <- gets sForcing
+  forcing <- liftIO $ readIORef cell
+  when (IS.member (addrId a) forcing) $ blackholeError a
+  liftIO $ writeIORef cell (IS.insert (addrId a) forcing)
   result <- action
-  modify $ \s -> s {sForcing = Set.delete (addrId a) s.sForcing}
+  liftIO $ modifyIORef' cell (IS.delete (addrId a))
   pure result
 
 -- | A value that needs itself.  The position is the delayed expression that
@@ -3265,7 +3351,7 @@ withForcing a action = do
 blackholeError :: Address -> Interp a
 blackholeError a = do
   v <- readCell a
-  current <- gets sSpan
+  current <- currentSpan
   let sp = case v of
         VThunk e _ -> teSpan e
         _ -> current
@@ -3278,49 +3364,39 @@ blackholeError a = do
   lift $ throwError (InterpError message sp (Just "E0020"))
 
 -- | Приводит VThunk к значению и возвращает его адрес
+--
+--   A chain of thunks is chased with 'chaseValue', a loop, not a recursion:
+--   a tail-recursive loop is one thunk per iteration, so a recursive chase
+--   would keep a stack frame -- and the forcing set entry that goes with it --
+--   for every iteration, and a 300000-step loop would hold the whole chain
+--   alive.  Once the value is reached its components are forced too, as in
+--   the model's deep force: a block that is shown or compared must not keep a
+--   thunk inside it.
 force :: Address -> Interp Address
 force addr = withForcing addr $ do
-  v0 <- readCell addr
-  case v0 of
-    VThunk expr env' -> do
-      traceEval $ "force | Forcing " <> T.unpack (pretty addr) <> ": " <> show expr
-      oldEnv <- gets sEnv
-      modify $ \s -> s {sEnv = env'}
-      resultAddr <- case expr of
-        TEParen b -> evalBlock b pure
-        _ -> evalExpr expr pure
-      traceEval $ "force | resultAddr: " <> T.unpack (pretty resultAddr)
-      resultAddr' <- force resultAddr
-      traceEval $ "force | resultAddr': " <> T.unpack (pretty resultAddr')
-      resultVal <- readCell resultAddr'
-      traceEval $ "force | resultVal: " <> T.unpack (pretty resultVal)
-      modify $ \s -> s {sEnv = oldEnv}
-      writeCell addr resultVal
-      pure addr  -- возвращаем тот же адрес, но теперь там значение
-    VArray es -> do
-      mapM_ force es
-      pure addr
-    VPair l r -> do
-      _ <- force l
-      _ <- force r
-      pure addr
-    VRecord eid -> do
-      _ <- go eid
-      pure addr
-      where
-        go :: EnvId -> Interp EnvId
-        go eid' = do
-          env <- getEnv eid'
-          forM_ (Map.elems env.bindings) $ force . snd
-          case env.parent of
-            Just p -> go p
-            _ -> pure eid'
-    VEnum _ fs -> do
-      mapM_ (force . snd) fs
-      pure addr
-    _ -> do
-      traceEval $ "force | No need to force " <> T.unpack (pretty addr)
-      pure addr
+  valueAddr <- chaseValue addr
+  forceDeep valueAddr
+  pure addr
+
+-- | Force the components of a value that is already in weak head normal form.
+forceDeep :: Address -> Interp ()
+forceDeep a = readCell a >>= \case
+  VArray es -> mapM_ force es
+  VPair l r -> do
+    _ <- force l
+    _ <- force r
+    pure ()
+  VRecord eid -> go eid
+    where
+      go :: EnvId -> Interp ()
+      go eid' = do
+        env <- getEnv eid'
+        forM_ (Map.elems env.bindings) $ force . snd
+        case env.parent of
+          Just p -> go p
+          _ -> pure ()
+  VEnum _ fs -> mapM_ (force . snd) fs
+  _ -> pure ()
 
 -- | Слабая головная нормальная форма (модель: S-Expr, E-Prop): thunk вычисляется до
 --   значения, компоненты записей, массивов и пар остаются ленивыми (в отличие от force)
@@ -3328,43 +3404,96 @@ force addr = withForcing addr $ do
 --   Chasing a chain of thunks is a loop, not a recursion: the else branch of an
 --   @if@ is a thunk, so a loop written as a tail call produces one thunk per
 --   iteration, and a recursive chase would keep one continuation frame per
---   iteration alive.  Only the cell the caller named is overwritten; the
---   intermediate cells were freshly allocated and are unreachable once the
---   value is known.
+--   iteration alive.  The first few cells of the chase hold a thunk that
+--   evaluates to the value it reaches, so the value is written back into them;
+--   leaving them as thunks made a shared accumulator re-walk the same chain on
+--   every field read.  The writeback is bounded because a tail loop is also a
+--   chain and must not keep all of its steps alive.
 whnf :: Address -> Interp Address
-whnf addr = go Set.empty addr
+whnf addr = chaseValue addr >> pure addr
+
+-- | Chase a chain of thunks to the cell that holds its value.
+--
+--   Only the first cells of the chain are remembered for writeback.  A tail
+--   loop is one thunk per iteration, and keeping every cell of a 300000-step
+--   loop would make the loop's live data proportional to its length; the
+--   chains that benefit from writeback (a shared accumulator reached through
+--   a record field) are a handful of steps.  Forgetting the rest costs only
+--   a re-walk if something still refers to them, and a loop does not.
+chaseValue :: Address -> Interp Address
+chaseValue addr = do
+  -- The visited set lives in its own cell rather than in a parameter of the
+  -- loop.  The interpreter is CPS, so every unreturned frame of a long chain
+  -- keeps the value its loop variable had; a persistent set would then hold
+  -- every version of itself and grow with the square of nothing useful --
+  -- measured as ~1 KB per step of a tail loop.  Updating one cell in place
+  -- keeps a single version alive.
+  seen <- liftIO $ newIORef IS.empty
+  go seen chainMemoBudget [] addr
   where
-    go seen a = do
+    chainMemoBudget = 512 :: Int
+    go seenRef budget pending a = do
       v <- readCell a
       case v of
         VThunk expr env' -> do
           -- A chain of thunks that comes back to a cell it already visited
           -- never reaches a value: the cell is only overwritten after the
           -- chase ends, so the same expression would be entered again.
-          when (Set.member (addrId a) seen) $ blackholeError a
-          oldEnv <- gets sEnv
-          modify $ \s -> s {sEnv = env'}
+          visited <- liftIO $ readIORef seenRef
+          when (IS.member (addrId a) visited) $ blackholeError a
+          liftIO $ writeIORef seenRef (IS.insert (addrId a) visited)
+          oldEnv <- currentEnv
+          setCurrentEnv env'
           resultAddr <- case expr of
             TEParen b -> evalBlock b pure
             _ -> evalExpr expr pure
-          modify $ \s -> s {sEnv = oldEnv}
-          go (Set.insert (addrId a) seen) resultAddr
+          setCurrentEnv oldEnv
+          go seenRef (budget - 1)
+             (if budget > 0 then a : pending else pending)
+             resultAddr
         _ -> do
-          writeCell addr v
-          pure addr
+          -- Every cell on the chain held a thunk that evaluates to exactly
+          -- this value, so memoise all of them, not only the cell the caller
+          -- named.  A chain step is often a shared accumulator (`dirs`,
+          -- `b@cmp`) reached again from another field: if only the last cell
+          -- were overwritten, the next reader would re-walk the same `step`
+          -- and build the same records again, which made a threaded `Set`
+          -- exponential in the number of inserts.
+          --
+          -- The address handed back is still the one the caller named: `===`
+          -- compares cell identity, so answering with the cell the chase
+          -- ended in would make `b === b` false as soon as `b` had been
+          -- forced once.
+          mapM_ (\p -> writeCell p v) pending
+          pure a
 
--- | Приводит VThunk к значению и возвращает само значение
+-- | Bring a cell to weak head normal form without touching its components.
+--
+--   A native operation reads the shape it was given: `alen` needs the length
+--   of an array, not its elements, and `concat` copies addresses rather than
+--   evaluating them.  Forcing the components here made every native call on
+--   an array walk the whole array, which turned `array_concat` in a loop into
+--   quadratic work in element evaluations, not in pointer copies.
+forceShallow :: Address -> Interp Value
+forceShallow addr = withForcing addr $ readCell =<< chaseValue addr
+
+-- | Bring a cell to a fully evaluated value.
+--
+--   Used where the program would otherwise show an unevaluated element:
+--   printing (`sayn`, `format`, `show`) and structural equality.  The walk is
+--   deep on purpose: an argument to a native is read through 'whnf', which is
+--   shallow, so only printing has to descend.
 forceValue :: Address -> Interp Value
 forceValue addr = withForcing addr $ do
   v0 <- readCell addr
   case v0 of
     VThunk expr env' -> do
       traceEval $ "forceValue | Forcing " <> T.unpack (pretty addr) <> ": " <> show expr
-      oldEnv <- gets sEnv
-      modify $ \s -> s {sEnv = env'}
+      oldEnv <- currentEnv
+      setCurrentEnv env'
       resultAddr <- force =<< evalExpr expr pure
       resultVal <- readCell resultAddr
-      modify $ \s -> s {sEnv = oldEnv}
+      setCurrentEnv oldEnv
       writeCell addr resultVal
       pure resultVal
     _ -> do
@@ -3407,14 +3536,14 @@ evalLambda eid lam
       pure $ \addr -> do
         -- модель (E-App): каждый вызов получает собственное окружение с параметром;
         -- окружение замыкания не меняется
-        outer <- gets sEnv
+        outer <- currentEnv
         callEnv <- newEnv Env {
             bindings = Map.singleton lam.lArg (Val, addr),
             parent = Just eid
           }
-        modify $ \s -> s {sEnv = callEnv}
+        setCurrentEnv callEnv
         result <- evalBlock lam.lBlock pure
-        modify $ \s -> s {sEnv = outer}
+        setCurrentEnv outer
         pure result
 
 makeEffectClosure ::
@@ -3438,28 +3567,27 @@ makeClause handlerId finishWithThen handlerEnv
   where
     runClause args k = do
       traceEval $ "makeClause: " <> show name <> " called with args " <> show args
-      cur <- gets sEnv
+      cur <- currentEnv
       -- A continuation is one-shot: resuming it twice would replay the rest of
       -- the handled computation with the current heap, duplicating mutations.
       -- It also dies with its handler: a continuation invoked after the
       -- handler returned would re-enter the handled code with the wrong stack.
-      contId <- gets sNextCont
-      modify $ \s -> s {sNextCont = contId + 1}
+      contId <- nextFrom =<< gets sNextCont
       resumeAddr <- alloc $ VClosure handlerEnv (Just IM.empty) Nothing $ \tAddr -> do
         alive <- gets (any ((== handlerId) . hId) . sKstack)
         unless alive $
           rtError "`resume` was called after its handler returned; the continuation is no longer installed"
         used <- gets sUsedConts
-        when (Set.member contId used) $
+        when (IS.member contId used) $
           rtError "`resume` was called more than once; a handler continuation is one-shot"
-        modify $ \s -> s {sUsedConts = Set.insert contId s.sUsedConts}
+        modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
         -- The clause runs in its own environment, but the handled computation
         -- must continue in the environment of the operation call site.  The
         -- handler stack is deliberately left alone: a `store` clause resumes
         -- under the fresh handler it just installed.
-        modify $ \s -> s {sEnv = cur}
+        setCurrentEnv cur
         k tAddr
-      modify $ \s -> s {sContAddrs = Set.insert (addrToInt resumeAddr) s.sContAddrs}
+      modify $ \s -> s {sContAddrs = IS.insert (addrToInt resumeAddr) s.sContAddrs}
 
       -- resume живёт в собственном окружении клаузы
       eid <- newEnv Env {
@@ -3469,7 +3597,7 @@ makeClause handlerId finishWithThen handlerEnv
 
       clos <- evalLambda eid lam
       result <- applyMany clos eid IM.empty args
-      modify $ \s -> s {sEnv = cur}
+      setCurrentEnv cur
 
       case hasResume of
         NoResume -> finishWithThen result
@@ -3477,9 +3605,9 @@ makeClause handlerId finishWithThen handlerEnv
           -- Returning from a clause that contains `resume` is the one
           -- resumption when the clause did not take the `resume` branch.
           used <- gets sUsedConts
-          when (Set.member contId used) $
+          when (IS.member contId used) $
             rtError "internal error: a handler clause returned after resuming its continuation"
-          modify $ \s -> s {sUsedConts = Set.insert contId s.sUsedConts}
+          modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
           k result
 
 applyMany :: (Address -> Interp Address) -> EnvId -> IntMap Address -> [Address] -> Interp Address
@@ -3504,20 +3632,20 @@ applyMany clos eid cache args = do
           pure cached
         _ -> do
           traceEval $ T.unpack $ "Apply many closure to " <> pretty xAddr
-          oldEnv <- gets sEnv
-          modify $ \s -> s {sEnv = eid'}
+          oldEnv <- currentEnv
+          setCurrentEnv eid'
           result <- cl xAddr
           traceEval $ T.unpack $ "Apply many result address: " <> pretty result
-          modify $ \s -> s {sEnv = oldEnv}
+          setCurrentEnv oldEnv
           pure result
 
 evalBlock :: Block -> (Address -> Interp Address) -> Interp Address
 evalBlock (sts, expr) cont = do
   -- модель (E-Block): привязки блока видны только внутри него
-  outer <- gets sEnv
+  outer <- currentEnv
   forM_ sts evalStat
   result <- evalExpr expr pure
-  modify $ \s -> s {sEnv = outer}
+  setCurrentEnv outer
   cont result
 
 -- | Новое окружение для остатка блока: одна привязка поверх текущего
@@ -3525,12 +3653,12 @@ evalBlock (sts, expr) cont = do
 --  в прежнем окружении и поэтому не видят новую привязку.
 extendEnv :: Text -> Mutability -> Address -> Interp EnvId
 extendEnv n m a = do
-  cur <- gets sEnv
+  cur <- currentEnv
   eid' <- newEnv Env {
       bindings = Map.singleton n (m, a),
       parent = Just cur
     }
-  modify $ \s -> s {sEnv = eid'}
+  setCurrentEnv eid'
   pure eid'
 
 -- | Аргумент применения откладывается (E-App): атомарные выражения вычисляются
@@ -3545,7 +3673,7 @@ delayArg x = case x of
   TENil -> evalExpr x pure
   TEXLambda _ -> evalExpr x pure
   _ -> do
-    env <- gets sEnv
+    env <- currentEnv
     alloc (VThunk x env)
 
 -- | Довести отложенное вычисление по адресу до значения (без глубокого форсирования
@@ -3556,7 +3684,7 @@ whnfAddr = whnf
 evalStat :: IR.Stat -> Interp ()
 evalStat stat = atSpan (IR.tStatSpan stat) $ case stat of
   IR.Bind m n t -> do
-    eid <- gets sEnv
+    eid <- currentEnv
     case m of
       Imm -> void $ bindImm n t
       Val -> do
@@ -3566,7 +3694,7 @@ evalStat stat = atSpan (IR.tStatSpan stat) $ case stat of
         -- only lets a right-hand side read the name when the binding carries a
         -- type annotation.
         recEnv <- newEnv Env {bindings = Map.empty, parent = Just eid}
-        modify $ \s -> s {sEnv = recEnv}
+        setCurrentEnv recEnv
         thunk <- alloc (VThunk t recEnv)
         void $ modifyEnv recEnv $ \env ->
           env {bindings = Map.insert n (Val, thunk) env.bindings}
@@ -3577,7 +3705,7 @@ evalStat stat = atSpan (IR.tStatSpan stat) $ case stat of
         void $ extendEnv n m a
   IR.Rebind n path t -> case path of
     [] -> do
-      env <- gets sEnv
+      env <- currentEnv
       m <- lookupMut env n
       case m of
         Var -> void $ rebind n t
@@ -3673,7 +3801,7 @@ freezeCell a = do
       case v of
         VClosure env cache code _ -> do
           conts <- gets sContAddrs
-          when (Set.member (addrId a) conts) $
+          when (IS.member (addrId a) conts) $
             rtError "a snapshot cannot capture `resume`: a handler continuation is one-shot and cannot be frozen"
           case code of
             -- A closure without recorded code is a builtin or an effect
@@ -3781,7 +3909,7 @@ freezeCell a = do
 --  объявлена, на новую ленивую ячейку; правая часть видит старую привязку.
 rebind :: Text -> TypedExpr -> Interp Address
 rebind x t = do
-  e <- gets sEnv
+  e <- currentEnv
   (ex, m, addr) <- findBindingEnv e x
   case m of
     Var -> do
@@ -3810,7 +3938,7 @@ rebind x t = do
 --   snapshot of the whole store.
 rebindPath :: Text -> [Text] -> TypedExpr -> Interp Address
 rebindPath name names t = do
-  e <- gets sEnv
+  e <- currentEnv
   (_, m, addr) <- findBindingEnv e name
   -- The name is read to reach the record, so a `var` one costs `Read`; the
   -- assigned field is not read, just as `x := e` does not read `x`.
@@ -3932,7 +4060,7 @@ alloc = freshCell
 
 bindVal :: Text -> Value -> Interp Address
 bindVal x v = do
-  eid <- gets sEnv
+  eid <- currentEnv
   bindValIn eid x v
 
 bindValIn :: EnvId -> Text -> Value -> Interp Address
@@ -3955,14 +4083,14 @@ bindVarAddrIn e x a = do
 
 bindImm :: Text -> TypedExpr -> Interp Address
 bindImm name expr = do
-  st <- get
   varCtors <- gets sVarCtors
   -- общая таблица копий на один снимок: сохраняет разделение и обрывает циклы (рекурсивные функции)
   saved <- gets sFreezeMemo
   modify $ \s -> s {sFreezeMemo = IM.empty}
   if Set.null (Set.intersection varCtors (freeVars expr))
     then do
-      frozenEnv <- snapshotEnv st.sEnv (freeVars expr)
+      env <- currentEnv
+      frozenEnv <- snapshotEnv env (freeVars expr)
       modify $ \s -> s {sFreezeMemo = saved}
       addr <- alloc $ VThunk expr frozenEnv
       _ <- extendEnv name Imm addr
@@ -4423,20 +4551,30 @@ matchTPattern (MkTPattern _ node) addr = go node
       TPArray ps tailP -> do
         v <- readCell =<< whnf addr
         case v of
-          VArray xs -> let xs' = V.toList xs in case tailP of
-            Nothing
-              | length ps /= length xs' -> pure Nothing
-              | otherwise -> allBinds [matchTPattern p x | (p, x) <- zip ps xs']
-            Just tailPat
-              | length xs' < length ps -> pure Nothing
-              | otherwise -> do
-                  headsB <- allBinds [matchTPattern p x | (p, x) <- zip ps xs']
-                  case headsB of
-                    Nothing -> pure Nothing
-                    Just bs -> do
-                      rest <- alloc $ vArrayValue (drop (length ps) xs')
-                      tailB <- matchTPattern tailPat rest
-                      pure $ (bs <>) <$> tailB
+          -- The payload of an array is immutable, so the remainder of
+          -- @[x; rest]@ shares the buffer with the subject instead of copying
+          -- it: `V.drop` is O(1).  Turning the vector into a list first (as
+          -- this used to do) made every destructuring step O(n) in time and
+          -- allocation, and a fold over an array quadratic -- the whole cost
+          -- of the JSON, CSV and regex paths.
+          VArray xs -> do
+            let n = V.length xs
+                np = length ps
+                heads = [matchTPattern p (xs V.! i) | (i, p) <- zip [0 ..] ps]
+            case tailP of
+              Nothing
+                | np /= n -> pure Nothing
+                | otherwise -> allBinds heads
+              Just tailPat
+                | n < np -> pure Nothing
+                | otherwise -> do
+                    headsB <- allBinds heads
+                    case headsB of
+                      Nothing -> pure Nothing
+                      Just bs -> do
+                        rest <- alloc $ VArray (V.drop np xs)
+                        tailB <- matchTPattern tailPat rest
+                        pure $ (bs <>) <$> tailB
           _ -> pure Nothing
       TPTuple [l, r] -> do
         v <- readCell =<< whnf addr
@@ -4637,27 +4775,35 @@ isPureClosure (RClosed []) = True
 isPureClosure (ROpen [] _) = True  -- открытый ряд без эффектов
 isPureClosure _ = False
 
-initialInterpState :: EnvId -> InterpState
-initialInterpState root = InterpState {
-  sEnv        = root,
+initialInterpState :: EnvId -> IO InterpState
+initialInterpState root = do
+  forcing <- newIORef IS.empty
+  envRef <- newIORef root
+  spanRef <- newIORef noSpan
+  addrRef <- newIORef 0
+  envCountRef <- newIORef 1
+  contRef <- newIORef 0
+  handlerRef <- newIORef 0
+  pure InterpState {
+  sEnv        = envRef,
   sKstack     = globalHandlers,
-  sNextAddr   = 0,
-  sNextEnv    = 1,
-  sNextCont   = 0,
-  sUsedConts  = Set.empty,
-  sContAddrs  = Set.empty,
-  sNextHandler = 0,
+  sNextAddr   = addrRef,
+  sNextEnv    = envCountRef,
+  sNextCont   = contRef,
+  sUsedConts  = IS.empty,
+  sContAddrs  = IS.empty,
+  sNextHandler = handlerRef,
   sFreezeMemo = IM.empty,
   sTrace      = False,
   sEvents     = Map.empty,
   sNoMemo     = False,
-  sForcing    = Set.empty,
-  sSpan       = noSpan,
+  sForcing    = forcing,
+  sSpan       = spanRef,
   sCmdArgs    = [],
   sVarCtors   = Set.empty,
   sNetHandles = IM.empty,
   sNextNetHandle = 0
-}
+  }
 
 prepareSnapshotBenchmark :: Int -> [(Int, Int)] -> IO (IO (Int, Int, Int))
 prepareSnapshotBenchmark rootNode graphEdges = do
@@ -4679,7 +4825,7 @@ prepareSnapshotBenchmark rootNode graphEdges = do
   (built, initialState) <-
     runInterp
       (do
-        modify $ \st -> st {sEnv = root}
+        setCurrentEnv root
 
         -- Allocate all vertices before connecting them.
         -- This allows arbitrary sharing and forward references.
@@ -4700,15 +4846,15 @@ prepareSnapshotBenchmark rootNode graphEdges = do
         }
         pure VNil
       )
-      (initialInterpState root)
+      =<< initialInterpState root
 
   case built of
     Left err -> ioError $ userError $ T.unpack $ "Snapshot graph: " <> pretty err
     Right _ -> pure ()
 
-  let rootEnv = initialState.sEnv
-      initialAddr = initialState.sNextAddr
-      initialEnv = initialState.sNextEnv
+  rootEnv <- readIORef (initialState.sEnv)
+  initialAddr <- readIORef (initialState.sNextAddr)
+  initialEnv <- readIORef (initialState.sNextEnv)
 
   -- This action always starts from the same pristine state.
   let runSnapshot = do
@@ -4720,8 +4866,8 @@ prepareSnapshotBenchmark rootNode graphEdges = do
           Right _ -> pure ()
 
         let visited = IM.size finalState.sFreezeMemo
-            allocated = finalState.sNextAddr - initialAddr
-            allocatedEnvs = finalState.sNextEnv - initialEnv
+        allocated <- subtract initialAddr <$> readIORef (finalState.sNextAddr)
+        allocatedEnvs <- subtract initialEnv <$> readIORef (finalState.sNextEnv)
 
         -- Force all statistics before returning.
         _ <- evaluate (visited + allocated + allocatedEnvs)

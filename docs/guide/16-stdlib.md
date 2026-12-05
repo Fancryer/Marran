@@ -43,7 +43,7 @@ looks for the native module.
 | `Conv` | `show`, `parse`, structural and identity comparison | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
 | `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
-| `Input` | `read_*`, `input_eof`, `read_all` | `Input` |
+| `Input` | `read_*`, `input_eof`, `read_all`, `read_all_lines` | `Input` |
 | `Random` | `random_int`, `random_float`, `random_boolean`, `random_string` | `Random` |
 | `Time` | `time_ms`, the monotonic and wall clocks, `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |

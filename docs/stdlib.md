@@ -209,8 +209,10 @@ foldr  : (A -> B -> B) -> B -> [A] -> B
 concat : [[A]] -> [A]
 zip    : [A] -> [B] -> [(A, B)]
 at     : [A] -> Int -> {Error} A
-take   : Int -> [A] -> [A]
-drop   : Int -> [A] -> [A]
+take    : Int -> [A] -> [A]
+drop    : Int -> [A] -> [A]
+prepend : A -> [A] -> [A]
+append  : A -> [A] -> [A]
 
 last       : [A] -> {Error} A
 reverse    : [A] -> [A]
@@ -237,10 +239,15 @@ time.  `find` and `find_index` stop at the first match and carry the
 predicate's row.
 
 An array is a value: these functions return new arrays and never change the
-argument.  There is no in-place append or update.  The representation is a
-contiguous vector, so `alen`, `at` and `last` are O(1) and `take`/`drop`/`head`
-/`tail` are slices; `map`, `filter`, `concat`, `zip` and `reverse` copy the
-elements and are O(n).
+argument.  `prepend x xs` and `append x xs` return a new array with one element
+in front of or after the elements of `xs`; both copy the array, so their cost is
+the length of `xs`.  A loop that grows a result one element at a time should
+build a `List` and convert it once with `List.to_array` instead, which does not
+copy the whole result per element.
+
+The representation is a contiguous vector, so `alen`, `at` and `last` are O(1)
+and `take`/`drop`/`head`/`tail` are slices; `map`, `filter`, `concat`, `zip`,
+`prepend`, `append` and `reverse` copy the elements and are O(n).
 
 ## Pairs
 
@@ -346,12 +353,13 @@ A program that prints names `Output` in its row.  `main` is no exception.
 These are operations of the effect `Input`:
 
 ```text
-read_string  : () -> {Input} String
-read_int     : () -> {Input} Int
-read_float   : () -> {Input} Float
-read_boolean : () -> {Input} Boolean
-input_eof    : () -> {Input} Boolean
-read_all     : () -> {Input} String
+read_string    : () -> {Input} String
+read_int       : () -> {Input} Int
+read_float     : () -> {Input} Float
+read_boolean   : () -> {Input} Boolean
+input_eof      : () -> {Input} Boolean
+read_all       : () -> {Input} String
+read_all_lines : () -> {Input} [String]
 ```
 
 Each `read_*` operation consumes one line of standard input.
@@ -366,6 +374,15 @@ loop can stop without turning EOF into `Error`.  `read_all` returns the rest of
 the input unchanged and strictly, without normalising line endings; at EOF it
 is `""`.  It consumes the remaining input, so it is not mixed with `read_int`
 in the same program.
+
+`read_all_lines` reads the rest of the input and returns its lines in order,
+without the newline at the end of each.  It is one native operation, so it does
+not keep an interpreter frame per line: a file of hundreds of thousands of
+lines is read in linear time and in space proportional to its text, while a
+loop over `read_line_opt` keeps a frame per line.  The standard library exposes
+it as `Io.read_lines`; there is no native operation called `read_lines`,
+because that name belongs to the library and a program that imports both the
+native scope and `io` would see it twice.
 
 ## Random
 
@@ -755,8 +772,8 @@ import array [last find find_index index_of]
 
 `array` is a facade over the native `Arrays` module.  It re-exports `alen`,
 `empty`, `head`, `tail`, `map`, `filter`, `any`, `all`, `foldl`, `foldr`,
-`concat`, `zip`, `at`, `take` and `drop` with their native signatures and
-behaviour, and adds:
+`concat`, `zip`, `at`, `take`, `drop`, `prepend` and `append` with their
+native signatures and behaviour, and adds:
 
 ```text
 last       : [A] -> {Error} A
@@ -833,8 +850,9 @@ a comparator.
 predicate happen in that order.  `foldl` associates to the left and `foldr` to
 the right; both carry the row of the function, and `foldr` can stop early when
 the function short-circuits.  `of_array` walks the array and builds the list.
-`to_array` walks the list and rebuilds the array; in this release it copies at
-every step, so its cost is quadratic, not linear.
+`to_array` walks the list once, gathers the elements into chunks of 64 and
+concatenates the chunks, so its cost is linear (the append copies at most 63
+elements per element, not the whole result).
 
 `show` and `==` are structural, so `of_array [1, 2]` prints as
 `Cons 1 Cons 2 Nil` and compares element by element.
@@ -1595,9 +1613,10 @@ esayn    : String -> {Output} ()
 ```
 
 `read_line` is `read_string`; at EOF it performs `Error`.  `read_line_opt`
-returns `None` at EOF and never performs `Error` for EOF.  `read_lines` reads
-until EOF and keeps the input order.  `read_all` is the strict native read; it
-does not normalise line endings.  `esay`/`esayn` write to standard error.
+returns `None` at EOF and never performs `Error` for EOF.  `read_lines` is
+`Input.read_all_lines`: it reads until EOF, keeps the input order, and keeps no
+interpreter frame per line.  `read_all` is the strict native read; it does
+not normalise line endings.  `esay`/`esayn` write to standard error.
 The module is a thin layer so a program has one import for the standard
 streams, not to hide `Input`/`Output`.
 
@@ -2197,7 +2216,7 @@ Native modules:
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
 | `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
-| `Input` | `read_*`, `input_eof`, `read_all` | `Input` |
+| `Input` | `read_*`, `input_eof`, `read_all`, `read_all_lines` | `Input` |
 | `Random` | `random_*` | `Random` |
 | `Time` | the three clocks and `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |

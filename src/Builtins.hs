@@ -184,6 +184,8 @@ builtins = [
     Builtin "Arrays" "at" Native,
     Builtin "Arrays" "take" Native,
     Builtin "Arrays" "drop" Native,
+    Builtin "Arrays" "prepend" Native,
+    Builtin "Arrays" "append" Native,
 
     -- Pairs
     Builtin "Pairs" "fst" Native,
@@ -236,6 +238,7 @@ builtins = [
     Builtin "Input" "read_boolean" (Op "Input"),
     Builtin "Input" "input_eof" (Op "Input"),
     Builtin "Input" "read_all" (Op "Input"),
+    Builtin "Input" "read_all_lines" (Op "Input"),
 
     -- Random
     Builtin "Random" "random_int" (Op "Random"),

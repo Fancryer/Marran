@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.5 - 2026-12-05
+
+The performance release.  It adds no language syntax: the interpreter and the
+standard library get the fixes found by measuring realistic workloads at
+`-O2`.  The full report is `design/bench-0.2.8.5.md`.
+
+- The interpreter keeps the thunk-forcing bookkeeping in `IntSet`s updated in
+  place instead of immutable maps, moves the hot state into `IORef`s, and
+  writes a chased chain back into a bounded prefix instead of rebuilding it.
+- A native operation forces its argument to weak head normal form, not deeply;
+  a native array loop (`map`, `filter`, `foldl`, `foldr`, `zip`) no longer
+  builds one continuation per element.
+- New native `Arrays.prepend` and `Arrays.append` add one element to the front
+  or the back of an array and copy it.  `List.to_array` is pure Mårran again
+  and gathers the result in chunks of 64, so converting a list is linear;
+  `Array` re-exports the two new functions.
+- New native `Input.read_all_lines`; `Io.read_lines` is now a wrapper over it
+  and keeps no interpreter frame per line.  Reading 300 000 lines (8 MB) drops
+  from 16.7 GB of allocation, 12.4 s and 649 MB of live data to 0.17 GB,
+  0.42 s and 43 MB, and the smallest heap that passes falls from 512 MB to
+  256 MB.
+- `Regex.search` is a single pass: every NFA thread carries its start
+  position, so the engine no longer restarts at every position, and
+  `find_all`/`replace` advance a cursor over the suffix.  `grep` on the
+  9.6 KB corpus drops from 160 s to 50 s; the dialect, the API and
+  leftmost-longest matching are unchanged.
+- The standard library stops rebuilding immutable arrays one element at a
+  time: `Text.lines`, `Encoding`, `Csv`, `Json`, `Text.repeat`, `Text.fill`
+  and `Iter.to_array` build linearly, and `List.length` is tail-recursive.
+- Measured on the workloads in `bench/`: `utf8` on 8 KB falls from 289.6 GB
+  of allocation and 45.3 s to 8.9 GB and 3.9 s; `weblog` from 4.22 GB and
+  5.4 s to 1.53 GB and 0.62 s; `events` from 21.1 GB and 19.2 s to 2.65 GB
+  and 1.02 s; `walk` from more than 600 s to 0.94 GB and 0.54 s.
+
 ## 0.2.8.4 - 2026-12-05
 
 The standard-library audit.  Group 7c fixes the defects found across the

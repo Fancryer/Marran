@@ -2,7 +2,7 @@ module Array [
   alen empty head tail
   map filter any all
   foldl foldr concat zip
-  at take drop reverse
+  at take drop prepend append reverse
   last find find_index index_of
 ]
 
@@ -10,7 +10,7 @@ import @native Arrays [
   alen empty head tail
   map filter any all
   foldl foldr concat zip
-  at take drop
+  at take drop prepend append
 ]
 import list [reverse as list_reverse of_array to_array]
 import @native Numbers [- +]

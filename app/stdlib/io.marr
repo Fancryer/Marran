@@ -18,6 +18,7 @@ import @native Input [
   read_string as native_read_string
   input_eof as native_input_eof
   read_all as native_read_all
+  read_all_lines as native_read_all_lines
   read_int
   read_float
   read_boolean
@@ -28,7 +29,6 @@ import @native Output [
   esayn as native_esayn
 ]
 
-import @native Arrays [concat as array_concat]
 import maybe [Maybe Some None]
 
 funct read_line () : {Input} String = native_read_string ()
@@ -36,10 +36,10 @@ funct read_line () : {Input} String = native_read_string ()
 funct read_line_opt () : {Input} Maybe#[String] =
   if native_input_eof () then None else Some $ read_line ()
 
-funct read_lines () : {Input} [String] = collect ()
-
-funct collect () : {Input} [String] =
-  if native_input_eof () then [] else array_concat [[read_line ()], collect ()]
+//| Read until end of input.  The loop lives in the native operation: a loop
+//| written here keeps one interpreter frame per line, which is what made a
+//| large file exhaust the heap.
+funct read_lines () : {Input} [String] = native_read_all_lines ()
 
 funct read_all () : {Input} String = native_read_all ()
 

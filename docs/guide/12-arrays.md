@@ -106,6 +106,11 @@ val evens = filter {x = == 0 (% x 2)} xs;
 val all = concat [doubled, evens];
 ```
 
+`prepend x xs` and `append x xs` add one element to the front or the back and
+return a new array.  Both copy the array, so growing a result one element at a
+time costs a copy per element.  When a loop builds a large array, collect the
+elements in a `List` and convert once with `List.to_array`.
+
 `zip` stops at the shorter input, so `zip [1, 2, 3] ['a']` has one pair.
 `concat` expects an array of arrays; a mismatched element type is a type error.
 

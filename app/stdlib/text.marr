@@ -29,7 +29,8 @@ import @native Strings [
 import @native Numbers [- + < >]
 import @native Conv [==]
 import @native Booleans [not && ||]
-import @native Arrays [concat as array_concat]
+import @native Arrays [map as array_map]
+import list [List Nil Cons reverse to_array]
 import array [filter as array_filter]
 import maybe [Maybe Some None]
 import ordering [Ordering LT EQ GT]
@@ -82,13 +83,16 @@ funct strip_cr (s String) : String =
     then native_sub 0 (n `-` 1) s
     else s
 
-funct lines_go (xs [String]) : [String] =
-  match xs to
-  | [] => []
-  | [x] => if seq x '' then [] else [strip_cr x]
-  | [x; rest] => array_concat [[strip_cr x], lines_go rest]
-
-funct lines (s String) : [String] = lines_go (native_split '\n' s)
+//| Split on the native separator and strip the carriage return of a CRLF
+//|   ending.  The map is native, so the work happens once per line instead of
+//|   holding a frame per line on the interpreter's continuation chain.
+funct lines (s String) : [String] =
+  val n = slen s;
+  if n `==` 0 then []
+  else
+    (val body = if seq '\n' (native_sub (n `-` 1) 1 s)
+                then native_sub 0 (n `-` 1) s else s;
+     array_map strip_cr (native_split '\n' body))
 
 funct words (s String) : [String] =
   val spaced = native_replace '\n' ' ' (native_replace '\r' ' ' (native_replace '\t' ' ' s));
@@ -96,13 +100,13 @@ funct words (s String) : [String] =
 
 funct repeat (n Int) (s String) : String =
   if (n `<` 1) `||` (slen s `==` 0) then ''
-  else native_join '' (repeat_go n s [])
+  else native_join '' (repeat_go n s Nil)
 
 //| Accumulate the copies in reverse; every copy is the same string, so the
 //| order does not matter and each step is O(1).
-funct repeat_go (n Int) (s String) (acc [String]) : [String] =
-  if n `<` 1 then acc
-  else repeat_go (n `-` 1) s (array_concat [[s], acc])
+funct repeat_go (n Int) (s String) (acc List#[String]) : [String] =
+  if n `<` 1 then to_array (reverse acc)
+  else repeat_go (n `-` 1) s (Cons s acc)
 
 //| @fill_to n fill@ is the first @n@ code points of an endless repetition of
 //| @fill@.  An empty fill cannot make a string longer, so it contributes
@@ -110,12 +114,12 @@ funct repeat_go (n Int) (s String) (acc [String]) : [String] =
 funct fill_to (n Int) (fill String) : String =
   val len = slen fill;
   if (n `<` 1) `||` (len `==` 0) then ''
-  else native_sub 0 n (native_join '' (fill_go n len fill []))
+  else native_sub 0 n (native_join '' (fill_go n len fill Nil))
 
 //| One copy per `len` code points, then one slice to the requested width.
-funct fill_go (need Int) (len Int) (fill String) (acc [String]) : [String] =
-  if need `<` 1 then acc
-  else fill_go (need `-` len) len fill (array_concat [[fill], acc])
+funct fill_go (need Int) (len Int) (fill String) (acc List#[String]) : [String] =
+  if need `<` 1 then to_array (reverse acc)
+  else fill_go (need `-` len) len fill (Cons fill acc)
 
 funct pad_left (width Int) (fill String) (s String) : String =
   val need = width `-` slen s;

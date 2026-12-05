@@ -456,6 +456,10 @@ buildNativeScope visible _args = do
     takeR <- freshMetaM
     dropT <- freshMetaM
     dropR <- freshMetaM
+    ppT <- freshMetaM
+    ppR <- freshMetaM
+    apT <- freshMetaM
+    apR <- freshMetaM
 
     -- `Pairs`, `Conv`
     fstL <- freshMetaM
@@ -555,6 +559,12 @@ buildNativeScope visible _args = do
           , poly "at" [atT] [atR] $ fn (arr atT atR) (TFunct $ Funct TInt (TVar atT) Eff.fxError)
           , poly "take" [takeT] [takeR] $ fn TInt (fn (arr takeT takeR) (arr takeT takeR))
           , poly "drop" [dropT] [dropR] $ fn TInt (fn (arr dropT dropR) (arr dropT dropR))
+          -- One element onto an end of an array.  `prepend` and `append`
+          -- copy the array, so they are for building a small result, not for
+          -- a loop that grows one element at a time; a loop uses a `List` and
+          -- `List.to_array`, which is chunked for that reason.
+          , poly "prepend" [ppT] [ppR] $ fn (t ppT) (fn (arr ppT ppR) (arr ppT ppR))
+          , poly "append" [apT] [apR] $ fn (t apT) (fn (arr apT apR) (arr apT apR))
           ]
 
         pairs =
@@ -742,6 +752,7 @@ buildNativeScope visible _args = do
         -- `Error`, so a loop that must stop cleanly needs a total test.
         , operation "input_eof" TNil TBoolean ["Input"]
         , operation "read_all" TNil TString ["Input"]
+        , operation "read_all_lines" TNil (TArray TString (RClosed [])) ["Input"]
         , ( "random_int"
           , []
           , []
