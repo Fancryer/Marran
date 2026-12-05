@@ -1,0 +1,103 @@
+module Main
+
+//| A realistic sales report: parse a CSV, skip the header, sum revenue by
+//| region and by product, and print the leaders.  This is the Csv + Map +
+//| Sort + Format path.
+
+import @native Output [sayn]
+import @native Strings [++]
+import @native Pairs [fst snd]
+import @native Conv [parse show ==]
+import @native System [args]
+import @native Numbers [+ * >]
+import file [read_text]
+import csv [parse_csv]
+import map [Map empty insert lookup size to_array]
+import ordering [Ordering LT EQ GT compare_string]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+import format [format]
+
+funct empty_counts () : Map#[String; Int] = empty compare_string
+
+funct int_or (default Int) (text String) : Int =
+  under Error to (parse with [Int] text) handle
+  | error e => default
+  | then n => n
+
+funct bump (key String) (amount Int) (m Map#[String; Int]) : Map#[String; Int] =
+  match lookup key m to
+  | #Some n => insert key (n `+` amount) m
+  | #None => insert key amount m
+
+type Stats = #{
+  val rows Int;
+  val total Int;
+  val regions Map#[String; Int];
+  val products Map#[String; Int]
+}
+
+funct empty_stats () : Stats =
+  #{val rows = 0; val total = 0;
+    val regions = empty_counts (); val products = empty_counts ()}
+
+funct scan (rows [[String]]) (s Stats) : Stats =
+  match rows to
+  | [] => s
+  | [cells; rest] =>
+    (match cells to
+     | [date region product qtyText priceText] =>
+       val revenue = (int_or 0 qtyText) `*` (int_or 0 priceText);
+       val s1 = #{s | val rows = (s@rows) `+` 1};
+       val s2 = #{s1 | val total = (s1@total) `+` revenue};
+       val s3 = #{s2 | val regions = bump region revenue s2@regions};
+       val s4 = #{s3 | val products = bump product revenue s3@products};
+       scan rest s4
+     | _ => scan rest s)
+
+//| The larger revenue wins; equal revenue keeps the lexicographically larger
+//|   name, which is what the generator's `max` key does.
+funct better (candidate (String, Int)) (best (String, Int)) : Boolean =
+  if (snd candidate) `>` (snd best) then true
+  else if (snd candidate) `==` (snd best) then
+    match compare_string (fst candidate) (fst best) to
+    | #GT => true
+    | _ => false
+  else false
+
+funct top (entries [(String, Int)]) (best (String, Int)) : (String, Int) =
+  match entries to
+  | [] => best
+  | [entry; rest] => top rest (if better entry best then entry else best)
+
+funct report (rows [[String]]) : {Output; Error} () =
+  match rows to
+  | [] => sayn 'ERROR empty csv'
+  | [header; data] =>
+    val s = scan data (empty_stats ());
+    val regionTop = top (to_array s@regions) ('', 0);
+    val productTop = top (to_array s@products) ('', 0);
+    sayn (format
+      'RESULT rows={} revenue={} regions={} products={} top_region={}:{} top_product={}:{}'
+      [ show s@rows
+      , show s@total
+      , show (size s@regions)
+      , show (size s@products)
+      , fst regionTop
+      , show (snd regionTop)
+      , fst productTop
+      , show (snd productTop)
+      ])
+
+funct run (path String) : {Output; File; Error} () =
+  match read_text path to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right text =>
+    match parse_csv text to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right rows => report rows
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: sales.marr FILE'

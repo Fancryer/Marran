@@ -1,0 +1,124 @@
+module Main
+
+//| A realistic access-log aggregation: read a synthetic but log-shaped file,
+//|   parse the fixed fields, count status classes and paths, and print the top
+//|   five routes.  This is the File + Text + Map + Sort + Format path.
+
+import @native Output [sayn]
+import @native Strings [++ join]
+import @native Arrays [map take at]
+import @native Pairs [fst snd]
+import @native Conv [parse show ==]
+import @native System [args]
+import @native Numbers [+ - neg quot]
+import text [words]
+import parse [parse_or]
+import file [read_lines]
+import map [Map empty insert lookup size to_array]
+import ordering [Ordering LT EQ GT compare_int compare_string]
+import sort [sort_by]
+import format [format]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+
+funct bump (path String) (m Map#[String; Int]) : Map#[String; Int] =
+  match lookup path m to
+  | #Some n => insert path (n `+` 1) m
+  | #None => insert path 1 m
+
+//| Most requests first, then the path, so equal counts have a stable order.
+funct top_cmp (a (String, Int)) (b (String, Int)) : Ordering =
+  match compare_int (snd b) (snd a) to
+  | #EQ => compare_string (fst a) (fst b)
+  | other => other
+
+funct top_text (m Map#[String; Int]) : String =
+  val xs = sort_by top_cmp (to_array m);
+  join ',' (map {entry = fst entry `++` ':' `++` show (snd entry)} (take 5 xs))
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: weblog.marr FILE'
+
+funct run (path String) : {Output; File; Error} () =
+  match read_lines path to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right ls => report ls
+
+funct report (ls [String]) : {Output; Error} () =
+  val counted = count ls 0 0 0 0 0 0 0 (empty compare_string);
+  sayn (format
+    'RESULT lines={} bytes={} s2={} s3={} s4={} s5={} unique={} sum={} top={}'
+    [ show (counted@lines)
+    , show (counted@bytes)
+    , show (counted@s2)
+    , show (counted@s3)
+    , show (counted@s4)
+    , show (counted@s5)
+    , show (size counted@paths)
+    , show (counted@status_sum)
+    , top_text counted@paths
+    ])
+
+type Line = #{
+  val route String;
+  val status Int;
+  val bytes Int
+}
+
+funct field (i Int) (ws [String]) : Maybe#[String] =
+  under Error to (Some (at ws i)) handle
+  | error e => None
+  | then value => value
+
+funct int_or (default Int) (text String) : Int =
+  under Error to (parse with [Int] text) handle
+  | error e => default
+  | then n => n
+
+funct make_line (route String) (statusText String) (sizeText String) : Line =
+  #{val route = route; val status = int_or (neg 1) statusText;
+    val bytes = int_or 0 sizeText}
+
+funct parse_line (line String) : Maybe#[Line] =
+  val ws = words line;
+  match field 6 ws to
+  | #None => None
+  | #Some route =>
+    match field 8 ws to
+    | #None => None
+    | #Some status =>
+      match field 9 ws to
+      | #None => None
+      | #Some size => Some (make_line route status size)
+
+type Counted = #{
+  val lines Int;
+  val bytes Int;
+  val s2 Int;
+  val s3 Int;
+  val s4 Int;
+  val s5 Int;
+  val status_sum Int;
+  val paths Map#[String; Int]
+}
+
+funct count (ls [String]) (n Int) (bytes Int) (s2 Int) (s3 Int) (s4 Int)
+    (s5Int Int) (status_sum Int) (paths Map#[String; Int]) : Counted =
+  match ls to
+  | [] => #{val lines = n; val bytes = bytes; val s2 = s2; val s3 = s3;
+            val s4 = s4; val s5 = s5Int; val status_sum = status_sum;
+            val paths = paths}
+  | [line; rest] =>
+    match parse_line line to
+    | #None => count rest (n `+` 1) bytes s2 s3 s4 s5Int status_sum paths
+    | #Some parsed =>
+      val cls = quot parsed@status 100;
+      count rest (n `+` 1) (bytes `+` parsed@bytes)
+        (if cls `==` 2 then s2 `+` 1 else s2)
+        (if cls `==` 3 then s3 `+` 1 else s3)
+        (if cls `==` 4 then s4 `+` 1 else s4)
+        (if cls `==` 5 then s5Int `+` 1 else s5Int)
+        (status_sum `+` parsed@status)
+        (bump parsed@route paths)

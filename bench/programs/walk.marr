@@ -1,0 +1,96 @@
+module Main
+
+//| A realistic directory walk: list every file under a tree, count files,
+//| directories, bytes and file extensions, then print the most common
+//| extension.  This is the File + Set + Map + Text path.
+
+import @native Output [sayn]
+import @native Strings [++ ends_with]
+import @native Arrays [alen take]
+import @native Pairs [fst snd]
+import @native Conv [show ==]
+import @native System [args]
+import @native Numbers [+ - >]
+import file [walk size]
+import map [Map empty insert lookup to_array]
+import set [Set empty as set_empty insert as set_insert size as set_size]
+import ordering [Ordering LT EQ GT compare_string]
+import text [split join]
+import format [format]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+
+funct empty_exts () : Map#[String; Int] = empty compare_string
+
+funct empty_dirs () : Set#[String] = set_empty compare_string
+
+funct bump (key String) (m Map#[String; Int]) : Map#[String; Int] =
+  match lookup key m to
+  | #Some n => insert key (n `+` 1) m
+  | #None => insert key 1 m
+
+funct parent (path String) : String =
+  val parts = split '/' path;
+  join '/' (take ((alen parts) `-` 1) parts)
+
+funct ext_of (path String) : String =
+  if ends_with '.marr' path then '.marr'
+  else if ends_with '.txt' path then '.txt'
+  else if ends_with '.json' path then '.json'
+  else if ends_with '.csv' path then '.csv'
+  else if ends_with '.log' path then '.log'
+  else if ends_with '.md' path then '.md'
+  else if ends_with '.bin' path then '.bin'
+  else ''
+
+//| The larger count wins; a tie keeps the lexicographically larger extension,
+//|   which is what the generator's `max` key does.
+funct better (candidate (String, Int)) (best (String, Int)) : Boolean =
+  if (snd candidate) `>` (snd best) then true
+  else if (snd candidate) `==` (snd best) then
+    match compare_string (fst candidate) (fst best) to
+    | #GT => true
+    | _ => false
+  else false
+
+funct top (entries [(String, Int)]) (best (String, Int)) : (String, Int) =
+  match entries to
+  | [] => best
+  | [entry; rest] => top rest (if better entry best then entry else best)
+
+//| The accumulator is spread over plain parameters rather than a record: an
+//| effect (`size`) inside a `val` that feeds a record update is currently
+//| rejected by the effect checker (E0005), and plain values say the same thing.
+funct scan (paths [String]) (files Int) (bytes Int) (dirs Set#[String])
+    (exts Map#[String; Int]) : {Output; File; Error} () =
+  match paths to
+  | [] =>
+    val best = top (to_array exts) ('', 0);
+    sayn (format
+      'RESULT files={} dirs={} bytes={} top_ext={}:{}'
+      [ show files
+      , show (set_size dirs)
+      , show bytes
+      , fst best
+      , show (snd best)
+      ])
+  | [path; rest] =>
+    val n =
+      (match size path to
+       | #Right k => k
+       | #Left e => 0);
+    scan rest
+      (files `+` 1)
+      (bytes `+` n)
+      (set_insert (parent path) dirs)
+      (bump (ext_of path) exts)
+
+funct run (path String) : {Output; File; Error} () =
+  match walk path to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right paths => scan paths 0 0 (empty_dirs ()) (empty_exts ())
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: walk.marr PATH'

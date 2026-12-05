@@ -1,0 +1,66 @@
+module Main
+
+//| A realistic text-to-bytes pass: read UTF-8 text, encode it to bytes, then
+//| run hex and base64 through encode/decode round trips and decode the bytes
+//| back to text.  This is the Encoding + Bytes + Text path.
+
+import @native Output [sayn]
+import @native Strings [++ slen]
+import @native Conv [show ==]
+import @native Booleans [&&]
+import @native System [args]
+import @native Numbers [+]
+import file [read_text]
+import bytes [Bytes length compare]
+import encoding [
+  encode_utf8 decode_utf8
+  encode_hex decode_hex
+  encode_base64 decode_base64
+]
+import either [Either Left Right]
+import ordering [Ordering LT EQ GT]
+import format [format]
+
+funct same_bytes (a Bytes) (b Bytes) : Boolean =
+  match compare a b to
+  | #EQ => true
+  | _ => false
+
+funct roundtrip (bs Bytes) (text String) : Boolean =
+  val hexOk =
+    (match decode_hex (encode_hex bs) to
+     | #Right back => same_bytes back bs
+     | #Left e => false);
+  val b64Ok =
+    (match decode_base64 (encode_base64 bs) to
+     | #Right back => same_bytes back bs
+     | #Left e => false);
+  val utfOk =
+    (match decode_utf8 bs to
+     | #Right back => back `==` text
+     | #Left e => false);
+  (hexOk `&&` b64Ok) `&&` utfOk
+
+funct report (text String) : {Output; Error} () =
+  val bs = encode_utf8 text;
+  val n = length bs;
+  val hex = encode_hex bs;
+  val b64 = encode_base64 bs;
+  sayn (format
+    'RESULT bytes={} chars={} hex={} b64={} roundtrip={}'
+    [ show n
+    , show (slen text)
+    , show (slen hex)
+    , show (slen b64)
+    , show (roundtrip bs text)
+    ])
+
+funct run (path String) : {Output; File; Error} () =
+  match read_text path to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right text => report text
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: encoding.marr FILE'

@@ -1,0 +1,64 @@
+module Main
+
+//| A realistic log scan: read a prose corpus, count e-mail addresses and
+//| `ERROR <code>` occurrences with two compiled patterns, and report lines,
+//| addresses, error lines and total error matches.  This is the Regex + Text
+//| + File path; the patterns are compiled once, as a real scanner would.
+
+import @native Output [sayn]
+import @native Strings [++]
+import @native Arrays [alen]
+import @native Conv [show ==]
+import @native System [args]
+import @native Numbers [+ >]
+import file [read_text]
+import text [lines]
+import regex [Regex compile find_all]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+import format [format]
+
+type Stats = #{
+  val lines Int;
+  val emails Int;
+  val error_lines Int;
+  val error_matches Int
+}
+
+funct empty_stats () : Stats =
+  #{val lines = 0; val emails = 0; val error_lines = 0; val error_matches = 0}
+
+funct scan (ls [String]) (emailRe Regex) (errorRe Regex) (s Stats) : Stats =
+  match ls to
+  | [] => s
+  | [line; rest] =>
+    val emailHits = alen (find_all emailRe line);
+    val errorHits = alen (find_all errorRe line);
+    val s1 = #{s | val lines = (s@lines) `+` 1};
+    val s2 = #{s1 | val emails = (s1@emails) `+` emailHits};
+    val s3 = #{s2 | val error_matches = (s2@error_matches) `+` errorHits};
+    val s4 = #{s3 | val error_lines =
+      if (errorHits `>` 0) then (s3@error_lines) `+` 1 else s3@error_lines};
+    scan rest emailRe errorRe s4
+
+funct report (ls [String]) (emailRe Regex) (errorRe Regex) : {Output; Error} () =
+  val s = scan ls emailRe errorRe (empty_stats ());
+  sayn (format
+    'RESULT lines={} emails={} error_lines={} error_matches={}'
+    [ show s@lines, show s@emails, show s@error_lines, show s@error_matches ])
+
+funct run (path String) : {Output; File; Error} () =
+  match compile '[a-z]+[0-9]+@[a-z.]+' to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right emailRe =>
+    match compile 'ERROR [0-9]+' to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right errorRe =>
+      match read_text path to
+      | #Left e => sayn ('ERROR ' `++` e)
+      | #Right body => report (lines body) emailRe errorRe
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: grep.marr FILE'

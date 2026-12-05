@@ -1,0 +1,118 @@
+module Main
+
+//| A realistic event-stream aggregation: parse one JSON array of user events,
+//| count unique users and tags, group by action and sum values and ids.  This
+//| is the Json + Array + Map + Either reading path over a single document.
+
+import @native Output [sayn]
+import @native Strings [++]
+import @native Arrays [alen]
+import @native Conv [show ==]
+import @native System [args]
+import @native Numbers [+]
+import file [read_text]
+import json [Json parse_json as_array as_int as_string field]
+import map [Map empty insert size]
+import ordering [Ordering compare_string]
+import maybe [Maybe Some None]
+import either [Either Left Right]
+import format [format]
+
+type Stats = #{
+  val users Map#[String; Int];
+  val tags Map#[String; Int];
+  val view Int;
+  val click Int;
+  val buy Int;
+  val value Int;
+  val ids Int
+}
+
+funct empty_counts () : Map#[String; Int] = empty compare_string
+
+funct empty_stats () : Stats =
+  #{val users = empty_counts (); val tags = empty_counts ();
+    val view = 0; val click = 0; val buy = 0; val value = 0; val ids = 0}
+
+funct int_field (key String) (fallback Int) (j Json) : Int =
+  match field key j to
+  | #Left e => fallback
+  | #Right v =>
+    match as_int v to
+    | #Right n => n
+    | #Left e => fallback
+
+funct string_field (key String) (j Json) : String =
+  match field key j to
+  | #Left e => ''
+  | #Right v =>
+    match as_string v to
+    | #Right s => s
+    | #Left e => ''
+
+funct tags_of (j Json) : [Json] =
+  match field 'tags' j to
+  | #Left e => []
+  | #Right v =>
+    match as_array v to
+    | #Right xs => xs
+    | #Left e => []
+
+funct add_tags (xs [Json]) (tags Map#[String; Int]) : Map#[String; Int] =
+  match xs to
+  | [] => tags
+  | [x; rest] =>
+    match as_string x to
+    | #Left e => add_tags rest tags
+    | #Right tag => add_tags rest (insert tag 1 tags)
+
+funct with_action (action String) (s Stats) : Stats =
+  match action to
+  | 'view' => #{s | val view = (s@view) `+` 1}
+  | 'click' => #{s | val click = (s@click) `+` 1}
+  | 'buy' => #{s | val buy = (s@buy) `+` 1}
+  | _ => s
+
+funct scan (xs [Json]) (s Stats) : Stats =
+  match xs to
+  | [] => s
+  | [j; rest] =>
+    val user = string_field 'user' j;
+    val action = string_field 'action' j;
+    val value = int_field 'value' 0 j;
+    val id = int_field 'id' 0 j;
+    val s1 = #{s | val tags = add_tags (tags_of j) s@tags};
+    val s2 = #{s1 | val users = insert user 1 s1@users};
+    val s3 = #{s2 | val value = (s2@value) `+` value};
+    val s4 = #{s3 | val ids = (s3@ids) `+` id};
+    scan rest (with_action action s4)
+
+funct report (xs [Json]) : {Output; Error} () =
+  val s = scan xs (empty_stats ());
+  sayn (format
+    'RESULT events={} users={} tags={} view={} click={} buy={} value={} idsum={}'
+    [ show (alen xs)
+    , show (size s@users)
+    , show (size s@tags)
+    , show s@view
+    , show s@click
+    , show s@buy
+    , show s@value
+    , show s@ids
+    ])
+
+funct run (path String) : {Output; File; Error} () =
+  match read_text path to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right text =>
+    match parse_json text to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right j =>
+      match as_array j to
+      | #Left e => sayn ('ERROR ' `++` e)
+      | #Right xs => report xs
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: events.marr FILE'
