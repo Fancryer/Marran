@@ -10,6 +10,10 @@ module Text [
 
 import @native Strings [
   ++ slen
+  is_empty as native_is_empty
+  starts_with as native_starts_with
+  ends_with as native_ends_with
+  index_of as native_index_of
   sub as native_sub
   split as native_split
   join as native_join
@@ -32,7 +36,7 @@ import ordering [Ordering LT EQ GT]
 
 funct length (s String) : Int = slen s
 
-funct is_empty (s String) : Boolean = slen s `==` 0
+funct is_empty (s String) : Boolean = native_is_empty s
 
 funct append (a String) (b String) : String = a `++` b
 
@@ -58,21 +62,14 @@ funct replace (pat String) (replacement String) (s String) : String =
   native_replace pat replacement s
 
 funct starts_with (prefix String) (s String) : Boolean =
-  if slen prefix `>` slen s then false
-  else seq prefix (native_sub 0 (slen prefix) s)
+  native_starts_with prefix s
 
 funct ends_with (suffix String) (s String) : Boolean =
-  if slen suffix `>` slen s then false
-  else seq suffix (native_sub (slen s `-` slen suffix) (slen suffix) s)
+  native_ends_with suffix s
 
 funct index_of (needle String) (hay String) : Maybe#[Int] =
-  val n = slen needle;
-  val h = slen hay;
-  val go : Int -> Maybe#[Int] = {(i Int) =
-    if i `+` n `>` h then None
-    else if seq needle (native_sub i n hay) then Some i
-    else go (i `+` 1)};
-  if n `==` 0 then Some 0 else go 0
+  val i = native_index_of needle hay;
+  if i `<` 0 then None else Some i
 
 funct chars (s String) : [String] = native_chars s
 
@@ -98,14 +95,27 @@ funct words (s String) : [String] =
   array_filter {piece = not $ seq piece ''} (native_split ' ' spaced)
 
 funct repeat (n Int) (s String) : String =
-  if n `<` 1 then '' else s `++` repeat (n `-` 1) s
+  if (n `<` 1) `||` (slen s `==` 0) then ''
+  else native_join '' (repeat_go n s [])
+
+//| Accumulate the copies in reverse; every copy is the same string, so the
+//| order does not matter and each step is O(1).
+funct repeat_go (n Int) (s String) (acc [String]) : [String] =
+  if n `<` 1 then acc
+  else repeat_go (n `-` 1) s (array_concat [[s], acc])
 
 //| @fill_to n fill@ is the first @n@ code points of an endless repetition of
 //| @fill@.  An empty fill cannot make a string longer, so it contributes
 //| nothing rather than looping.
 funct fill_to (n Int) (fill String) : String =
-  if (n `<` 1) `||` (slen fill `==` 0) then ''
-  else native_sub 0 n (fill `++` fill_to (n `-` slen fill) fill)
+  val len = slen fill;
+  if (n `<` 1) `||` (len `==` 0) then ''
+  else native_sub 0 n (native_join '' (fill_go n len fill []))
+
+//| One copy per `len` code points, then one slice to the requested width.
+funct fill_go (need Int) (len Int) (fill String) (acc [String]) : [String] =
+  if need `<` 1 then acc
+  else fill_go (need `-` len) len fill (array_concat [[fill], acc])
 
 funct pad_left (width Int) (fill String) (s String) : String =
   val need = width `-` slen s;

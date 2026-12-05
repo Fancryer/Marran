@@ -12,6 +12,7 @@ import @native Numbers [+ -]
 import @native Conv [show ==]
 import @native Error [error]
 import array [concat as array_concat]
+import list [List Nil Cons reverse to_array as list_to_array]
 import text [pad_left as text_pad_left pad_right as text_pad_right]
 
 //| A builder is a list of pieces; `build` joins them into the final text.
@@ -51,33 +52,42 @@ funct too_many (i Int) : {Error} String =
 funct lone (i Int) (c String) : {Error} String =
   error ('format: lone `' `++` c `++` '` at position ' `++` show i)
 
-funct format_go (i Int) (cs [String]) (args [String]) : {Error} String =
+//| Accumulate pieces in reverse on a list, so each character costs O(1) and
+//| the final `reverse`/`join` is the only linear pass.  A direct
+//| `piece ++ rest` or a concatenated array here would copy the whole suffix on
+//| every character.
+funct format_go (i Int) (cs [String]) (args [String]) (acc List#[String])
+    : {Error} String =
   match cs to
-  | [] => (match args to | [] => '' | _ => too_many i)
+  | [] =>
+    (match args to
+     | [] => join '' (list_to_array (reverse acc))
+     | _ => too_many i)
   | [c; rest] =>
     match c to
     | '{' =>
       (match rest to
         | [c2; rest2] =>
           (match c2 to
-          | '{' => '{' `++` format_go (i `+` 2) rest2 args
+          | '{' => format_go (i `+` 2) rest2 args (Cons '{' acc)
           | '}' =>
             (match args to
               | [] => too_few i
-              | [arg; more] => arg `++` format_go (i `+` 2) rest2 more)
+              | [arg; more] =>
+                format_go (i `+` 2) rest2 more (Cons arg acc))
           | _ => lone i '{')
         | _ => lone i '{')
     | '}' =>
       (match rest to
         | [c2; rest2] =>
           (match c2 to
-          | '}' => '}' `++` format_go (i `+` 2) rest2 args
+          | '}' => format_go (i `+` 2) rest2 args (Cons '}' acc)
           | _ => lone i '}')
         | _ => lone i '}')
-    | _ => c `++` format_go (i `+` 1) rest args
+    | _ => format_go (i `+` 1) rest args (Cons c acc)
 
 funct format (template String) (args [String]) : {Error} String =
-  format_go 0 (chars template) args
+  format_go 0 (chars template) args Nil
 
 funct printf (template String) (args [String]) : {Output; Error} () =
   say $ format template args

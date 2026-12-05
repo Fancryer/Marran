@@ -62,7 +62,9 @@ pred  : Int -> Int
 -     : Int -> Int -> Int
 *     : Int -> Int -> Int
 /     : Int -> Int -> {Error} Int
-%     : Int -> Int -> Int
+%     : Int -> Int -> {Error} Int
+quot  : Int -> Int -> Int
+rem   : Int -> Int -> Int
 neg   : Int -> Int
 abs   : Int -> Int
 max   : Int -> Int -> Int
@@ -76,10 +78,11 @@ ineq  : Int -> Int -> Boolean
 ```
 
 `Int` is arbitrary precision; it does not wrap.  `pred n` is `n - 1`.  `/`
-truncates toward zero (`quot`), so `-7 / 2` is `-3`, and `%` is the matching
-remainder (`rem`), so `-7 % 2` is `-1`.  A zero divisor of `/` performs `Error`
-and can be caught; a zero divisor of `%` is `E0020`, because `%` is declared
-pure and must not turn a program mistake into a catchable effect.
+truncates toward zero and `%` is the matching remainder, so `-7 / 2` is `-3`
+and `-7 % 2` is `-1`.  Both perform `Error` on a zero divisor, which a caller
+can catch.  `quot` and `rem` are the pure spellings of the same two
+operations: they are for a divisor the program has already proved non-zero,
+and a zero divisor there is the diagnostic `E0020`, not a catchable effect.
 
 Float arithmetic:
 
@@ -108,7 +111,8 @@ The finite values are exact decimals; `NaN`, `Infinity` and `-Infinity` are
 values too, and arithmetic propagates them.  `/.` is IEEE division, so
 `1.0 /. 0.0` is `Infinity` and `0.0 /. 0.0` is `NaN`, while `show` prints the
 three names above.  `%.` is the truncated remainder
-`x - y * truncate (x / y)`.  A zero divisor of `%.` is `E0020`.  `feq` and the
+`x - y * truncate (x / y)`; a zero divisor is `NaN`, because float arithmetic
+is pure and never performs `Error`.  `feq` and the
 native `==` compare `NaN` as unequal to everything, including itself;
 `ordering.compare_float` is the total order, described below.
 `to_int` truncates toward zero (`3.9` becomes `3`, `-3.9` becomes `-3`).
@@ -192,8 +196,8 @@ pure function stays pure.
 ## Arrays
 
 ```text
-head   : [A] -> A
-tail   : [A] -> [A]
+head   : [A] -> {Error} A
+tail   : [A] -> {Error} [A]
 empty  : [A] -> Boolean
 alen   : [A] -> Int
 map    : (A -> B) -> [A] -> [B]
@@ -207,26 +211,36 @@ zip    : [A] -> [B] -> [(A, B)]
 at     : [A] -> Int -> {Error} A
 take   : Int -> [A] -> [A]
 drop   : Int -> [A] -> [A]
+
+last       : [A] -> {Error} A
+reverse    : [A] -> [A]
+find       : (A -> {R} Boolean) -> [A] -> {R} Maybe[A]
+find_index : (A -> {R} Boolean) -> [A] -> {R} Maybe[Int]
+index_of   : A -> [A] -> Maybe[Int]
 ```
 
-`head` and `tail` are partial on an empty array, and because they are declared
-pure the failure is the diagnostic `E0020`, not a catchable `Error`.  Test
-with `empty` or match on `[]` when the array may be empty.
+`head`, `tail`, `last` and `at` perform `Error` on an empty array or an
+out-of-range index, so a caller can catch the failure instead of relying on a
+diagnostic.  Test with `empty` or match on `[]` when the array may be empty.
 
 `map` preserves order and applies the function eagerly.  `filter` keeps the
 elements for which the predicate is `true`.  `any` is `false` and `all` is
-`true` on an empty array; both still apply the predicate to every element in
-this release.  `foldl f z xs` is `f (... (f z x1) x2) ...`; `foldr` associates
-from the right.  `concat` flattens one level.  `zip` stops at the shorter
-array.
+`true` on an empty array, and both short-circuit: `any` stops at the first
+`true` and `all` at the first `false`, so a predicate's effects are paid only
+for the elements the walk reaches.  `foldl f z xs` is
+`f (... (f z x1) x2) ...`; `foldr` associates from the right.  `concat`
+flattens one level.  `zip` stops at the shorter array.
 
-`at xs i` is zero-based.  An index outside the array performs `Error` with
-the message `` `at`: index I is out of range for an array of N element(s) ``.
-`take n` and `drop n` clamp a negative count to zero and a count past the end
-to the array's length.
+`at xs i` is zero-based.  `take n` and `drop n` clamp a negative count to zero
+and a count past the end to the array's length.  `reverse` reverses in linear
+time.  `find` and `find_index` stop at the first match and carry the
+predicate's row.
 
 An array is a value: these functions return new arrays and never change the
-argument.  There is no in-place append or update.
+argument.  There is no in-place append or update.  The representation is a
+contiguous vector, so `alen`, `at` and `last` are O(1) and `take`/`drop`/`head`
+/`tail` are slices; `map`, `filter`, `concat`, `zip` and `reverse` copy the
+elements and are O(n).
 
 ## Pairs
 
@@ -362,12 +376,14 @@ random_int     : Int -> Int -> {Random} Int
 random_float   : () -> {Random} Float
 random_boolean : () -> {Random} Boolean
 random_string  : Int -> {Random} String
+random_seed    : Int -> {Random} ()
 ```
 
 `random_int low high` is inclusive of both bounds.  `random_float` is in
 `[0, 1]`.  `random_string n` returns `n` printable ASCII characters (codes 32
-to 126); a non-positive length returns `""`.  The values are not reproducible
-across runs; a program that needs a fixed sequence should carry its own state.
+to 126); a non-positive length returns `""`.  `random_seed n` resets the
+process generator, so two runs that seed with the same number produce the same
+sequence.  Without a seed the values are not reproducible across runs.
 
 ## Time
 
@@ -836,14 +852,21 @@ enum Iter[T]
 ```
 
 ```text
-of_array : [A] -> Iter[A]
-repeat   : A -> Iter[A]
+of_array    : [A] -> Iter[A]
+repeat      : A -> Iter[A]
+iterate     : (A -> A) -> A -> Iter[A]
+cycle       : Iter[A] -> Iter[A]
 
-map    : (A -> {R} B) -> Iter[A] -> {R} Iter[B]
-filter : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
-take   : Int -> Iter[A] -> Iter[A]
-drop   : Int -> Iter[A] -> Iter[A]
-zip    : Iter[A] -> Iter[B] -> Iter[(A, B)]
+map          : (A -> {R} B) -> Iter[A] -> {R} Iter[B]
+filter       : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
+take         : Int -> Iter[A] -> Iter[A]
+drop         : Int -> Iter[A] -> Iter[A]
+take_while   : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
+drop_while   : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
+zip          : Iter[A] -> Iter[B] -> Iter[(A, B)]
+chain        : Iter[A] -> Iter[A] -> Iter[A]
+enumerate    : Iter[A] -> Iter[(Int, A)]
+enumerate_from : Int -> Iter[A] -> Iter[(Int, A)]
 
 to_array : Iter[A] -> [A]
 foldl    : (B -> A -> {R} B) -> B -> Iter[A] -> {R} B
@@ -854,11 +877,18 @@ find     : (A -> {R} Boolean) -> Iter[A] -> {R} Maybe[A]
 
 `Iter` is a lazy stream: `Yield x rest` carries one element and the rest of
 the stream, and `Done` ends it.  `repeat x` is infinite, so it is useful only
-through the productive operations; `take 3 (repeat 7)` terminates.
+through the productive operations; `take 3 (repeat 7)` terminates.  `iterate f
+a` is `a`, `f a`, `f (f a)`, ... forever.  `cycle it` repeats a finite
+iterator forever; `cycle` of `Done` is `Done`, not a busy loop.
 
-`map`, `filter`, `take`, `drop` and `zip` are productive.  `take n` with
-`n <= 0` is `Done`, and `drop n` with `n <= 0` is the original stream; `drop`
-is strict in `n` and lazy in the stream.  `zip` stops at the shorter stream.
+`map`, `filter`, `take`, `drop`, `take_while`, `drop_while`, `zip`, `chain`
+and `enumerate` are productive.  `take n` with `n <= 0` is `Done`, and `drop
+n` with `n <= 0` is the original stream; `drop` is strict in `n` and lazy in
+the stream.  `take_while` stops before the first element that fails the
+predicate; `drop_while` skips that prefix and keeps the first failure.
+`zip` stops at the shorter stream, and `chain a b` yields all of `a` and then
+all of `b` without an intermediate array.  `enumerate` pairs each item with
+its zero-based position, and `enumerate_from n` starts at `n`.
 
 `to_array` and `foldl` need the whole stream and diverge on an infinite one.
 `any` stops at the first `true`, `all` at the first `false`, and `find` at the
@@ -921,11 +951,11 @@ keeps the array sorted; `lookup` returns `Some v` or `None`, and `member` is
 `is_some (lookup k m)`.  `delete` is a no-op for a missing key.  `keys`,
 `values`, `to_array` and `fold` visit entries in ascending key order.
 
-`of_array cmp pairs` inserts every pair, so the last duplicate wins.
-`map f m` applies `f` to every value and keeps the key order; `filter p` keeps
-the pairs whose predicate is true.  Both build the result through `insert`,
-because the pairs must stay sorted, and the row of `f` or `p` is paid at the
-call.  `fold` folds in ascending key order.
+`of_array cmp pairs` sorts the pairs once and keeps the last value written for
+a duplicate key, matching `insert`.  `map f m` applies `f` to every value and
+keeps the key order; `filter p` keeps the pairs whose predicate is true.  Both
+produce a sorted result, and the row of `f` or `p` is paid at the call.
+`fold` folds in ascending key order.
 
 `union a b` starts from `b` and inserts the pairs of `a` that are not already
 present, so `b` wins on a duplicate key and the result keeps `b`'s comparator.
@@ -940,10 +970,14 @@ values, so two maps with the same entries are not equal.  Use `map::show` and
 `map::equal` instead; a file that imports `@native Conv` must alias them
 (`import map [show as map_show, equal as map_equal]`).
 
-The costs follow the sorted array: `empty`, `singleton`, `size` and `to_array`
-are O(1); `lookup`, `member`, `insert` and `delete` are O(n); `of_array`,
-`union`, `map` and `filter` are O(n²); `keys`, `values`, `fold`, `show` and
-`equal` are O(n).
+The array is sorted and the native array is a contiguous vector, so
+`lookup` and `member` are O(log n) and `size` and `to_array` are O(1).  `insert`
+and `delete` rebuild a prefix and are O(n); `of_array` sorts once and removes
+adjacent duplicates, so it is O(n log n).  `union`, `map` and `filter` build
+their result through `insert` and are O(n²); `keys`, `values`, `fold`, `show`
+and `equal` are O(n).  The comparator is a function value, so it is never
+compared or serialised.  Equality of two maps is array equality and ignores
+the comparator field.
 
 ### Set
 
@@ -988,19 +1022,20 @@ show  : Set[T] -> String
 equal : Set[T] -> Set[T] -> Boolean
 ```
 
-`insert` ignores a value that is already present, and `of_array` collapses
-duplicates.  `union a b` starts from `a` and inserts every element of `b`, so
-the result keeps `a`'s comparator.  `intersection a b` and `difference a b`
+`insert` ignores a value that is already present.  `of_array` sorts once and
+collapses adjacent duplicates; the first occurrence wins, matching `insert`.
+`union a b` starts from `a` and inserts every element of `b`, so the result
+keeps `a`'s comparator.  `intersection a b` and `difference a b`
 walk `a` and test membership in `b` with `b`'s comparator, while the result
 keeps `a`'s comparator; `subset a b` checks every element of `a` against `b`
 in the same way.  That is what makes the operations meaningful when the two
 sets were built with different comparators.
 
 `map cmpU f s` needs the comparator for the result type, because two distinct
-inputs may map to the same value and the result must stay sorted; the
-duplicate collapses.  `filter p` keeps the elements whose predicate is true,
-and `fold` visits in ascending order.  Both carry the row of the function and
-pay it at the call.
+inputs may map to the same value and the result must stay sorted; the first
+mapped occurrence wins and later duplicates collapse.  `filter p` keeps the
+elements whose predicate is true, and `fold` visits in ascending order.  Both
+carry the row of the function and pay it at the call.
 
 `show s` prints the sorted array, for example `[1, 2, 3]`.  `equal a b`
 compares the arrays and ignores the comparators.  As with `Map`, the native
@@ -1008,9 +1043,10 @@ compares the arrays and ignores the comparators.  As with `Map`, the native
 values, so use `set::show` and `set::equal` when the native names are in
 scope.
 
-The costs match `Map`: O(1) for the constructors, `size` and `to_array`; O(n)
-for `insert`, `member`, `delete`, `fold`, `show` and `equal`; O(n²) for
-`of_array`, the set operations, `map` and `filter`.
+The costs match `Map`: O(1) for the constructors, `size` and `to_array`;
+O(log n) for `member`; O(n) for `insert`, `delete`, `fold`, `show` and
+`equal`; O(n log n) for `of_array`; O(n²) for `union`, `intersection`,
+`difference`, `subset`, `map` and `filter`.
 
 ### Text
 
@@ -1081,11 +1117,20 @@ that `ordering.compare_string` also uses.
 `replace` collides with the native `Strings.replace`, so a file that imports
 both spells the import with `as`.
 
+A `String` is a sequence of code points, so `length` walks it and is O(n);
+`is_empty` is O(1).  `append` and `join` copy their input, and `split`,
+`chars` and `lines` allocate one array element per piece.  `index_of` scans
+the haystack for the needle (O(n) in the haystack, O(n·m) in the worst case)
+and `repeat n s` builds `n` pieces and joins them once, O(n · length s).
+`pad_left` and `pad_right` build one padded string, and `sub`/`slice` copy the
+result.
+
 ### Bytes
 
 ```marr
 import bytes [
   Bytes empty length at slice concat repeat
+  append find split starts_with
   of_array to_array
   is_byte check compare
 ]
@@ -1099,6 +1144,11 @@ at : Bytes -> Int -> {Error} Int
 slice : Int -> Int -> Bytes -> Bytes
 concat : [Bytes] -> Bytes
 repeat : Int -> Bytes -> Bytes
+
+append : Bytes -> Bytes -> Bytes
+find : Bytes -> Bytes -> Maybe[Int]
+split : Bytes -> Bytes -> [Bytes]
+starts_with : Bytes -> Bytes -> Boolean
 
 of_array : [Int] -> {Error} Bytes
 to_array : Bytes -> [Int]
@@ -1130,6 +1180,11 @@ in this release.  `length` is O(1).  `at` performs `Error` outside the range.
 `slice start len` is total and clamps both ends; a slice shares its buffer, so
 a small long-lived slice can retain a larger one.  `concat` joins the parts
 into one new buffer, and `repeat n bs` is `empty ()` for a non-positive `n`.
+`append a b` is `concat [a, b]` in one call.  `find needle hay` is the byte
+offset of the first match, or `None`; `split sep hay` splits on every
+occurrence and `split (empty ()) hay` is `[hay]`; `starts_with prefix hay`
+tests a prefix.  These search the bytes directly, so a protocol whose frame
+marker is not text does not have to decode UTF-8 first.
 
 `is_byte n` tests one integer.  `check xs` returns the first element outside
 0–255 as `Left "byte at index i is not in 0..255"`, and otherwise calls
@@ -1174,7 +1229,13 @@ and non-zero unused bits.
 
 Every decoder is total and returns `Left message`; the encoders cannot fail.
 The implementation uses division and modulo by constants, because the
-language has no bitwise operators.
+language has no bitwise operators.  `encode_utf8` and `decode_utf8` pass
+through an `[Int]` of code points, so they allocate proportional to the input
+and pay a handler per arithmetic or indexing step; `encode_hex`, `decode_hex`,
+`encode_base64` and `decode_base64` are O(n) in the byte count.  Encoding a
+large string piece by piece is therefore more expensive than one call, and
+`decode_utf8` on a buffer that may be invalid should be kept at the edge, not
+in an inner loop.
 
 ### Parse
 
@@ -1241,10 +1302,18 @@ printf : String -> [String] -> {Output; Error} ()
 printfln : String -> [String] -> {Output; Error} ()
 ```
 
-A builder is a list of pieces; `build` joins them.  `int`, `float` and
-`boolean` use `show`, so a builder and `show` agree.  `pad_left width fill b`
-pads the built text on the left to `width` code points, repeating and
-truncating `fill` like `text.pad_left`; `pad_right` is the mirror.
+A builder is a list of pieces; `build` joins them once in linear time.
+`int`, `float` and `boolean` use `show`, so a builder and `show` agree.
+`pad_left width fill b` builds `b` first, then pads the text on the left to
+`width` code points, repeating and truncating `fill` like `text.pad_left`;
+`pad_right` is the mirror.
+
+`append` concatenates the two piece arrays, so it copies both sides; building
+a large builder by repeated `append` is quadratic.  Prefer one `concat` of the
+pieces or a single `format` call.  `format` walks the template once,
+accumulates the pieces on a list and joins them once, so it is linear in the
+template and the output; the argument of `{}` is inserted as one piece and is
+not copied per character.
 
 `format template args` replaces `{}` with the arguments in order, `{{` with a
 literal `{` and `}}` with a literal `}`.  Too few or too many arguments, and a
@@ -1362,16 +1431,22 @@ reader wrote and `program` is the compiled Thompson NFA; neither field is part
 of the interface.  `compile` reports a syntax error with its offset.
 
 The syntax is literals, `.` (any code point except `\n`), character classes
-`[abc]`, ranges `[a-z]`, negation `[^...]`, the escapes
-`\n \t \r \\ \- \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$`, grouping `(...)`,
-alternation `|`, `*`, `+`, `?`, and the anchors `^` and `$`.
+`[abc]`, ranges `[a-z]`, negation `[^...]`, the classes `\d`, `\w` and `\s`,
+the escapes `\n \t \r \\ \- \. \* \+ \? \( \) \[ \] \{ \} \| \^ \$`,
+grouping `(...)`, alternation `|`, `*`, `+`, `?`, counted repetition
+`{n}`, `{n,}` and `{n,m}`, and the anchors `^` and `$`.
 
-There are no capture groups, backreferences or lookaround.  An unescaped `{`
-is rejected as unsupported counted repetition, so a literal brace is written
-`\{`.  Matching is leftmost-longest and uses a Thompson NFA, so it has no
-catastrophic backtracking.  `matches` answers whether any substring matches;
-`full_match` requires the whole string.  `find`, `find_all` and `replace` work
-on code-point positions and use the leftmost-longest span.
+`\d` is an ASCII digit (`0-9`), `\w` is an ASCII word character
+(`0-9A-Za-z_`) and `\s` is ASCII whitespace (`\t` through `\r` and space).
+They are exactly the corresponding ranges, so they work inside and outside a
+character class.  There are no uppercase complements (`\D`, `\W`, `\S`), no
+flags and no capture groups, backreferences or lookaround.  An unescaped `{`
+starts a counted repetition; a literal brace is written `\{`.  The counts are
+decimal and capped at 1000, and an upper count below the lower count is a
+syntax error.  Matching is leftmost-longest and uses a Thompson NFA, so it has
+no catastrophic backtracking.  `matches` answers whether any substring
+matches; `full_match` requires the whole string.  `find`, `find_all` and
+`replace` work on code-point positions and use the leftmost-longest span.
 
 The design spells the predicate `match`; `match` is a language keyword, so
 the module exports it as `matches`.
@@ -1463,7 +1538,10 @@ is O(n) and the list sort is O(n log n).
 ### Random
 
 ```marr
-import random [random_int random_float random_boolean random_string choose shuffle]
+import random [
+  random_int random_float random_boolean random_string
+  seed choose shuffle
+]
 ```
 
 ```text
@@ -1471,6 +1549,7 @@ random_int : Int -> Int -> {Random; Error} Int
 random_float : () -> {Random} Float
 random_boolean : () -> {Random} Boolean
 random_string : Int -> {Random} String
+seed : Int -> {Random} ()
 
 choose : [A] -> {Random; Error} A
 shuffle : [A] -> {Random} [A]
@@ -1479,6 +1558,10 @@ shuffle : [A] -> {Random} [A]
 `random_int lo hi` is inclusive and performs `Error` when `lo > hi`.
 `random_float ()` is in `[0, 1]`, and `random_boolean ()` is fair.
 `random_string n` is `n` printable ASCII characters; `n <= 0` is `""`.
+`seed n` resets the generator, so a test can reproduce a sequence exactly;
+without it the sequence differs between runs.  Because the generator is an
+effect, force or print a drawn value before reseeding if the test needs the
+old sequence to be consumed.
 
 `choose xs` picks a uniformly random element; an empty array is `Error`.
 `shuffle xs` is a Fisher–Yates shuffle over the immutable array, so it removes
@@ -1524,7 +1607,7 @@ streams, not to hide `Input`/`Output`.
 import file [read_text write_text append_text]
 import file [read_bytes write_bytes append_bytes]
 import file [read_lines write_lines]
-import file [exists delete rename list]
+import file [exists is_file is_dir delete rename list walk]
 import file [make_directory make_directory_all remove_directory]
 import file [size modified_ms]
 ```
@@ -1542,9 +1625,12 @@ read_lines   : String -> {File} Either[String; [String]]
 write_lines  : String -> [String] -> {File} Either[String; ()]
 
 exists       : String -> {File} Boolean
+is_file      : String -> {File} Boolean
+is_dir       : String -> {File} Boolean
 delete       : String -> {File} Either[String; ()]
 rename       : String -> String -> {File} Either[String; ()]
 list         : String -> {File} Either[String; [String]]
+walk         : String -> {File} Either[String; [String]]
 
 make_directory     : String -> {File} Either[String; ()]
 make_directory_all : String -> {File} Either[String; ()]
@@ -1555,12 +1641,21 @@ modified_ms : String -> {File} Either[String; Int]
 ```
 
 This is the total layer over the native `File` operations: a host failure is a
-`Left` with the native message, not a crash.  `exists` is the one total
-`Boolean`; it cannot distinguish "absent" from "not inspectable".  `read_lines`
-is `text.lines`; `write_lines` joins with `\n` and writes a trailing newline
-for a non-empty list, and writes nothing for `[]`.  `size` is in bytes and
-`modified_ms` is milliseconds since the Unix epoch.  A program that wants the
-old native names imports `@native File` instead.
+`Left` with the native message, not a crash.  `exists`, `is_file` and `is_dir`
+are total `Boolean`s; a path the host cannot inspect is simply not that kind
+of thing, so they cannot distinguish "absent" from "not inspectable".
+`read_lines` is `text.lines`; `write_lines` joins with `\n` and writes a
+trailing newline for a non-empty list, and writes nothing for `[]`.  `size` is
+in bytes and `modified_ms` is milliseconds since the Unix epoch.
+
+`walk root` returns every regular file below `root` recursively, in a stable
+sorted order, with `root` as the path prefix.  A symbolic link is reported as
+a file and is never descended into, so a link cycle cannot hang the walk.
+
+Text is UTF-8: `read_text` and `write_text` decode and encode it strictly, not
+through the host locale.  Use `read_bytes`/`write_bytes` for data that is not
+text.  A program that wants the old native names imports `@native File`
+instead.
 
 ### Path
 
@@ -1660,7 +1755,10 @@ names; the order is not specified.
 ### Process
 
 ```marr
-import process [Result run run_in check]
+import process [
+  Result ResultBytes
+  run run_in run_bytes run_bytes_in run_with_stdin check
+]
 ```
 
 ```marr
@@ -1669,23 +1767,36 @@ type Result = #{
   val stdout String;
   val stderr String
 }
+
+type ResultBytes = #{
+  val code Int;
+  val stdout Bytes;
+  val stderr Bytes
+}
 ```
 
 ```text
-run    : String -> [String] -> {Process} Either[String; Result]
-run_in : String -> String -> [String] -> {Process} Either[String; Result]
-check  : Result -> Either[String; Result]
+run            : String -> [String] -> {Process} Either[String; Result]
+run_in         : String -> String -> [String] -> {Process} Either[String; Result]
+run_with_stdin : String -> [String] -> String -> {Process} Either[String; Result]
+run_bytes      : String -> [String] -> {Process} Either[String; ResultBytes]
+run_bytes_in   : String -> String -> [String] -> {Process} Either[String; ResultBytes]
+check          : Result -> Either[String; Result]
 ```
 
-`run command args` runs the command directly, waits and captures both streams.
-`run_in cwd command args` sets the working directory; an empty `cwd` inherits.
+`run command args` runs the command directly, waits and captures both streams
+as UTF-8 text.  `run_in cwd command args` sets the working directory; an empty
+`cwd` inherits.  `run_with_stdin command args input` writes the UTF-8 encoding
+of `input` to the child's standard input and closes it, which covers the
+common "read a line and exit" child.  `run_bytes` and `run_bytes_in` are the
+binary versions: they capture `Bytes` and do not assume the output is UTF-8.
 `check` turns a non-zero code into `Left "command failed with code n"` and
 leaves a zero code as `Right`.
 
-The child inherits the environment and does not receive standard input.  A
-missing executable, a bad working directory or a wait failure is a `Left`; a
-non-zero exit is ordinary data.  Streaming, interactive processes and a process
-handle wait for the concurrency work.
+The child inherits the environment.  A missing executable, a bad working
+directory or a wait failure is a `Left`; a non-zero exit is ordinary data.
+Every text stream is pinned to UTF-8, not the locale.  Streaming or
+interactive children and a process handle wait for the concurrency work.
 
 ### Time
 
@@ -1763,9 +1874,9 @@ import test [
 ```
 
 ```marr
-type Case = #{
+type Case [R] = #{
   val name String;
-  val body () -> {Error; Output} ()
+  val body () -> {Error; Output | `R} ()
 }
 
 type Report = #{
@@ -1775,7 +1886,7 @@ type Report = #{
 ```
 
 ```text
-test : String -> (() -> {Error; Output} ()) -> Case
+test : [R] String -> (() -> {Error; Output | `R} ()) -> Case[R]
 
 assert_eq    : [A] A -> A -> {Error} ()
 assert_ne    : [A] A -> A -> {Error} ()
@@ -1783,13 +1894,16 @@ assert_true  : Boolean -> String -> {Error} ()
 assert_false : Boolean -> String -> {Error} ()
 assert_error : (() -> {Error; Output} A) -> {Error; Output} ()
 
-run      : [Case] -> {Output} Report
-run_main : [Case] -> {Output; System} ()
+run      : [R] [Case[R]] -> {Output | `R} Report
+run_main : [R] [Case[R]] -> {Output; System | `R} ()
 ```
 
 `test name body` builds a case; `body` is unit-returning and may perform
-`Error` and `Output`.  `run` executes every case under `try`, prints one line
-per case to standard output and keeps going after a failure:
+`Error`, `Output` and any row the caller names in `R`.  A case is therefore no
+longer limited to pure tests: `File`, `Net`, `Env` and `Process` tests carry
+their effect in `R`, and `run`/`run_main` carry the same row.  `run` executes
+every case under `try`, prints one line per case to standard output and keeps
+going after a failure:
 
 ```text
 ok name
@@ -1873,8 +1987,8 @@ started with a different level from the shell.
 import net [
   Socket Listener Address
   connect listen accept local_port resolve
-  send_bytes send_text send_all recv_bytes recv_text peer_address
-  close close_listener
+  send_bytes send_text send_all recv_bytes recv_all recv_line recv_text
+  peer_address close close_listener
 ]
 ```
 
@@ -1892,9 +2006,11 @@ local_port   : Listener -> {Net} Either[String; Int]
 resolve      : String -> {Net} Either[String; [String]]
 
 send_bytes   : Socket -> Bytes -> {Net} Either[String; Int]
-send_text    : Socket -> String -> {Net} Either[String; Int]
+send_text    : Socket -> String -> {Net} Either[String; ()]
 send_all     : Socket -> Bytes -> {Net} Either[String; ()]
 recv_bytes   : Socket -> Int -> {Net} Either[String; Bytes]
+recv_all     : Socket -> Int -> {Net} Either[String; Bytes]
+recv_line    : Socket -> Int -> {Net} Either[String; Bytes]
 recv_text    : Socket -> Int -> {Net} Either[String; String]
 peer_address : Socket -> {Net} Either[String; Address]
 
@@ -1907,14 +2023,23 @@ listens.  Port `0` asks for an ephemeral port, which `local_port` reports, so a
 test can bind a free port and tell a client where it is.  `accept` blocks and
 returns the client and its peer address.  `resolve` returns numeric addresses.
 
-`send_bytes` may write fewer bytes than it was given; `send_all` loops until
-the whole array is written and reports `Left` if a write makes no progress.
-An empty array is already written, so `send_all` accepts it without a call.
+`send_bytes` may write fewer bytes than it was given and reports how many it
+wrote; `send_all` loops until the whole array is written and reports `Left` if
+a write makes no progress.  An empty array is already written, so `send_all`
+accepts it without a call.  `send_text` is the whole-text spelling: it encodes
+the text and sends every byte, and its result is `Either[String; ()]` rather
+than a partial count.  Use `send_bytes` when a partial write is meaningful.
+
 `recv_bytes n` returns at most `n` bytes; `Right []` means the peer closed, and
-`n <= 0` returns `Right []` without blocking.  `recv_text` decodes UTF-8
-strictly.  A TCP stream may split a code point between reads, so a line
-protocol should frame bytes itself and reserve `recv_text` for a complete,
-small message.  `peer_address` reports the other end of a connection.
+`n <= 0` returns `Right []` without blocking.  `recv_all limit` reads until the
+peer closes and is `Left` if the stream is longer than `limit`, not a silent
+truncation.  `recv_line limit` returns the bytes of one line without its
+terminating LF (a CR before the LF is dropped) and is `Left` when the line is
+longer than `limit`; an empty result means the peer closed on a line boundary.
+`recv_text` decodes UTF-8 strictly.  A TCP stream may split a code point
+between reads, so a line protocol should frame bytes with `recv_line` and
+decode the frame, reserving `recv_text` for a complete, small message.
+`peer_address` reports the other end of a connection.
 
 `close` and `close_listener` are idempotent.  IPv4 and IPv6 literals are
 accepted as host strings; UDP, timeouts and TLS are not part of this release.
@@ -1926,12 +2051,17 @@ twice.
 
 ```marr
 import http [
-  Url Request Response
+  Url Request Response Limits
+  default_limits
   parse_url show_url
-  request get post
+  request request_text get post
+  body_text
+  make_request make_response
   header
-  parse_request parse_response show_request show_response
-  serve_once serve
+  parse_request parse_request_text parse_request_with
+  parse_response parse_response_text parse_response_with
+  show_request show_response
+  serve_once serve_once_with serve_n serve close
 ]
 ```
 
@@ -1941,70 +2071,115 @@ type Url = #{
   val host String;
   val port Int;
   val path String;
-  val query String
+  val query String;
+  val fragment String
 }
 
 type Request = #{
   val method String;
   val path String;
   val headers [(String, String)];
-  val body String
+  val body Bytes
 }
 
 type Response = #{
   val status Int;
   val reason String;
   val headers [(String, String)];
-  val body String
+  val body Bytes
+}
+
+type Limits = #{
+  val max_headers Int;
+  val max_body Int
 }
 ```
 
 ```text
-parse_url  : String -> Either[String; Url]
-show_url   : Url -> String
+default_limits : () -> Limits
 
-request : String -> Url -> String -> [(String, String)] -> {Net} Either[String; Response]
-get     : String -> {Net} Either[String; Response]
-post    : String -> String -> [(String, String)] -> {Net} Either[String; Response]
+parse_url : String -> Either[String; Url]
+show_url  : Url -> String
 
-header : String -> Response -> Maybe[String]
+request      : String -> Url -> Bytes -> [(String, String)] -> {Net} Either[String; Response]
+request_text : String -> Url -> String -> [(String, String)] -> {Net} Either[String; Response]
+get          : String -> {Net} Either[String; Response]
+post         : String -> String -> [(String, String)] -> {Net} Either[String; Response]
 
-parse_request  : String -> Either[String; Request]
-parse_response : String -> Either[String; Response]
-show_request   : Request -> String
-show_response  : Response -> String
+body_text : Bytes -> Either[String; String]
 
-serve_once : Listener -> (Request -> Response) -> {Net} Either[String; ()]
-serve      : Int -> (Request -> Response) -> {Net; Error} ()
+make_request  : String -> String -> [(String, String)] -> Bytes -> Request
+make_response : Int -> String -> [(String, String)] -> Bytes -> Response
+header        : String -> Response -> Maybe[String]
+
+parse_request        : Bytes -> Either[String; Request]
+parse_request_text   : String -> Either[String; Request]
+parse_request_with   : Limits -> Bytes -> Either[String; Request]
+parse_response       : Bytes -> Either[String; Response]
+parse_response_text  : String -> Either[String; Response]
+parse_response_with  : Limits -> Bytes -> Either[String; Response]
+
+show_request  : Request -> Bytes
+show_response : Response -> Bytes
+
+serve_once      : {| R} Listener -> (Request -> `R Response) -> {Net | `R} Either[String; ()]
+serve_once_with : {| R} Limits -> Listener -> (Request -> `R Response) -> {Net | `R} Either[String; ()]
+serve_n         : {| R} Limits -> Int -> Int -> (Request -> `R Response) -> {Net; Error | `R} ()
+serve           : {| R} Int -> (Request -> `R Response) -> {Net; Error | `R} ()
+close           : Listener -> {Net} ()
 ```
 
-`parse_url` accepts `http://host[:port][/path][?query]`; the default port is
-`80` and the default path is `/`.  `https` is
-`Left "https is not supported in this release"`.  `show_url` prints the same
-shape and omits the default port.
+A body is `Bytes`, so a binary body is not a failure.  `body_text` decodes one
+as UTF-8 when the caller knows it is text; `request_text` and `post` encode a
+text body on the way out.  `parse_request`/`parse_response` take the whole
+message as bytes, and the `_text` wrappers encode a `String` first.
+
+`parse_url` accepts `http://host[:port][/path][?query][#fragment]`; the default
+port is `80` and the default path is `/`.  A bracketed IPv6 host
+(`http://[::1]:8080/`) is supported.  Credentials in the authority
+(`http://user:pass@host/`) are `Left "credentials in the URL are not
+supported"`, because a request line and a `Host` header would otherwise leak
+them silently.  `https` is `Left "https is not supported in this release"`.
+`show_url` prints the same shape, brackets an IPv6 host and omits the default
+port.
 
 `request method url body headers` adds `Host`, `Content-Length` and
 `Connection: close` unless the caller already supplied them, sends the
 request, reads the response until the server closes and parses it.  `get` and
-`post` are the two usual spellings; `post` takes the body and extra headers.
-`header name response` compares names without case and returns the first
-value.
+`post` are the two usual spellings; `post` takes the text body and extra
+headers.  `header name response` compares names without case and returns the
+first value.
 
 `parse_response` understands `Content-Length`, `Transfer-Encoding: chunked`
-and read-until-close; any other transfer encoding is `Left`.  `parse_request`
-reads the body according to `Content-Length`.  Header bytes are capped at
-64 KiB and a body at 8 MiB.  The bodies cross the surface as `String`, decoded
-as UTF-8, so a binary body is `Left`.
+and read-until-close; any other transfer encoding is `Left`.  It rejects a
+body shorter than `Content-Length` and ignores bytes after it, because the
+client has already read to the close.  `parse_request` reads the body
+according to `Content-Length`; a request with `Transfer-Encoding` is `Left`,
+and a request body without `Content-Length`, or with bytes after the declared
+body, is `Left` rather than silently dropped.
+
+`default_limits ()` caps the header block at 64 KiB and the decoded body at
+8 MiB.  `parse_request_with` and `parse_response_with` take a `Limits` value
+instead, and a chunked body that exceeds `max_body` is `Left`.
+
+`show_request` writes a request line, the headers and the body.  `show_response`
+writes exactly one framing header: a caller that set `Transfer-Encoding:
+chunked` gets one chunk and no `Content-Length`, and every other response gets
+exactly one `Content-Length`.  `Connection: close` is always written.
 
 `serve_once listener handler` accepts one connection, reads one request, calls
-the handler, writes the response and closes.  `show_response` adds
-`Content-Length` and `Connection: close` when they are missing.  `serve port
-handler` binds `0.0.0.0` and loops over `serve_once`, one connection at a time;
-a slow client blocks the server, and concurrency is a later release.  A
-malformed request is skipped and the server keeps accepting; failing to bind
-performs `Error`.
+the handler, writes the response and closes.  The handler is
+`Request -> {R} Response`, so it may perform any effect the caller names;
+`serve_once` carries `Net` and `R`, and `serve_once_with` adds a `Limits`.
+`serve_n limits count port handler` binds `0.0.0.0`, handles `count`
+connections (a non-positive count means "until accepting fails") and always
+closes the listener; a bind or accept failure is `Error`.  `serve port
+handler` is `serve_n (default_limits ()) 0 port handler`.  `close listener`
+closes a listener and a second close is a no-op.
 
 There is no keep-alive, redirect, cookie jar, compression, HTTPS or HTTP/2.
+The server handles one connection at a time, so a slow client blocks the next
+accept.
 
 ## Effects and modules at a glance
 
@@ -2012,11 +2187,11 @@ Native modules:
 
 | Module | Values or operations | Effect |
 |---|---|---|
-| `Numbers` | arithmetic, comparisons, conversions | `/` may perform `Error` |
+| `Numbers` | arithmetic, comparisons, conversions | `/` and `%` may perform `Error`; `quot` and `rem` are pure |
 | `Strings` | text operations | none |
 | `Booleans` | connectives | none |
 | `Functions` | combinators | row-polymorphic |
-| `Arrays` | collection functions | `at` may perform `Error` |
+| `Arrays` | collection functions | `head`, `tail`, `last` and `at` may perform `Error` |
 | `Bytes` | the nine `bytes_*` operations on the opaque buffer | `bytes_at` and `bytes_of_array` perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
@@ -2027,7 +2202,7 @@ Native modules:
 | `Time` | the three clocks and `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
-| `Process` | `process_run`, `process_run_in` | `Process`, failures also `Error` |
+| `Process` | `process_run`, `process_run_in`, `process_run_with_stdin`, `process_run_bytes`, `process_run_bytes_in` | `Process`, failures also `Error` |
 | `Net` | the ten `net_*` operations | `Net`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
@@ -2040,9 +2215,9 @@ Mårran modules:
 | `maybe` | `Maybe`, maps, chaining, the unwraps, `to_array` | `unwrap`/`expect` perform `Error` |
 | `either` | `Either`, both-side maps, chaining, `either`, `bimap`, `swap`, the unwraps, the `Maybe` conversions | `unwrap_*`/`expect_*` perform `Error` |
 | `prelude` | the three types, their constructors and the unambiguous eliminators | none of its own |
-| `array` | the native `Arrays` names plus `last`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
+| `array` | the native `Arrays` names plus `last`, `reverse`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
 | `list` | `List`, its constructors, folds, conversions and the usual operations | callbacks carry their row |
-| `iter` | `Iter`, `of_array`, `repeat` and the productive stream operations | callbacks carry their row |
+| `iter` | `Iter`, `of_array`, `repeat`, `iterate`, `cycle`, `enumerate`, `take_while`, `drop_while`, `chain` and the productive stream operations | callbacks carry their row |
 | `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `set` | `Set` with the comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `text` | code-point operations, splitting, padding and comparison | none |

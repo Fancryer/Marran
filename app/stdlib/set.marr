@@ -11,8 +11,12 @@ module Set [
 
 import @native Conv [== show as show_value]
 import @native Booleans [not &&]
+import @native Numbers [- + < > quot]
 import ordering [Ordering]
-import array [filter foldl alen concat]
+import maybe [Maybe Some None]
+import array [filter foldl alen at concat]
+import list [List Nil Cons reverse to_array as list_to_array]
+import sort [sort_by]
 
 type Set [T] = #{
   val cmp T -> T -> Ordering;
@@ -33,13 +37,28 @@ funct member_in [T]
   (t T)
   (ts [T])
   : Boolean =
-    match ts to
-    | [] => false
-    | [x; xs] =>
-      match cmp t x to
-      | #EQ => true
-      | #LT => false
-      | #GT => member_in cmp t xs
+    search cmp t ts 0 (alen ts `-` 1)
+
+//| The array is sorted by `cmp`, so membership halves the interval.  `at`
+//|   performs `Error` out of range; every index here is inside the array, and
+//|   `element_at` keeps the search total.
+funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int)
+    : Boolean =
+  if lo `>` hi then false
+  else
+    (val mid = lo `+` ((hi `-` lo) `quot` 2);
+     match element_at ts mid to
+     | #None => false
+     | #Some x =>
+       match cmp t x to
+       | #EQ => true
+       | #LT => search cmp t ts lo (mid `-` 1)
+       | #GT => search cmp t ts (mid `+` 1) hi)
+
+funct element_at [T] (ts [T]) (i Int) : Maybe#[T] =
+  under Error to (Some (at ts i)) handle
+  | error e => None
+  | then value => value
 
 funct insert_in [T]
   (cmp T -> T -> Ordering)
@@ -87,7 +106,22 @@ funct of_array [T]
   (cmp T -> T -> Ordering)
   (a [T])
   : Set#[T]
-  = foldl {acc x = insert x acc} (empty cmp) a
+  = #{val cmp = cmp; val ts = dedup_sorted cmp (sort_by cmp a) Nil}
+
+//| A stable sort makes equal elements adjacent; the first one wins, matching
+//| `insert`.
+funct dedup_sorted [T] (cmp T -> T -> Ordering) (entries [T])
+    (acc List#[T]) : [T] =
+  match entries to
+  | [] => list_to_array (reverse acc)
+  | [x; rest] =>
+    match acc to
+    | #Nil => dedup_sorted cmp rest (Cons x Nil)
+    | #Cons p more =>
+      if cmp x p `==` EQ then
+        dedup_sorted cmp rest (Cons p more)
+      else
+        dedup_sorted cmp rest (Cons x acc)
 
 funct union [T]
   (a Set#[T])

@@ -1,8 +1,8 @@
 module Net [
   Socket Listener Address
   connect listen accept local_port resolve
-  send_bytes send_text send_all recv_bytes recv_text peer_address
-  close close_listener
+  send_bytes send_text send_all recv_bytes recv_all recv_line recv_text
+  peer_address close close_listener
 ]
 
 //| Blocking TCP over the native `Net` module.
@@ -12,17 +12,23 @@ module Net [
 //|   record; the interpreter keeps the real socket, and a program can pass the
 //|   record around like any other value.
 //|
-//|   `send_bytes` may write fewer bytes than it was given, so `send_all` loops;
-//|   an empty byte string is already written and succeeds without a host call.
+//|   `send_bytes` may write fewer bytes than it was given, so `send_all` loops
+//|   and `send_text` sends the whole encoded text; an empty byte string is
+//|   already written and succeeds without a host call.
 //|   `recv_bytes n` returns at most `n` bytes, and an empty result means the
-//|   peer closed.  `recv_text` decodes UTF-8 strictly and is meant for a complete,
+//|   peer closed.  `recv_all limit` reads until the peer closes and is an
+//|   error, not a truncation, when the stream is longer than @limit@.
+//|   `recv_line limit` returns the bytes of one line without its terminating
+//|   LF (a CR before the LF is dropped) and is an error when the line is
+//|   longer than @limit@; an empty result means the peer closed on a line
+//|   boundary.  `recv_text` decodes UTF-8 strictly and is meant for a complete,
 //|   small message: a TCP stream may split a code point between reads, so a
-//|   line protocol should frame bytes itself.  A stale handle becomes `Left`,
-//|   and the two closes are idempotent.
+//|   line protocol should frame bytes itself and decode the frame.  A stale
+//|   handle becomes `Left`, and the two closes are idempotent.
 
 import @native Net [
   net_connect net_listen net_accept net_local_port net_resolve
-  net_send_bytes net_recv_bytes net_peer_address
+  net_send_bytes net_recv_bytes net_recv_all net_recv_line net_peer_address
   net_close net_close_listener
 ]
 import @native Error [try]
@@ -83,8 +89,8 @@ funct resolve (host String) : {Net} Either#[String; [String]] =
 funct send_bytes (sock Socket) (bs Bytes) : {Net} Either#[String; Int] =
   attempt {() = net_send_bytes sock@raw bs}
 
-funct send_text (sock Socket) (text String) : {Net} Either#[String; Int] =
-  send_bytes sock (encode_utf8 text)
+funct send_text (sock Socket) (text String) : {Net} Either#[String; ()] =
+  send_all sock (encode_utf8 text)
 
 funct send_all (sock Socket) (bs Bytes) : {Net} Either#[String; ()] =
   if length bs `==` 0 then
@@ -99,6 +105,12 @@ funct send_all (sock Socket) (bs Bytes) : {Net} Either#[String; ()] =
 
 funct recv_bytes (sock Socket) (n Int) : {Net} Either#[String; Bytes] =
   attempt {() = net_recv_bytes sock@raw n}
+
+funct recv_all (sock Socket) (limit Int) : {Net} Either#[String; Bytes] =
+  attempt {() = net_recv_all sock@raw limit}
+
+funct recv_line (sock Socket) (limit Int) : {Net} Either#[String; Bytes] =
+  attempt {() = net_recv_line sock@raw limit}
 
 funct recv_text (sock Socket) (n Int) : {Net} Either#[String; String] =
   match recv_bytes sock n to

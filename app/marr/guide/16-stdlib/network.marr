@@ -2,12 +2,15 @@ module Main
 
 import @native Output [sayn]
 import either [Either Left Right]
-import http [parse_url show_url parse_response]
+import http [parse_url show_url parse_response_text body_text]
 
 funct main () : {Output} () =
   (match parse_url 'http://example.com:8080/a?x=1' to
    | #Left e => sayn e
    | #Right url => sayn (show_url url));
-  match parse_response 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi' to
+  match parse_response_text 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi' to
   | #Left e => sayn e
-  | #Right response => sayn response@body
+  | #Right response =>
+      match body_text response@body to
+      | #Left e => sayn e
+      | #Right body => sayn body

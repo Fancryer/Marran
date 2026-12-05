@@ -20,9 +20,9 @@ import @native Numbers [+]
 import @native System [exit]
 import either [Either Left Right]
 
-type Case = #{
+type Case [R] = #{
   val name String;
-  val body () -> {Error; Output} ()
+  val body () -> {Error; Output | `R} ()
 }
 
 type Report = #{
@@ -30,12 +30,12 @@ type Report = #{
   val failed Int
 }
 
-funct test (name String) (body () -> {Error; Output} ()) : Case =
+funct test [R] (name String) (body () -> {Error; Output | `R} ()) : Case#[R] =
   make_case name body
 
 //| A record literal carries an open row until something closes it; building
 //|   the records in typed helpers keeps the branches from arguing over it.
-funct make_case (name String) (body () -> {Error; Output} ()) : Case =
+funct make_case [R] (name String) (body () -> {Error; Output | `R} ()) : Case#[R] =
   #{val name = name; val body = body}
 
 funct make_report (passed Int) (failed Int) : Report =
@@ -65,10 +65,11 @@ funct assert_error [A] (body () -> {Error; Output} A) : {Error; Output} () =
   | #Right value => error ('expected an error, got ' `++` show value)
   | #Left _ => ()
 
-funct run (cases [Case]) : {Output} Report =
+funct run [R] (cases [Case#[R]]) : {Output | `R} Report =
   go cases 0 0
 
-funct go (cases [Case]) (passed Int) (failed Int) : {Output} Report =
+funct go [R] (cases [Case#[R]]) (passed Int) (failed Int)
+    : {Output | `R} Report =
   match cases to
   | [] => make_report passed failed
   | [c; rest] =>
@@ -76,15 +77,15 @@ funct go (cases [Case]) (passed Int) (failed Int) : {Output} Report =
     then go rest (passed `+` 1) failed
     else go rest passed (failed `+` 1)
 
-funct report_one (c Case) : {Output} Boolean =
+funct report_one [R] (c Case#[R]) : {Output | `R} Boolean =
   match outcome c to
   | #Right _ => (sayn ('ok ' `++` c@name); true)
   | #Left msg => (sayn ('FAIL ' `++` c@name `++` ': ' `++` msg); false)
 
-funct outcome (c Case) : {Output} Either#[String; ()] =
+funct outcome [R] (c Case#[R]) : {Error; Output | `R} Either#[String; ()] =
   try ({() = (c@body (); Right ())}) {msg = Left msg}
 
-funct run_main (cases [Case]) : {Output; System} () =
+funct run_main [R] (cases [Case#[R]]) : {Output; System | `R} () =
   val report = run cases;
   sayn (summary report);
   exit (if report@failed `==` 0 then 0 else 1)

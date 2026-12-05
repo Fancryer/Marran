@@ -1,6 +1,7 @@
 module Bytes [
   Bytes
   empty length at slice concat repeat
+  append find split starts_with
   of_array to_array
   is_byte check compare
 ]
@@ -22,6 +23,10 @@ import @native Bytes [
   bytes_of_array as native_of_array
   bytes_to_array as native_to_array
   bytes_compare as native_compare
+  bytes_append as native_append
+  bytes_find as native_find
+  bytes_split as native_split
+  bytes_starts_with as native_starts_with
 ]
 import @native Numbers [+ < <= >]
 import @native Booleans [not &&]
@@ -46,6 +51,16 @@ funct slice (start Int) (len Int) (bs Bytes) : Bytes =
 funct concat (parts [Bytes]) : Bytes = native_concat parts
 
 funct repeat (n Int) (bs Bytes) : Bytes = native_repeat n bs
+
+funct append (a Bytes) (b Bytes) : Bytes = native_append a b
+
+//| The first byte offset of @needle@ in @hay@, or -1.
+funct find (needle Bytes) (hay Bytes) : Int = native_find needle hay
+
+funct split (sep Bytes) (hay Bytes) : [Bytes] = native_split sep hay
+
+funct starts_with (prefix Bytes) (hay Bytes) : Boolean =
+  native_starts_with prefix hay
 
 funct of_array (xs [Int]) : {Error} Bytes = native_of_array xs
 

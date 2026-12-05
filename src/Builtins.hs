@@ -73,6 +73,8 @@ builtins = [
     Builtin "Numbers" "*" Native,
     Builtin "Numbers" "/" Native,
     Builtin "Numbers" "%" Native,
+    Builtin "Numbers" "quot" Native,
+    Builtin "Numbers" "rem" Native,
     Builtin "Numbers" "neg" Native,
     Builtin "Numbers" "abs" Native,
     Builtin "Numbers" "max" Native,
@@ -128,6 +130,10 @@ builtins = [
     -- Strings
     Builtin "Strings" "++" Native,
     Builtin "Strings" "slen" Native,
+    Builtin "Strings" "is_empty" Native,
+    Builtin "Strings" "starts_with" Native,
+    Builtin "Strings" "ends_with" Native,
+    Builtin "Strings" "index_of" Native,
     Builtin "Strings" "sub" Native,
     Builtin "Strings" "split" Native,
     Builtin "Strings" "join" Native,
@@ -195,6 +201,10 @@ builtins = [
     Builtin "Bytes" "bytes_of_array" Native,
     Builtin "Bytes" "bytes_to_array" Native,
     Builtin "Bytes" "bytes_compare" Native,
+    Builtin "Bytes" "bytes_append" Native,
+    Builtin "Bytes" "bytes_find" Native,
+    Builtin "Bytes" "bytes_split" Native,
+    Builtin "Bytes" "bytes_starts_with" Native,
 
     -- Conv: the comparisons and the conversion to text.  `==` compares content
     -- and `===` compares the values themselves, which is why a reader sees
@@ -232,6 +242,7 @@ builtins = [
     Builtin "Random" "random_float" (Op "Random"),
     Builtin "Random" "random_boolean" (Op "Random"),
     Builtin "Random" "random_string" (Op "Random"),
+    Builtin "Random" "random_seed" (Op "Random"),
 
     -- Time
     Builtin "Time" "time_ms" (Op "Time"),
@@ -252,6 +263,9 @@ builtins = [
     Builtin "File" "write_file" (Op "File"),
     Builtin "File" "append_file" (Op "File"),
     Builtin "File" "file_exists" (Op "File"),
+    Builtin "File" "file_is_file" (Op "File"),
+    Builtin "File" "file_is_dir" (Op "File"),
+    Builtin "File" "file_walk" (Op "File"),
     Builtin "File" "delete_file" (Op "File"),
     Builtin "File" "list_directory" (Op "File"),
     Builtin "File" "read_bytes" (Op "File"),
@@ -267,6 +281,9 @@ builtins = [
     -- Process: spawning a child and capturing its output.
     Builtin "Process" "process_run" (Op "Process"),
     Builtin "Process" "process_run_in" (Op "Process"),
+    Builtin "Process" "process_run_with_stdin" (Op "Process"),
+    Builtin "Process" "process_run_bytes" (Op "Process"),
+    Builtin "Process" "process_run_bytes_in" (Op "Process"),
 
     -- Net: TCP sockets.  The operations perform `Error`; the source `net`
     -- module turns the failures into `Either`.
@@ -277,6 +294,8 @@ builtins = [
     Builtin "Net" "net_resolve" (Op "Net"),
     Builtin "Net" "net_send_bytes" (Op "Net"),
     Builtin "Net" "net_recv_bytes" (Op "Net"),
+    Builtin "Net" "net_recv_all" (Op "Net"),
+    Builtin "Net" "net_recv_line" (Op "Net"),
     Builtin "Net" "net_peer_address" (Op "Net"),
     Builtin "Net" "net_close" (Op "Net"),
     Builtin "Net" "net_close_listener" (Op "Net"),

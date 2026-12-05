@@ -6,11 +6,12 @@ module Json [
 ]
 
 import @native Strings [++ slen sub chars join ord chr]
-import @native Numbers [+ - * / % -. <. < <= > >= neg abs to_int to_float feq fabs]
+import @native Numbers [+ - * / -. <. < <= > >= neg abs to_int to_float feq fabs]
 import @native Booleans [not && ||]
 import @native Conv [show parse ==]
 import @native Pairs [fst snd]
-import @native Arrays [map alen drop]
+import @native Arrays [map alen drop concat as array_concat]
+import array [reverse as array_reverse]
 import @native Error [error]
 import text [of_chars]
 import either [Either Left Right]
@@ -97,18 +98,26 @@ funct is_low (n Int) : Boolean = (0xDC00 `<=` n) `&&` (n `<=` 0xDFFF)
 funct combine (hi Int) (lo Int) : Int =
   0x10000 `+` ((hi `-` 0xD800) `*` 0x400) `+` (lo `-` 0xDC00)
 
-funct str_go (n Int) (acc String) (cs [String]) : Either#[String; (String, [String])] =
+//| Join an array of pieces one by one.  The native `join` is used elsewhere;
+//|   here a local fold keeps the row of the accumulator away from the pair
+//|   that `str_go` returns (the checker cannot solve that combination).
+funct join_chars (xs [String]) : String =
+  match xs to
+  | [] => ''
+  | [x; rest] => x `++` join_chars rest
+
+funct str_go (n Int) (acc List#[String]) (cs [String]) : Either#[String; (String, [String])] =
   match cs to
   | [] => Left (err (pos n cs) 'unterminated string')
   | [c; rest] =>
       match c to
-      | '"' => Right (acc, rest)
+      | '"' => Right (join_chars (to_array (reverse acc)), rest)
       | '\\' => unicode_or_simple n acc rest
       | _ =>
           if code c `<` 0x20 then Left (err (pos n cs) 'unescaped control character')
-          else str_go n (acc `++` c) rest
+          else str_go n (Cons c acc) rest
 
-funct unicode_or_simple (n Int) (acc String) (cs [String]) : Either#[String; (String, [String])] =
+funct unicode_or_simple (n Int) (acc List#[String]) (cs [String]) : Either#[String; (String, [String])] =
   match cs to
   | [] => Left (err (pos n cs) 'unterminated escape')
   | [c; rest] =>
@@ -125,15 +134,15 @@ funct unicode_or_simple (n Int) (acc String) (cs [String]) : Either#[String; (St
                          | #Left e => Left e
                          | #Right (lo, rest4) =>
                              if is_low lo then
-                               str_go n (acc `++` char_of (combine cp lo)) rest4
+                               str_go n (Cons (char_of (combine cp lo)) acc) rest4
                              else Left (err (pos n rest2) 'unpaired high surrogate'))
                       else Left (err (pos n rest2) 'unpaired high surrogate')
                   | _ => Left (err (pos n rest2) 'unpaired high surrogate'))
                else if is_low cp then Left (err (pos n rest) 'unpaired low surrogate')
-               else str_go n (acc `++` char_of cp) rest2)
+               else str_go n (Cons (char_of cp) acc) rest2)
       | _ =>
           (match simple_escape c to
-           | #Some s => str_go n (acc `++` s) rest
+           | #Some s => str_go n (Cons s acc) rest
            | #None => Left (err (pos n cs) 'invalid escape'))
 
 //| Numbers: the grammar is checked before the native float parser sees the
@@ -143,11 +152,12 @@ funct is_number_char (c String) : Boolean =
   is_digit c `||` (c `==` '-') `||` (c `==` '+') `||` (c `==` '.')
     `||` (c `==` 'e') `||` (c `==` 'E')
 
-funct take_number (tok String) (cs [String]) : String =
+funct take_number (tok [String]) (cs [String]) : String =
   match cs to
-  | [] => tok
+  | [] => join '' (array_reverse tok)
   | [c; rest] =>
-      if is_number_char c then take_number (tok `++` c) rest else tok
+      if is_number_char c then take_number (array_concat [[c], tok]) rest
+      else join '' (array_reverse tok)
 
 funct number_ok_go (state Int) (cs [String]) : Boolean =
   match cs to
@@ -204,7 +214,7 @@ funct token_float (tok String) : Maybe#[Float] =
 funct pair_float (x Float) (rest [String]) : (Float, [String]) = (x, rest)
 
 funct parse_number (n Int) (cs [String]) : Either#[String; (Float, [String])] =
-  val tok = take_number '' cs;
+  val tok = take_number [] cs;
   val rest = drop (slen tok) cs;
   if number_ok (chars tok) then
     (match token_float tok to
@@ -237,7 +247,7 @@ funct parse_value (n Int) (cs [String]) : Either#[String; (Json, [String])] =
       | '{' => parse_object n rest Nil
       | '[' => parse_array n rest Nil
       | '"' =>
-          (match str_go n '' rest to
+          (match str_go n Nil rest to
            | #Left e => Left e
            | #Right (s, rest2) => Right (JString s, rest2))
       | 't' =>
@@ -299,7 +309,7 @@ funct parse_object (n Int) (cs [String]) (acc List#[(String, Json)])
       match c to
       | '}' => Right (JObject (reverse_pairs acc), rest)
       | '"' =>
-          (match str_go n '' rest to
+          (match str_go n Nil rest to
            | #Left e => Left e
            | #Right (key, rest2) => object_after_key n (skip_ws rest2) key acc)
       | _ => Left (err (pos n go) 'expected a string key in an object')
@@ -450,9 +460,13 @@ funct escape_char (c String) : String =
       | _ => if n `<` 0x20 then '\\u00' `++` hex_byte n else c)
 
 funct escape_chars (cs [String]) : String =
+  escape_go cs []
+
+funct escape_go (cs [String]) (acc [String]) : String =
   match cs to
-  | [] => ''
-  | [c; rest] => escape_char c `++` escape_chars rest
+  | [] => join '' (array_reverse acc)
+  | [c; rest] =>
+      escape_go rest (array_concat [[escape_char c], acc])
 
 funct quote (s String) : String = '"' `++` escape_chars (chars s) `++` '"'
 

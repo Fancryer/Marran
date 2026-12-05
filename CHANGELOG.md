@@ -6,6 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.4 - 2026-12-05
+
+The standard-library audit.  Group 7c fixes the defects found across the
+thirty-three source modules, moves the remaining hot paths onto the native
+operations, and completes the HTTP, `Test`, `Regex` and `Iter` surfaces.  The
+release adds no new language syntax; the contiguous array representation
+uses the `vector` package, the one new dependency.
+
+- Native arrays are now contiguous vectors instead of linked lists.  `alen`,
+  `at`, `head`, `tail`, `take` and `drop` are O(1); `map`, `filter`, `concat`,
+  `zip` and `reverse` still copy.
+- `Array.head` and `Array.tail` perform the catchable `Error` on an empty
+  array, matching `last` and `at`; `Array.any` and `Array.all` short-circuit.
+  `Array.reverse`, `find`, `find_index` and `index_of` are available.
+- `Numbers` gains the pure `quot` and `rem`.  Integer `/` and `%` both perform
+  `Error` on a zero divisor; float arithmetic stays pure (`/.` keeps IEEE
+  `Infinity`/`NaN`, and `%.` returns `NaN` on a zero divisor).
+- Text files, standard streams and process text are pinned to UTF-8 instead of
+  the host locale.
+- New native operations: `Strings.is_empty`/`starts_with`/`ends_with`/
+  `index_of`, `Bytes` `append`/`find`/`split`/`starts_with`,
+  `Net.recv_all`/`recv_line`, `File.is_file`/`is_dir`/`walk` and
+  `Random.seed`.  `Net.send_text` now sends the whole text and returns
+  `Either[String; ()]`; `send_bytes`/`send_all` keep the partial primitive.
+- `Process` gains `run_bytes`, `run_bytes_in` and `run_with_stdin`.
+- `Map.lookup`/`member` and `Set.member` use the sorted invariant with a
+  binary search; `of_array` sorts once and removes adjacent duplicates;
+  `delete` descends instead of filtering.  `Map.map` stops rebuilding the map
+  with one insert per entry.
+- `Test.Case` is row-polymorphic (`Case R`), so a case may perform `File`,
+  `Net`, `Env` or `Process`; `run` and `run_main` carry the same row.
+- `Http` is redesigned: bodies are `Bytes` with `body_text`/`request_text`
+  helpers, handlers are `Request -> {R} Response`, `Limits` replaces the fixed
+  caps, and `serve_n`/`close` stop a server.  URLs gain fragments and
+  bracketed IPv6 hosts and reject credentials; requests reject
+  `Transfer-Encoding`; responses honour `Content-Length`, `chunked` and
+  read-until-close; `show_response` never writes both framings.
+- `Regex` adds counted repetition `{n}`, `{n,}` and `{n,m}` (capped at 1000)
+  and the ASCII classes `\d`, `\w` and `\s`.
+- `Iter` adds `iterate`, `cycle`, `enumerate`, `enumerate_from`,
+  `take_while`, `drop_while` and `chain`.
+- `Format.format` accumulates pieces on a list and joins once, so it is
+  linear in the template and the output.
+- `app/stdlib/main.marr` is removed from the standard library.
+- `docs/stdlib.md` and `docs/guide/16-stdlib.md` are updated for the new
+  surfaces, costs and encodings.  The suite passes with 791 examples, adding
+  HTTP, Regex, Map/Set model, Iter, Net, File and `Random.seed` coverage.
+
 ## 0.2.8.3 - 2026-12-04
 
 Opaque byte strings.  Group 7b replaces the source alias `Bytes = [Int]` with a

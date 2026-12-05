@@ -1,13 +1,14 @@
 module Iter [
   Iter
   of_array repeat
-  map filter take drop zip
+  map filter take drop take_while drop_while zip chain
+  iterate cycle enumerate enumerate_from
   to_array
   foldl any all find
 ]
 
 import @native Arrays [concat as array_concat]
-import @native Numbers [- <]
+import @native Numbers [+ - <]
 import @native Booleans [&& ||]
 import maybe [Maybe]
 
@@ -21,6 +22,50 @@ funct of_array [A] (a [A]) : Iter#[A] =
   | [h; t] => Yield h $ of_array t
 
 funct repeat [A] (a A) : Iter#[A] = Yield a $ repeat a
+
+//| `a`, `f a`, `f (f a)`, ... forever.
+funct iterate [A] (f A -> A) (a A) : Iter#[A] = Yield a $ iterate f (f a)
+
+//| Repeat a finite iterator forever.  An already-empty iterator stays empty
+//|   rather than becoming a busy loop.
+funct cycle [A] (it Iter#[A]) : Iter#[A] =
+  match it to
+  | #Done => Done
+  | #Yield _ _ => cycle_go it it
+
+funct cycle_go [A] (original Iter#[A]) (current Iter#[A]) : Iter#[A] =
+  match current to
+  | #Done => cycle_go original original
+  | #Yield x xs => Yield x $ cycle_go original xs
+
+//| Pair every item with its position, starting at zero.
+funct enumerate [A] (it Iter#[A]) : Iter#[(Int, A)] = enumerate_from 0 it
+
+funct enumerate_from [A] (n Int) (it Iter#[A]) : Iter#[(Int, A)] =
+  match it to
+  | #Done => Done
+  | #Yield x xs => Yield (n, x) $ enumerate_from (n `+` 1) xs
+
+funct take_while [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
+  match it to
+  | #Done => Done
+  | #Yield x xs =>
+    if p x then Yield x $ take_while p xs
+    else Done
+
+funct drop_while [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
+  match it to
+  | #Done => Done
+  | #Yield x xs =>
+    if p x then drop_while p xs
+    else Yield x xs
+
+//| All of the first iterator, then all of the second, without building an
+//|   intermediate array.
+funct chain [A] (a Iter#[A]) (b Iter#[A]) : Iter#[A] =
+  match a to
+  | #Done => b
+  | #Yield x xs => Yield x $ chain xs b
 
 funct map[A B] {| R} (f A -> `R B) (it Iter#[A]) : `R Iter#[B] =
   match it to
@@ -78,12 +123,3 @@ funct to_array[A] (it Iter#[A]) : [A] =
   match it to
   | #Done => []
   | #Yield x xs => array_concat [[x], to_array xs]
-
-/|
-TODO:
-iterate : (A -> A) -> A -> Iter[A] - apply a function forever;
-cycle : Iter[A] -> Iter[A] - repeat a finite sequence;
-enumerate : Iter[A] -> Iter[(Int, A)] - add indices;
-take_while and drop_while;
-chain - combine sequences without an intermediate list.
-|\

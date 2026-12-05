@@ -516,8 +516,13 @@ buildNativeScope visible _args = do
           ]
 
         arrays =
-          [ poly "head" [headT] [headR] $ fn (arr headT headR) (t headT)
-          , poly "tail" [tailT] [tailR] $ fn (arr tailT tailR) (arr tailT tailR)
+          -- An empty array performs the catchable `Error`, so `head` and
+          -- `tail` carry that effect and a caller can handle "empty" the same
+          -- way as a missing `at` index.
+          [ poly "head" [headT] [headR] $
+              TFunct (Funct (arr headT headR) (t headT) Eff.fxError)
+          , poly "tail" [tailT] [tailR] $
+              TFunct (Funct (arr tailT tailR) (arr tailT tailR) Eff.fxError)
           , poly "empty" [emptyT] [emptyR] $ fn (arr emptyT emptyR) TBoolean
           , poly "alen" [alenT] [alenR] $ fn (arr alenT alenR) TInt
           -- The element row of the input is its own variable, not the row the
@@ -625,6 +630,7 @@ buildNativeScope visible _args = do
       ints = TArray TInt (RClosed [])
       -- `(code, (stdout, stderr))`, the shape a finished process reports.
       processResult = TPair TInt (TPair TString TString (RClosed [])) (RClosed [])
+      processBytesResult = TPair TInt (TPair TBytes TBytes (RClosed [])) (RClosed [])
       -- `Nat` handles are raw `Int`s (D2); `net` wraps them in the
       -- transparent `Socket` and `Listener` records.  A peer is a
       -- `(host, port)` pair.
@@ -635,10 +641,14 @@ buildNativeScope visible _args = do
       -- entry is one declared type and needs no quantification.
       fieldTypes =
         [ ("pred", i1i)
-        -- `/` reports a zero divisor through `Error`, so its latent row names
-        -- the effect and a caller pays for it.
-        , ("+", i2i), ("-", i2i), ("*", i2i), ("%", i2i)
+        -- `/` and `%` report a zero divisor through `Error`, so their latent
+        -- rows name the effect and a caller pays for it.  `quot` and `rem`
+        -- are the pure counterparts: a zero divisor there is a diagnostic,
+        -- because the caller already promised the divisor is non-zero.
+        , ("+", i2i), ("-", i2i), ("*", i2i)
         , ("/", TFunct $ Funct TInt (tfunc TInt TInt) Eff.fxError)
+        , ("%", TFunct $ Funct TInt (tfunc TInt TInt) Eff.fxError)
+        , ("quot", i2i), ("rem", i2i)
         , ("neg", i1i), ("abs", i1i), ("max", i2i), ("min", i2i)
         , ("ieq", i2b), ("ineq", i2b)
         , (">", i2b), ("<", i2b), ("<=", i2b), (">=", i2b)
@@ -657,6 +667,9 @@ buildNativeScope visible _args = do
         , ("round", tfunc TFloat TInt), ("trunc", tfunc TFloat TInt)
         , ("++", tfunc TString s2s)
         , ("slen", tfunc TString TInt)
+        , ("is_empty", tfunc TString TBoolean)
+        , ("starts_with", s2b), ("ends_with", s2b)
+        , ("index_of", tfunc TString (tfunc TString TInt))
         -- start, length, string
         , ("sub", tfunc TInt (tfunc TInt (tfunc TString TString)))
         -- separator, string
@@ -686,6 +699,10 @@ buildNativeScope visible _args = do
         , ("bytes_of_array", TFunct $ Funct (TArray TInt (RClosed [])) TBytes Eff.fxError)
         , ("bytes_to_array", tfunc TBytes ints)
         , ("bytes_compare", tfunc TBytes (tfunc TBytes TInt))
+        , ("bytes_append", tfunc TBytes (tfunc TBytes TBytes))
+        , ("bytes_find", tfunc TBytes (tfunc TBytes TInt))
+        , ("bytes_split", tfunc TBytes (tfunc TBytes (TArray TBytes (RClosed []))))
+        , ("bytes_starts_with", tfunc TBytes (tfunc TBytes TBoolean))
         ]
 
       -- A value the interpreter builds directly.  Its arrows are opened below,
@@ -733,6 +750,7 @@ buildNativeScope visible _args = do
         , operation "random_float" TNil TFloat ["Random"]
         , operation "random_boolean" TNil TBoolean ["Random"]
         , operation "random_string" TInt TString ["Random"]
+        , operation "random_seed" TInt TNil ["Random"]
         , operation "time_ms" TNil TInt ["Time"]
         , operation "sleep" TInt TNil ["Time"]
         , operation "time_monotonic_ms" TNil TInt ["Time"]
@@ -750,6 +768,9 @@ buildNativeScope visible _args = do
         , operation "write_file" TString (tfunc TString TNil) ["File", "Error"]
         , operation "append_file" TString (tfunc TString TNil) ["File", "Error"]
         , operation "file_exists" TString TBoolean ["File"]
+        , operation "file_is_file" TString TBoolean ["File"]
+        , operation "file_is_dir" TString TBoolean ["File"]
+        , operation "file_walk" TString strings ["File", "Error"]
         , operation "delete_file" TString TNil ["File", "Error"]
         , operation "list_directory" TString strings ["File", "Error"]
         , operation "read_bytes" TString TBytes ["File", "Error"]
@@ -766,6 +787,12 @@ buildNativeScope visible _args = do
         , operation "process_run" TString (tfunc strings processResult) ["Process", "Error"]
         , operation "process_run_in" TString
             (tfunc strings (tfunc TString processResult)) ["Process", "Error"]
+        , operation "process_run_with_stdin" TString
+            (tfunc strings (tfunc TString processResult)) ["Process", "Error"]
+        , operation "process_run_bytes" TString
+            (tfunc strings processBytesResult) ["Process", "Error"]
+        , operation "process_run_bytes_in" TString
+            (tfunc strings (tfunc TString processBytesResult)) ["Process", "Error"]
         -- `Net`: TCP sockets.  Every failure is `Error`, so the source `net`
         -- module can turn it into `Either`; `close` is total and idempotent.
         , operation "net_connect" TString (tfunc TInt TInt) ["Net", "Error"]
@@ -775,6 +802,8 @@ buildNativeScope visible _args = do
         , operation "net_resolve" TString strings ["Net", "Error"]
         , operation "net_send_bytes" TInt (tfunc TBytes TInt) ["Net", "Error"]
         , operation "net_recv_bytes" TInt (tfunc TInt TBytes) ["Net", "Error"]
+        , operation "net_recv_all" TInt (tfunc TInt TBytes) ["Net", "Error"]
+        , operation "net_recv_line" TInt (tfunc TInt TBytes) ["Net", "Error"]
         , operation "net_peer_address" TInt netPeer ["Net", "Error"]
         , operation "net_close" TInt TNil ["Net"]
         , operation "net_close_listener" TInt TNil ["Net"]

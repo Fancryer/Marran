@@ -527,6 +527,7 @@ withStdin input action
       tmp <- getTemporaryDirectory
       (path, h) <- openTempFile tmp "marran-in.txt"
       hPutStr h input
+      hSetEncoding h utf8
       hClose h
       hin <- openFile path ReadMode
       saved <- hDuplicate stdin
@@ -551,6 +552,7 @@ captureStdoutWith action = do
         either (const (pure ())) pure r
   bracket (hDuplicate stdout) (\saved -> hDuplicateTo saved stdout >> hClose saved) $ \saved ->
     (do hDuplicateTo h stdout
+        hSetEncoding stdout utf8
         hSetBuffering stdout LineBuffering
         result <- action
         hFlush stdout

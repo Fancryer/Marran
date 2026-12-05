@@ -102,6 +102,101 @@ funct escape_read (n Int) (cs [String]) : Either#[String; CharRead] =
        | #Some v => Right (#{val c = v; val rest = rest})
        | #None => Left (regex_err n cs 'unknown escape'))
 
+//| The three ASCII class escapes, as inclusive code-point ranges.  They are
+//|   deliberately ASCII: the rest of the engine compares code points, and a
+//|   locale-dependent class would make a pattern match differently on another
+//|   host.
+funct class_ranges (c String) : Maybe#[[Int]] =
+  match c to
+  | 'd' => Some [48, 57]
+  | 'w' => Some [48, 57, 65, 90, 95, 95, 97, 122]
+  | 's' => Some [9, 13, 32, 32]
+  | _ => None
+
+//| Read a count of digits.  The caller has already checked that the head is a
+//|   digit, so this only accumulates.
+type CountRead = #{ val value Int; val rest [String] }
+
+funct read_count (cs [String]) (value Int) : CountRead =
+  match cs to
+  | [] => #{val value = value; val rest = []}
+  | [c; rest] =>
+    val n = code c;
+    if (n `>=` 48) `&&` (n `<=` 57) then
+      read_count rest (value `*` 10 `+` (n `-` 48))
+    else #{val value = value; val rest = cs}
+
+type Counted = #{
+  val lo Int;
+  val hi Maybe#[Int];
+  val rest [String]
+}
+
+//| Parse `{n}`, `{n,}` or `{n,m}` after the `{` was consumed.  A bound above
+//|   1000 is rejected: the NFA is built by copying the body, so a larger count
+//|   is a program-size amplifier rather than a useful pattern.
+funct parse_counted (n Int) (cs [String]) : Either#[String; Counted] =
+  match cs to
+  | [] => Left $ regex_err n cs 'unterminated counted repetition'
+  | [c; rest] =>
+      val d = code c;
+      if (d `<` 48) `||` (d `>` 57) then
+        Left $ regex_err n cs 'expected a count'
+      else
+        (val r1 = read_count cs 0;
+         if r1@value `>` 1000 then
+           Left $ regex_err n cs 'counted repetition exceeds 1000'
+         else
+           counted_after_lo n r1@value r1@rest)
+
+funct counted_after_lo (n Int) (lo Int) (cs [String])
+    : Either#[String; Counted] =
+  match cs to
+  | [] => Left $ regex_err n cs 'unterminated counted repetition'
+  | ['}'; more] => Right #{val lo = lo; val hi = Some lo; val rest = more}
+  | [','; after] => counted_after_comma n lo after
+  | [first; rest] => Left $ regex_err n cs 'expected `}` or `,`'
+
+funct counted_after_comma (n Int) (lo Int) (cs [String])
+    : Either#[String; Counted] =
+  match cs to
+  | [] => Left $ regex_err n cs 'unterminated counted repetition'
+  | ['}'; more] => Right #{val lo = lo; val hi = None; val rest = more}
+  | [c; rest] =>
+      val d = code c;
+      if (d `<` 48) `||` (d `>` 57) then
+        Left $ regex_err n cs 'expected a count'
+      else
+        (val r2 = read_count cs 0;
+         if r2@value `>` 1000 then
+           Left $ regex_err n cs 'counted repetition exceeds 1000'
+         else if r2@value `<` lo then
+           Left $ regex_err n cs 'the upper count is below the lower count'
+         else counted_after_hi n lo r2@value r2@rest)
+
+funct counted_after_hi (n Int) (lo Int) (hi Int) (cs [String])
+    : Either#[String; Counted] =
+  match cs to
+  | [] => Left $ regex_err n cs 'unterminated counted repetition'
+  | ['}'; more] => Right #{val lo = lo; val hi = Some hi; val rest = more}
+  | [first; rest] => Left $ regex_err n cs 'expected `}`'
+
+//| `node` repeated exactly @k@ times.
+funct repeat_node (k Int) (node Node) : Node =
+  if k `<=` 0 then NEmpty
+  else NCat node (repeat_node (k `-` 1) node)
+
+//| Up to @k@ further copies, each optional and nested so that taking an
+//|   earlier one is a prerequisite for taking a later one.
+funct optional_tail (k Int) (node Node) : Node =
+  if k `<=` 0 then NEmpty
+  else NOpt (NCat node (optional_tail (k `-` 1) node))
+
+funct counted_node (c Counted) (node Node) : Node =
+  match c@hi to
+  | #None => NCat (repeat_node c@lo node) (NStar node)
+  | #Some m => NCat (repeat_node c@lo node) (optional_tail (m `-` c@lo) node)
+
 funct class_char (n Int) (cs [String]) : Either#[String; CharRead] =
   match cs to
   | [] => Left (regex_err n cs 'unterminated character class')
@@ -130,7 +225,20 @@ funct class_items (n Int) (neg Boolean) (cs [String]) (ranges [Int])
           else
             Right (#{val node = NClass neg ranges; val rest = rest}))
       | _ =>
-        match class_char n cs to
+        match c to
+        | '\\' =>
+          (match rest to
+            | [e; more] =>
+              (match class_ranges e to
+                | #Some extra =>
+                  class_items n neg more $ concat [ranges, extra]
+                | #None => class_range n neg cs ranges)
+            | [] => Left $ regex_err n cs 'unterminated character class')
+        | _ => class_range n neg cs ranges
+
+funct class_range (n Int) (neg Boolean) (cs [String]) (ranges [Int])
+    : Either#[String; Parsed] =
+  match class_char n cs to
           | #Left e => Left e
           | #Right cr =>
             (match cr@rest to
@@ -170,13 +278,19 @@ funct parse_atom (n Int) (cs [String]) : Either#[String; Parsed] =
           | [] => Left $ regex_err n p@rest 'expected `)`'))
     | '[' => parse_class n rest
     | '\\' =>
-      (match escape_read n rest to
-        | #Left e => Left e
-        | #Right cr => Right #{val node = NChar cr@c; val rest = cr@rest})
+      (match rest to
+        | [e; more] =>
+          (match class_ranges e to
+            | #Some ranges => Right #{val node = NClass false ranges; val rest = more}
+            | #None =>
+              (match escape_read n rest to
+                | #Left err => Left err
+                | #Right cr => Right #{val node = NChar cr@c; val rest = cr@rest}))
+        | [] => Left $ regex_err n rest 'unexpected end of input after a backslash')
     | '.' => Right #{val node = NAny; val rest = rest}
     | '^' => Right #{val node = NStart; val rest = rest}
     | '$' => Right #{val node = NEnd; val rest = rest}
-    | '{' => Left $ regex_err n cs 'counted repetition is not supported'
+    | '{' => Left $ regex_err n cs 'nothing to repeat'
     | '*' '+' '?' => Left $ regex_err n cs 'nothing to repeat'
     | ')' => Left $ regex_err n cs 'unmatched `)`'
     | _ => Right #{val node = NChar (code c); val rest = rest}
@@ -191,6 +305,11 @@ funct parse_rep (n Int) (cs [String]) : Either#[String; Parsed] =
         | '*' => Right #{val node = NStar p@node; val rest = rest}
         | '+' => Right #{val node = NPlus p@node; val rest = rest}
         | '?' => Right #{val node = NOpt p@node; val rest = rest}
+        | '{' =>
+          (match parse_counted n rest to
+            | #Left e => Left e
+            | #Right c =>
+              Right #{val node = counted_node c p@node; val rest = c@rest})
         | _ => Right p)
       | [] => Right p)
 

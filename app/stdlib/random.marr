@@ -1,16 +1,22 @@
 module Random [
-  random_float random_boolean random_string
+  random_float random_boolean random_string seed
   checked_random_int as random_int
   choose shuffle
 ]
 
-import @native Random [random_int random_float random_boolean random_string]
+import @native Random [
+  random_int random_float random_boolean random_string random_seed
+]
 import @native Numbers [+ - >]
 import @native Conv [==]
 import @native Arrays [alen at]
 import @native Error [error]
 import list [List Nil Cons length reverse of_array to_array]
 import maybe [Maybe Some None]
+
+//| Seed the process-wide generator.  Every following draw comes from the
+//|   sequence that seed allocates, so a test can reproduce a run exactly.
+funct seed (n Int) : {Random} () = random_seed n
 
 funct checked_random_int (lo Int) (hi Int) : {Random; Error} Int =
   if lo `>` hi

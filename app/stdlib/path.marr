@@ -68,12 +68,12 @@ funct dirname (path String) : String =
 
 funct extension (path String) : String =
   val name = basename path;
-  val dot = last_dot name 0 (neg 1);
+  val dot = last_dot name (slen name) 0 (neg 1);
   if dot `<=` 0 then '' else sub dot (slen name `-` dot) name
 
 funct stem (path String) : String =
   val name = basename path;
-  val dot = last_dot name 0 (neg 1);
+  val dot = last_dot name (slen name) 0 (neg 1);
   if dot `<=` 0 then name else sub 0 dot name
 
 //| Helpers that the signatures above do not export.
@@ -85,9 +85,7 @@ funct starts_with_slash (s String) : Boolean =
   (slen s `>` 0) `&&` (sub 0 1 s `==` '/')
 
 funct reverse (xs [String]) : [String] =
-  match xs to
-  | [] => []
-  | [x; rest] => array_concat [reverse rest, [x]]
+  foldl {acc x = array_concat [[x], acc]} (no_parts ()) xs
 
 //| An empty `[String]`.  A bare `[]` is `[Nothing]`, which does not unify
 //|   with the string accumulator of `foldl`.
@@ -97,15 +95,16 @@ funct no_parts () : [String] = []
 //|   normal component, stays put at an absolute root, and is kept as text when
 //|   a relative path has nothing left to pop.
 funct step (absolute Boolean) (acc [String]) (part String) : [String] =
-  if part `==` '.' then acc
-  else if part `==` '..' then
-    match acc to
+  match part to
+  | '.' => acc
+  | '..' =>
+    (match acc to
     | [] => if absolute then [] else ['..']
     | ['..'; rest] => array_concat [['..'], acc]
-    | [_; rest] => rest
-  else array_concat [[part], acc]
+    | [_; rest] => rest)
+  | _ => array_concat [[part], acc]
 
-funct last_dot (s String) (i Int) (found Int) : Int =
-  if i `>=` slen s then found
-  else if sub i 1 s `==` '.' then last_dot s (i `+` 1) i
-  else last_dot s (i `+` 1) found
+funct last_dot (s String) (n Int) (i Int) (found Int) : Int =
+  if i `>=` n then found
+  else if sub i 1 s `==` '.' then last_dot s n (i `+` 1) i
+  else last_dot s n (i `+` 1) found

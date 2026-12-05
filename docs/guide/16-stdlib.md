@@ -38,7 +38,7 @@ looks for the native module.
 | `Strings` | concatenation, length, slicing, case, search | none |
 | `Booleans` | negation, conjunction, disjunction, xor | none |
 | `Functions` | `id`, `const`, `flip`, `compose`, `apply`, `curry`, `uncurry` | row-polymorphic |
-| `Arrays` | head/tail, map/filter, folds, zip, indexing | `at` may perform `Error` |
+| `Arrays` | head/tail, map/filter, folds, zip, indexing | `head`, `tail`, `last` and `at` may perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, structural and identity comparison | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
@@ -67,9 +67,9 @@ The source modules add types and functions that the natives do not provide:
 | `maybe` | `Maybe`, `map`, `and_then`, `or_else`, the unwraps and `to_array` |
 | `either` | `Either`, both-side maps, `and_then`/`or_else`, `swap`, the conversions to `Maybe` |
 | `prelude` | the types, their constructors and the unambiguous predicates in one import |
-| `array` | the native array functions plus `last`, `find`, `find_index` and `index_of` |
+| `array` | the native array functions plus `last`, `reverse`, `find`, `find_index` and `index_of` |
 | `list` | a linked `List`, its folds and the usual list operations |
-| `iter` | a lazy `Iter` stream with `take`, `drop`, `map`, `filter`, `zip` and folds |
+| `iter` | a lazy `Iter` stream: `take`, `drop`, `take_while`, `drop_while`, `map`, `filter`, `zip`, `chain`, `enumerate`, `iterate`, `cycle` and folds |
 | `map` | a key-value container that stores its key comparator |
 | `set` | the key-only counterpart of `map` |
 | `text` | code-point length, splitting, padding and comparison |
@@ -84,16 +84,16 @@ The source modules add types and functions that the natives do not provide:
 | `sort` | stable comparison and radix sorts |
 | `random` | checked bounds, choice and shuffle |
 | `io` | the standard streams, typed reads and EOF-aware line loops |
-| `file` | total `Either` wrappers over the native file and directory operations |
+| `file` | total `Either` wrappers over the native file and directory operations, plus `is_file`, `is_dir` and `walk` |
 | `path` | lexical POSIX paths: join, split, normalize, basename, extension |
 | `args` | flags, options and positionals over `System.args` |
 | `env` | total `Maybe` access, removal and enumeration of the environment |
-| `process` | run a child directly, capture both streams and check its code |
+| `process` | run a child directly, capture text or bytes, feed stdin and check its code |
 | `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting |
-| `test` | cases, assertions, a runner and the `marran test` entry point |
+| `test` | row-polymorphic cases, assertions, a runner and the `marran test` entry point |
 | `log` | four levels with a threshold and the `MARR_LOG_LEVEL` default |
-| `net` | `Either` wrappers over blocking TCP |
-| `http` | HTTP/1.1 client and single-connection server over `net` |
+| `net` | `Either` wrappers over blocking TCP, including `recv_all` and `recv_line` |
+| `http` | HTTP/1.1 client and single-connection server over `net`, with binary bodies and limits |
 
 ```marr
 module Main
@@ -196,11 +196,13 @@ error when its level is enabled.
 ```
 
 `test name body` builds a `Case`; `run` executes every case and prints
-`ok name` or `FAIL name: message`, then returns the counts.  The example uses
-the counts instead of `run_main`, which adds the `N passed, M failed` summary
-and exits with 1 when a case failed.  A `tests.marr` file whose `main` calls
-`run_main` is what `marran test` runs; the command has no discovery and uses
-`tests.marr` unless a target or `--input-file` names another file.
+`ok name` or `FAIL name: message`, then returns the counts.  A case is
+row-polymorphic (`Case R`), so a test body may perform `File`, `Net`, `Env` or
+`Process` as well as `Error` and `Output`.  The example uses the counts
+instead of `run_main`, which adds the `N passed, M failed` summary and exits
+with 1 when a case failed.  A `tests.marr` file whose `main` calls `run_main`
+is what `marran test` runs; the command has no discovery and uses `tests.marr`
+unless a target or `--input-file` names another file.
 
 The assertions are `assert_eq`, `assert_ne`, `assert_true`, `assert_false` and
 `assert_error`.  The equality assertions show both values in the message; the
@@ -225,8 +227,12 @@ A failure is ordinary data: `connect`, `send_all` and `recv_bytes` return
 
 `http` has a client and a one-connection-at-a-time server.  The client
 understands `Content-Length`, `chunked` and read-until-close; the server reads
-one request, calls a handler and writes the response.  There is no HTTPS,
-keep-alive, redirect, cookie jar, compression or HTTP/2 in this release.
+one request, calls a handler and writes the response.  Bodies are `Bytes`, so
+a binary body is not a failure; `body_text` decodes a text one and
+`request_text`/`post` encode one on the way out.  `Limits` caps the header
+block and the body, and `serve_n`/`close` are the bounded and explicit ways to
+stop a server.  There is no HTTPS, keep-alive, redirect, cookie jar,
+compression or HTTP/2 in this release.
 
 ```marr
 --8<-- "app/marr/guide/16-stdlib/network.marr"
@@ -237,14 +243,16 @@ keep-alive, redirect, cookie jar, compression or HTTP/2 in this release.
 ```
 
 The example parses a URL and a response without touching the network.  A real
-client calls `get url` or `request method url body headers`; a real server
-calls `serve port handler` (or `serve_once listener handler` for one
-connection).  Both need the `Net` effect, so a program that uses them names
-`Net` in its row.
+client calls `get url` or `request method url body headers` where `body` is
+`Bytes`; a real server calls `serve port handler` (or `serve_once listener
+handler` for one connection).  The handler is `Request -> {R} Response`, so it
+may perform any effect the server's row names.  Both need the `Net` effect, so
+a program that uses them names `Net` in its row.
 
 A TCP stream is a sequence of bytes, not messages.  `recv_bytes n` may return
-fewer than `n` bytes, and a UTF-8 code point may be split across reads; a line
-protocol should frame the bytes itself and decode only complete messages.
+fewer than `n` bytes, and a UTF-8 code point may be split across reads;
+`recv_all` reads to the close under a cap and `recv_line` strips the LF (and a
+preceding CR), so a line protocol does not have to frame the bytes by hand.
 
 ## 3. A tour through the values
 

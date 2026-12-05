@@ -2,7 +2,7 @@ module Array [
   alen empty head tail
   map filter any all
   foldl foldr concat zip
-  at take drop
+  at take drop reverse
   last find find_index index_of
 ]
 
@@ -12,11 +12,17 @@ import @native Arrays [
   foldl foldr concat zip
   at take drop
 ]
+import list [reverse as list_reverse of_array to_array]
 import @native Numbers [- +]
 import @native Conv [==]
 import maybe [Maybe]
 
 funct last [A] (a [A]) : {Error} A = at a (alen a `-` 1)
+
+//| Reverse in linear time through the list representation; a direct
+//|   index-by-index copy would read `at` in a loop and stay quadratic.
+funct reverse [A] (a [A]) : [A] =
+  to_array (list_reverse (of_array a))
 
 funct find [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[A] =
   match a to

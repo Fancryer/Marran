@@ -36,7 +36,7 @@ import Span (Span, noSpan)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), Unit(..), Program(..), moduleAt, tableEntries, DeclKind(..), QualifiedAlias(..), qualifiedAliases)
 import Utils (TextMap, Pretty (..))
 import Data.Foldable (find)
-import Data.List (intercalate, nub)
+import Data.List (intercalate, nub, sort)
 import TypedIR (
     TypedExpr(..),
     pattern TEInt, pattern TEFloat, pattern TEBoolean, pattern TEString,
@@ -58,10 +58,10 @@ import qualified Data.Set as Set
 import Data.Set (Set)
 import qualified Eff
 import qualified Parser
-import System.Random (randomIO, randomRIO)
+import System.Random (randomIO, randomRIO, mkStdGen, setStdGen)
 import Data.Char (chr, isAlpha, isAlphaNum, isDigit, isSpace)
 import System.CPUTime (getCPUTime)
-import Control.Concurrent (threadDelay)
+import Control.Concurrent (threadDelay, forkIO, newEmptyMVar, putMVar, takeMVar)
 import Resume (ResumeInfo(..))
 import Text.Printf (printf)
 import Text.Read (readMaybe)
@@ -71,6 +71,7 @@ import System.IO.Error (isEOFError)
 import System.Environment (lookupEnv, setEnv, unsetEnv, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
 import qualified System.Directory as Dir
+import System.FilePath ((</>))
 import qualified System.Process as Proc
 import qualified Network.Socket as NS
 import qualified Network.Socket.ByteString as NSB
@@ -86,6 +87,7 @@ import Data.Time.Clock.POSIX (getPOSIXTime, utcTimeToPOSIXSeconds)
 import Data.Time.Clock (UTCTime)
 import Data.Time.LocalTime (getCurrentTimeZone, timeZoneMinutes)
 
+import qualified Data.Vector as V
 import Data.IORef
 import qualified Builtins
 import qualified Data.IntMap.Strict as IM
@@ -159,7 +161,7 @@ floatToDouble :: FloatValue -> Double
 floatToDouble = \case
   Finite f -> toRealFloat f
   PosInfinity -> 1 / 0
-  NegInfinity -> -1 / 0
+  NegInfinity -> (-1) / 0
   NotANumber -> 0 / 0
 
 -- | A host double back to a run-time float: a NaN or an infinity becomes the
@@ -188,7 +190,7 @@ data Value
   --   copied, by a snapshot; `bytes_to_array` is the only unpacking.
   | VBytes BS.ByteString
   | VNil
-  | VArray [Address]
+  | VArray (V.Vector Address)
   | VPair Address Address
   | VRecord EnvId
   -- | A value of a declared enumeration: the constructor it was built with
@@ -227,6 +229,22 @@ prettyBytes b =
   where
     byte w = "0x" <> T.pack (printf "%02x" (fromIntegral w :: Int))
 
+-- | Split a byte string on a non-empty separator, keeping every piece.
+splitBytesOn :: BS.ByteString -> BS.ByteString -> [BS.ByteString]
+splitBytesOn sep hay
+  | BS.null sep = [hay]
+  | otherwise = go hay
+  where
+    go s =
+      let (prefix, rest) = BS.breakSubstring sep s
+      in if BS.null rest
+           then [prefix]
+           else prefix : go (BS.drop (BS.length sep) rest)
+
+-- | Build the run-time representation of an array from its elements.
+vArrayValue :: [Address] -> Value
+vArrayValue = VArray . V.fromList
+
 instance Show Value where
   show = \case
     VInt i -> concat ["(VInt ", show i, ")"]
@@ -235,7 +253,7 @@ instance Show Value where
     VString s -> concat ["(VString '", show s, "')"]
     VBytes b -> concat ["(VBytes ", show b, ")"]
     VNil -> "VNil"
-    VArray as -> concat ["(VArray [", unwords $ map show as, "])"]
+    VArray as -> concat ["(VArray [", unwords $ map show (V.toList as), "])"]
     VPair l r -> concat ["(VPair ", show l, " ", show r, ")"]
     VRecord fields -> "!record" <> show fields <> "!"
     VEnum n fs -> concat ["(VEnum ", T.unpack n, " [", unwords $ map (show . snd) fs, "])"]
@@ -257,7 +275,7 @@ instance Pretty Value where
     VBytes b -> prettyBytes b
     VNil -> "()"
     VPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
-    VArray vals -> "[" <> T.intercalate ", " (map pretty vals) <> "]"
+    VArray vals -> "[" <> T.intercalate ", " (map pretty $ V.toList vals) <> "]"
     VRecord eid -> "!record[" <> pretty eid <> "]!"
     VEnum n fs -> T.intercalate " " (n : map (pretty . snd) fs)
     VClosure _ _ code _ -> codeName code
@@ -284,7 +302,7 @@ instance Stringify Value where
       r' <- stringify r
       pure $ T.concat ["(", l', ", ", r', ")"]
     VArray vals -> do
-      vals' <- mapM stringify vals
+      vals' <- mapM stringify (V.toList vals)
       pure $ "[" <> T.intercalate ", " vals' <> "]"
     VRecord eid -> do
       env <- getEnv eid
@@ -649,6 +667,12 @@ interpret chunk cmdArgs = do
 --   is not what a reader asked for.
 interpretProgram :: Program IR.TopLevelStat -> [String] -> IO (Either InterpError Value)
 interpretProgram prog cmdArgs = do
+  -- Text files, the standard streams and process output are all UTF-8, not
+  -- the host locale: the language's strings are Unicode and its source is
+  -- read as UTF-8, so `chr 233` must print and round-trip under `LC_ALL=C`.
+  SIO.hSetEncoding SIO.stdin SIO.utf8
+  SIO.hSetEncoding SIO.stdout SIO.utf8
+  SIO.hSetEncoding SIO.stderr SIO.utf8
   rootRef <- newIORef (Env Map.empty Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
       state = (initialInterpState root) {sCmdArgs = cmdArgs}
@@ -878,7 +902,10 @@ globalOps = [
     (Eff.elabel "Error", [
       ("error", Op 1 $ \case
         [addrArg] -> \_ -> do
-          v <- readCell addrArg
+          -- The message may be a computed string, so it must be forced:
+          -- `readCell` would leave a thunk and `stringify` would print
+          -- `!vthunk: ...!` instead of the text.
+          v <- forceValue addrArg
           msg <- case v of
             VString s -> pure s
             other -> stringify other
@@ -929,9 +956,14 @@ globalOps = [
           lo <- forceValue minI
           hi <- forceValue maxI
           case (lo, hi) of
-            (VInt a, VInt b) -> do
-              r <- liftIO $ toInteger <$> (randomRIO (fromIntegral a, fromIntegral b) :: IO Int)
-              alloc $ VInt r
+            (VInt a, VInt b)
+              -- A reversed range is a mistake, not a request to swap the
+              -- bounds.  Generate on `Integer`, so the whole `Int` range is
+              -- honoured instead of wrapping through the host `Int`.
+              | a > b -> programError "`random_int`: the lower bound is greater than the upper bound"
+              | otherwise -> do
+                  r <- liftIO (randomRIO (a, b) :: IO Integer)
+                  alloc $ VInt r
             _ -> rtError "`random_int` needs an Int as both its lower and upper bound"
         args -> \_ -> arityError "random_int" 2 args),
       ("random_float", Op 1 $ \_ _ -> do
@@ -940,14 +972,26 @@ globalOps = [
       ("random_boolean", Op 1 $ \_ _ -> alloc . VBoolean =<< randomIO),
       ("random_string", Op 1 $ \case
         [addr] -> \_ -> do
-          v <- readCell addr
+          v <- forceValue addr
           case v of
             VInt n | n <= 0 -> alloc $ VString ""
             VInt n -> do
               chars <- mapM (const $ chr <$> randomRIO (32, 126)) [1 :: Integer .. fromInteger n]
               alloc $ VString (T.pack chars)
             _ -> rtError "`random_string` needs an Int as its length"
-        args -> \_ -> arityError "random_string" 1 args)
+        args -> \_ -> arityError "random_string" 1 args),
+      -- Seed the process-wide generator.  Every `random_*` operation then
+      -- draws from the same deliberately allocated sequence, which lets a
+      -- test reproduce a run without changing the operations themselves.
+      ("random_seed", Op 1 $ \case
+        [addr] -> \_ -> do
+          v <- forceValue addr
+          case v of
+            VInt n -> do
+              liftIO $ setStdGen (mkStdGen (fromInteger n))
+              alloc VNil
+            _ -> rtError "`random_seed` needs an Int"
+        args -> \_ -> arityError "random_seed" 1 args)
     ]),
     (Eff.elabel "Time", [
       ("time_ms", Op 1 $ \_ _ -> do
@@ -1019,7 +1063,7 @@ globalOps = [
       ("env_names", Op 1 $ \_ _ -> do
         pairs <- liftIO environmentPairs
         addrs <- mapM (alloc . VString . T.pack . fst) pairs
-        alloc $ VArray addrs)
+        alloc $ vArrayValue addrs)
     ]),
     -- `File`.  Every operation that can fail reports the
     -- failure through `Error`, the same way `/` reports a zero divisor, so a
@@ -1030,20 +1074,24 @@ globalOps = [
           v <- forceValue addr
           case v of
             VString path -> do
-              r <- liftIO $ try (TIO.readFile (T.unpack path)) :: Interp (Either IOException Text)
+              r <- liftIO $ try (BS.readFile (T.unpack path)) :: Interp (Either IOException BS.ByteString)
               case r of
                 Left e -> fileError "read_file" path e
-                Right contents -> alloc $ VString contents
+                Right bytes -> case TE.decodeUtf8' bytes of
+                  Left e -> callError $ T.concat [
+                      "`read_file` on `", path, "`: the file is not valid UTF-8: ",
+                      T.pack (show e)]
+                  Right contents -> alloc $ VString contents
             other -> rtError $ "`read_file` expected a String, but got " <> describe other
         args -> \_ -> arityError "read_file" 1 args),
       ("write_file", Op 2 $ \case
         [pathAddr, textAddr] -> \_ -> withFilePathAndText "write_file" pathAddr textAddr $ \path text -> do
-          r <- liftIO $ try (TIO.writeFile (T.unpack path) text) :: Interp (Either IOException ())
+          r <- liftIO $ try (BS.writeFile (T.unpack path) (TE.encodeUtf8 text)) :: Interp (Either IOException ())
           either (fileError "write_file" path) (const $ alloc VNil) r
         args -> \_ -> arityError "write_file" 2 args),
       ("append_file", Op 2 $ \case
         [pathAddr, textAddr] -> \_ -> withFilePathAndText "append_file" pathAddr textAddr $ \path text -> do
-          r <- liftIO $ try (TIO.appendFile (T.unpack path) text) :: Interp (Either IOException ())
+          r <- liftIO $ try (BS.appendFile (T.unpack path) (TE.encodeUtf8 text)) :: Interp (Either IOException ())
           either (fileError "append_file" path) (const $ alloc VNil) r
         args -> \_ -> arityError "append_file" 2 args),
       ("file_exists", Op 1 $ \case
@@ -1057,6 +1105,27 @@ globalOps = [
               alloc $ VBoolean there
             other -> rtError $ "`file_exists` expected a String, but got " <> describe other
         args -> \_ -> arityError "file_exists" 1 args),
+      ("file_is_file", Op 1 $ \case
+        [addr] -> \_ -> withPath "file_is_file" addr $ \path -> do
+          -- A path the system rejects is simply not a file.
+          there <- liftIO $ Dir.doesFileExist (T.unpack path)
+          alloc $ VBoolean there
+        args -> \_ -> arityError "file_is_file" 1 args),
+      ("file_is_dir", Op 1 $ \case
+        [addr] -> \_ -> withPath "file_is_dir" addr $ \path -> do
+          there <- liftIO $ Dir.doesDirectoryExist (T.unpack path)
+          alloc $ VBoolean there
+        args -> \_ -> arityError "file_is_dir" 1 args),
+      ("file_walk", Op 1 $ \case
+        [addr] -> \_ -> withPath "file_walk" addr $ \path -> do
+          r <- liftIO $ try (walkFiles (T.unpack path))
+            :: Interp (Either IOException [FilePath])
+          case r of
+            Left e -> fileError "file_walk" path e
+            Right files -> do
+              addrs <- mapM (alloc . VString . T.pack) files
+              alloc $ vArrayValue addrs
+        args -> \_ -> arityError "file_walk" 1 args),
       ("delete_file", Op 1 $ \case
         [addr] -> \_ -> do
           v <- forceValue addr
@@ -1076,7 +1145,7 @@ globalOps = [
                 Left e -> fileError "list_directory" path e
                 Right entries -> do
                   addrs <- mapM (alloc . VString . T.pack) entries
-                  alloc $ VArray addrs
+                  alloc $ vArrayValue addrs
             other -> rtError $ "`list_directory` expected a String, but got " <> describe other
         args -> \_ -> arityError "list_directory" 1 args),
       -- Binary files.  The value is a byte string: the host buffer goes into
@@ -1155,7 +1224,7 @@ globalOps = [
       ("args", Op 1 $ \_ _ -> do
         cmdArgs' <- gets sCmdArgs
         addrs <- mapM (alloc . VString . T.pack) cmdArgs'
-        alloc $ VArray addrs),
+        alloc $ vArrayValue addrs),
       ("hostname", Op 1 $ \_ _ -> do
         -- There is no portable hostname in `base`; the environment variable the
         -- platform sets is the closest thing without a second dependency.
@@ -1202,7 +1271,23 @@ globalOps = [
           cwd <- forceString "process_run_in" cwdAddr
           runProcessOp "process_run_in" cmdAddr argsAddr
             (if T.null cwd then Nothing else Just (T.unpack cwd))
-        args -> \_ -> arityError "process_run_in" 3 args)
+        args -> \_ -> arityError "process_run_in" 3 args),
+      ("process_run_with_stdin", Op 3 $ \case
+        [cmdAddr, argsAddr, inputAddr] -> \_ -> do
+          input <- forceString "process_run_with_stdin" inputAddr
+          runProcessOpWithInput "process_run_with_stdin" cmdAddr argsAddr Nothing
+            (Just (TE.encodeUtf8 input))
+        args -> \_ -> arityError "process_run_with_stdin" 3 args),
+      ("process_run_bytes", Op 2 $ \case
+        [cmdAddr, argsAddr] -> \_ ->
+          runProcessBytesOp "process_run_bytes" cmdAddr argsAddr Nothing
+        args -> \_ -> arityError "process_run_bytes" 2 args),
+      ("process_run_bytes_in", Op 3 $ \case
+        [cmdAddr, argsAddr, cwdAddr] -> \_ -> do
+          cwd <- forceString "process_run_bytes_in" cwdAddr
+          runProcessBytesOp "process_run_bytes_in" cmdAddr argsAddr
+            (if T.null cwd then Nothing else Just (T.unpack cwd))
+        args -> \_ -> arityError "process_run_bytes_in" 3 args)
     ]),
     -- `Net`: blocking TCP.  A failure is `Error`; the source `net` module
     -- turns it into `Either`.  `close` is total and idempotent.
@@ -1267,7 +1352,7 @@ globalOps = [
             Left msg -> callError ("`net_resolve` " <> msg)
             Right hosts -> do
               addrs <- mapM (alloc . VString) hosts
-              alloc $ VArray addrs
+              alloc $ vArrayValue addrs
         args -> \_ -> arityError "net_resolve" 1 args),
       ("net_send_bytes", Op 2 $ \case
         [sockAddr, bytesAddr] -> \_ -> do
@@ -1299,6 +1384,38 @@ globalOps = [
               callError "`net_recv_bytes` received a listener, not a socket"
             Nothing -> callError "`net_recv_bytes`: the socket is closed"
         args -> \_ -> arityError "net_recv_bytes" 2 args),
+      ("net_recv_all", Op 2 $ \case
+        [sockAddr, capAddr] -> \_ -> do
+          handle <- forceInt "net_recv_all" sockAddr
+          cap <- forceInt "net_recv_all" capAddr
+          lookupNetHandle handle >>= \case
+            Just (NetSocket sock) -> do
+              r <- liftIO $ try (recvAll sock cap)
+                :: Interp (Either IOException (Either String BS.ByteString))
+              case r of
+                Left e -> callError $ "`net_recv_all`: " <> ioMessage e
+                Right (Left msg) -> callError $ "`net_recv_all`: " <> T.pack msg
+                Right (Right bytes) -> bytesAddress bytes
+            Just (NetListener _) ->
+              callError "`net_recv_all` received a listener, not a socket"
+            Nothing -> callError "`net_recv_all`: the socket is closed"
+        args -> \_ -> arityError "net_recv_all" 2 args),
+      ("net_recv_line", Op 2 $ \case
+        [sockAddr, capAddr] -> \_ -> do
+          handle <- forceInt "net_recv_line" sockAddr
+          cap <- forceInt "net_recv_line" capAddr
+          lookupNetHandle handle >>= \case
+            Just (NetSocket sock) -> do
+              r <- liftIO $ try (recvLine sock cap)
+                :: Interp (Either IOException (Either String BS.ByteString))
+              case r of
+                Left e -> callError $ "`net_recv_line`: " <> ioMessage e
+                Right (Left msg) -> callError $ "`net_recv_line`: " <> T.pack msg
+                Right (Right bytes) -> bytesAddress bytes
+            Just (NetListener _) ->
+              callError "`net_recv_line` received a listener, not a socket"
+            Nothing -> callError "`net_recv_line`: the socket is closed"
+        args -> \_ -> arityError "net_recv_line" 2 args),
       ("net_peer_address", Op 1 $ \case
         [sockAddr] -> \_ -> do
           handle <- forceInt "net_peer_address" sockAddr
@@ -1459,7 +1576,7 @@ buildInitialEnv _cmdArgs = do
         VBytes bs -> k bs
         other -> rtError $ "`" <> what <> "` expected a byte string, but got " <> describe other
 
-      withArray :: Text -> Address -> ([Address] -> Interp a) -> Interp a
+      withArray :: Text -> Address -> (V.Vector Address -> Interp a) -> Interp a
       withArray what addr k = valueOfArg addr >>= \case
         VArray xs -> k xs
         other -> rtError $ "`" <> what <> "` expected an array, but got " <> describe other
@@ -1593,8 +1710,19 @@ buildInitialEnv _cmdArgs = do
   remAddr <- native2 "%" $ \a b ->
     withInt "%" a $ \x -> withInt "%" b $ \y ->
       if y == 0
-        -- `%` is declared pure, so a zero divisor must not become a catchable
-        -- `Error`: it is a mistake of the program, reported as a diagnostic.
+        -- `%` is an effectful operation, like `/`: a zero divisor is a
+        -- catchable `Error`, not an uncatchable diagnostic.  The pure
+        -- counterpart for a known non-zero divisor is `rem`.
+        then callError "division by zero"
+        else alloc $ VInt (x `rem` y)
+  quotAddr <- native2 "quot" $ \a b ->
+    withInt "quot" a $ \x -> withInt "quot" b $ \y ->
+      if y == 0
+        then programError "division by zero"
+        else alloc $ VInt (x `quot` y)
+  pureRemAddr <- native2 "rem" $ \a b ->
+    withInt "rem" a $ \x -> withInt "rem" b $ \y ->
+      if y == 0
         then programError "division by zero"
         else alloc $ VInt (x `rem` y)
   negAddr <- intFun "neg" negate
@@ -1631,7 +1759,10 @@ buildInitialEnv _cmdArgs = do
       case (x, y) of
         (Finite p, Finite q) ->
           if q == 0
-            then programError "division by zero"
+            -- A float remainder by zero is undefined; `NaN` is the total
+            -- floating-point answer, matching `/.` and IEEE `fmod`, and keeps
+            -- float arithmetic free of the `Error` effect.
+            then alloc $ VFloat NotANumber
             -- The quotient must be computed on `Rational`, not on `Scientific`:
             -- `Scientific`'s `Fractional` instance goes through `fromRational`,
             -- which throws on a repeating decimal, so `5.7 %. 6.28` would crash
@@ -1690,6 +1821,23 @@ buildInitialEnv _cmdArgs = do
   concatAddr <- string2 "++" (<>)
   slenAddr <- native1 "slen" $ \a ->
     withString "slen" a $ \s -> alloc $ VInt (fromIntegral (T.length s))
+  isEmptyAddr <- native1 "is_empty" $ \a ->
+    withString "is_empty" a $ \s -> alloc $ VBoolean (T.null s)
+  startsWithAddr <- native2 "starts_with" $ \a b ->
+    withString "starts_with" a $ \prefix -> withString "starts_with" b $ \s ->
+      alloc $ VBoolean (prefix `T.isPrefixOf` s)
+  endsWithAddr <- native2 "ends_with" $ \a b ->
+    withString "ends_with" a $ \suffix -> withString "ends_with" b $ \s ->
+      alloc $ VBoolean (suffix `T.isSuffixOf` s)
+  -- `index_of needle hay` is the code-point offset of the first occurrence,
+  -- or -1.  An empty needle is at 0.
+  indexOfAddr <- native2 "index_of" $ \a b ->
+    withString "index_of" a $ \needle -> withString "index_of" b $ \hay ->
+      alloc $ VInt $ fromIntegral $
+        let (prefix, found) = T.breakOn needle hay
+        in if T.null needle then 0
+           else if T.null found then -1
+           else T.length prefix
   -- start, length, string: characters outside the string are dropped, so a
   -- slice never fails and `sub 0 n s` is a prefix of `s` of length `n`.
   subAddr <- nativeN "sub" 3 $ \case
@@ -1702,10 +1850,10 @@ buildInitialEnv _cmdArgs = do
   splitAddr <- native2 "split" $ \a b ->
     withString "split" a $ \sep -> withString "split" b $ \s -> do
       xs <- mapM (alloc . VString) $ if T.null sep then [s] else T.splitOn sep s
-      alloc $ VArray xs
+      alloc $ vArrayValue xs
   joinAddr <- native2 "join" $ \a b ->
     withString "join" a $ \sep -> withArray "join" b $ \xs -> do
-      parts <- mapM (\x -> withString "join" x pure) xs
+      parts <- mapM (\x -> withString "join" x pure) (V.toList xs)
       alloc $ VString (T.intercalate sep parts)
   trimAddr <- stringFun "trim" T.strip
   upperAddr <- stringFun "upper" T.toUpper
@@ -1733,7 +1881,7 @@ buildInitialEnv _cmdArgs = do
   charsAddr <- native1 "chars" $ \a ->
     withString "chars" a $ \s -> do
       xs <- mapM (alloc . VString . T.singleton) (T.unpack s)
-      alloc $ VArray xs
+      alloc $ vArrayValue xs
   ordAddr <- native1 "ord" $ \a ->
     withString "ord" a $ \s -> case T.unpack s of
       [c] -> alloc $ VInt (fromIntegral (fromEnum c))
@@ -1826,32 +1974,44 @@ buildInitialEnv _cmdArgs = do
       VPair l r -> applyTo "uncurry" f l >>= \g -> applyTo "uncurry" g r
       other -> rtError $ "`uncurry` expected a pair, but got " <> describe other
 
-  -- Empty arrays are a program-level mistake, not an interpreter bug, and
-  -- `head`/`tail` are declared pure, so it is reported as a diagnostic (E0020)
-  -- rather than through the catchable `Error` effect.
-  headAddr <- native1 "head" $ \a -> withArray "head" a $ \case
-    [] -> programError "`head` of an empty array"
-    (x:_) -> pure x
-  tailAddr <- native1 "tail" $ \a -> withArray "tail" a $ \case
-    [] -> programError "`tail` of an empty array"
-    (_:xs) -> alloc $ VArray xs
-  emptyAddr <- native1 "empty" $ \a -> withArray "empty" a $ \xs -> alloc $ VBoolean (null xs)
-  alenAddr <- native1 "alen" $ \a -> withArray "alen" a $ \xs -> alloc $ VInt (fromIntegral (length xs))
+  -- `head`/`tail` of an empty array perform the catchable `Error` effect, so
+  -- a caller can handle "empty" uniformly with `try`; `last` already does.
+  headAddr <- native1 "head" $ \a -> withArray "head" a $ \xs ->
+    if V.null xs
+      then callError "`head` of an empty array"
+      else pure (V.head xs)
+  tailAddr <- native1 "tail" $ \a -> withArray "tail" a $ \xs ->
+    if V.null xs
+      then callError "`tail` of an empty array"
+      else alloc $ VArray (V.tail xs)
+  emptyAddr <- native1 "empty" $ \a -> withArray "empty" a $ \xs -> alloc $ VBoolean (V.null xs)
+  alenAddr <- native1 "alen" $ \a -> withArray "alen" a $ \xs -> alloc $ VInt (fromIntegral (V.length xs))
   mapAddr <- native2 "map" $ \f a -> withArray "map" a $ \xs -> do
-    ys <- mapM (applyTo "map" f) xs
+    ys <- V.mapM (applyTo "map" f) xs
     alloc $ VArray ys
   filterAddr <- native2 "filter" $ \f a -> withArray "filter" a $ \xs -> do
-    flags <- mapM (applyBool "filter" f) xs
-    alloc $ VArray [x | (x, True) <- zip xs flags]
+    flags <- V.mapM (applyBool "filter" f) xs
+    let kept = V.map fst $ V.filter snd $ V.zip xs flags
+    alloc $ VArray kept
+  -- `any` and `all` stop at the first decisive element, like `||`, `&&`,
+  -- `List.any` and `Iter.any`; the predicate is not called after that point.
   anyAddr <- native2 "any" $ \f a -> withArray "any" a $ \xs -> do
-    flags <- mapM (applyBool "any" f) xs
-    alloc $ VBoolean (or flags)
+    let go i
+          | i >= V.length xs = alloc $ VBoolean False
+          | otherwise = do
+              b <- applyBool "any" f (xs V.! i)
+              if b then alloc $ VBoolean True else go (i + 1)
+    go 0
   allAddr <- native2 "all" $ \f a -> withArray "all" a $ \xs -> do
-    flags <- mapM (applyBool "all" f) xs
-    alloc $ VBoolean (and flags)
+    let go i
+          | i >= V.length xs = alloc $ VBoolean True
+          | otherwise = do
+              b <- applyBool "all" f (xs V.! i)
+              if b then go (i + 1) else alloc $ VBoolean False
+    go 0
   foldlAddr <- nativeN "foldl" 3 $ \case
     [f, z, a] -> withArray "foldl" a $ \xs ->
-      foldM (\acc x -> applyTo "foldl" f acc >>= \g -> applyTo "foldl" g x) z xs
+      V.foldM (\acc x -> applyTo "foldl" f acc >>= \g -> applyTo "foldl" g x) z xs
     args -> arityError "foldl" 3 args
   foldrAddr <- nativeN "foldr" 3 $ \case
     [f, z, a] -> withArray "foldr" a $ \xs -> do
@@ -1859,29 +2019,29 @@ buildInitialEnv _cmdArgs = do
       let step acc x = do
             g <- applyTo "foldr" f x
             applyTo "foldr" g acc
-      foldM step z (reverse xs)
+      V.foldM step z (V.reverse xs)
     args -> arityError "foldr" 3 args
   concatAddr' <- native1 "concat" $ \a -> withArray "concat" a $ \xs -> do
-    parts <- mapM (\x -> withArray "concat" x pure) xs
-    alloc $ VArray (concat parts)
+    parts <- mapM (\x -> withArray "concat" x pure) (V.toList xs)
+    alloc $ VArray (V.concat parts)
   zipAddr <- native2 "zip" $ \a b -> withArray "zip" a $ \as ->
     withArray "zip" b $ \bs -> do
-      pairs <- zipWithM pairOf as bs
+      pairs <- V.zipWithM pairOf as bs
       alloc $ VArray pairs
   atAddr <- native2 "at" $ \a i -> withArray "at" a $ \xs ->
     withInt "at" i $ \n ->
-      if n >= 0 && n < fromIntegral (length xs)
-        then pure (xs !! fromIntegral n)
+      if n >= 0 && n < fromIntegral (V.length xs)
+        then pure (xs V.! fromIntegral n)
         else callError $ T.concat [
             "`at`: index ", T.pack (show n), " is out of range for an array of ",
-            T.pack (show (length xs)), if length xs == 1 then " element" else " elements"
+            T.pack (show (V.length xs)), if V.length xs == 1 then " element" else " elements"
           ]
   takeAddr <- native2 "take" $ \n a -> withInt "take" n $ \k ->
     withArray "take" a $ \xs ->
-      alloc $ VArray (take (max 0 (fromIntegral k)) xs)
+      alloc $ VArray (V.take (max 0 (fromIntegral k)) xs)
   dropAddr <- native2 "drop" $ \n a -> withInt "drop" n $ \k ->
     withArray "drop" a $ \xs ->
-      alloc $ VArray (drop (max 0 (fromIntegral k)) xs)
+      alloc $ VArray (V.drop (max 0 (fromIntegral k)) xs)
 
   -- Byte strings.  The buffer stays contiguous: `bytes_slice` shares it,
   -- `bytes_concat` and `bytes_repeat` copy, and only `bytes_to_array` builds
@@ -1916,7 +2076,7 @@ buildInitialEnv _cmdArgs = do
     args -> arityError "bytes_slice" 3 args
   bytesConcatAddr <- native1 "bytes_concat" $ \a ->
     withArray "bytes_concat" a $ \xs -> do
-      parts <- mapM (\x -> withBytes "bytes_concat" x pure) xs
+      parts <- mapM (\x -> withBytes "bytes_concat" x pure) (V.toList xs)
       alloc $ VBytes (BS.concat parts)
   bytesRepeatAddr <- native2 "bytes_repeat" $ \n a ->
     withInt "bytes_repeat" n $ \k ->
@@ -1924,7 +2084,7 @@ buildInitialEnv _cmdArgs = do
         alloc $ VBytes (BS.concat (replicate (max 0 (fromIntegral k)) bs))
   bytesOfArrayAddr <- native1 "bytes_of_array" $ \a ->
     withArray "bytes_of_array" a $ \xs -> do
-      ws <- forM xs $ \x -> valueOfArg x >>= \case
+      ws <- forM (V.toList xs) $ \x -> valueOfArg x >>= \case
         VInt n
           | n >= 0 && n <= 255 -> pure (fromIntegral n :: Word8)
           | otherwise -> callError (T.concat [
@@ -1938,11 +2098,32 @@ buildInitialEnv _cmdArgs = do
   bytesToArrayAddr <- native1 "bytes_to_array" $ \a ->
     withBytes "bytes_to_array" a $ \bs -> do
       addrs <- mapM (alloc . VInt . fromIntegral) (BS.unpack bs)
-      alloc $ VArray addrs
+      alloc $ vArrayValue addrs
   bytesCompareAddr <- native2 "bytes_compare" $ \a b ->
     withBytes "bytes_compare" a $ \x ->
       withBytes "bytes_compare" b $ \y ->
         alloc $ VInt (orderingToInt (compare x y))
+  bytesAppendAddr <- native2 "bytes_append" $ \a b ->
+    withBytes "bytes_append" a $ \x ->
+      withBytes "bytes_append" b $ \y ->
+        alloc $ VBytes (x <> y)
+  bytesFindAddr <- native2 "bytes_find" $ \a b ->
+    withBytes "bytes_find" a $ \needle ->
+      withBytes "bytes_find" b $ \hay ->
+        alloc $ VInt $ fromIntegral $
+          if BS.null needle then 0
+          else
+            let (prefix, found) = BS.breakSubstring needle hay
+            in if BS.null found then -1 else BS.length prefix
+  bytesSplitAddr <- native2 "bytes_split" $ \a b ->
+    withBytes "bytes_split" a $ \sep ->
+      withBytes "bytes_split" b $ \hay -> do
+        xs <- mapM (alloc . VBytes) (splitBytesOn sep hay)
+        alloc $ vArrayValue xs
+  bytesStartsWithAddr <- native2 "bytes_starts_with" $ \a b ->
+    withBytes "bytes_starts_with" a $ \prefix ->
+      withBytes "bytes_starts_with" b $ \hay ->
+        alloc $ VBoolean (prefix `BS.isPrefixOf` hay)
 
   fstAddr <- native1 "fst" $ \p -> do
     p' <- whnf p
@@ -2030,6 +2211,8 @@ buildInitialEnv _cmdArgs = do
           ("*", timesAddr),
           ("/", divAddr),
           ("%", remAddr),
+          ("quot", quotAddr),
+          ("rem", pureRemAddr),
           ("neg", negAddr),
           ("abs", absAddr),
           ("max", maxAddr),
@@ -2078,6 +2261,10 @@ buildInitialEnv _cmdArgs = do
           ("trunc", truncAddr),
           ("++", concatAddr),
           ("slen", slenAddr),
+          ("is_empty", isEmptyAddr),
+          ("starts_with", startsWithAddr),
+          ("ends_with", endsWithAddr),
+          ("index_of", indexOfAddr),
           ("sub", subAddr),
           ("split", splitAddr),
           ("join", joinAddr),
@@ -2134,6 +2321,10 @@ buildInitialEnv _cmdArgs = do
           ("bytes_of_array", bytesOfArrayAddr),
           ("bytes_to_array", bytesToArrayAddr),
           ("bytes_compare", bytesCompareAddr),
+          ("bytes_append", bytesAppendAddr),
+          ("bytes_find", bytesFindAddr),
+          ("bytes_split", bytesSplitAddr),
+          ("bytes_starts_with", bytesStartsWithAddr),
           ("fst", fstAddr),
           ("snd", sndAddr),
           ("show", showAddr),
@@ -2175,6 +2366,23 @@ callError msg = do
 -- | A failure of a `File` operation, reported through `Error` with the
 --   operation and the path in the message: the OS message alone ("does not
 --   exist") leaves a reader guessing which file.
+-- | Every regular file below a directory, recursively, in a stable order.
+--   Symbolic links are reported as files and are never descended into, so a
+--   link cycle cannot hang the walk.
+walkFiles :: FilePath -> IO [FilePath]
+walkFiles root = go root
+  where
+    go path = do
+      isLink <- Dir.pathIsSymbolicLink path
+      isDir <- Dir.doesDirectoryExist path
+      if isDir && not isLink
+        then do
+          entries <- sort <$> Dir.listDirectory path
+          concat <$> mapM (go . (path </>)) entries
+        else do
+          isFile <- Dir.doesFileExist path
+          pure [path | isFile]
+
 fileError :: Text -> Text -> IOException -> Interp Address
 fileError op path e = callError $ T.concat [
     "`", op, "` on `", path, "`: ", T.pack (show e)
@@ -2291,6 +2499,56 @@ sockAddrPort = \case
   NS.SockAddrInet6 p _ _ _ -> fromIntegral p
   NS.SockAddrUnix _ -> 0
 
+-- | Read until the peer closes, with a hard cap.  Crossing the cap is an
+--   error rather than a silent truncation: a caller that wanted a prefix can
+--   ask for one with `recv_bytes`.
+recvAll :: NS.Socket -> Int -> IO (Either String BS.ByteString)
+recvAll sock cap
+  | cap < 0 = pure (Left "the limit is negative")
+  | otherwise = go 0 []
+  where
+    go n acc
+      | n > cap = pure (Left "the stream exceeds the limit")
+      | n == cap = do
+          probe <- NSB.recv sock 1
+          if BS.null probe
+            then pure (Right (BS.concat (reverse acc)))
+            else pure (Left "the stream exceeds the limit")
+      | otherwise = do
+          chunk <- NSB.recv sock (min 4096 (cap - n))
+          if BS.null chunk
+            then pure (Right (BS.concat (reverse acc)))
+            else go (n + BS.length chunk) (chunk : acc)
+
+-- | Read one line, without its terminating LF.  A CR immediately before the
+--   LF is dropped, so both LF and CRLF framing work.  Reading one byte at a
+--   time keeps the bytes after the line in the socket; that is the price of
+--   not hiding a buffer in the handle.
+recvLine :: NS.Socket -> Int -> IO (Either String BS.ByteString)
+recvLine sock cap
+  | cap < 0 = pure (Left "the limit is negative")
+  | otherwise = go 0 []
+  where
+    go n acc
+      | n > cap = pure (Left "the line exceeds the limit")
+      | n == cap = do
+          probe <- NSB.recv sock 1
+          if BS.null probe
+            then pure (Right (finish acc))
+            else pure (Left "the line exceeds the limit")
+      | otherwise = do
+          chunk <- NSB.recv sock 1
+          if BS.null chunk
+            then pure (Right (finish acc))
+            else if chunk == "\n"
+              then pure (Right (finish acc))
+              else go (n + 1) (chunk : acc)
+    finish acc =
+      let bytes = BS.concat (reverse acc)
+      in if BS.isSuffixOf "\r" bytes
+           then BS.init bytes
+           else bytes
+
 -- | Resolve a host to its numeric addresses, in the order the resolver
 --   returned them.
 resolveHost :: Text -> Interp (Either Text [Text])
@@ -2358,26 +2616,81 @@ readStringArray :: Text -> Address -> Interp [String]
 readStringArray op addr = do
   v <- forceValue addr
   case v of
-    VArray xs -> mapM (fmap T.unpack . forceString op) xs
+    VArray xs -> mapM (fmap T.unpack . forceString op) (V.toList xs)
     other -> rtError $ "`" <> op <> "` expected an array of Strings, but got " <> describe other
 
 -- | Run a child directly (no shell), capture both streams and wait for it.
 --   The result is @(code, (stdout, stderr))@; a non-zero code is ordinary data.
+--
+--   The streams are read as bytes, not through the host locale, and decoded
+--   explicitly.  `run_bytes` exposes the raw bytes; `run` reports invalid
+--   UTF-8 as `Error` instead of letting the runtime decode it differently.
+runProcessBytes :: Text -> FilePath -> [String] -> Maybe FilePath
+    -> Maybe BS.ByteString -> IO (ExitCode, BS.ByteString, BS.ByteString)
+runProcessBytes _op cmd args cwd input = do
+  (Just hin, Just hout, Just herr, ph) <- Proc.createProcess
+    (Proc.proc cmd args) {
+      Proc.cwd = cwd
+    , Proc.std_in = Proc.CreatePipe
+    , Proc.std_out = Proc.CreatePipe
+    , Proc.std_err = Proc.CreatePipe
+    }
+  case input of
+    Nothing -> pure ()
+    Just bytes -> BS.hPut hin bytes
+  SIO.hClose hin
+  outVar <- newEmptyMVar
+  errVar <- newEmptyMVar
+  _ <- forkIO (BS.hGetContents hout >>= putMVar outVar)
+  _ <- forkIO (BS.hGetContents herr >>= putMVar errVar)
+  code <- Proc.waitForProcess ph
+  out <- takeMVar outVar
+  err <- takeMVar errVar
+  pure (code, out, err)
+
 runProcessOp :: Text -> Address -> Address -> Maybe FilePath -> Interp Address
-runProcessOp op cmdAddr argsAddr cwd = do
+runProcessOp op cmdAddr argsAddr cwd =
+  runProcessOpWithInput op cmdAddr argsAddr cwd Nothing
+
+runProcessOpWithInput :: Text -> Address -> Address -> Maybe FilePath
+    -> Maybe BS.ByteString -> Interp Address
+runProcessOpWithInput op cmdAddr argsAddr cwd input = do
   cmd <- forceString op cmdAddr
   args <- readStringArray op argsAddr
-  r <- liftIO $ try (Proc.readCreateProcessWithExitCode
-        (Proc.proc (T.unpack cmd) args) { Proc.cwd = cwd } "")
-    :: Interp (Either IOException (ExitCode, String, String))
+  r <- liftIO $ try (runProcessBytes op (T.unpack cmd) args cwd input)
+    :: Interp (Either IOException (ExitCode, BS.ByteString, BS.ByteString))
   case r of
     Left e -> callError $ T.concat ["`", op, "` on `", cmd, "`: ", T.pack (show e)]
-    Right (code, out, err) -> do
+    Right (code, outBytes, errBytes) ->
+      let invalidStream which e = callError $ T.concat [
+            "`", op, "` on `", cmd, "`: ", which,
+            " is not valid UTF-8: ", T.pack (show e)]
+      in case (TE.decodeUtf8' outBytes, TE.decodeUtf8' errBytes) of
+        (Left e, _) -> invalidStream "stdout" e
+        (_, Left e) -> invalidStream "stderr" e
+        (Right out, Right err) -> do
+          codeAddr <- alloc $ VInt $ case code of
+            ExitSuccess -> 0
+            ExitFailure n -> fromIntegral n
+          outAddr <- alloc $ VString out
+          errAddr <- alloc $ VString err
+          streams <- alloc (VPair outAddr errAddr)
+          alloc (VPair codeAddr streams)
+
+runProcessBytesOp :: Text -> Address -> Address -> Maybe FilePath -> Interp Address
+runProcessBytesOp op cmdAddr argsAddr cwd = do
+  cmd <- forceString op cmdAddr
+  args <- readStringArray op argsAddr
+  r <- liftIO $ try (runProcessBytes op (T.unpack cmd) args cwd Nothing)
+    :: Interp (Either IOException (ExitCode, BS.ByteString, BS.ByteString))
+  case r of
+    Left e -> callError $ T.concat ["`", op, "` on `", cmd, "`: ", T.pack (show e)]
+    Right (code, outBytes, errBytes) -> do
       codeAddr <- alloc $ VInt $ case code of
         ExitSuccess -> 0
         ExitFailure n -> fromIntegral n
-      outAddr <- alloc $ VString (T.pack out)
-      errAddr <- alloc $ VString (T.pack err)
+      outAddr <- alloc $ VBytes outBytes
+      errAddr <- alloc $ VBytes errBytes
       streams <- alloc (VPair outAddr errAddr)
       alloc (VPair codeAddr streams)
 
@@ -2702,7 +3015,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       traceEval $ "evalExpr [TEArray] | [" <> T.unpack (T.intercalate ", " $ map pretty xs) <> "]"
       st <- get
       xs' <- mapM (\x -> alloc $ VThunk x st.sEnv) xs
-      cont =<< alloc (VArray xs')
+      cont =<< alloc (vArrayValue xs')
     TEPair _ l r -> do
       env <- gets sEnv
       traceEval $ "evalExpr [TEPair] | l: " <> T.unpack (pretty l) <> ", r: " <> T.unpack (pretty r)
@@ -3402,7 +3715,7 @@ freezeCell a = do
               pure a'
         VArray as -> do
           a' <- placeholder
-          as' <- mapM freezeCell as
+          as' <- V.mapM freezeCell as
           setCell a' (VArray as')
           pure a'
         VPair l r -> do
@@ -4017,7 +4330,7 @@ buildParsedValue rep value =
     (ShapeString, ParsedString s) -> alloc (VString s)
     (ShapeNil, ParsedUnit) -> alloc VNil
     (ShapeArray el, ParsedArray xs) ->
-      alloc . VArray =<< mapM (buildParsedValue el) xs
+      alloc . vArrayValue =<< mapM (buildParsedValue el) xs
     (ShapePair a b, ParsedPair x y) -> do
       x' <- buildParsedValue a x
       y' <- buildParsedValue b y
@@ -4110,18 +4423,18 @@ matchTPattern (MkTPattern _ node) addr = go node
       TPArray ps tailP -> do
         v <- readCell =<< whnf addr
         case v of
-          VArray xs -> case tailP of
+          VArray xs -> let xs' = V.toList xs in case tailP of
             Nothing
-              | length ps /= length xs -> pure Nothing
-              | otherwise -> allBinds [matchTPattern p x | (p, x) <- zip ps xs]
+              | length ps /= length xs' -> pure Nothing
+              | otherwise -> allBinds [matchTPattern p x | (p, x) <- zip ps xs']
             Just tailPat
-              | length xs < length ps -> pure Nothing
+              | length xs' < length ps -> pure Nothing
               | otherwise -> do
-                  headsB <- allBinds [matchTPattern p x | (p, x) <- zip ps xs]
+                  headsB <- allBinds [matchTPattern p x | (p, x) <- zip ps xs']
                   case headsB of
                     Nothing -> pure Nothing
                     Just bs -> do
-                      rest <- alloc $ VArray (drop (length ps) xs)
+                      rest <- alloc $ vArrayValue (drop (length ps) xs')
                       tailB <- matchTPattern tailPat rest
                       pure $ (bs <>) <$> tailB
           _ -> pure Nothing
@@ -4220,7 +4533,7 @@ equalValues seen a b
         (VNil, VNil) -> pure True
         (VType x, VType y) -> pure (x == y)
         (VArray xs, VArray ys)
-          | length xs == length ys -> and <$> zipWithM (equalValues seen') xs ys
+          | V.length xs == V.length ys -> and <$> V.zipWithM (equalValues seen') xs ys
           | otherwise -> pure False
         (VPair l1 r1, VPair l2 r2) ->
           (&&) <$> equalValues seen' l1 l2 <*> equalValues seen' r1 r2
@@ -4283,7 +4596,7 @@ isImmutableValue :: Value -> Interp Bool
 isImmutableValue v = evalStateT (go v) IntMap.empty
   where
     go = \case
-      VArray addrs -> foldM (\acc a -> (acc &&) <$> checkAddr a ) True addrs
+      VArray addrs -> V.foldM (\acc a -> (acc &&) <$> checkAddr a ) True addrs
       VPair l r -> (&&) <$> checkAddr l <*> checkAddr r
       VEnum _ fs -> foldM (\acc (m, a) ->
         if m == Var then pure False else (acc &&) <$> checkAddr a) True fs
@@ -4378,7 +4691,7 @@ prepareSnapshotBenchmark rootNode graphEdges = do
           let children = Map.findWithDefault [] node adjacency
               childAddresses = map (addressMap Map.!) children
               nodeAddress = addressMap Map.! node
-          writeCell nodeAddress (VArray childAddresses)
+          writeCell nodeAddress (vArrayValue childAddresses)
 
         -- Expose the selected root through the root environment.
         let rootAddress = addressMap Map.! rootNode

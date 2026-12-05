@@ -705,9 +705,9 @@ iSpec = describe "imports" $ do
       , "import @native"
       , "import lib [enum Colour as Shade type Colours as Tones]"
       , ""
-      , "funct first (xs Tones) : Shade = head xs"
+      , "funct first (xs Tones) : {Error} Shade = head xs"
       , ""
-      , "funct main () : {Output} () = sayn (first [Red, Green])"
+      , "funct main () : {Output; Error} () = sayn (first [Red, Green])"
       ]
     printed r `shouldBe` Right ["Red"]
 

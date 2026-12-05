@@ -3,7 +3,7 @@ module Sort [
   insertion_sort_by merge_sort_by timsort_by radix_sort
 ]
 
-import @native Numbers [% * / + - < <= > >= neg max]
+import @native Numbers [rem * / + - < <= > >= neg max]
 import @native Conv [==]
 import @native Error [error]
 import ordering [Ordering LT EQ GT]
@@ -67,12 +67,17 @@ funct merge_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List
 //| Split @l@ into contiguous chunks of at most @size@ elements.  No division
 //| is needed, so the hybrid stays in the comparator's row.
 funct chunks [A] (size Int) (l List#[A]) : List#[List#[A]] =
+  chunks_go size l Nil
+
+//| A single walk takes each chunk and continues with the rest, so splitting
+//| is O(n) instead of recomputing `length` and re-walking both halves.
+funct chunks_go [A] (size Int) (l List#[A]) (acc List#[List#[A]])
+    : List#[List#[A]] =
   match l to
-  | #Nil => Nil
+  | #Nil => reverse acc
   | _ =>
-    if length l `<=` size
-      then Cons l Nil
-      else Cons (take size l) $ chunks size $ drop size l
+    val chunk = take size l;
+    chunks_go size (drop size l) (Cons chunk acc)
 
 funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
   merge_all cmp $ map (insertion_sort_by cmp) $ chunks 32 l
@@ -91,7 +96,7 @@ funct digits (x Int) : Int =
   if x `<` 10 then 1 else 1 `+` digits (idiv x 10)
 
 funct digit_at (d Int) (x Int) : Int =
-  (idiv x (pow10 d)) `%` 10
+  (idiv x (pow10 d)) `rem` 10
 
 funct bucket (d Int) (k Int) (l List#[Int]) : List#[Int] =
   filter {x = digit_at d x `==` k} l

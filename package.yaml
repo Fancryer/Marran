@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.2.8.3
+version:             0.2.8.4
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -38,6 +38,7 @@ dependencies:
 - hspec
 - QuickCheck
 - text
+- vector
 - random
 - os-string
 - numeric-limits

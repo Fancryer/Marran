@@ -2,7 +2,7 @@ module File [
   read_text write_text append_text
   read_bytes write_bytes append_bytes
   read_lines write_lines
-  exists delete rename list
+  exists is_file is_dir delete rename list walk
   make_directory make_directory_all remove_directory
   size modified_ms
 ]
@@ -22,6 +22,9 @@ import @native File [
   write_file as native_write_file
   append_file as native_append_file
   file_exists
+  file_is_file
+  file_is_dir
+  file_walk as native_file_walk
   delete_file as native_delete_file
   list_directory as native_list_directory
   read_bytes as native_read_bytes
@@ -70,6 +73,18 @@ funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
   write_text path (join '\n' lines `++` (if alen lines `==` 0 then '' else '\n'))
 
 funct exists (path String) : {File} Boolean = file_exists path
+
+//| A total distinction the system already knows.  Like `exists`, a path it
+//|   cannot inspect is simply not that kind of thing.
+funct is_file (path String) : {File} Boolean = file_is_file path
+
+funct is_dir (path String) : {File} Boolean = file_is_dir path
+
+//| Every regular file below @path@, recursively, in a stable order.  A
+//|   symbolic link is reported as a file and is never descended into, so a
+//|   link cycle cannot hang the walk.  The paths include @path@ as a prefix.
+funct walk (path String) : {File} Either#[String; [String]] =
+  try {match native_file_walk path to | names => Right names} Left
 
 funct delete (path String) : {File} Either#[String; ()] =
   try {native_delete_file path; Right ()} Left

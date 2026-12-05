@@ -27,7 +27,7 @@ import @native Time [
 import @native Strings [++]
 import @native Conv [show == !=]
 import @native Booleans [&& ||]
-import @native Numbers [+ - * / % < > <= >= abs]
+import @native Numbers [+ - * / rem < > <= >= abs]
 import @native Error [error]
 import text [pad_left concat]
 import either [Either Left Right]
@@ -176,10 +176,7 @@ funct idiv (a Int) (b Int) : Int =
   | error e => 0
   | then q => q
 
-funct irem (a Int) (b Int) : Int =
-  under Error to (a `%` b) handle
-  | error e => 0
-  | then r => r
+funct irem (a Int) (b Int) : Int = a `rem` b
 
 funct floor_div (a Int) (b Int) : Int =
   val q = idiv a b;
