@@ -464,29 +464,32 @@ plan.
   behind another year of ecosystem work.
 - **0.3.x — formal semantics; the runtime and GC; compact values.** The
   native backend is `0.6–0.7`, so this line builds what it cannot invent
-  later: the small-step semantics of the current language, a standalone C
-  runtime with its own heap and GC, and the compact value representation
-  (unboxed scalars, flat arrays, typed record and enum layouts).  The
-  semantics is the input to the `0.4.x` Lean prover.  Whether the TROLL VM
-  adopts that runtime or stays on the GHC heap is still open; the interpreter
-  remains the reference either way.  See `design/native-backend.md` and
-  `design/prover-0.4.md`.
+  later: the small-step semantics of the current language, in prose, a
+  standalone C runtime with its own heap and GC, and the compact value
+  representation (unboxed scalars, flat arrays, typed record and enum
+  layouts).  The semantics is the input to the `0.4.x` Lean prover.  Whether
+  the TROLL VM adopts that runtime or stays on the GHC heap is still open; the
+  interpreter remains the reference either way.  See
+  `design/native-backend.md` and `design/prover-0.4.md`.
 - Design records written before 2026-12-06 (`design/stdlib-0.2.6.md`,
   `design/stdlib-0.2.7.md`, `design/stdlib-0.2.8.md`) still say `0.3.1` for
   the containers; the opaque declaration form moved to `0.3.0` with FFI and
   the container migration to `0.3.2`.
-- **0.4.x — the Lean prover.** The metatheory of the language is mechanized
-  in Lean 4, extending `prover/marr`: the small-step semantics from `0.3.x`,
-  the declarative typing, effect and row judgments, handlers and one-shot
-  `resume`, `imm` and snapshots, and the paper's Appendix A theorems
+- **0.4.x — the Lean prover.** The metatheory of the **full language surface
+  after `0.3.x`** is mechanized in Lean 4, extending `prover/marr`: the
+  declarative typing, effect and row judgments (the declarative system only),
+  the small-step semantics that `0.3.x` states in prose, opaque declarations
+  and the FFI boundary, contracts, protocols, the concurrency effects,
+  handlers and one-shot `resume`, `imm` and snapshots, and the full Appendix A
   (isolation, preservation, effect soundness, the consistency invariant, the
-  operational lemmas, referential transparency).  It is a proof development,
-  not a user-facing verifier: `demands`/`ensures` stay the runtime checks of
-  `0.3.3`.  A failed proof or an ambiguity is a language decision, reported
+  operational lemmas, referential transparency).  The trusted base is
+  `propext` only.  It is a proof development, not a user-facing verifier:
+  `demands`/`ensures` stay the runtime checks of `0.3.3`.  A failed proof is a
+  bug; if the semantics itself is wrong, it is a language change reported
   rather than patched.  The prover formalizes the row algebra that the `0.5`
-  row solver implements.  Criterion: `lake build` checks the agreed theorem
-  list in CI and `#print axioms` shows only the declared axioms.  The line
-  starts at `0.4.0`; the milestones are in `design/prover-0.4.md`.
+  row solver implements.  Criterion: `lake build` checks the full Appendix A
+  in CI and `#print axioms` shows only the declared axioms.  The line starts
+  at `0.4.0`; the milestones are in `design/prover-0.4.md`.
 - **0.5.0 — first-class patterns.** Patterns become runtime values: creatable
   anywhere, passable, storable in variables and data.  A pattern has the
   nominal type `${I; E; R}@ρ`: `I` is the input, `E` the environment it binds,
@@ -549,10 +552,11 @@ plan.
 
 ## Risks
 
-- **The prover is research, not engineering.** A mechanized metatheory can
-  uncover an ambiguity or a failed theorem, and the resolution is a language
-  decision that may change the surface.  Its duration is uncertain, and the
-  chosen order makes it a gate for patterns and the native backend.
+- **The prover is research, not engineering.** It covers the full surface
+  after `0.3.x`, including FFI, protocols and concurrency, so it is larger than
+  a core calculus.  A failed proof is first a bug; if the semantics itself is
+  wrong, the resolution is a language change.  Its duration is uncertain, and
+  the chosen order makes it a gate for patterns and the native backend.
 - **The runtime and GC are the real cost of the native backend.** A precise
   tracing collector, an explicit stack, one-shot continuations, laziness and
   `Integer`/`Scientific` are all new C code.  A conservative collector is

@@ -21,7 +21,7 @@ that builds them is `0.3.x`.
 | N6 | The first collector is a precise **non-moving mark-sweep**; `0.7.0` adds a nursery; full generational is backlog. | Stable addresses for handles and `imm`; stack maps are required; write barriers arrive with the nursery. |
 | N7 | The evaluator uses an **explicit Mårran stack**. | Portable tail calls, GC-friendly roots and continuations as stack segments; the C stack serves runtime calls only. |
 | N8 | The native runtime implements **`imm` as a graph copy**; the `0.6.0` artifact supports it. | No interpreter fallback and no hole in the language in a standalone program. |
-| N9 | The formal semantics is a **small-step operational semantics** of the interpreter. | One reference for the runtime and for the Lean development; no second calculus. |
+| N9 | The formal semantics is a **small-step operational semantics** of the interpreter, stated in prose in `0.3.x`. | One reference for the runtime and for the Lean development; no second calculus. |
 
 The choices that follow directly:
 
