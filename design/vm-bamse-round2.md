@@ -1,10 +1,10 @@
 # TROLL and BAMSE — architecture and bytecode
 
-Status: **design record**, 2026-12-06.  V1–V6 and Q1–Q53 are decided;
-Q54 (the structural-traversal sub-question of Q51) is open in §10.  §1 states
-what the decisions force; §2–§8 set out the architecture and bytecode
-questions with the consequences of each option; §9 records round 2; §10
-records round 3.
+Status: **design record**, 2026-12-06.  V1–V6, Q1–Q53 and the two boundary
+decisions A1/A3 are settled; Q54 (the structural-traversal sub-question of Q51)
+is open in §10.  §1 states what the decisions force; §2–§8 set out the
+architecture and bytecode questions with the consequences of each option; §9
+records round 2; §10 records round 3.
 
 The reference implementation is still `src/Interpreter.hs`.  The VM must
 produce the same stdout, stderr, exit code, diagnostics and final value.
@@ -95,6 +95,8 @@ the executable rather than in `package.yaml`.  The final release is
 | Q51 | VM forcing and structural traversal | **(i)** `VmValue`-aware natives with a VM loop hook; the shared-traversal sub-question is Q54 |
 | Q52 | Mutable cells across engines | **(i)** VM cells use the interpreter's `Address`/`Value` |
 | Q53 | Cross-engine tail calls | **(i)** constant stack inside one engine; **(iii)** escalation is in the backlog |
+| A1 | Lazy values at the engine boundary | **(a)** an internal `VEngineRef` in `Value`, covering a VM thunk, closure or continuation |
+| A3 | `imm` over VM code | **(i)** whole-run interpreter fallback in `0.2.9.0`; Q31 (ii) later |
 | Q54 | Structural traversal in the VM | **open**: one shared traversal over both value representations vs. two implementations with differential/golden tests |
 
 
@@ -976,7 +978,24 @@ end sees the whole program, the default back end is per-unit, and
 whole-program optimisation is an explicit second pass.  The flag is
 `--whole-program`; it lands after `0.2.9.0`, not in the VM release.
 
-### 10.5 Q54 and next
+### 10.5 Boundary decisions (2026-12-06)
+
+**A1. Lazy values across the engine boundary — (a) an internal `VEngineRef`.**
+`Value` gains one internal constructor carrying an engine tag and an opaque
+payload for a VM thunk, closure or continuation.  It is runtime plumbing, like
+`VTailCall`/`VIndirect`: never program data; `forceValue`, `applyTo` and `pretty`
+delegate to the VM, and `freeze` does not see through it (A3).  The
+user-visible value shape (V5) does not change.  Forcing at the boundary (b)
+would run effects early, (c) would turn every mixed program into a whole-program
+fallback, and (d) a side table would hide state that copying and snapshots must
+see.
+
+**A3. `imm` over VM code — (i) now, (ii) later.**
+In `0.2.9.0`, an `imm` that meets a `VEngineRef` escalates the whole run to the
+interpreter, with the usual visible notice.  The Q31 (ii) code-identity snapshot
+remains the later implementation.
+
+### 10.6 Q54 and next
 
 **Q54. Structural traversal.**  `show`, `==`, `===` and `parse` walk a value.
 The two options are (i) one traversal parameterised over the value
