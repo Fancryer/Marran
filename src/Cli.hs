@@ -186,7 +186,7 @@ usage = unlines
   , "                  build [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
-  , "       marran-exe dump bamse [--check] FILE.bamse"
+  , "       marran-exe dump bamse [--check] [FILE|DIR]"
   , "       marran-exe lsp"
   , "       marran-exe --version | -V"
   , "       marran-exe bench [CRITERION_ARGS...]"
@@ -194,5 +194,5 @@ usage = unlines
   , "       marran-exe --bench-edges [CRITERION_ARGS...]"
   , "       marran-exe                         run the bundled examples"
   , ""
-  , "phases: lex, parse, elaborate, infer, interpret"
+  , "phases: lex, parse, elaborate, infer, interpret, bamse"
   ]
