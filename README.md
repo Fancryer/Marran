@@ -38,6 +38,13 @@ stack build          # library and the marran-exe driver
 stack test           # the Hspec suites and the example programs
 ```
 
+`tools/marran-exe` runs the executable of the most recent `stack build`, so
+`marran-exe` in `PATH` never lags behind the sources.  Link it once:
+
+```
+ln -s "$PWD/tools/marran-exe" ~/.local/bin/marran-exe
+```
+
 `stack test` runs the Hspec suites for unification, generalisation, freezing,
 source spans, diagnostics, syntax errors, suggestions, builtins, the benchmark
 graphs, the QuickCheck properties of the unifier and of `freeze`, and every
