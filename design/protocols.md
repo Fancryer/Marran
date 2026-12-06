@@ -1179,9 +1179,10 @@ part of the MVP.
 | 0.3.2 | `Map`/`Set` become opaque and keep the comparator in the value; `map::show`, `map::equal`, `set::show`, `set::equal` |
 | 0.3.3 | contracts |
 | 0.3.4 | protocols MVP: `proto`/`impl`, constraints, dictionary passing, `Show`/`Eq`/`Ord`, native instances, coherence, package-level orphan rule |
-| 0.3.x | concurrency if it slipped, formal semantics, the standalone runtime and GC, compact values, performance |
-| 0.4.0 | first-class patterns |
-| 0.5.0–0.6.0 | the compiler (BAMSE → C + runtime) |
+| 0.3.x | concurrency if it slipped, the small-step semantics, the standalone runtime and GC, compact values, performance |
+| 0.4.x | the Lean prover (mechanized metatheory) |
+| 0.5.0 | first-class patterns |
+| 0.6.0–0.7.0 | the compiler (BAMSE → C + runtime) |
 
 Opaque types were previously unscheduled.  The decision of 2026-12-03 placed
 them at `0.3.1`, directly after FFI, because an external handle is the
@@ -1216,14 +1217,14 @@ retrofitted with dictionary passing and evidence construction.  If protocols
 land first, the compiler is built for the language it will compile.
 
 The cost is that the compiler slips by roughly one theme.  The alternative is
-to keep the compiler at `0.5–0.6` and put protocols after it:
+to keep the compiler at `0.6–0.7` and put protocols after it:
 
 | Release | Theme |
 |---|---|
-| 0.5.0–0.6.0 | the compiler, as planned |
-| 0.7.0 | protocols MVP |
-| 0.7.1 | extensions |
-| 0.7.2 | migration |
+| 0.6.0–0.7.0 | the compiler, as planned |
+| 0.8.0 | protocols MVP |
+| 0.8.1 | extensions |
+| 0.8.2 | migration |
 
 That leaves opaque containers with `map::show`/`map::equal` for much longer
 and still forces the compiler to be retrofitted.  The accepted schedule keeps
@@ -1237,7 +1238,7 @@ AST, scope, elaborator, inference, unification, core, interpreter, interface
 format, LSP, documentation and the standard library; they are not a patch
 milestone.  Placing them at `0.3.4`, after the opaque containers they depend
 on, keeps them in the line where the containers are fresh and leaves the
-compiler at `0.5–0.6`.
+compiler at `0.6–0.7`.
 
 ## 13. Risks
 

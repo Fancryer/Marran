@@ -27,6 +27,15 @@ invariant, the operational lemmas and referential transparency are proved on
 paper (Appendix A of the paper) and are **not** mechanised. Nothing in this
 development models the interpreter or the dynamic behaviour of a snapshot.
 
+## The 0.4 prover
+
+This development is the syntactic `freeze` fragment.  The metatheory of the
+language — the small-step semantics, preservation, effect soundness,
+isolation, referential transparency, the consistency invariant and the row
+algebra — is the goal of the `0.4.x` Lean prover.  The scope, the open
+questions and the release criteria are in `design/prover-0.4.md`.  This
+README describes what is checked today, not the target.
+
 ## Building
 
 ```

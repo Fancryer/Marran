@@ -94,4 +94,5 @@ releases, and `marr.serverExecutable` overrides that when you build your own.
 - `prover/marr/` — a Lean 4 development that checks the syntactic facts about
   `freeze` (that `freeze` yields frozen terms, is the identity on them,
   preserves bound names and does not add free variables). It corresponds to
-  the design that 0.1 documented and is not developed further in 0.2.
+  the design that 0.1 documented and is not developed further in 0.2. It
+  resumes at `0.4.x` as the Lean prover (`design/prover-0.4.md`).

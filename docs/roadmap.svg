@@ -6,7 +6,8 @@
     configuration and artifacts, LSP and guide, standard library core and containers,
     text and data, system, performance and network, the VM and ecosystem.  The 0.3
     line that follows: FFI and opaque handles, graphics, opaque containers,
-    contracts and protocols.</desc>
+    contracts and protocols; then a Lean prover, first-class patterns and the
+    native backend.</desc>
 
   <style>
     text {
@@ -206,22 +207,28 @@
   <text x="72" y="1410" class="eyebrow">AFTER 0.2.9.9</text>
   <text x="340" y="1408" class="theme">Language surface after the freeze</text>
   <text x="340" y="1432" class="desc">FFI handles and the opaque declaration form at 0.3.0; graphics, opaque containers and contracts follow; protocols last.</text>
-  <text x="340" y="1452" class="desc">TUI and concurrency land in 0.3.x; first-class patterns at 0.4.0; the native C backend and its runtime at 0.5–0.6.</text>
+  <text x="340" y="1452" class="desc">TUI and concurrency in 0.3.x; a Lean prover at 0.4.x; patterns at 0.5.0; the native C backend at 0.6–0.7.</text>
   <g>
-    <rect class="chip" x="340" y="1470" width="124" height="22" rx="11"/>
-    <text x="350" y="1485" class="mono chip-ver">0.3.0<tspan class="chip-label" dx="5">FFI+opaque</tspan></text>
-    <rect class="chip" x="473" y="1470" width="104" height="22" rx="11"/>
-    <text x="483" y="1485" class="mono chip-ver">0.3.1<tspan class="chip-label" dx="5">Graphics</tspan></text>
-    <rect class="chip" x="586" y="1470" width="124" height="22" rx="11"/>
-    <text x="596" y="1485" class="mono chip-ver">0.3.2<tspan class="chip-label" dx="5">Containers</tspan></text>
-    <rect class="chip" x="719" y="1470" width="110" height="22" rx="11"/>
-    <text x="729" y="1485" class="mono chip-ver">0.3.3<tspan class="chip-label" dx="5">Contracts</tspan></text>
-    <rect class="chip" x="838" y="1470" width="116" height="22" rx="11"/>
-    <text x="848" y="1485" class="mono chip-ver">0.3.4<tspan class="chip-label" dx="5">Protocols</tspan></text>
-    <rect class="chip" x="963" y="1470" width="110" height="22" rx="11"/>
-    <text x="973" y="1485" class="mono chip-ver">0.3.x<tspan class="chip-label" dx="5">TUI/conc</tspan></text>
-    <rect class="chip" x="1082" y="1470" width="110" height="22" rx="11"/>
-    <text x="1092" y="1485" class="mono chip-ver">0.4.0<tspan class="chip-label" dx="5">Patterns</tspan></text>
+    <rect class="chip" x="340" y="1466" width="124" height="22" rx="11"/>
+    <text x="350" y="1481" class="mono chip-ver">0.3.0<tspan class="chip-label" dx="5">FFI+opaque</tspan></text>
+    <rect class="chip" x="473" y="1466" width="104" height="22" rx="11"/>
+    <text x="483" y="1481" class="mono chip-ver">0.3.1<tspan class="chip-label" dx="5">Graphics</tspan></text>
+    <rect class="chip" x="586" y="1466" width="124" height="22" rx="11"/>
+    <text x="596" y="1481" class="mono chip-ver">0.3.2<tspan class="chip-label" dx="5">Containers</tspan></text>
+    <rect class="chip" x="719" y="1466" width="110" height="22" rx="11"/>
+    <text x="729" y="1481" class="mono chip-ver">0.3.3<tspan class="chip-label" dx="5">Contracts</tspan></text>
+    <rect class="chip" x="838" y="1466" width="116" height="22" rx="11"/>
+    <text x="848" y="1481" class="mono chip-ver">0.3.4<tspan class="chip-label" dx="5">Protocols</tspan></text>
+    <rect class="chip" x="963" y="1466" width="110" height="22" rx="11"/>
+    <text x="973" y="1481" class="mono chip-ver">0.3.x<tspan class="chip-label" dx="5">TUI/conc</tspan></text>
+    <rect class="chip" x="340" y="1492" width="110" height="22" rx="11"/>
+    <text x="350" y="1507" class="mono chip-ver">0.4.x<tspan class="chip-label" dx="5">Prover</tspan></text>
+    <rect class="chip" x="459" y="1492" width="110" height="22" rx="11"/>
+    <text x="469" y="1507" class="mono chip-ver">0.5.0<tspan class="chip-label" dx="5">Patterns</tspan></text>
+    <rect class="chip" x="578" y="1492" width="120" height="22" rx="11"/>
+    <text x="588" y="1507" class="mono chip-ver">0.6–0.7<tspan class="chip-label" dx="5">Native</tspan></text>
+    <rect class="chip" x="707" y="1492" width="118" height="22" rx="11"/>
+    <text x="717" y="1507" class="mono chip-ver">1.0+<tspan class="chip-label" dx="5">WASM/JS</tspan></text>
   </g>
 
   <!-- Footer -->

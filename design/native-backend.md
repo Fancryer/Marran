@@ -1,12 +1,13 @@
 # The native backend: C, standalone, own runtime
 
-Status: **design record**, 2026-12-06.  N1–N4 are settled.  NC1–NC11 are
-open and are listed in §5; none of them is decided by this document.
+Status: **design record**, 2026-12-06.  N1–N9 are settled; NC4–NC8 and NC11
+remain open and are listed in §5.  NC1–NC3, NC9 and NC10 were resolved in the
+first review and are recorded in §6.
 
-This record fixes the destination of `0.5.0–0.6.0` and the shape it forces.
-It does not design the runtime in detail: the collector, the value
-representation, the stack and the C dialect are separate decisions, and the
-release that builds them is `0.3.x`.
+This record fixes the destination of `0.6.0–0.7.0` and the shape it forces.
+It does not design the runtime in detail: the value representation, the
+numbers, the text encoding and the C dialect are still open, and the release
+that builds them is `0.3.x`.
 
 ## 1. Decisions
 
@@ -15,12 +16,17 @@ release that builds them is `0.3.x`.
 | N1 | The goal is a **standalone native** artifact. | The output is an executable and a C-ABI library.  It does not need GHC at run time. |
 | N2 | The target language is **C** (generated C plus a handwritten C runtime). | The compiler emits C and calls `cc`/`clang`; the runtime is ordinary C, not Haskell and not C++. |
 | N3 | The runtime and the GC are **ours**. | No GHC heap, no GHC RTS, no `Value` from `src/Interpreter.hs` in the artifact.  The heap, stack, thunks, closures, handlers and numbers are part of the runtime. |
-| N4 | Reach is **later**: WASM/JS after `1.0`; Haxe is only a future cross-target layer. | `0.5–0.6` has one backend, C.  LLVM is not in the release: it can replace the C code generator later, once the runtime ABI is stable. |
+| N4 | Reach is **later**: WASM/JS after `1.0`; Haxe is only a future cross-target layer. | `0.6–0.7` has one backend, C.  LLVM is not in the release: it can replace the C code generator later, once the runtime ABI is stable. |
+| N5 | TROLL stays on the **GHC heap**; the C runtime belongs to the compiler.  A port of the VM is revisited after `1.0`. | The VM and the compiler share BAMSE, not a `Value`; compact values are the runtime's, not the VM's. |
+| N6 | The first collector is a precise **non-moving mark-sweep**; `0.7.0` adds a nursery; full generational is backlog. | Stable addresses for handles and `imm`; stack maps are required; write barriers arrive with the nursery. |
+| N7 | The evaluator uses an **explicit Mårran stack**. | Portable tail calls, GC-friendly roots and continuations as stack segments; the C stack serves runtime calls only. |
+| N8 | The native runtime implements **`imm` as a graph copy**; the `0.6.0` artifact supports it. | No interpreter fallback and no hole in the language in a standalone program. |
+| N9 | The formal semantics is a **small-step operational semantics** of the interpreter. | One reference for the runtime and for the Lean development; no second calculus. |
 
 The choices that follow directly:
 
 - The native backend is an **alternative executor of the same program**, not a
-  replacement for TROLL in `0.5–0.6`.  TROLL keeps executing BAMSE and stays
+  replacement for TROLL in `0.6–0.7`.  TROLL keeps executing BAMSE and stays
   the reference; the compiler produces a native artifact from the same
   pipeline.  Whether it consumes BAMSE directly or a richer ANF/CPS IR is
   NC11.
@@ -38,10 +44,15 @@ The choices that follow directly:
 | Release | Change | Artifact |
 |---|---|---|
 | `0.2.9.0` | TROLL executes BAMSE; the interpreter stays the reference | bytecode archive, GHC heap |
-| `0.3.x` | formal semantics; the standalone C runtime, its GC and compact values | a runtime prototype, not yet a compiler |
-| `0.5.0` | BAMSE → C compiler MVP | a native executable and a C-ABI library |
-| `0.6.0` | optimizing pass and the performance target | the same artifact, faster |
+| `0.3.x` | small-step semantics; the standalone C runtime, its GC and compact values | a runtime prototype, not yet a compiler |
+| `0.4.x` | the Lean prover: mechanized metatheory | a Lean 4 development; no runtime artifact |
+| `0.5.0` | first-class patterns and the row solver | new surface, same runtime |
+| `0.6.0` | BAMSE → C compiler MVP | a native executable and a C-ABI library |
+| `0.7.0` | optimizing pass and the performance target | the same artifact, faster |
 | after `1.0` | WASM/JS, then a Haxe layer if it is still wanted | more targets |
+
+The `0.4.x` prover is the semantic reference for the runtime and the compiler;
+it does not produce the artifact.  The `0.3.x` runtime is what `0.6.0` links.
 
 The pipeline is the one in `design/vm-0.2.9.md`, with one more edge:
 
@@ -77,24 +88,28 @@ observable:
 
 ## 4. What the runtime has to provide
 
-These are the parts the four decisions force.  Their design is open; the
-list is the scope of `0.3.x`, not a decision.
+These are the parts the decisions in §1 force.  The shape is fixed where N5–N9
+speak; the rest is the scope of `0.3.x`, not a decision.
 
 ### 4.1 Heap and collector
 
-An own heap with an own collector.  The compiler knows the layout of every
-object, so a precise tracing collector is possible; a conservative collector
-is only a prototype option.  The collector must see the roots in globals, in
-the Mårran stack and in any native frame that holds a value, and it must
-cooperate with `imm` copies and with the finalizers of opaque handles.
+The first collector is a precise **non-moving mark-sweep**: stable addresses,
+no write barriers, a free-list allocator and stack maps for the roots.  `0.7.0`
+adds a copying nursery in front of it (a young generation and old-to-young
+write barriers); full generational collection stays in the backlog.  The
+collector must see the roots in globals, in the Mårran stack and in any native
+frame that holds a value, and it must cooperate with `imm` copies and with the
+finalizers of opaque handles.
 
 ### 4.2 Stack and continuations
 
-`resume` is one-shot, so a continuation can be moved or copied once.  The two
-shapes are an explicit Mårran stack (portable, easy to scan, tail calls are
-loops) and the native C stack with a trampoline or `musttail` (faster calls,
-harder roots and continuations).  The choice fixes the calling convention and
-cannot be changed cheaply later.
+`resume` is one-shot, so a continuation can be moved or copied once.  The
+evaluator uses an **explicit Mårran stack**: a contiguous array of frames and
+values that the collector scans, with tail calls as a loop and continuations as
+stack segments.  The native C stack serves runtime calls, not Mårran
+evaluation, so `musttail` is not required and Windows/MSVC stays viable.  The
+uncurried convention of Q20 and the two native entry points of Q34 sit on top
+of this stack.
 
 ### 4.3 Values
 
@@ -118,10 +133,10 @@ cannot be separated.
 
 ### 4.6 `imm`
 
-The native artifact has no interpreter to fall back to, so the runtime must
-implement the snapshot itself: copy the reachable graph, preserve identity,
-and keep M-1 handles as references.  A3's interpreter fallback is a
-`0.2.9.0` arrangement, not a native one.
+The native artifact has no interpreter to fall back to, so the runtime
+implements the snapshot itself: `imm` copies the reachable graph, preserves
+identity and keeps M-1 handles as references.  `0.6.0` supports `imm`; A3's
+interpreter fallback is a `0.2.9.0` arrangement, not a native one.
 
 ### 4.7 Natives
 
@@ -148,8 +163,8 @@ the FFI trap fixes only the boundary (UTF-8 + length).
 
 The generated C is compiled with `-O2` by `cc`/`clang`.  The runtime is
 linked statically or dynamically; Windows has MSVC and MinGW, which differ on
-`musttail` and computed goto; cross-compilation is a Mörkö concern as much as
-a compiler one.  A source package needs a C compiler on the user's machine
+computed goto and inline assembly; cross-compilation is a Mörkö concern as much
+as a compiler one.  A source package needs a C compiler on the user's machine
 unless Mörkö ships prebuilt binaries per platform.
 
 ### 4.11 Diagnostics and debugging
@@ -159,20 +174,6 @@ symbols that survive `-O2`, a stack trace that names Mårran frames, and the
 `--vm-trace` equivalent for the native path.
 
 ## 5. Open questions
-
-**NC1. VM and runtime.**  Does TROLL move to the C runtime in `0.3.x`, or
-does it stay on the GHC heap while the C runtime serves only the compiler?
-The choice decides whether “compact values” is a VM change, a runtime change
-or both, and whether the VM and the compiler share a `Value` or only BAMSE.
-
-**NC2. Collector.**  Precise tracing for the first version, or a conservative
-collector as a prototype?  Moving, generational or incremental later?  This
-determines how much of the compiler must emit stack maps and write barriers
-in `0.5.0`.
-
-**NC3. Stack.**  An explicit Mårran stack or the native C stack?  If the
-native stack, `musttail` (Clang) or a trampoline?  One-shot `resume` permits
-copying, but the strategy must be fixed before the runtime ABI.
 
 **NC4. Value representation.**  Tagged pointers, NaN boxing or plain structs?
 Which scalars are unboxed, and in which positions?  `Integer`/`Scientific`
@@ -186,34 +187,33 @@ arrays with a boxed fallback?
 prebuilt binaries through Mörkö?  Static or dynamic runtime?  Which platforms
 are first-class: Linux, Windows, macOS?
 
-**NC7. C dialect.**  C11 only, or extensions such as `musttail` and computed
-goto when the compiler supports them?  Is MSVC a supported compiler or only
-MinGW/clang?
+**NC7. C dialect.**  C11 only, or extensions such as computed goto when the
+compiler supports them?  Is MSVC a supported compiler or only MinGW/clang?
 
 **NC8. Compiler scope.**  Does V2 whole-program still hold when the output is
 C, or does the compiler work per unit and link?  A whole-program C file is
 simple to optimize and slow to compile.
-
-**NC9. `imm` in the native runtime.**  Implement the graph copy in `0.5.0`,
-or keep the native backend from running a program that uses `imm` until the
-copy exists?  There is no interpreter fallback in a standalone artifact.
-
-**NC10. Formal semantics.**  Which operational semantics is the reference
-that the runtime encodes: the interpreter's small-step behaviour, a
-calculus with explicit thunks and handler frames, or both with a proved
-correspondence?  It has to fix effect order, thunk forcing and `resume`
-before the C code fixes them by accident.
 
 **NC11. Compiler input.**  Does the optimizing compiler consume BAMSE
 directly, or does it lower to a richer ANF/CPS IR first?  BAMSE is small and
 already has a reference executor, but it is a closed instruction set designed
 for the VM, not for optimization.
 
-## 6. What this document does not do
+## 6. Resolved questions (2026-12-06)
 
-- It does not choose the collector, the stack, the tagging, the encodings or
-  the C dialect; those are NC1–NC10.
-- It does not move WASM/JS or Haxe into `0.5–0.6`; N4 keeps them after `1.0`.
+| # | Question | Answer | Effect |
+|---|---|---|---|
+| NC1 | VM and runtime | (c) TROLL stays on the GHC heap; a port of the VM is revisited after `1.0`. | The VM and the compiler share BAMSE, not a `Value`; compact values belong to the runtime. |
+| NC2 | Collector | (a) precise non-moving mark-sweep; `0.7.0` adds a nursery; full generational is backlog. | §4.1; stable addresses, stack maps, write barriers only with the nursery. |
+| NC3 | Stack | (a) an explicit Mårran stack. | §4.2; portable tail calls and continuations, no `musttail` requirement. |
+| NC9 | `imm` in the native runtime | Implement the graph copy; `0.6.0` supports `imm`. | §4.6; no hole in the standalone artifact. |
+| NC10 | Formal semantics | A small-step operational semantics of the interpreter. | N9; the runtime and the Lean development share one reference. |
+
+## 7. What this document does not do
+
+- It does not choose the tagging, the encodings, the toolchain or the C
+  dialect; those are NC4–NC8 and NC11.
+- It does not move WASM/JS or Haxe into `0.6–0.7`; N4 keeps them after `1.0`.
 - It does not change the language, the VM's instruction set or the FFI record.
 - It does not promise that the C backend reaches the “2× Haskell” target on
   its own; `0.3.x` must deliver the runtime and compact values first.

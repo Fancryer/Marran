@@ -1,6 +1,6 @@
 # First-class patterns
 
-Status: design for `0.4`; the grammar and the reading below are settled unless
+Status: design for `0.5`; the grammar and the reading below are settled unless
 they appear under "Still open".  `pattern_def` may appear at the top level and
 the anonymous form is a literal `${...}`.
 

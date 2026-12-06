@@ -161,7 +161,7 @@ An enum application shows the grouping directly:
 ```
 
 In `0.2.5.0` the `effects` and `rows` groups of `type`, `enum`, `effect` and
-`row` declarations are empty; a value scheme may already bind them.  `0.4`
+`row` declarations are empty; a value scheme may already bind them.  `0.5`
 fills the declaration groups.
 
 ## 5. Rows and effects
@@ -500,7 +500,7 @@ The index document is the same envelope with `index` instead of `units`:
 ## 12. Open questions
 
 - the exact surface form of the effect and row argument groups in a use
-  (`T#[...]{E | rho}`, `T{E | rho}`, `T{| rho}`) in `0.4`;
+  (`T#[...]{E | rho}`, `T{E | rho}`, `T{| rho}`) in `0.5`;
 - the row solver: ACUI rows with `lacks`; the current exact-`Eq` label matcher
   is sound but not principal;
 - whether a display hint ever stores source text again instead of regenerating

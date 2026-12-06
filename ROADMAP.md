@@ -139,7 +139,7 @@ still depends on what FFI exposes.
 | Thread | State | Why it matters | Depends on |
 |---|---|---|---|
 | Effect rows in aggregates | Landed for the current line: an array, pair or record carries a pending row, and a pure aggregate cannot be built from a row that is still open.  Eta-expanded and direct calls now report the same row; `Set.map`/`Map.map` build their result through `insert` (2026-12-03). | `map {x = f x} xs` used to typecheck while `map f xs` did not. | — |
-| Row join | Open.  `unionEffRows` can name one tail, so joining two open rows drops one.  The immediate case is fixed by keeping a rigid tail over a flexible one; the general case needs a row solver. | Inference completeness: a dropped tail can make an effectful call look pure. | Backlog B; the 0.4 row solver |
+| Row join | Open.  `unionEffRows` can name one tail, so joining two open rows drops one.  The immediate case is fixed by keeping a rigid tail over a flexible one; the general case needs a row solver. | Inference completeness: a dropped tail can make an effectful call look pure. | Backlog B; the 0.5 row solver |
 | Conditional `Read` | Landed: an unsolved inference variable defers the `Read` charge, and each declaration flushes the obligations at its end. | Deciding `Read` too early rejected programs that later became pure; deciding it too late hid a real read. | — |
 | Opaque types | `0.3.0` adds the declaration form together with FFI, so a handle is opaque from the first release that exposes one; `0.3.2` makes `Map`/`Set` opaque.  `Map`/`Set` already store their comparator and export `map::show`/`map::equal` in 0.2.6; the `0.3.2` step hides the record, so callers cannot forge a map or depend on the array inside. | Without opacity, `Map`/`Set` cannot change to a tree or hash representation, and FFI handles stay visible. | A decision on `show`/`==` for opaque types beyond `Map`/`Set` |
 | Protocols | `0.3.4`, after the container `show`/`equal`.  Proposal (`design/protocols.md`): dictionaries, package-level orphan rule, one implementation per type head.  No syntax, no implementation. | A container library wants `Show`, `Eq`, `Ord` and later `Iter`; the native trio is the only generic dispatch today. | Opaque types, explicit `map::show`/`map::equal`, the call spelling |
@@ -395,6 +395,10 @@ plan.
   `show` and `==` mean, and it moves the comparator into the value.  Protocols
   then have a concrete container to dispatch over instead of a structural
   alias whose representation is part of its public type.
+- **Prover before patterns and the native backend.** The prover fixes the
+  semantics that the row solver and the compiler are supposed to implement.
+  Doing it after them would fix the metatheory last, after both had already
+  committed to a reading of it.
 
 ## What changed from the first sketch
 
@@ -407,7 +411,7 @@ plan.
 | 0.2.7: graphics | 0.2.7: stdlib, text and data |
 | 0.2.8–0.2.9: stdlib split/UX | 0.2.8: performance, system, tests, network; 0.2.9: the VM, Mörkö, packages, UX |
 | The guide as one push in 0.2.3 | The guide incrementally, complete by 0.2.9.9 |
-| Specification in 0.2.4 | Reference manual in 0.2.8.2/0.2.9.9; formal semantics after 0.2.9.9 |
+| Specification in 0.2.4 | Reference manual in 0.2.8.2/0.2.9.9; formal semantics in 0.3.x and a Lean prover at 0.4.x |
 | TUI in 0.2.6, graphics in 0.2.7 | TUI, concurrency and graphics in 0.3.x, after Mörkö |
 | The 0.2 line finishes the language | The surface freezes at 0.2.3.2; opaque types land at 0.3.0 and protocols at 0.3.4 |
 | `Map`/`Set` representation left to 0.2.6 | transparent record with stored comparator in 0.2.6 (D3, D13); opaque in 0.3.2 |
@@ -459,17 +463,31 @@ plan.
   They need Mörkö and are experimental; keeping them in 0.2 would put the VM
   behind another year of ecosystem work.
 - **0.3.x — formal semantics; the runtime and GC; compact values.** The
-  native backend is `0.5–0.6`, so this line builds what it cannot invent
-  later: the formal semantics of the current language, a standalone C runtime
-  with its own heap and GC, and the compact value representation (unboxed
-  scalars, flat arrays, typed record and enum layouts).  Whether the TROLL VM
+  native backend is `0.6–0.7`, so this line builds what it cannot invent
+  later: the small-step semantics of the current language, a standalone C
+  runtime with its own heap and GC, and the compact value representation
+  (unboxed scalars, flat arrays, typed record and enum layouts).  The
+  semantics is the input to the `0.4.x` Lean prover.  Whether the TROLL VM
   adopts that runtime or stays on the GHC heap is still open; the interpreter
-  remains the reference either way.  See `design/native-backend.md`.
+  remains the reference either way.  See `design/native-backend.md` and
+  `design/prover-0.4.md`.
 - Design records written before 2026-12-06 (`design/stdlib-0.2.6.md`,
   `design/stdlib-0.2.7.md`, `design/stdlib-0.2.8.md`) still say `0.3.1` for
   the containers; the opaque declaration form moved to `0.3.0` with FFI and
   the container migration to `0.3.2`.
-- **0.4 — first-class patterns.** Patterns become runtime values: creatable
+- **0.4.x — the Lean prover.** The metatheory of the language is mechanized
+  in Lean 4, extending `prover/marr`: the small-step semantics from `0.3.x`,
+  the declarative typing, effect and row judgments, handlers and one-shot
+  `resume`, `imm` and snapshots, and the paper's Appendix A theorems
+  (isolation, preservation, effect soundness, the consistency invariant, the
+  operational lemmas, referential transparency).  It is a proof development,
+  not a user-facing verifier: `demands`/`ensures` stay the runtime checks of
+  `0.3.3`.  A failed proof or an ambiguity is a language decision, reported
+  rather than patched.  The prover formalizes the row algebra that the `0.5`
+  row solver implements.  Criterion: `lake build` checks the agreed theorem
+  list in CI and `#print axioms` shows only the declared axioms.  The line
+  starts at `0.4.0`; the milestones are in `design/prover-0.4.md`.
+- **0.5.0 — first-class patterns.** Patterns become runtime values: creatable
   anywhere, passable, storable in variables and data.  A pattern has the
   nominal type `${I; E; R}@ρ`: `I` is the input, `E` the environment it binds,
   `R` the extracted (`then`) type and `ρ` a pending row.  It is a nominal
@@ -519,10 +537,10 @@ plan.
   (total and idempotent, `unionEffRows`), `lacks` is the primitive negative
   constraint over effect identities, and `fuses` is deferred; it is not a
   keyword and remains an ordinary identifier.
-- **0.5.0–0.6.0 — the native backend: BAMSE → C.** TROLL keeps executing
+- **0.6.0–0.7.0 — the native backend: BAMSE → C.** TROLL keeps executing
   BAMSE; this line adds the optimizing compiler and a C code generator behind
-  it, linked with the standalone runtime from `0.3.x`.  `0.5.0` is the
-  compiling MVP, `0.6.0` the optimizing pass and the performance target.  The
+  it, linked with the standalone runtime from `0.3.x`.  `0.6.0` is the
+  compiling MVP, `0.7.0` the optimizing pass and the performance target.  The
   interpreter remains the reference for tests, and `imm` is a `freeze(env)`
   primitive in the native runtime; the interpreter fallback belongs to TROLL,
   not to the standalone artifact.  Differential tests are mandatory.  The
@@ -531,15 +549,19 @@ plan.
 
 ## Risks
 
+- **The prover is research, not engineering.** A mechanized metatheory can
+  uncover an ambiguity or a failed theorem, and the resolution is a language
+  decision that may change the surface.  Its duration is uncertain, and the
+  chosen order makes it a gate for patterns and the native backend.
 - **The runtime and GC are the real cost of the native backend.** A precise
   tracing collector, an explicit stack, one-shot continuations, laziness and
   `Integer`/`Scientific` are all new C code.  A conservative collector is
   cheaper, but it interacts badly with `imm`, finalizers and compaction.  The
-  `0.5.0` estimate assumes the `0.3.x` prototype is usable first.
+  `0.6.0` estimate assumes the `0.3.x` prototype is usable first.
 - **A C toolchain on the user's machine.** Mörkö can ship prebuilt binaries
   per platform, but source packages then need a C compiler; MSVC and MinGW
-  differ on `musttail` and computed goto.  This is a packaging decision as
-  much as a compiler one.
+  differ on computed goto and inline assembly.  This is a packaging decision
+  as much as a compiler one.
 - **Concurrency** may turn out to be a research task: the scheduler, effects
   and `resume`. Keep it experimental and time-boxed.
 - **HTTP/TLS**: without TLS, HTTP is limited; TLS is a separate decision and
@@ -568,7 +590,7 @@ plan.
   rows cannot both survive a union.  The current rule keeps the rigid tail and
   leaves the flexible one to be solved, which fixes eta expansion but does not
   make the analysis principal.  A real solution is the ACUI row solver, which
-  is also a prerequisite of the 0.4 patterns.  Until then, new code should not
+  is also a prerequisite of the 0.5 patterns.  Until then, new code should not
   rely on a dropped tail being remembered.
 - **Opacity and `show`/`==`** are decided for `Map`/`Set`: 0.2 keeps the
   transparent array, 0.3.2 makes the containers opaque and replaces structural
@@ -577,7 +599,8 @@ plan.
   reference should say that the transparency of D3 is temporary.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
   the first candidates to move to 0.3.x are 0.2.9.3 and the second half of
-  0.2.9.2.
+  0.2.9.2.  The `0.4.x` prover is an additional research task; it is the main
+  reason the native backend moves to `0.6–0.7`.
 
 ## Exit criteria for the 0.2 line
 

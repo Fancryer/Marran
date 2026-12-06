@@ -469,21 +469,21 @@ Settled:
   monotype, so unification must never bind a metavariable to a `TForall` and
   `unifyTypes` must never see one;
 - `TypeArg` gains the row fields that `Typ` already has, so it is `Typ` minus
-  `forall`, not a new sort.  This is required at `0.4`: the erased interface of
+  `forall`, not a new sort.  This is required at `0.5`: the erased interface of
   a pattern wraps `R` in `Maybe#[R]`, and `R` may carry a pending row.  It also
   lets an enumeration hold a row-carrying argument;
 - there is no general `Arg` sort.  Every declaration, including a future
   pattern, has `vars: {types, effects, rows}`, and a nominal application
   supplies the same three groups.  Effect arguments are `EffCons`, row
   arguments `EffRow`; `TEnum` and `ECons` carry three groups.  The surface
-  `{E|r}` on `type`/`enum`/`effect`/`row`/`pattern` declarations is `0.4`; in
+  `{E|r}` on `type`/`enum`/`effect`/`row`/`pattern` declarations is `0.5`; in
   `0.2.5.0` those declarations have type parameters only, while a value scheme
   may already bind effects and rows.  Constructors are fully applied: no
   partial application;
 - the first-order discipline keeps unification decidable: no partial
   application, `forall` outside type arguments and metas, non-recursive
   aliases, ACUI rows with `lacks`, an occurs check across sorts, and
-  subsumption as a separate constraint.  The row solver is a `0.4`
+  subsumption as a separate constraint.  The row solver is a `0.5`
   prerequisite; the current exact-`Eq` matcher is sound but not principal;
 - the type of a first-class pattern is the nominal former
   `${I; E; R}@rho`, with `rho` as a pending row, not a type argument, in the
@@ -495,7 +495,7 @@ Settled:
   erased type does not mention it.  `R = Nothing` when the pattern has no
   `then`.  Patterns may be polymorphic in types, effects and rows through the
   same `vars`.  The grammar of a pattern value and of its type belongs to the
-  `0.4` design; `docs/patterns.md` records it, and the reserved `${` token is
+  `0.5` design; `docs/patterns.md` records it, and the reserved `${` token is
   part of it.
 
 The row algebra, later:
@@ -509,7 +509,7 @@ The row algebra, later:
 
 Still open:
 
-- the exact surface form of the effect and row argument groups in `0.4`
+- the exact surface form of the effect and row argument groups in `0.5`
   (`T#[...]{E | rho}`, `T{E | rho}`, `T{| rho}`);
 - the row solver and principal unification: ACUI rows with `lacks`; the
   current exact-`Eq` label matcher is sound but not principal;
