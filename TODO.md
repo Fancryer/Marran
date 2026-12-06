@@ -26,7 +26,7 @@ P0 закрыт полностью; подробности — в «Провер
 `Input`, `Conv`, эффекты `Env`, `File`, `Random`, `Time`, `System`, `Error`.
 
 Как: каждое имя из рекорда получает схему в `Scope.globalScope` и значение в
-`IntInterpreter.buildInitialEnv` (нативная операция) или в библиотеке на самом
+`Interpreter.buildInitialEnv` (нативная операция) или в библиотеке на самом
 Mårran. Ссылки на функции из рекордов продублировать в глобальной области, чтобы
 не писать `Numbers@+`, `Numbers@to_float`. `Builtins.builtins` сверяет два
 списка, поэтому имя, добавленное с одной стороны, диагностируется сразу.
@@ -720,7 +720,7 @@ interpreter as a value»), а не «not implemented», и `val f = +; f 1 2`
 - [x] **P1-1, P1-2 (частично). `Numbers`, `Strings`, `Booleans`.** Каждое имя
       stdlib живёт в `Builtins.builtins` (один список на 73 имени), получает
       схему в `Scope.globalScope` и нативное замыкание в
-      `IntInterpreter.buildInitialEnv`; обе стороны сверяются со списком при
+      `Interpreter.buildInitialEnv`; обе стороны сверяются со списком при
       старте. Записи `Numbers`/`Strings`/`Booleans` — вид на те же адреса, что и
       плоские имена, поэтому `Numbers@+` и `+` не могут разойтись. `ShortCircuit`
       для `||`/`&&`/`and` не форсирует второй аргумент, если первый решает.

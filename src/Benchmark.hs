@@ -16,7 +16,7 @@ module Benchmark
 
 import Control.DeepSeq (NFData(..))
 import Criterion.Main
-import IntInterpreter
+import Interpreter
   ( prepareSnapshotBenchmark
   )
 import Data.List (intercalate)

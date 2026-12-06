@@ -78,7 +78,7 @@ releases, and `marr.serverExecutable` overrides that when you build your own.
 
 - `src/` — the implementation: lexer, parser, elaborator, type-and-effect
   inference (`Infer`, `Unify`, `Scope`, `Types`, `TypedIR`), the interpreter
-  (`IntInterpreter`), the benchmark harness and the test driver (`Suite`).
+  (`Interpreter`), the benchmark harness and the test driver (`Suite`).
 - `app/` — the executable (`Main.hs`) and the example programs (`app/marr`).
   `app/marr/handle_while.marr` (effect handlers with an explicit polymorphic
   type argument) is a complete `while` loop: `break` returns the loop's result

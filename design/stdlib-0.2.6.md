@@ -295,7 +295,7 @@ The contract, now fixed:
 - The result is `-1` when `a` sorts before `b`, `0` when they are equal, and
   `1` otherwise.
 - The native is implemented in `src/Builtins.hs` (name table), `src/Scope.hs`
-  (scheme), `src/IntInterpreter.hs` (implementation), the native reference in
+  (scheme), `src/Interpreter.hs` (implementation), the native reference in
   `docs/stdlib.md`, and a runtime test in `test/ExamplesSpec.hs`.  It is
   compiler work, not stdlib work.
 

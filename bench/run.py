@@ -16,6 +16,10 @@ Usage:
     stack build            # optimized; --fast numbers are not representative
     python3 bench/run.py --marran "$(stack path --local-install-root)/bin/marran-exe"
     python3 bench/run.py --profile small --runs 3
+
+The profile selects its own input directory: `default` uses ``bench/data`` and
+any other profile uses ``bench/data-<profile>``.  Pass ``--data`` only for a
+custom set of inputs.
 """
 
 from __future__ import annotations
@@ -331,7 +335,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--marran", help="path to marran-exe")
     parser.add_argument("--profile", choices=["tiny", "small", "default", "large"], default="default")
-    parser.add_argument("--data", default=DATA)
+    parser.add_argument(
+        "--data",
+        default=None,
+        help="input directory (default: bench/data for `default`, bench/data-<profile> otherwise)",
+    )
     parser.add_argument("--gen", action="store_true", help="regenerate inputs first")
     parser.add_argument("--workload", action="append", choices=ORDER, help="run only these")
     parser.add_argument("--list", action="store_true", help="list workloads and exit")
@@ -359,7 +367,17 @@ def main() -> int:
     if args.warmup < 0:
         raise SystemExit("--warmup cannot be negative")
 
-    data_dir = os.path.abspath(args.data)
+    # A profile is a dataset, and the two used to be easy to mix up: `--profile
+    # tiny` against an already generated `bench/data` silently measured the
+    # default inputs under a "tiny" label.  Each profile therefore has a data
+    # directory of its own, and `--data` still overrides it for a custom set.
+    if args.data is None:
+        data_dir = DATA if args.profile == "default" else os.path.join(
+            BENCH, f"data-{args.profile}"
+        )
+    else:
+        data_dir = args.data
+    data_dir = os.path.abspath(data_dir)
     ensure_inputs(args.profile, data_dir, args.gen)
     expected = load_expected(data_dir)
     marran = find_marran(args.marran)

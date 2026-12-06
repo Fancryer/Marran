@@ -1,6 +1,6 @@
 # Roadmap: the 0.2 line
 
-State as of 4 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
+State as of 5 December 2026. Horizon: 0.2.3.2 to 0.2.9.9. The working task
 list and implementation details live in `TODO.md`; this file records only
 release themes, ordering and exit criteria.
 
@@ -43,6 +43,17 @@ release themes, ordering and exit criteria.
   0.3.x without blocking 0.2.9.9.
 - FFI stays in 0.3.0. Graphics that needs SDL comes after FFI or remains a
   native-backed stretch release.
+- `0.2.9.0` is the virtual machine, not Mörkö.  The VM is **TROLL**
+  (*Trampoline Runtime Of Lifted Lambdas*); it executes **BAMSE** (*Bytecode
+  Archive for Mårran Stack Evaluation*) modules.  Mörkö, the package manager,
+  moves to `0.2.9.1`; TUI, concurrency and graphics move to `0.3.x`.
+- `0.2.8.5` and `0.2.8.6` close the interpreter: `0.2.8.5` measures and
+  removes the worst standard-library work, `0.2.8.6` replaces the CPS
+  continuation chain with defunctionalized continuations and a driver loop.
+  Neither changes the surface or the semantics.
+- The interpreter remains the reference implementation of TROLL.  The VM is
+  accepted only if the differential tests, the conformance suite and the
+  examples produce the same output; the interpreter stays as the fallback.
 
 ## Principles
 
@@ -57,7 +68,7 @@ release themes, ordering and exit criteria.
    its chapter and tested examples in the same release.
 4. **Package boundaries from the start.** From 0.2.6 each standard-library
    group lives as a separate package in the repository, even before Mörkö
-   exists. The split in 0.2.9.1 is publication, not repackaging.
+   exists. The split in 0.2.9.2 is publication, not repackaging.
 5. **No dead options.** A configuration field exists only when something
    reads it; a flag exists only when it changes something.
 6. **One trunk, tags on releases.** After 0.2.2, releases come from one
@@ -102,12 +113,12 @@ release themes, ordering and exit criteria.
 | 0.2.8.2 | stdlib: network | group 7a: `net`, `http`; reference manual draft | group 7a is stable (released 2026-12-04) |
 | 0.2.8.3 | stdlib: bytes | native opaque `Bytes` on a contiguous buffer; native `Bytes` module beside source `bytes`; `net`, `file` and `encoding` use it | group 7b is stable (released 2026-12-04) |
 | 0.2.8.4 | stdlib: revision | full standard-library revision: bugs, optimization, missing native operations | audit complete; follow-ups recorded |
-| 0.2.9.0 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
-| 0.2.9.1 | Packages | the stdlib becomes seven packages, semver, publication, project template | the stdlib installs through Mörkö |
-| 0.2.9.2 | TUI | ANSI, `Term`/`Input` effects, the first external package | the TUI installs through Mörkö |
-| 0.2.9.3 | Concurrency | `concurrent`, `sync`; experimental | a structured-concurrency demo |
-| 0.2.9.4 | UX | `marran new`/`fmt`, errors, `--color`, completions | everyday work |
-| 0.2.9.5 | Graphics | SDL through native builtins; stretch | window, events, drawing |
+| 0.2.8.5 | performance | measured release: interpreter memory, `read_lines`, `regex`, linear-time stdlib | report in `design/bench-0.2.8.5.md` (released 2026-12-05) |
+| 0.2.8.6 | trampoline | defunctionalized continuations and a driver loop; no surface change | released 2026-12-06: constant-space tail calls, report in `design/bench-0.2.8.6.md` |
+| 0.2.9.0 | TROLL | the VM MVP: `TypedIR` → ANF → CPS → BAMSE → TROLL; the interpreter stays the reference | differential tests green; a measured speedup |
+| 0.2.9.1 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
+| 0.2.9.2 | Packages | the stdlib becomes seven packages, semver, publication, project template | the stdlib installs through Mörkö |
+| 0.2.9.3 | UX | `marran new`/`fmt`, errors, `--color`, completions | everyday work |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -279,7 +290,7 @@ the strings `System.args` already returns; it is not a schema for `marr.av`
 arithmetic in Mårran over the native clocks.  The stdlib wrappers return
 `Either[String; T]` for ordinary failures while the native operations perform
 `Error` (D4).  Sockets and a native `Net` module follow in `0.2.8.2`; process
-streaming and a process handle wait for the concurrency work in `0.2.9.3`.
+streaming and a process handle wait for the concurrency work in `0.3.x`.
 
 **0.2.8.1. Group 6.** `test`, `log`; the command `marran test`, released on
 4 December 2026.  A test file is an ordinary program: `Case` values carry a
@@ -313,31 +324,49 @@ operation the source modules have to emulate, and places where the API cannot
 express the intended use.  The output is a list of fixes and follow-ups, not
 new language surface without a decision.
 
-## 0.2.9 — the ecosystem
+**0.2.8.5. Performance.** The measured release.  The interpreter stops
+rebuilding its forcing bookkeeping, native arguments are forced to weak head
+normal form, native array loops no longer build a continuation per element,
+`Input.read_all_lines` replaces a per-line loop, `Regex.search` runs in one
+pass with tagged threads, and the standard library stops rebuilding immutable
+arrays element by element.  `design/bench-0.2.8.5.md` records the workloads
+and the numbers.  Apart from the native operations the standard library
+wraps, there is no surface change.
 
-**0.2.9.0. Mörkö MVP.** `morko.toml`, `morko.lock`, a git registry index, a
+**0.2.8.6. Trampoline.** Replace the CPS continuation chain with
+defunctionalized continuations and a driver loop, so a tail call returns
+instead of keeping a frame.  This is an implementation change: the surface,
+the effects and the observable semantics do not move.  The interpreter stays
+the reference for the VM and is the fallback if the VM is not ready.
+
+## 0.2.9 — the VM and the ecosystem
+
+**0.2.9.0. TROLL.** The VM MVP.  The pipeline is `TypedIR` → ANF → CPS →
+BAMSE bytecode → TROLL; the interpreter remains the reference and the
+fallback.  `imm` becomes a `freeze(env)` primitive or falls back to the
+interpreter; differential tests against the interpreter are mandatory.  The
+release targets constant memory for tail calls and a measured speedup; it
+does not promise the "2× Haskell" target, which needs compact values and the
+native backend.  `design/vm-0.2.9.md` records the names, the pipeline, the
+acceptance tests and the decisions that are still open.
+
+**0.2.9.1. Mörkö MVP.** `morko.toml`, `morko.lock`, a git registry index, a
 semver resolver, checksums and path/git dependencies. Hosting: tarballs in
 GitHub Releases, the index on GitHub Pages, a mirror on Codeberg; later
 `ghcr.io`/ORAS. No server of our own is needed.
 
-**0.2.9.1. Packages.** Split the stdlib into seven packages (`std.core`,
+**0.2.9.2. Packages.** Split the stdlib into seven packages (`std.core`,
 `std.text`, …), publish them in the index and add `morko init` and a project
 template. This is the first real test of Mörkö.
 
-**0.2.9.2. TUI.** The `tui` package: ANSI rendering, the `Term` and `Input`
-effects, line input; raw keys come from a native builtin for Windows and
-termios. The first external package installed through Mörkö.
-
-**0.2.9.3. Concurrency.** `concurrent`, `sync`: tasks, channels, mutexes,
-structured concurrency. Experimental; if it hits the runtime, it moves to
-0.3.x without blocking 0.2.9.9.
-
-**0.2.9.4. UX.** `marran new`, `marran fmt`, coloured diagnostics,
+**0.2.9.3. UX.** `marran new`, `marran fmt`, coloured diagnostics,
 shell completions, editor settings and better suggestions.
 
-**0.2.9.5. Graphics (stretch).** The `gfx` package through SDL2 as a native
-builtin: window, events, drawing. If SDL packaging or FFI blocks it, it moves
-to 0.3.2.
+TUI, concurrency and graphics are not part of the 0.2 line any more.  They
+need Mörkö, and graphics needs FFI, but keeping them here would put the VM
+behind another year of ecosystem work; they live in `0.3.x` (see "After
+0.2.9.9").  The `tui` package is still the first external package when it
+lands.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0
@@ -370,10 +399,10 @@ plan.
 | 0.2.5: Mörkö | 0.2.5: LSP + the first part of the guide |
 | 0.2.6: TUI | 0.2.6: stdlib, core and containers |
 | 0.2.7: graphics | 0.2.7: stdlib, text and data |
-| 0.2.8–0.2.9: stdlib split/UX | 0.2.8: system, tests, network; 0.2.9: Mörkö, packages, TUI, UX |
+| 0.2.8–0.2.9: stdlib split/UX | 0.2.8: performance, system, tests, network; 0.2.9: the VM, Mörkö, packages, UX |
 | The guide as one push in 0.2.3 | The guide incrementally, complete by 0.2.9.9 |
 | Specification in 0.2.4 | Reference manual in 0.2.8.2/0.2.9.9; formal semantics after 0.2.9.9 |
-| TUI in 0.2.6, graphics in 0.2.7 | TUI in 0.2.9.2, graphics in 0.2.9.5 (stretch) or 0.3.2 |
+| TUI in 0.2.6, graphics in 0.2.7 | TUI, concurrency and graphics in 0.3.x, after Mörkö |
 | The 0.2 line finishes the language | The surface freezes at 0.2.3.2; opaque types land at 0.3.1 and protocols at 0.3.3 |
 | `Map`/`Set` representation left to 0.2.6 | transparent record with stored comparator in 0.2.6 (D3, D13); opaque in 0.3.1 |
 | The stdlib API is settled while coding | fixed in `design/stdlib-0.2.6.md` before the code, with D1–D15 accepted; D3/D13 revised on 2026-12-03 for the stored comparator |
@@ -391,8 +420,14 @@ plan.
   alias in 0.2.6, and they already export `map::show`/`map::equal`.  Opacity
   keeps those functions and the signatures, and stops callers from forging a
   value or matching on the array inside.  See `design/protocols.md` §1.2.
-- **0.3.2 — graphics on FFI**, if `gfx` did not ship in 0.2.9.5. It is also
-  the test of FFI on a real task.
+- **0.3.2 — graphics on FFI.** The `gfx` package through SDL2, the test of FFI
+  on a real task, and the first package with a native artifact that Mörkö has
+  to distribute.
+- **0.3.x — TUI and concurrency.** The `tui` package (ANSI rendering, the
+  `Term` and `Input` effects, raw keys from a native builtin) and
+  `concurrent`/`sync` (tasks, channels, mutexes, structured concurrency).
+  They need Mörkö and are experimental; keeping them in 0.2 would put the VM
+  behind another year of ecosystem work.
 - **0.3.3 — protocols.** `design/protocols.md` proposes
   dictionaries: a constraint is an implicit dictionary parameter, the orphan
   rule is package-level, one implementation per `(protocol, type head)`, MVP
@@ -411,8 +446,9 @@ plan.
   mutation contracts, loops and a future verifier.
   Criterion: a function states a pre- and postcondition and recovers from a
   failed check with `unwinds`.
-- **0.3.x — concurrency**, if it slipped; formal semantics; a VM prototype;
-  performance.
+- **0.3.x — formal semantics; compact values and the native backend**, the
+  two prerequisites of the "2× Haskell" performance target that TROLL alone
+  cannot reach.
 - **0.4 — first-class patterns.** Patterns become runtime values: creatable
   anywhere, passable, storable in variables and data.  A pattern has the
   nominal type `${I; E; R}@ρ`: `I` is the input, `E` the environment it binds,
@@ -463,10 +499,11 @@ plan.
   (total and idempotent, `unionEffRows`), `lacks` is the primitive negative
   constraint over effect identities, and `fuses` is deferred; it is not a
   keyword and remains an ordinary identifier.
-- **0.5.0–0.6.0 — the compiler.** `TypedIR` → ANF → CPS → bytecode VM →
-  native backend. The interpreter remains the reference; `imm` is a
-  `freeze(env)` primitive or a fallback to the interpreter; differential
-  tests are mandatory.
+- **0.5.0–0.6.0 — the native backend.** TROLL keeps executing BAMSE;
+  this line adds the optimizing compiler and the native code generator behind
+  it. The interpreter remains the reference; `imm` is a `freeze(env)`
+  primitive or a fallback to the interpreter; differential tests are
+  mandatory.
 
 ## Risks
 
@@ -475,10 +512,11 @@ plan.
 - **HTTP/TLS**: without TLS, HTTP is limited; TLS is a separate decision and
   should not be pulled into 0.2.8.2 by default.
 - **SDL and native artifacts**: packaging for Windows and Linux is work for
-  Mörkö, which is why graphics comes after 0.2.9.0.
-- **Standard-library performance** on the interpreter: budgets and benchmarks
-  are still open after `0.2.7.2`, and without them `text`/`json` may be
-  unusable.
+  Mörkö, which is why graphics comes after Mörkö in 0.3.2, not in 0.2.
+- **Standard-library performance** on the interpreter: `0.2.8.5` measured the
+  realistic workloads and removed the pathological cases, but the interpreter
+  still allocates about 25 KB per step.  Constant memory for tail calls is the
+  `0.2.8.6` trampoline; the rest needs TROLL and compact values.
 - **The LSP on a full recheck** may miss the latency target; the interface
   cache is the mandatory fallback.
 - **Guide size**: pages and examples are checked by tests, or the guide will
@@ -505,7 +543,8 @@ plan.
   that printed or compared a `Map` in 0.2: it breaks at 0.3.1, so the 0.2
   reference should say that the transparency of D3 is temporary.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
-  the first candidates to move to 0.3.x are 0.2.9.3 and 0.2.9.5.
+  the first candidates to move to 0.3.x are 0.2.9.3 and the second half of
+  0.2.9.2.
 
 ## Exit criteria for the 0.2 line
 
@@ -519,7 +558,8 @@ plan.
 - [x] `marr.av`, `ilyn` and the CLI are documented; there are no dead fields or
       flags.
 - [x] LSP v1 works on a multi-file project.
+- [ ] TROLL runs the differential and conformance suites against the
+      interpreter with the same output.
 - [ ] Mörkö builds a project from the registry; the stdlib installs as
       packages.
-- [ ] The TUI installs through Mörkö; graphics if it made it.
 - [ ] The 0.3.0 (FFI) plan is fixed.

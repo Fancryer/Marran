@@ -1,8 +1,8 @@
 # Performance 0.2.8.5 — measurement and fixes (draft)
 
-Status: **draft**, 2026-12-05.  `0.2.8.5` is the measurement release before
-`0.2.9.0` (Mörkö).  Nothing here is committed, tagged or released until Alice
-says so.
+Status: **released**, 2026-12-05, tag `v0.2.8.5`.  `0.2.8.5` is the
+measurement release before `0.2.8.6` (the trampoline) and `0.2.9.0` (TROLL,
+the VM).
 
 ## 0. How the numbers were taken
 
@@ -49,15 +49,15 @@ the pure chunked version builds the same list and then calls a native
 
 | # | Change | File |
 |---|---|---|
-| 1 | `sForcing` and the thunk chase's visited set are `IntSet`s in `IORef`s, updated in place, so one version is alive at a time. | `src/IntInterpreter.hs` |
-| 2 | `sUsedConts` and `sContAddrs` are `IntSet`s. | `src/IntInterpreter.hs` |
-| 3 | Chasing a thunk chain is a loop with a bounded write-back (the first 512 cells). | `src/IntInterpreter.hs` |
-| 4 | `force` is deep; `forceShallow` (WHNF) is what a native operation asks of its argument.  Printing, `format`, `show` and `==` still force deeply. **(P1)** | `src/IntInterpreter.hs` |
-| 5 | `Env`, `Span`, `sNextAddr`, `sNextEnv`, `sNextCont`, `sNextHandler` live in `IORef`s. | `src/IntInterpreter.hs` |
-| 6 | Native array loops (`map`, `filter`, `foldl`, `foldr`, `zip`) are hand-written.  `V.mapM`/`V.foldM` build the whole continuation chain before running it, so a native `map` over 100 000 elements held a frame per element. | `src/IntInterpreter.hs` |
+| 1 | `sForcing` and the thunk chase's visited set are `IntSet`s in `IORef`s, updated in place, so one version is alive at a time. | `src/Interpreter.hs` |
+| 2 | `sUsedConts` and `sContAddrs` are `IntSet`s. | `src/Interpreter.hs` |
+| 3 | Chasing a thunk chain is a loop with a bounded write-back (the first 512 cells). | `src/Interpreter.hs` |
+| 4 | `force` is deep; `forceShallow` (WHNF) is what a native operation asks of its argument.  Printing, `format`, `show` and `==` still force deeply. **(P1)** | `src/Interpreter.hs` |
+| 5 | `Env`, `Span`, `sNextAddr`, `sNextEnv`, `sNextCont`, `sNextHandler` live in `IORef`s. | `src/Interpreter.hs` |
+| 6 | Native array loops (`map`, `filter`, `foldl`, `foldr`, `zip`) are hand-written.  `V.mapM`/`V.foldM` build the whole continuation chain before running it, so a native `map` over 100 000 elements held a frame per element. | `src/Interpreter.hs` |
 | 7 | `List.to_array` stays pure Mårran: it cuts the list into chunks of 64 with native `Arrays.append`, assembles the chunk list with native `Arrays.prepend`, and concatenates once.  The native `list_to_array` was **removed**: a native must not depend on a stdlib type. | `app/stdlib/list.marr` |
-| 8 | Native `Arrays.prepend`/`Arrays.append` add one element to the front/back of an array (copying it). | `src/Builtins.hs`, `src/Scope.hs`, `src/IntInterpreter.hs` |
-| 9 | Native `Input.read_all_lines` reads the rest of the input in one operation and returns its lines; `Io.read_lines` is a wrapper.  No interpreter frame per line. | `src/Builtins.hs`, `src/Scope.hs`, `src/IntInterpreter.hs`, `app/stdlib/io.marr` |
+| 8 | Native `Arrays.prepend`/`Arrays.append` add one element to the front/back of an array (copying it). | `src/Builtins.hs`, `src/Scope.hs`, `src/Interpreter.hs` |
+| 9 | Native `Input.read_all_lines` reads the rest of the input in one operation and returns its lines; `Io.read_lines` is a wrapper.  No interpreter frame per line. | `src/Builtins.hs`, `src/Scope.hs`, `src/Interpreter.hs`, `app/stdlib/io.marr` |
 | 10 | `Regex.search` is a single pass: each NFA thread carries the start position that created it, so the match is found in one scan instead of restarting the NFA at every position.  `find_all`/`replace` advance a suffix cursor instead of re-dropping the text.  The dialect, API and leftmost-longest semantics are unchanged. | `app/stdlib/regex.marr` |
 | 11 | `List.length` counts with an accumulator. | `app/stdlib/list.marr` |
 | 12 | `Text.lines` splits once and maps `strip_cr` natively instead of consing every later line at every step. | `app/stdlib/text.marr` |
@@ -155,8 +155,8 @@ module.  On the tiny profile that fixed cost is 20–25 % of every workload.
 |---|---|---|
 | P1 | Natives force their argument to WHNF, not deeply. | An effect inside an array element or a record field runs when the element is read, not when the array is passed to a native.  Already implemented. |
 | P2 | Chasing a thunk chain writes the value into the first 512 cells. | A shared thunk is evaluated once instead of once per reader, so its effects run once.  Already implemented. |
-| P3 | `List.to_array` stays pure Mårran, using native `Arrays.prepend`/`Arrays.append`. | Two new names in the native surface: `prepend : A -> [A] -> [A]` and `append : A -> [A] -> [A]`, both copying the array.  The alternative — keeping the native `list_to_array` — makes `@native Arrays` depend on `List#A` and was rejected.  Implemented; the names need confirmation. |
-| D1 | The native operation behind `Io.read_lines` is `Input.read_all_lines`. | It cannot be called `read_lines`: `io` exports `read_lines`, and a program that imports the native scope *and* `io` would see the name twice.  `Input.read_lines` is therefore not offered; `Io.read_lines` is the documented spelling.  Implemented; the name needs confirmation. |
+| P3 | `List.to_array` stays pure Mårran, using native `Arrays.prepend`/`Arrays.append`. | Two new names in the native surface: `prepend : A -> [A] -> [A]` and `append : A -> [A] -> [A]`, both copying the array.  The alternative — keeping the native `list_to_array` — makes `@native Arrays` depend on `List#A` and was rejected.  Settled and released: Alice confirmed `prepend` and `append`. |
+| D1 | The native operation behind `Io.read_lines` is `Input.read_all_lines`. | It cannot be called `read_lines`: `io` exports `read_lines`, and a program that imports the native scope *and* `io` would see the name twice.  `Input.read_lines` is therefore not offered; `Io.read_lines` is the documented spelling.  Settled and released: Alice confirmed `read_all_lines`. |
 | D2 | `Regex` was rewritten, not replaced by a native engine. | Single pass with tagged threads; dialect, API and leftmost-longest semantics unchanged.  160 s → 50 s for 9.6 KB.  Implemented. |
 
 ## 5. Still open
@@ -164,9 +164,8 @@ module.  On the tiny profile that fixed cost is 20–25 % of every workload.
 - **The evaluator has no tail calls.**  This is the wall behind every
   remaining number: a loop is linear in memory (~40 KB and ~26 µs per
   iteration), so a million steps need gigabytes.  Defunctionalising the
-  continuations and driving them in a loop, or an explicit-stack/bytecode
-  machine, is the only way past it.  It is a large change and belongs in
-  `0.2.9.0`.
+  continuations and driving them in a loop is `0.2.8.6`; the bytecode machine
+  (TROLL) follows in `0.2.9.0`.
 - **`Map` and `Set` combinators** (`filter`, `map`, `union`) and `Map.insert`
   on the array-backed map are quadratic; the rewrite is blocked on row
   polymorphism (`E0018`/`E0004`).  On realistic inputs `weblog` is dominated

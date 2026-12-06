@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.8.6 - 2026-12-06
+
+The trampoline release.  It adds no syntax, no typing rule, no effect row and
+no observable semantics: a tail call now returns to a driver loop instead of
+keeping a Haskell frame, so tail recursion runs in constant space.  The
+measurements are in `design/bench-0.2.8.6.md`.
+
+- A function body in tail position returns a transient `VTailCall` cell;
+  `chaseValue` is a driver loop in the underlying monad that applies it after
+  the previous continuation chain is gone.  A call made from ordinary code, or
+  from a native, follows `VTailCall` cells with `resolveTail`, which does not
+  force a plain thunk, so `if` and block branches stay lazy exactly as before.
+- The cells of the chain that reached a call are pointed at the cell the call
+  returned (a `VIndirect` forwarding cell) instead of being carried as a
+  growing list.  Shared accumulators stay shared and the live set does not grow
+  with the loop.
+- A tail call that would close a forwarding loop -- a value that needs itself,
+  such as `val a : Int = f a` with `f x = x` -- is reported as the existing
+  `E0020` blackhole diagnostic instead of hanging.
+- The 1 600 000-step tail-call probe drops from 427 MB of live data to 0.39 MB;
+  200 000 steps from 56 MB to 0.39 MB.  Time and allocation remain linear and
+  the per-step allocation is slightly lower than before.
+- `src/IntInterpreter.hs` is folded into `src/Interpreter.hs` (the module is
+  now just `Interpreter`).  This is a source layout change with no API change.
+- The realistic workloads are unchanged within run-to-run noise except
+  `encoding`, which allocates 28% more and runs about 30% slower because every
+  function body is now evaluated in tail position and pays one transient call
+  cell.  `grep` is within 3% of 0.2.8.5; without the forwarding cells it did
+  not finish in 300 s on the same input.
+- `bench/run.py` selects `bench/data-<profile>` for a non-default profile; it
+  used to reuse an already generated `bench/data` and measure the default
+  inputs under a tiny label.
+
 ## 0.2.8.5 - 2026-12-05
 
 The performance release.  It adds no language syntax: the interpreter and the

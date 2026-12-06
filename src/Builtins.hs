@@ -4,7 +4,7 @@
 --
 --   A builtin is visible to two independent components: the type checker
 --   ('Scope.globalScope' gives it a scheme) and the interpreter
---   ('IntInterpreter.buildInitialEnv' gives it a value or an effect
+--   ('Interpreter.buildInitialEnv' gives it a value or an effect
 --   operation).  Those tables used to be written by hand on both sides, and
 --   they drifted: @pred@ type-checked but crashed at run time, while
 --   @read_string@, @read_float@, @random_float@, @time_ms@ and friends were

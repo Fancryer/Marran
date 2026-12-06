@@ -245,7 +245,7 @@ blocking; there are no timeouts, no UDP and no TLS.
 
 ### 4.8 Host implementation notes
 
-The host side stays inside `src/IntInterpreter.hs` and the existing
+The host side stays inside `src/Interpreter.hs` and the existing
 dependencies, except for `network` and `time`:
 
 | Native | Host library |

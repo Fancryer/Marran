@@ -60,7 +60,7 @@ import ErrorContext (
     Diagnostic(..), innermost, SourceMap
   )
 import Infer (inferProgram)
-import IntInterpreter (interpretProgram, InterpError(..), errorCodeOf)
+import Interpreter (interpretProgram, InterpError(..), errorCodeOf)
 import Lexer (LToken(..))
 import Loader (LoadError(..), loadModuleText, loadText)
 import Parser (parseTokensNamed)

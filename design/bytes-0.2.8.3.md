@@ -94,7 +94,7 @@ user cannot construct a `Bytes` from a record or a list.
 
 ### 3.2 Runtime
 
-`IntInterpreter.Value` gains
+`Interpreter.Value` gains
 
 ```haskell
 | VBytes BS.ByteString

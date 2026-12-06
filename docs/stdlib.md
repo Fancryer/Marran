@@ -2272,7 +2272,7 @@ that would otherwise collide with a native or with another module.
 ## Implementation note
 
 `src/Builtins.hs` is the single list of names and modules.  `src/Scope.hs`
-turns it into the type scheme a file sees, and `src/IntInterpreter.hs` gives
+turns it into the type scheme a file sees, and `src/Interpreter.hs` gives
 the same names their values and effect operations.  `Scope.nativeScope`
 filters the list by the modules a file imported, so a name that was not
 imported is simply not in scope for the checker; the interpreter's native

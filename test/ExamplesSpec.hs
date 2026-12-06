@@ -9,7 +9,7 @@ import qualified Data.Text as T
 import System.Environment (setEnv)
 import Test.Hspec
 
-import IntInterpreter (InterpError (..), errorCodeOf, heapError)
+import Interpreter (InterpError (..), errorCodeOf, heapError)
 import Span (isNoSpan, spanAt)
 import Utils (Pretty (..))
 import Suite (cases, rejectedProgram, programPath, runProgram, runProgramWithInput, runSource, runSourceWithInput)
@@ -2254,6 +2254,25 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           err `shouldSatisfy` ("boom" `isInfixOf`)
         Right out -> expectationFailure $
           "an uncaught error must be a diagnostic; got output: " ++ take 300 out
+
+    it "a recursive `val` that needs itself is a blackhole, not a hang" $ do
+      -- The trampoline forwards the cells of a tail-call chain.  A call that
+      -- returns a cell already on the chain can never produce a value; it is
+      -- the same blackhole `withForcing` reports, and must not be followed
+      -- forever.
+      r <- runSourceWithInput "self_recursive_val.marr" "" $ T.unlines
+        [ "funct f (x Int) : Int = x"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  val a : Int = f a;"
+        , "  sayn (show a)"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0020" `isInfixOf`)
+          err `shouldSatisfy` ("depends on itself" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a self-dependent value must be a diagnostic; got output: " ++ take 300 out
 
     it "`||` does not touch its second argument when the first one decides" $ do
       r <- runSourceWithInput "lazy_or.marr" "" $ T.unlines

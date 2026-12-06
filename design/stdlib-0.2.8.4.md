@@ -10,7 +10,7 @@ The scope is every bundled module and every native operation it uses:
 
 - 33 source modules under `app/stdlib/`, 554 exported functions;
 - 179 native builtins (`src/Builtins.hs`), with their implementations in
-  `src/IntInterpreter.hs`;
+  `src/Interpreter.hs`;
 - the reference (`docs/stdlib.md`), the guide chapter
   (`docs/guide/16-stdlib.md`), the tests (`test/StdlibSpec.hs`) and the guide
   examples.
@@ -103,7 +103,7 @@ touch.
 
 ### B-01. `Error.error` prints a thunk when its message is computed — **P0**
 
-`src/IntInterpreter.hs:881` reads the message with `readCell`, not
+`src/Interpreter.hs:881` reads the message with `readCell`, not
 `forceValue`.  A string literal is already a value, so literals work; any
 computed message is still a `VThunk` and is printed by `pretty`:
 
@@ -120,7 +120,7 @@ and any handler that re-raises the message do not.
 
 ### B-02. `random_string` does not force its length — **P0**
 
-`src/IntInterpreter.hs:943` uses `readCell addr`, so any length that is not a
+`src/Interpreter.hs:943` uses `readCell addr`, so any length that is not a
 literal fails:
 
 ```text
@@ -132,7 +132,7 @@ error: `random_string` needs an Int as its length
 
 ### B-03. `Random.random_int` silently accepts a reversed or out-of-range range — **P0**
 
-`src/IntInterpreter.hs:934` converts both bounds with `fromIntegral` to the
+`src/Interpreter.hs:934` converts both bounds with `fromIntegral` to the
 host `Int` and calls `randomRIO`.  Two consequences, both reproduced:
 
 - `random_int 5 1` returns values in `1..5` (it does not fail, and it does not
@@ -238,7 +238,7 @@ The language's strings are Unicode and the source loader reads UTF-8
 (`src/Loader.hs`), but the text operations use the host locale:
 
 - `File.read_file`/`write_file`/`append_file` use `Data.Text.IO`
-  (`IntInterpreter.hs:1030-1050`);
+  (`Interpreter.hs:1030-1050`);
 - `Input.read_string` uses `getLine`, `read_all` uses `TIO.hGetContents`;
 - `Output.say`/`sayn`/`esay` decode Text to `String` and use `putStr`/`hPutStr`;
 - `Process` captures `String`.
@@ -281,7 +281,7 @@ document the partial write.  See D9.
 
 ### B-14. `Process` cannot capture binary or non-UTF-8 output — **P1**
 
-`runProcessOp` (`IntInterpreter.hs:2366`) uses
+`runProcessOp` (`Interpreter.hs:2366`) uses
 `readCreateProcessWithExitCode` with `String`; the host decodes with the
 locale and can fail on invalid bytes.  A command that writes a PNG or a
 non-UTF-8 message cannot be captured.  The docs say "captures both streams"
@@ -308,7 +308,7 @@ API change, and the source-level fixes are independent of D1/D3.
 
 ### P-01. Native arrays are linked lists — foundational
 
-`VArray [Address]` (`IntInterpreter.hs:191`); `alen` is `length` (`:1839`),
+`VArray [Address]` (`Interpreter.hs:191`); `alen` is `length` (`:1839`),
 `at` is `!!` (`:1871`), `take`/`drop` are list operations (`:1879`).  Native
 arrays are lazy cells, which is correct, but they have no O(1) length or
 index.  Consequences:
@@ -491,7 +491,7 @@ would make it linear.
 
 ### P-12. Native string helpers
 
-- `Strings.compare` (`IntInterpreter.hs:1727`) does `T.unpack` on both sides
+- `Strings.compare` (`Interpreter.hs:1727`) does `T.unpack` on both sides
   and compares `[Char]`; `T.compare` is the same order without the
   allocation.
 - `Strings.chars` (`:1733`) allocates one `Text` per code point; the API
