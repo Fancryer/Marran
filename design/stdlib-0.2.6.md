@@ -1062,7 +1062,7 @@ orderings for one key type without a newtype wrapper.
 ## 21. Probe evidence
 
 The signatures and the risky constructs were compiled with the `0.2.5.3`
-binary in `/tmp/opencode/probe` (not part of the repository):
+binary in a temporary directory (not part of the repository):
 
 - multi-parameter aliases and enums (`type Map[K V] = #{val cmp K -> K -> Ordering; val m [K, V]}`,
   `enum Either[L R]`) parse and type-check;

@@ -95,8 +95,3 @@ releases, and `marr.serverExecutable` overrides that when you build your own.
   `freeze` (that `freeze` yields frozen terms, is the identity on them,
   preserves bound names and does not add free variables). It corresponds to
   the design that 0.1 documented and is not developed further in 0.2.
-
-## Acknowledgment
-
-Work on the language and its implementation was done with the help of an AI
-assistant.

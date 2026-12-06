@@ -1,8 +1,9 @@
 # TROLL and BAMSE — the VM for 0.2.9.0 (draft)
 
 Status: **draft**, 2026-12-05.  This is the design record for the line that
-starts after `0.2.8.6`, not a language decision.  Everything marked *open*
-needs Alice.
+starts after `0.2.8.6`, not a language decision.  V1–V6 are decided
+(2026-12-06), and the architecture and bytecode questions Q1–Q46 are settled
+in `design/vm-bamse-round2.md`.
 
 ## 1. Names
 
@@ -28,6 +29,13 @@ the same output and the same observable effects.
 | `0.2.8.6` | defunctionalized continuations and a driver loop inside the interpreter | none |
 | `0.2.9.0` | `TypedIR` → ANF → CPS → BAMSE → TROLL | none |
 | `0.2.9.1` | Mörkö distributes packages and their BAMSE archives | none |
+
+The `0.2.9.0` line is developed through the Greek series: the sub-releases are
+tagged and shown in the version banner as `v0.2.9.0-alpha`, `v0.2.9.0-beta`,
+`v0.2.9.0-gamma`, … up to `v0.2.9.0-omega` if needed, and the final
+`v0.2.9.0` drops the suffix.  A Cabal package version is numeric, so the
+package version itself stays at `0.2.9.0` and the banner comes from the
+executable; the policy is in `design/vm-bamse-round2.md` Q1.
 
 `0.2.8.6` is deliberately a separate release.  It proves that a tail call can
 run in constant memory without changing the evaluator's observable behaviour,
@@ -104,8 +112,9 @@ match/dispatch, raise, handle, and the native-operation call.
 
 ### 5.1 Values
 
-The first VM should keep the interpreter's `Value` shape, because correctness
-comes before compactness:
+The first VM keeps the interpreter's `Value` *shape*, but not its module: the
+VM owns a separate `VmValue`, and a converter sits at every boundary between
+the two engines (Q9 c).  The shape is:
 
 ```
 VInt | VFloat | VBoolean | VString | VBytes | VNil
@@ -118,9 +127,10 @@ address, not a Haskell `Address -> Interp Address` function.  Native functions
 remain Haskell functions behind a table, because they are the boundary to the
 outside world and to the existing standard library.
 
-Compact values (unboxed integers, flat arrays, a real heap) are **not** part of
-`0.2.9.0`; they are the `0.3.x` work that the "2× Haskell" target needs.  The
-VM release must not promise that target.
+The VM stays on the GHC heap and `IORef` cells (Q10 a).  A VM heap array with
+its own GC is **backlog** for `0.3.x`, together with unboxed integers and flat
+arrays; the GC would have to find addresses in Haskell stack frames and
+continuations.  The `0.2.9.0` release must not promise that target.
 
 ### 5.2 Frames and the trampoline
 
@@ -199,17 +209,18 @@ does not silently change sharing or effects.
    Haskell exception.
 7. The interpreter remains selectable as the reference implementation.
 
-## 7. Open decisions for Alice
+## 7. Decisions (2026-12-06)
 
-| ID | Question | Options and consequences |
-|---|---|---|
-| V1 | What is the first BAMSE instruction set? | (a) a small closed set listed in §4; (b) a direct encoding of TypedIR nodes.  (a) is more work in the compiler but gives a stable format; (b) is faster to ship but makes the archive a serialized AST. |
-| V2 | Is `0.2.9.0` a whole-program VM or a selective one? | Whole-program is cleaner; selective keeps the interpreter for unsupported constructs and ships sooner.  The fallback must be visible in the report. |
-| V3 | How is `imm` handled? | `freeze(env)` primitive, or interpreter fallback for declarations that use `imm`. |
-| V4 | Does TROLL become the default in `0.2.9.0`, or is it behind a flag while the interpreter stays default? | Default is the honest test; a flag is safer for users and keeps the release reversible. |
-| V5 | How much of the `Value` representation changes in `0.2.9.0`? | Keeping it as-is is the lowest-risk path; unboxing integers and flattening arrays is where the speed is, but it is also where the differential bugs live. |
-| V6 | Where does the BAMSE archive live in the build? | `marr.ilyn`-style sidecar, or a section inside the existing interface bundle.  This affects Mörkö and the LSP cache. |
+| ID | Question | Options and consequences | Decision |
+|---|---|---|---|
+| V1 | What is the first BAMSE instruction set? | (a) a small closed set listed in §4; (b) a direct encoding of TypedIR nodes.  (a) is more work in the compiler but gives a stable format; (b) is faster to ship but makes the archive a serialized AST. | **(a)** |
+| V2 | Is `0.2.9.0` a whole-program VM or a selective one? | Whole-program is cleaner; selective keeps the interpreter for unsupported constructs and ships sooner.  The fallback must be visible in the report. | **whole-program** |
+| V3 | How is `imm` handled? | `freeze(env)` primitive, or interpreter fallback for declarations that use `imm`. | **interpreter fallback** now; test a `freeze` primitive in a later release if it is the bottleneck |
+| V4 | Does TROLL become the default in `0.2.9.0`, or is it behind a flag while the interpreter stays default? | Default is the honest test; a flag is safer for users and keeps the release reversible. | **TROLL default** in `0.2.9.0` |
+| V5 | How much of the `Value` representation changes in `0.2.9.0`? | Keeping it as-is is the lowest-risk path; unboxing integers and flattening arrays is where the speed is, but it is also where the differential bugs live. | **as-is** |
+| V6 | Where does the BAMSE archive live in the build? | `marr.ilyn`-style sidecar, or a section inside the existing interface bundle.  This affects Mörkö and the LSP cache. | **`marr.ilyn`-style sidecar** |
 
-The recommended order is V1(a), V2 whole-program behind the interpreter
-switch, V3 `freeze(env)` with fallback, V4 flag first, V5 no representation
-change, V6 sidecar first.  None of these is decided until Alice says so.
+The open architecture and bytecode questions (execution model, bytecode shape,
+`Value` sharing, effects, natives, archive format, `imm` boundary, alpha
+slicing) are in `design/vm-bamse-round2.md`.
+

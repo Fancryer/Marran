@@ -115,7 +115,7 @@ still not free: the result is a Mårran array, so one `Address` and one
 
 This is linear in the list length and is dominated by walking `Cons` in the
 interpreter (67 KB per element).  The native `list_to_array` was 2.8× cheaper,
-but it made `@native Arrays` take a `List#A`, which Alice rejected: the
+but it made `@native Arrays` take a `List#A`, which was rejected: the
 native modules must not depend on the standard library.  The remaining
 option is the VM, not a stdlib rewrite.
 
@@ -133,7 +133,7 @@ option is the VM, not a stdlib rewrite.
 The matching work is now linear in the text, but one input character still
 costs ~300 interpreter steps and ~13 MB.  A 5×96-character probe on the same
 engine allocates 6.27 GB in 2.5 s.  Closing the rest of the gap needs either
-a native engine (a dialect decision Alice declined) or the VM.
+a native engine (a dialect decision that was declined) or the VM.
 
 ### 3.5 Startup
 
@@ -149,14 +149,14 @@ module.  On the tiny profile that fixed cost is 20–25 % of every workload.
 
 792 examples, 0 failures, 19.0 s.
 
-## 4. Decisions for Alice
+## 4. Settled decisions
 
 | ID | Question | Consequence |
 |---|---|---|
 | P1 | Natives force their argument to WHNF, not deeply. | An effect inside an array element or a record field runs when the element is read, not when the array is passed to a native.  Already implemented. |
 | P2 | Chasing a thunk chain writes the value into the first 512 cells. | A shared thunk is evaluated once instead of once per reader, so its effects run once.  Already implemented. |
-| P3 | `List.to_array` stays pure Mårran, using native `Arrays.prepend`/`Arrays.append`. | Two new names in the native surface: `prepend : A -> [A] -> [A]` and `append : A -> [A] -> [A]`, both copying the array.  The alternative — keeping the native `list_to_array` — makes `@native Arrays` depend on `List#A` and was rejected.  Settled and released: Alice confirmed `prepend` and `append`. |
-| D1 | The native operation behind `Io.read_lines` is `Input.read_all_lines`. | It cannot be called `read_lines`: `io` exports `read_lines`, and a program that imports the native scope *and* `io` would see the name twice.  `Input.read_lines` is therefore not offered; `Io.read_lines` is the documented spelling.  Settled and released: Alice confirmed `read_all_lines`. |
+| P3 | `List.to_array` stays pure Mårran, using native `Arrays.prepend`/`Arrays.append`. | Two new names in the native surface: `prepend : A -> [A] -> [A]` and `append : A -> [A] -> [A]`, both copying the array.  The alternative — keeping the native `list_to_array` — makes `@native Arrays` depend on `List#A` and was rejected.  Settled and released: `prepend` and `append`. |
+| D1 | The native operation behind `Io.read_lines` is `Input.read_all_lines`. | It cannot be called `read_lines`: `io` exports `read_lines`, and a program that imports the native scope *and* `io` would see the name twice.  `Input.read_lines` is therefore not offered; `Io.read_lines` is the documented spelling.  Settled and released: `read_all_lines`. |
 | D2 | `Regex` was rewritten, not replaced by a native engine. | Single pass with tagged threads; dialect, API and leftmost-longest semantics unchanged.  160 s → 50 s for 9.6 KB.  Implemented. |
 
 ## 5. Still open

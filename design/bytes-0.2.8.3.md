@@ -1,8 +1,8 @@
 # Native `Bytes` — design for 0.2.8.3
 
-Status: **implemented**, 2026-12-04.  The choices in §1 are the maintainer's
-answers; §14 records the two consequences that were confirmed (accept version
-1 and 2; canonical comma-only `parse` form).
+Status: **implemented**, 2026-12-04.  The choices in §1 are settled; §14
+records the two consequences that follow from them (accept version 1 and 2;
+canonical comma-only `parse` form).
 
 ## 1. Scope and decisions
 
@@ -380,7 +380,7 @@ The suite is green, the native table check is green, and a search of
 
 ## 14. Open points
 
-The decisions are settled; two consequences were confirmed and implemented:
+The decisions are settled; two consequences follow and are implemented:
 
 1. **Version-1 artifacts.**  The new reader accepts `formatVersion` 1 as well
    as 2, because a version-1 document cannot contain a byte string.  Accepting

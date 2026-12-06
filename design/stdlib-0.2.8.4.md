@@ -32,7 +32,7 @@ Severity used below:
 
 ## 0. Decisions recorded
 
-On 2026-12-05 Alice chose:
+On 2026-12-05 the following were chosen:
 
 | ID | Decision |
 |---|---|
@@ -587,7 +587,7 @@ slice views; (c) add a separate opaque `Vector` type.
 `Regex` instruction fetch and `Sort.chunks` at once, and keeps the language
 surface; it is a large runtime change and slices can retain a large buffer.
 (c) is a new API and leaves `[A]` as it is.  (a) is the conservative choice
-but leaves `at` O(n) forever.  My recommendation is (b) if the runtime change
+but leaves `at` O(n) forever.  The recommendation is (b) if the runtime change
 is acceptable for 0.2.8.4, otherwise (a) for this release and (c) later.
 
 ### D2. `Array.any`/`all` short-circuiting
@@ -599,7 +599,7 @@ is acceptable for 0.2.8.4, otherwise (a) for this release and (c) later.
 **Consequences:** (b) changes observable effects and cost; it makes `Array`
 consistent with the other collections.  (a) is already documented.  (c) adds
 names without changing the old ones.  This is a semantics choice; no
-recommendation without Alice's call.
+recommendation without a settled decision.
 
 ### D3. Pure division, remainder and indexing
 
@@ -608,9 +608,9 @@ recommendation without Alice's call.
 change); (c) keep the `under Error` wrappers.
 
 **Consequences:** (a) removes boilerplate and handler churn without changing
-`/`; names and types are Alice's call.  (b) makes division by zero
-uncatchable and breaks programs that catch it.  (c) is the status quo.  My
-recommendation is (a), with names chosen by Alice.
+`/`; names and types are not fixed here.  (b) makes division by zero
+uncatchable and breaks programs that catch it.  (c) is the status quo.  The
+recommendation is (a), with the names given in the implementation.
 
 ### D4. Text I/O encoding
 
@@ -621,7 +621,7 @@ streams but pin `File`.
 **Consequences:** (a) matches the source/string encoding and makes non-ASCII
 work under `LC_ALL=C`; it changes host behaviour on systems that expect a
 different locale.  (b) is the status quo but contradicts `file.marr` and the
-language's UTF-8 story.  (c) is a compromise.  My recommendation is (a) for
+language's UTF-8 story.  (c) is a compromise.  The recommendation is (a) for
 `File` and the standard streams; `Process` binary capture is D10.
 
 ### D5. `Map`/`Set` operations with different comparators
@@ -647,7 +647,7 @@ source-level difference list (a function in a record) with no native.
 
 **Consequences:** (b) is the clean asymptotic fix and an API change; `Builder`
 is currently transparent and `show`/`==` on it are structural.  (a) is
-source-only and fixes `format` but not repeated `append`.  My recommendation
+source-only and fixes `format` but not repeated `append`.  The recommendation
 is (a) for this release and (b) if a builder is wanted.
 
 ### D7. `Http` API
@@ -669,9 +669,9 @@ The pieces are independent but share one surface:
   a way to stop `serve` and close the listener.
 
 **Consequences:** (a) of each keeps compatibility; (b)/(c) is the useful API
-but breaking.  My recommendation is `serve_with` + `body_bytes` fields (or
+but breaking.  The recommendation is `serve_with` + `body_bytes` fields (or
 `Bytes` bodies in a new type) and rejecting TE until a chunked writer exists;
-but this is Alice's API.
+but the final API is a separate decision.
 
 ### D8. `Test` effect-polymorphic cases
 
