@@ -20,8 +20,9 @@ marran-exe --version | -V
 | `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
 | `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
 | `check [FILE]` | elaborate and type-check without running |
+| `build [FILE]` | write the `ilyn` and BAMSE artifacts of a program |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
-| `dump bamse [--check] FILE.bamse` | disassemble a BAMSE archive, or validate it silently |
+| `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
 | `--version`, `-V` | print the compiler version and exit |
 | `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
@@ -54,13 +55,34 @@ program as `System.args`; it overrides the configured `args` for this run.
 | `elaborate` | name resolution and elaboration |
 | `infer` | type checking |
 | `interpret` | parsing, checking and interpretation (the same as `run`, without program arguments) |
-| `bamse` | reading and validating a BAMSE archive (the target is the `.bamse` file) |
+| `bamse` | reading and validating a BAMSE archive (the target is a `.bamse` unit, the `marr.bamse` index, or a project directory) |
 
 `--format` selects `pretty` (the default) or `sexp` for the source phases.
 `bamse` has one format: the disassembly of `design/bamse-schema.md`; with
 `--check` it prints nothing and only reports the first problem as `E0024`.  Both writers are the
 ones the compiler uses internally; a dump is meant for debugging and for
 tests, not as a stable machine format.
+
+### `build`
+
+`build [FILE]` elaborates, type-checks and writes two artifact trees under
+`.marran/`: `ilyn/` with the interface sidecars and `marr.ilyn`, and `bamse/`
+with one `.bamse` unit per checking unit and the `marr.bamse` index.  It
+writes the same files that `check` and `run` refresh, so a build is not a
+separate compilation mode.
+
+This alpha is **symbol-only**: a unit records the canonical tables, the
+embedded sources and the export table, but no code, and every export carries
+the "not compiled" flag.  `build` prints one `interpreted UNIT KIND NAME` line
+for each declaration that stays with the interpreter, then a summary line.
+`run` still uses the interpreter, so a program's stdout, stderr and exit code
+do not change.
+
+`dump bamse` with no target, or with a directory target, reads the tree in
+`.marran/bamse/`.  Without `--check` it prints every unit's disassembly with a
+`== unit (file) ==` header; with `--check` it validates the index, every unit
+and the hashes that tie them together, printing nothing on success.  An
+invalid, stale or unsupported archive is `E0024`.
 
 ### `lsp`
 

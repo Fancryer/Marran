@@ -1,0 +1,445 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | @build@ for the alpha series, and the check of a built tree.
+--
+--   Alpha @.1@ is tooling-only (schema §9): a unit carries the canonical
+--   tables, the embedded sources and the symbol table, but no code.  Every
+--   export is marked "not compiled", so a later loader binds the qualified
+--   name to the interpreter's declaration through the AB8 adapter.  The
+--   opcode stream and the global cells arrive with the code generator in
+--   @.2@, when execution can exercise them.
+module BamseBuild
+  ( BuildPlan(..)
+  , BuiltUnit(..)
+  , builtinVersion
+  , bamseDirectory
+  , planBuild
+  , buildNotice
+  , writeBuild
+  , readIndexAt
+  , verifyUnitsAt
+  , verifyBuiltIndex
+  , verifyArchive
+  , verifyUnit
+  ) where
+
+import Control.Exception (IOException, bracket, finally, try)
+import Control.Monad (forM_, unless)
+import qualified Data.ByteString as BS
+import Data.ByteString (ByteString)
+import Data.List (sortOn)
+import qualified Data.Map.Strict as Map
+import Data.Map.Strict (Map)
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
+import Data.Word (Word32, Word64, Word8)
+import GHC.IO.Handle.Lock (LockMode(ExclusiveLock), hLock, hUnlock)
+import System.Directory (createDirectoryIfMissing, renameFile)
+import System.FilePath ((</>))
+import System.IO (hClose, openBinaryFile, IOMode(ReadWriteMode))
+
+import Bamse
+  ( Archive(..), BamseError(..), Export(..), FileEntry(..), Import(..)
+  , Meta(..), noEntry, parseArchive, renderArchive
+  )
+import BamseIndex (Index(..), IndexUnit(..), parseIndex, renderIndexBytes)
+import Ilyn
+  ( ModuleIface(..), Pub(..), UnitIface(..), decodeHash, defaultCompilerVersion
+  , hashRaw, hashText, interfaceUnits, list, normalizeSource, obj
+  , renderDocument, sha256Hex, sourceHash, text
+  )
+import Module
+  ( DeclKind(..), ImportOrigin(..), Imported(..), Module(..), ModuleHeader(..)
+  , Program(..), Unit(..), prettyDeclKind, tableEntries
+  )
+import qualified Types
+
+-- | The version of the builtin (native) table (BS11).  The table has not
+--   changed since the archive format was fixed.
+builtinVersion :: Word32
+builtinVersion = 1
+
+-- | One unit the builder produced, before it is written.
+data BuiltUnit = BuiltUnit
+  { builtUnitKey           :: Text
+  , builtUnitFile          :: Text
+  , builtUnitSourceHash    :: Text
+  , builtUnitInterfaceHash :: Text
+  , builtUnitPayload       :: ByteString
+    -- | The declarations this unit did not compile, as @(kind, name)@ in
+    --   archive order (AO1).  In the current alpha every export is here.
+  , builtUnitNotice        :: [(Text, Text)]
+  } deriving (Eq, Show)
+
+data BuildPlan = BuildPlan
+  { planCompilerVersion :: Text
+  , planBuiltinVersion  :: Word32
+  , planUnits           :: [BuiltUnit]
+  } deriving (Eq, Show)
+
+-- | The directory the units and the index live in, relative to the project
+--   root.  It mirrors @.marran/ilyn@ (BS10).
+bamseDirectory :: FilePath -> FilePath
+bamseDirectory root = root </> ".marran" </> "bamse"
+
+indexFile :: FilePath
+indexFile = "marr.bamse"
+
+-- ---------------------------------------------------------------------------
+-- Planning
+-- ---------------------------------------------------------------------------
+
+-- | Compute every unit and the index entries without touching the disk.
+--   'renderArchive' still runs, so an archive the writer would reject is a
+--   build error rather than a half-written tree.
+planBuild ::
+     FilePath
+     -- ^ The project root, absolute.  Unit keys are relative to it.
+  -> Text
+     -- ^ The @compilerVersion@ the index and every unit record.
+  -> Word32
+     -- ^ The @builtinVersion@.
+  -> Program Types.TopLevelStat
+  -> Either BamseError BuildPlan
+planBuild root compilerVersion builtinVer program = do
+  let units = progUnits program
+      ifaces = interfaceUnits root program
+      unitKeys = Map.fromList
+        [ (p, uiKey iface)
+        | (unit, iface) <- zip units ifaces
+        , p <- unitPaths unit
+        ]
+  built <- mapM (buildUnit compilerVersion builtinVer program unitKeys)
+                (zip units ifaces)
+  pure BuildPlan
+    { planCompilerVersion = compilerVersion
+    , planBuiltinVersion = builtinVer
+    , planUnits = built
+    }
+
+buildUnit ::
+     Text
+  -> Word32
+  -> Program Types.TopLevelStat
+  -> Map FilePath Text
+  -> (Unit Types.TopLevelStat, UnitIface)
+  -> Either BamseError BuiltUnit
+buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
+  interfaceRaw <- case decodeHash (uiUnitHash iface) of
+    Just raw -> Right raw
+    Nothing -> Left (BamseError Nothing
+      ("unit " <> uiKey iface <> " has an invalid interface hash"))
+  let key = uiKey iface
+
+      -- The unit's files, keyed like @ilyn@, with the source normalized once.
+      sources = sortOn fst
+        [ (pathKeyOf path,
+           normalizeSource (fromMaybe "" (lookup path (progSources program))))
+        | path <- unitPaths unit
+        ]
+      pathKeyOf path = Map.findWithDefault (T.pack path) path unitKeys
+
+      -- The concatenated blobs and each file's range in them.
+      placed = place 0 sources
+
+      -- The symbol table: everything the unit offers, with rows left out
+      -- because a row is erased at run time.
+      pubEntries = dedupOn (\(code, _, name) -> (code, name)) (sortOn order
+        [ (code, pubKind p, pubName p)
+        | m <- uiModules iface
+        , p <- miPublished m
+        , Just code <- [exportKindOf (pubKind p)]
+        ])
+        where
+          order (code, _, name) = (code, name)
+
+      importEntries = dedupOn id (sortOn id
+        [ (targetKey, code, imName imp)
+        | (_, Module header _) <- unitModules unit
+        , (_, imp) <- tableEntries (mhResolved header)
+        , FromModule path <- [imOrigin imp]
+        , Just targetKey <- [Map.lookup path unitKeys]
+        , targetKey /= key
+        , Just code <- [importKindOf (imKind imp)]
+        ])
+
+      strings = dedupOn id (sortOn TE.encodeUtf8
+        ( [ pathKey | (pathKey, _, _, _) <- placed ]
+          <> [ name | (_, _, name) <- pubEntries ]
+          <> concat [ [targetKey, name] | (targetKey, _, name) <- importEntries ]
+        ))
+
+      stringIndex = Map.fromList
+        [ (s, fromIntegral i) | (i, s) <- zip [0 :: Int ..] strings ]
+      strIndex s = fromIntegral (Map.findWithDefault 0 s stringIndex)
+
+      files =
+        [ FileEntry
+            { filePath = strIndex pathKey
+            , fileSourceHash = hashRaw (TE.encodeUtf8 src)
+            , fileSourceOffset = off
+            , fileSourceLength = len
+            , fileFlags = 0
+            }
+        | (pathKey, src, off, len) <- placed
+        ]
+
+      sourceBlob = TE.encodeUtf8 (T.concat [ src | (_, src, _, _) <- placed ])
+
+      -- The hash the index records is over the sorted (path, file hash) pairs.
+      unitSourceHash = hashText (renderDocument (list
+        [ obj [("path", text pathKey), ("sourceHash", text (sourceHash src))]
+        | (pathKey, src, _, _) <- placed
+        ]))
+
+      exports =
+        [ Export code (strIndex name) noEntry notCompiled
+        | (code, _, name) <- pubEntries
+        ]
+
+      imports =
+        [ Import (strIndex targetKey) code (strIndex name)
+        | (targetKey, code, name) <- importEntries
+        ]
+
+      archive = Archive
+        { arcMeta = Meta
+            { metaFlags = 0
+            , metaBuiltinVersion = builtinVer
+            , metaEntryBlock = noEntry
+            , metaFileCount = fromIntegral (length files)
+            , metaInterfaceHash = interfaceRaw
+            , metaCompilerVersion = compilerVersion
+            , metaUnitKey = key
+            }
+        , arcFiles = files
+        , arcStrings = strings
+        , arcConstants = []
+        , arcTypes = []
+        , arcEnums = []
+        , arcArgTuples = []
+        , arcPatterns = []
+        , arcHandlers = []
+        , arcBlocks = []
+        , arcInstructions = []
+        , arcExports = exports
+        , arcImports = imports
+        , arcGlobals = []
+        , arcEffects = []
+        , arcNatives = []
+        , arcSpans = []
+        , arcNames = []
+        , arcSource = sourceBlob
+        , arcDebug = Nothing
+        }
+
+  payload <- renderArchive archive
+  pure BuiltUnit
+    { builtUnitKey = key
+    , builtUnitFile = bamseFileName (uiFile iface)
+    , builtUnitSourceHash = unitSourceHash
+    , builtUnitInterfaceHash = uiUnitHash iface
+    , builtUnitPayload = payload
+    , builtUnitNotice = [ (kind, name) | (_, kind, name) <- pubEntries ]
+    }
+
+-- | A file name mirrors @ilyn@: @Base.bamse@ for one module,
+--   @A+B-<hash>.bamse@ for a cycle (BS10).  The unit interface already chose
+--   the disambiguated name, so only the suffix changes.
+bamseFileName :: Text -> Text
+bamseFileName name = fromMaybe name (T.stripSuffix ".ilyn" name) <> ".bamse"
+
+-- | Each source with its offset and byte length in the concatenated blob.
+place :: Word64 -> [(Text, Text)] -> [(Text, Text, Word64, Word64)]
+place _ [] = []
+place off ((pathKey, src) : rest) =
+  let len = fromIntegral (BS.length (TE.encodeUtf8 src))
+  in (pathKey, src, off, len) : place (off + len) rest
+
+-- | Drop adjacent elements with the same key from a sorted list.
+dedupOn :: Ord b => (a -> b) -> [a] -> [a]
+dedupOn _ [] = []
+dedupOn key (x : y : rest)
+  | key x == key y = dedupOn key (y : rest)
+  | otherwise = x : dedupOn key (y : rest)
+dedupOn _ xs = xs
+
+-- | The flag bit that says "not compiled" (schema §4.9).
+notCompiled :: Word32
+notCompiled = 1
+
+-- | Export kinds of schema §4.9.  A row is a checking-only declaration and
+--   is erased at run time, so it has no export; its name still travels in
+--   @ilyn@.
+exportKindOf :: Text -> Maybe Word8
+exportKindOf = \case
+  "funct" -> Just 1
+  "type" -> Just 3
+  "effect" -> Just 4
+  "enum" -> Just 7
+  _ -> Nothing
+
+importKindOf :: DeclKind -> Maybe Word8
+importKindOf = \case
+  KindFunct -> Just 1
+  KindType -> Just 3
+  KindEffect -> Just 4
+  KindEnum -> Just 7
+  KindRow -> Nothing
+
+-- | The AO1 notice: one line per declaration the archive did not compile,
+--   then the count.  The list is in archive order, so two builds print the
+--   same lines.
+buildNotice :: BuildPlan -> [Text]
+buildNotice plan =
+  [ "interpreted " <> builtUnitKey u <> " " <> kind <> " " <> name
+  | u <- planUnits plan
+  , (kind, name) <- builtUnitNotice u
+  ] <> [ T.pack (show total)
+         <> " declarations are interpreted; this alpha generates no code" ]
+  where
+    total = sum [ length (builtUnitNotice u) | u <- planUnits plan ]
+
+-- ---------------------------------------------------------------------------
+-- Writing
+-- ---------------------------------------------------------------------------
+
+-- | Write the units, then the index, under a lock (schema §6).  A crash
+--   leaves at most an unreferenced unit and an index that still names the
+--   previous tree.
+writeBuild :: FilePath -> BuildPlan -> IO (Either BamseError ())
+writeBuild root plan =
+  case renderIndexBytes idx of
+    Left err -> pure (Left err)
+    Right indexBytes -> do
+      let dir = bamseDirectory root
+      createDirectoryIfMissing True dir
+      forM_ (planUnits plan) $ \u ->
+        atomicWrite (dir </> T.unpack (builtUnitFile u)) (builtUnitPayload u)
+      withIndexLock dir (atomicWrite (dir </> indexFile) indexBytes)
+      pure (Right ())
+  where
+    idx = Index
+      { indexCompilerVersion = planCompilerVersion plan
+      , indexBuiltinVersion = planBuiltinVersion plan
+      , indexUnits =
+          [ IndexUnit
+              { iuUnit = builtUnitKey u
+              , iuFile = builtUnitFile u
+              , iuSourceHash = builtUnitSourceHash u
+              , iuInterfaceHash = builtUnitInterfaceHash u
+              , iuPayloadHash = sha256Hex (builtUnitPayload u)
+              }
+          | u <- planUnits plan
+          ]
+      }
+
+atomicWrite :: FilePath -> ByteString -> IO ()
+atomicWrite path bytes = do
+  let tmp = path <> ".tmp"
+  BS.writeFile tmp bytes
+  renameFile tmp path
+
+withIndexLock :: FilePath -> IO () -> IO ()
+withIndexLock dir action =
+  bracket (openBinaryFile (dir </> ".lock") ReadWriteMode) hClose $ \handle -> do
+    hLock handle ExclusiveLock
+    action `finally` hUnlock handle
+
+-- ---------------------------------------------------------------------------
+-- Checking
+-- ---------------------------------------------------------------------------
+
+-- | Read and parse the index of a built tree.
+readIndexAt :: FilePath -> IO (Either BamseError Index)
+readIndexAt dir = do
+  let path = dir </> indexFile
+  result <- try (BS.readFile path) :: IO (Either IOException ByteString)
+  case result of
+    Left err -> pure (Left (BamseError Nothing
+      ("cannot read " <> T.pack path <> ": " <> T.pack (show err))))
+    Right bytes -> case TE.decodeUtf8' bytes of
+      Left err -> pure (Left (BamseError Nothing
+        ("the index is not UTF-8: " <> T.pack (show err))))
+      Right txt -> pure (parseIndex path txt)
+
+-- | Check a whole built tree: the index header, then every unit and the
+--   hashes that tie it to the index and to its own @SRC @.
+verifyBuiltIndex :: FilePath -> IO (Either BamseError ())
+verifyBuiltIndex root =
+  readIndexAt (bamseDirectory root) >>= \case
+    Left err -> pure (Left err)
+    Right idx -> verifyUnitsAt (bamseDirectory root) idx
+
+verifyUnitsAt :: FilePath -> Index -> IO (Either BamseError ())
+verifyUnitsAt dir idx = case checkHeader idx of
+  Left err -> pure (Left err)
+  Right () -> go (indexUnits idx)
+  where
+    go [] = pure (Right ())
+    go (u : rest) = do
+      result <- try (BS.readFile (dir </> T.unpack (iuFile u)))
+        :: IO (Either IOException ByteString)
+      case result of
+        Left err -> pure (Left (BamseError Nothing
+          ("cannot read " <> iuFile u <> ": " <> T.pack (show err))))
+        Right bytes -> case parseArchive bytes of
+          Left err -> pure (Left (inUnit u err))
+          Right arc -> case verifyAgainst u bytes arc of
+            Left err -> pure (Left (inUnit u err))
+            Right () -> go rest
+
+    inUnit u err = err { bamseMessage = iuFile u <> ": " <> bamseMessage err }
+
+checkHeader :: Index -> Either BamseError ()
+checkHeader idx = do
+  check (indexCompilerVersion idx == defaultCompilerVersion)
+    ("the index was written by compiler " <> indexCompilerVersion idx)
+  check (indexBuiltinVersion idx == builtinVersion)
+    ("the index was written for builtin table "
+      <> T.pack (show (indexBuiltinVersion idx)))
+
+verifyAgainst :: IndexUnit -> ByteString -> Archive -> Either BamseError ()
+verifyAgainst u bytes arc = do
+  check (metaUnitKey (arcMeta arc) == iuUnit u)
+    ("the unit key is " <> metaUnitKey (arcMeta arc)
+      <> ", the index says " <> iuUnit u)
+  check (sha256Hex bytes == iuPayloadHash u)
+    "the payloadHash does not match the index"
+  check (decodeHash (iuInterfaceHash u) == Just (metaInterfaceHash (arcMeta arc)))
+    "the interfaceHash does not match the index"
+  verifyArchive arc
+
+-- | The checks a lone unit can make: the versions it was written for (§7 step
+--   8) and the hashes of its embedded sources.
+verifyArchive :: Archive -> Either BamseError ()
+verifyArchive arc = do
+  check (metaCompilerVersion (arcMeta arc) == defaultCompilerVersion)
+    ("the unit was written by compiler " <> metaCompilerVersion (arcMeta arc))
+  check (metaBuiltinVersion (arcMeta arc) == builtinVersion)
+    ("the unit was written for builtin table "
+      <> T.pack (show (metaBuiltinVersion (arcMeta arc))))
+  verifyUnit arc
+
+-- | The hashes the archive can check without the source tree: every @FILE@
+--   entry is a slice of @SRC @, and its stored hash must be that slice's.
+verifyUnit :: Archive -> Either BamseError ()
+verifyUnit arc = forM_ (arcFiles arc) $ \f -> do
+  let path = fileText f
+      off = fromIntegral (fileSourceOffset f)
+      len = fromIntegral (fileSourceLength f)
+      slice = BS.take len (BS.drop off (arcSource arc))
+  check (BS.length slice == len)
+    ("FILE " <> path <> " points outside SRC")
+  check (hashRaw slice == fileSourceHash f)
+    ("FILE " <> path <> " sourceHash does not match SRC")
+  where
+    fileText f = case drop (fromIntegral (filePath f)) (arcStrings arc) of
+      (s : _) -> s
+      [] -> "#" <> T.pack (show (filePath f))
+
+check :: Bool -> Text -> Either BamseError ()
+check cond msg = unless cond (Left (BamseError Nothing msg))

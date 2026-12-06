@@ -21,6 +21,7 @@ import ConformanceSpec (conformanceSpec)
 import AvSpec (avSpec)
 import ConfigSpec (configSpec)
 import IlynSpec (ilynSpec)
+import BamseBuildSpec (bamseBuildSpec)
 import BamseSpec (bamseSpec)
 import CliSpec (cliSpec)
 import PhaseSpec (phaseSpec)
@@ -51,6 +52,7 @@ main = hspec $ do
   describe "config" configSpec
   describe "ilyn" ilynSpec
   describe "bamse" bamseSpec
+  describe "bamse build" bamseBuildSpec
   describe "phases" phaseSpec
   describe "standard library" stdlibSpec
   describe "lsp positions" lspPositionSpec

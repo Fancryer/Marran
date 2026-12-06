@@ -488,8 +488,10 @@ but a normal run does not.
 - `file` is relative to `.marran/bamse/`; a cycle unit is `A+B-<hash>.bamse`,
   a single module `Base.bamse`.
 - `sourceHash` is the hash of the sorted `(path, sourceHash)` pairs of the
-  unit's files; `interfaceHash` is the unit's `ilyn` public hash;
-  `payloadHash` is SHA-256 over the whole `.bamse` file.
+  unit's files; the pairs are written as the canonical Av list of
+  `{ path: <unit key>; sourceHash: <file hash> }` maps, so the hash has one
+  spelling.  `interfaceHash` is the unit's `ilyn` public hash; `payloadHash`
+  is SHA-256 over the whole `.bamse` file.
 - `build` writes each unit atomically (temporary file, rename) and writes the
   index last under a lock file (Q49 i).  A crash leaves at most an unreferenced
   unit and a rebuildable index.
@@ -541,10 +543,13 @@ golden disassembly meaningful.
 
 `.1` is tooling-only (Q2 a, Q38 i):
 
-- `build` writes `.bamse` units and `marr.bamse` for the declarations whose
-  bodies fit the closed opcode set; a declaration that needs an opcode from
-  `.2`/`.3` is written as an interpreted export (the `flags` bit of `SYM `)
-  and listed as not compiled (AO1); no execution;
+- `build` writes a **symbol-only** unit for every unit of the program:
+  `META`, `FILE`, `STR `, the source blob and the `SYM ` exports, with the
+  constant, type, pattern, handler, code and global tables empty.  Every
+  export carries the "not compiled" flag and is listed by `build` (AO1); code
+  generation starts in `.2`, when the loader can execute what it writes, and
+  the closed opcode set then decides which declarations stop being
+  interpreted.  No execution happens in `.1`;
 - `dump bamse` prints the preamble, tables, blocks and a disassembly;
 - `dump bamse --check` runs the checks of §7;
 - `run` still uses the interpreter;

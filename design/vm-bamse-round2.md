@@ -605,7 +605,7 @@ ordinal: each stage is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 
 | alpha | deliverable | gate |
 |---|---|---|
-| `.1` | BAMSE schema, writer, reader, disassembler; shared `Diagnostic` record refactor; no execution | deterministic bytes, malformed archive diagnostics |
+| `.1` | BAMSE schema, writer, reader, disassembler, symbol-only `build`; shared `Diagnostic` record refactor; no execution | deterministic bytes, malformed archive diagnostics |
 | `.2` | loader + core TROLL: constants, locals, calls, tail calls, arithmetic, `sayn`; shared scheduler and fallback for unsupported declarations | straight-line programs equal the interpreter |
 | `.3` | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match` | the subset of the suite that uses no effects |
 | `.4` | effects/handlers/`resume`, `Error`, `with`/type reps, natives | effect examples equal the interpreter |

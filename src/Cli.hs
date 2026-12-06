@@ -36,6 +36,7 @@ data Command
   | CommandRun (Maybe FilePath) [String]
   | CommandTest (Maybe FilePath) [String]
   | CommandCheck (Maybe FilePath)
+  | CommandBuild (Maybe FilePath)
   | CommandDump Phase OutputFormat (Maybe FilePath)
   | CommandBamse (Maybe FilePath) Bool
   | CommandBench [String]
@@ -63,6 +64,7 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
     go opts ("--run" : rest) = run opts rest
     go opts ("test" : rest) = test opts rest
     go opts ("check" : rest) = check opts rest
+    go opts ("build" : rest) = build opts rest
     go opts ("dump" : rest) = dump opts rest
     go opts ("lsp" : rest) = lsp opts rest
     go opts ("--version" : rest) = versionCommand opts rest
@@ -98,6 +100,11 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       (target, rest') <- targetArg rest
       noRest rest'
       setCommand opts (CommandCheck target)
+
+    build opts rest = do
+      (target, rest') <- targetArg rest
+      noRest rest'
+      setCommand opts (CommandBuild target)
 
     dump opts rest = case rest of
       [] -> Left "`dump` needs a phase: lex, parse, elaborate, infer, interpret or bamse"
@@ -175,6 +182,8 @@ usage = unlines
   , "                  test [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  check [FILE]"
+  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  build [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
   , "       marran-exe dump bamse [--check] FILE.bamse"

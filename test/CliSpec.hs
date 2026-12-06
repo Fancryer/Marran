@@ -64,6 +64,14 @@ cliSpec = describe "CLI options" $ do
     parseCliOptions ["check", "file.marr"]
       `shouldBe` Right (CliOptions Nothing Nothing (CommandCheck (Just "file.marr")))
 
+  it "reads build" $
+    parseCliOptions ["build", "file.marr"]
+      `shouldBe` Right (CliOptions Nothing Nothing (CommandBuild (Just "file.marr")))
+
+  it "reads build without a target" $
+    parseCliOptions ["build"]
+      `shouldBe` Right (CliOptions Nothing Nothing (CommandBuild Nothing))
+
   it "reads --version" $
     parseCliOptions ["--version"]
       `shouldBe` Right (CliOptions Nothing Nothing CommandVersion)

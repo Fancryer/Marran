@@ -4,25 +4,33 @@
 module Main (main) where
 
 import Control.Exception (IOException, try)
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.Maybe (fromMaybe)
 import qualified Data.ByteString as BS
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
 import Data.Version (showVersion)
+import System.Directory (doesDirectoryExist, makeAbsolute)
 import System.Environment (getArgs, setEnv, withArgs)
 import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitFailure, exitWith)
+import System.FilePath ((</>), takeDirectory)
 import System.IO (hPutStrLn, stderr)
 
 import Bamse (BamseError(..), disassemble, parseArchive, renderBamseError)
+import BamseBuild (buildNotice, builtinVersion, planBuild, verifyArchive,
+                   verifyUnitsAt, writeBuild)
+import BamseIndex (Index(..), IndexUnit(..), parseIndex)
 import Benchmark (runBenchmarks, runEdgeSweepBenchmarks)
 import Cli
 import Config
 import qualified Ilyn
 import Lsp.Server (runLanguageServer)
+import Module (Program)
 import Paths_Marran (version)
 import Suite (Failure(..), checkProgram, dumpProgram, prepareInterfaces,
               programPath, runProgramStreaming, runSuite)
+import qualified Types
 
 main :: IO ()
 main = getArgs >>= \case
@@ -47,6 +55,8 @@ dispatch cli = case cliCommand cli of
     testCommand cli target args
   CommandCheck target ->
     checkCommand cli target
+  CommandBuild target ->
+    buildCommand cli target
   CommandDump phase format target ->
     dumpCommand cli phase format target
   CommandBamse target check ->
@@ -93,6 +103,36 @@ checkCommand cli target = withConfig cli $ \cfg -> do
     Left failure -> failFailure failure
     Right () -> writeIlyn name
 
+-- | Build the @ilyn@ and BAMSE artifacts of a program.  The alpha @.1@
+--   archive carries the canonical tables and the symbol table but no code;
+--   'buildNotice' lists every declaration that stays interpreted (AO1).
+buildCommand :: CliOptions -> Maybe FilePath -> IO ()
+buildCommand cli target = withConfig cli $ \cfg -> do
+  let name = fromMaybe (cfgInputFile cfg) target
+  programPath name >>= \case
+    Nothing -> failFailure (Failure 2 ("program not found: " ++ name))
+    Just path -> do
+      src <- TIO.readFile path
+      prepareInterfaces path src >>= \case
+        Left failure -> failFailure failure
+        Right program -> do
+          writeIlynFor program
+          root <- makeAbsolute "."
+          case planBuild root Ilyn.defaultCompilerVersion builtinVersion program of
+            Left err ->
+              failFailure (Failure 1 (T.unpack (renderBamseError path err)))
+            Right plan -> do
+              written <- try (writeBuild root plan)
+                :: IO (Either IOException (Either BamseError ()))
+              case written of
+                Left err -> failFailure (Failure 2
+                  ("error[E0024] cannot write the BAMSE units\n  "
+                    <> show err))
+                Right (Left err) ->
+                  failFailure (Failure 1 (T.unpack (renderBamseError path err)))
+                Right (Right ()) ->
+                  mapM_ (putStrLn . T.unpack) (buildNotice plan)
+
 -- | Write the @ilyn@ interfaces of a program that the front end accepted.
 --   The command has already loaded it once; reloading keeps the emission out
 --   of the interpreter's hot path and out of the test suite's synthetic
@@ -104,11 +144,14 @@ writeIlyn name = programPath name >>= \case
     src <- TIO.readFile path
     prepareInterfaces path src >>= \case
       Left failure -> failFailure failure
-      Right program -> do
-        result <- try (Ilyn.emitProgram options program) :: IO (Either IOException ())
-        case result of
-          Left err -> failFailure (Failure 2 (T.unpack (renderIlynFailure err)))
-          Right () -> pure ()
+      Right program -> writeIlynFor program
+
+writeIlynFor :: Program Types.TopLevelStat -> IO ()
+writeIlynFor program = do
+  result <- try (Ilyn.emitProgram options program) :: IO (Either IOException ())
+  case result of
+    Left err -> failFailure (Failure 2 (T.unpack (renderIlynFailure err)))
+    Right () -> pure ()
   where
     options = Ilyn.EmitOptions
       { Ilyn.emitCompilerVersion = Ilyn.defaultCompilerVersion
@@ -125,19 +168,54 @@ dumpCommand cli phase format target = withConfig cli $ \cfg -> do
     Left failure -> failFailure failure
     Right out -> putStr out
 
--- | @dump bamse@ reads one archive, validates it and either prints the
---   disassembly or, with @--check@, prints nothing.  A failure is @E0024@.
+-- | @dump bamse@ reads a unit or the @marr.bamse@ index, validates it and
+--   either prints the disassembly or, with @--check@, prints nothing.  With
+--   no target it uses the tree under @.marran/bamse@; a directory target is
+--   read the same way.  A failure is @E0024@.
 bamseCommand :: CliOptions -> Maybe FilePath -> Bool -> IO ()
-bamseCommand cli target check = withConfig cli $ \cfg -> do
-  let name = fromMaybe (cfgInputFile cfg) target
-  readResult <- try (BS.readFile name) :: IO (Either IOException BS.ByteString)
-  case readResult of
-    Left err ->
-      failFailure (Failure 1 (T.unpack (renderBamseError name
+bamseCommand cli target check = withConfig cli $ \_ ->
+  bamsePath (fromMaybe "." target) >>= \path -> do
+    readResult <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
+    case readResult of
+      Left err -> failFailure (Failure 1 (T.unpack (renderBamseError path
         (BamseError Nothing (T.pack (show err))))))
-    Right bytes -> case parseArchive bytes of
-      Left err -> failFailure (Failure 1 (T.unpack (renderBamseError name err)))
-      Right archive -> unless check (putStr (T.unpack (disassemble archive)))
+      Right bytes -> case parseArchive bytes of
+        Right archive
+          | check -> case verifyArchive archive of
+              Left err ->
+                failFailure (Failure 1 (T.unpack (renderBamseError path err)))
+              Right () -> pure ()
+          | otherwise -> putStr (T.unpack (disassemble archive))
+        Left archiveErr -> case decodeIndex path bytes of
+          Nothing ->
+            failFailure (Failure 1 (T.unpack (renderBamseError path archiveErr)))
+          Just index
+            | check -> verifyUnitsAt (takeDirectory path) index >>= \case
+                Left err ->
+                  failFailure (Failure 1 (T.unpack (renderBamseError path err)))
+                Right () -> pure ()
+            | otherwise -> dumpIndex (takeDirectory path) index
+
+-- | A directory target means its build tree, exactly as @build@ wrote it.
+bamsePath :: FilePath -> IO FilePath
+bamsePath name = do
+  isDir <- doesDirectoryExist name
+  pure (if isDir then name </> ".marran" </> "bamse" </> "marr.bamse" else name)
+
+decodeIndex :: FilePath -> BS.ByteString -> Maybe Index
+decodeIndex path bytes = case TE.decodeUtf8' bytes of
+  Left _ -> Nothing
+  Right txt -> either (const Nothing) Just (parseIndex path txt)
+
+dumpIndex :: FilePath -> Index -> IO ()
+dumpIndex dir index = forM_ (indexUnits index) $ \u -> do
+  bytes <- BS.readFile (dir </> T.unpack (iuFile u))
+  case parseArchive bytes of
+    Left err ->
+      failFailure (Failure 1 (T.unpack (renderBamseError (T.unpack (iuFile u)) err)))
+    Right archive -> do
+      putStrLn ("== " ++ T.unpack (iuUnit u) ++ " (" ++ T.unpack (iuFile u) ++ ") ==")
+      putStr (T.unpack (disassemble archive))
 
 withConfig :: CliOptions -> (Config -> IO ()) -> IO ()
 withConfig cli action = resolveConfig cli >>= \case

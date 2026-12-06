@@ -13,11 +13,18 @@ module Ilyn
     EmitOptions(..)
   , defaultCompilerVersion
   , emitProgram
+  , interfaceUnits
+    -- * Unit interfaces
+  , ModuleIface(..)
+  , UnitIface(..)
+  , Pub(..)
     -- * Writing
   , renderDocument
   , renderBytes
     -- * Hashing
   , sha256Hex
+  , hashRaw
+  , decodeHash
   , hashBytes
   , hashText
   , sourceHash
@@ -51,6 +58,7 @@ import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
+import Data.Word (Word8)
 import Numeric (showHex)
 import System.Directory (createDirectoryIfMissing, makeAbsolute)
 import System.FilePath
@@ -208,14 +216,43 @@ normalizeSource src =
   where
     withoutBom = maybe src id (T.stripPrefix "\xFEFF" src)
 
+-- | SHA-256 as the 32 raw bytes.  This is what the BAMSE archive stores.
+hashRaw :: ByteString -> ByteString
+hashRaw = BL.toStrict . bytestringDigest . sha256 . BL.fromStrict
+
 -- | SHA-256 as lowercase hexadecimal with the @sha256:@ prefix.
 sha256Hex :: ByteString -> Text
-sha256Hex bytes =
-  "sha256:" <> T.pack (concatMap byte (BL.unpack (bytestringDigest (sha256 (BL.fromStrict bytes)))))
+sha256Hex = ("sha256:" <>) . hexOf . hashRaw
+
+hexOf :: ByteString -> Text
+hexOf = T.pack . concatMap byte . BS.unpack
   where
     byte n =
       let s = showHex n ""
       in replicate (2 - length s) '0' ++ s
+
+-- | The raw bytes of a @sha256:@ text form, or 'Nothing' when the text is not
+--   one.  It is the inverse of 'sha256Hex'.
+decodeHash :: Text -> Maybe ByteString
+decodeHash t = do
+  hex <- T.stripPrefix "sha256:" t
+  if T.length hex /= 64
+    then Nothing
+    else BS.pack <$> go (T.unpack hex)
+  where
+    go [] = Just []
+    go (a : b : rest) = (:) <$> byte a b <*> go rest
+    go _ = Nothing
+
+    byte a b = do
+      hi <- nibble a
+      lo <- nibble b
+      pure (fromIntegral (hi * 16 + lo) :: Word8)
+
+    nibble c
+      | c >= '0' && c <= '9' = Just (fromEnum c - fromEnum '0')
+      | c >= 'a' && c <= 'f' = Just (fromEnum c - fromEnum 'a' + 10)
+      | otherwise = Nothing
 
 hashBytes :: ByteString -> Text
 hashBytes = sha256Hex
@@ -882,6 +919,54 @@ emitProgramAt root0 opts program = do
   where
     root = normalise root0
     outDir = root </> ".marran" </> "ilyn"
+    units = interfaceUnits root program
+
+    unitDoc u = obj
+      [ ("format", text "ilyn")
+      , ("formatVersion", int 2)
+      , ("compilerVersion", text (emitCompilerVersion opts))
+      , ("units", list [unitValue u])
+      ]
+
+    indexDoc us = if emitBundle opts
+      then obj
+        [ ("format", text "ilyn")
+        , ("formatVersion", int 2)
+        , ("compilerVersion", text (emitCompilerVersion opts))
+        , ("index", list (indexEntries us))
+        , ("units", list (map unitValue us))
+        ]
+      else obj
+        [ ("format", text "ilyn")
+        , ("formatVersion", int 2)
+        , ("compilerVersion", text (emitCompilerVersion opts))
+        , ("index", list (indexEntries us))
+        ]
+
+    indexEntries us = sortBy (comparing keyOfEntry)
+      [ obj
+          [ ("module", text (miKey m))
+          , ("names", list (map text (miNames m)))
+          , ("unit", text (uiFile u))
+          , ("publicHash", text (miPublicHash m))
+          ]
+      | u <- us
+      , m <- uiModules u
+      ]
+      where
+        keyOfEntry v = case valueNode v of
+          VMap es -> case [ x | Entry k _ (Value _ (VString x)) <- es, k == "module" ] of
+            x : _ -> x
+            [] -> ""
+          _ -> ""
+
+-- | The @ilyn@ unit records of a program without writing them.  The interface
+--   emitter and the BAMSE builder share this computation, so a unit key or a
+--   public hash cannot be derived twice.
+interfaceUnits :: FilePath -> Program Types.TopLevelStat -> [UnitIface]
+interfaceUnits root0 program = units
+  where
+    root = normalise root0
 
     pathKeys :: Map FilePath Text
     pathKeys = Map.fromList
@@ -959,45 +1044,6 @@ emitProgramAt root0 opts program = do
       in (moduleHashes', unitHashes', acc <> [iface])
 
     units = disambiguate [ u { uiFile = unitFileName u } | u <- units0 ]
-
-    unitDoc u = obj
-      [ ("format", text "ilyn")
-      , ("formatVersion", int 2)
-      , ("compilerVersion", text (emitCompilerVersion opts))
-      , ("units", list [unitValue u])
-      ]
-
-    indexDoc us = if emitBundle opts
-      then obj
-        [ ("format", text "ilyn")
-        , ("formatVersion", int 2)
-        , ("compilerVersion", text (emitCompilerVersion opts))
-        , ("index", list (indexEntries us))
-        , ("units", list (map unitValue us))
-        ]
-      else obj
-        [ ("format", text "ilyn")
-        , ("formatVersion", int 2)
-        , ("compilerVersion", text (emitCompilerVersion opts))
-        , ("index", list (indexEntries us))
-        ]
-
-    indexEntries us = sortBy (comparing keyOfEntry)
-      [ obj
-          [ ("module", text (miKey m))
-          , ("names", list (map text (miNames m)))
-          , ("unit", text (uiFile u))
-          , ("publicHash", text (miPublicHash m))
-          ]
-      | u <- us
-      , m <- uiModules u
-      ]
-      where
-        keyOfEntry v = case valueNode v of
-          VMap es -> case [ x | Entry k _ (Value _ (VString x)) <- es, k == "module" ] of
-            x : _ -> x
-            [] -> ""
-          _ -> ""
 
 -- | Add @originPublicHash@ to a re-export from a unit that is already settled.
 --   A re-export inside the same unit omits it: the two hashes would depend on
