@@ -4,7 +4,9 @@
   <title id="roadmap-title">Mårran 0.2 release roadmap</title>
   <desc id="roadmap-desc">Seven themes from 0.2.3.0 to 0.2.9.9: correctness and names,
     configuration and artifacts, LSP and guide, standard library core and containers,
-    text and data, system, performance and network, the VM and ecosystem.</desc>
+    text and data, system, performance and network, the VM and ecosystem.  The 0.3
+    line that follows: FFI and opaque handles, graphics, opaque containers,
+    contracts and protocols.</desc>
 
   <style>
     text {
@@ -105,7 +107,7 @@
   <circle cx="300" cy="660" r="11" fill="#FAFAF7" stroke="#1D4ED8" stroke-opacity="0.25" stroke-width="1.5"/>
   <circle cx="300" cy="660" r="5" fill="#1D4ED8"/>
   <text x="72" y="654" class="mono version">0.2.5</text>
-  <text x="72" y="676" class="mono range">0.2.5.0 – 0.2.5.2</text>
+  <text x="72" y="676" class="mono range">0.2.5.0 – 0.2.5.3</text>
   <text x="340" y="636" class="theme">LSP &amp; guide I</text>
   <text x="340" y="662" class="desc">Diagnostics, hover, definition and completion, then the first part of the guide.</text>
   <g>
@@ -114,7 +116,9 @@
     <rect class="chip" x="469" y="680" width="115" height="22" rx="11"/>
     <text x="479" y="695" class="mono chip-ver">0.2.5.1<tspan class="chip-label" dx="5">LSP v1</tspan></text>
     <rect class="chip" x="592" y="680" width="121" height="22" rx="11"/>
-    <text x="602" y="695" class="mono chip-ver">0.2.5.2<tspan class="chip-label" dx="5">Guide I</tspan></text>
+    <text x="602" y="695" class="mono chip-ver">0.2.5.2<tspan class="chip-label" dx="5">LSP fixes</tspan></text>
+    <rect class="chip" x="721" y="680" width="108" height="22" rx="11"/>
+    <text x="731" y="695" class="mono chip-ver">0.2.5.3<tspan class="chip-label" dx="5">Guide I</tspan></text>
   </g>
 
   <!-- 0.2.6 -->
@@ -126,12 +130,12 @@
   <text x="340" y="796" class="theme">stdlib: core &amp; containers</text>
   <text x="340" y="822" class="desc">prelude, maybe, either, ordering; array, list, map, set and iter.</text>
   <g>
-    <rect class="chip" x="340" y="840" width="108" height="22" rx="11"/>
-    <text x="350" y="855" class="mono chip-ver">0.2.6.0<tspan class="chip-label" dx="5">Core</tspan></text>
-    <rect class="chip" x="456" y="840" width="146" height="22" rx="11"/>
-    <text x="466" y="855" class="mono chip-ver">0.2.6.1<tspan class="chip-label" dx="5">Containers</tspan></text>
-    <rect class="chip" x="610" y="840" width="108" height="22" rx="11"/>
-    <text x="620" y="855" class="mono chip-ver">0.2.6.2<tspan class="chip-label" dx="5">Docs</tspan></text>
+    <rect class="chip" x="340" y="840" width="121" height="22" rx="11"/>
+    <text x="350" y="855" class="mono chip-ver">0.2.6.0<tspan class="chip-label" dx="5">Core+cont</tspan></text>
+    <rect class="chip" x="469" y="840" width="108" height="22" rx="11"/>
+    <text x="479" y="855" class="mono chip-ver">0.2.6.1<tspan class="chip-label" dx="5">Docs</tspan></text>
+    <rect class="chip" x="585" y="840" width="108" height="22" rx="11"/>
+    <text x="595" y="855" class="mono chip-ver">0.2.6.2<tspan class="chip-label" dx="5">Bench</tspan></text>
   </g>
 
   <!-- 0.2.7 -->
@@ -158,18 +162,22 @@
   <text x="72" y="1134" class="mono version">0.2.8</text>
   <text x="72" y="1156" class="mono range">0.2.8.0 – 0.2.8.6</text>
   <text x="340" y="1116" class="theme">performance, system &amp; network</text>
-  <text x="340" y="1142" class="desc">measured performance; io, file, path, args, env, process, time; test, log, net and http.</text>
+  <text x="340" y="1142" class="desc">system and network; native Bytes; a stdlib revision; measured performance and the trampoline.</text>
   <g>
     <rect class="chip" x="340" y="1160" width="121" height="22" rx="11"/>
     <text x="350" y="1175" class="mono chip-ver">0.2.8.0<tspan class="chip-label" dx="5">System</tspan></text>
-    <rect class="chip" x="469" y="1160" width="126" height="22" rx="11"/>
-    <text x="479" y="1175" class="mono chip-ver">0.2.8.1<tspan class="chip-label" dx="5">Test/log</tspan></text>
-    <rect class="chip" x="603" y="1160" width="127" height="22" rx="11"/>
-    <text x="613" y="1175" class="mono chip-ver">0.2.8.2<tspan class="chip-label" dx="5">Network</tspan></text>
-    <rect class="chip" x="738" y="1160" width="110" height="22" rx="11"/>
-    <text x="748" y="1175" class="mono chip-ver">0.2.8.5<tspan class="chip-label" dx="5">Perf</tspan></text>
-    <rect class="chip" x="856" y="1160" width="150" height="22" rx="11"/>
-    <text x="866" y="1175" class="mono chip-ver">0.2.8.6<tspan class="chip-label" dx="5">Trampoline</tspan></text>
+    <rect class="chip" x="470" y="1160" width="96" height="22" rx="11"/>
+    <text x="480" y="1175" class="mono chip-ver">0.2.8.1<tspan class="chip-label" dx="5">Test</tspan></text>
+    <rect class="chip" x="575" y="1160" width="92" height="22" rx="11"/>
+    <text x="585" y="1175" class="mono chip-ver">0.2.8.2<tspan class="chip-label" dx="5">Net</tspan></text>
+    <rect class="chip" x="676" y="1160" width="104" height="22" rx="11"/>
+    <text x="686" y="1175" class="mono chip-ver">0.2.8.3<tspan class="chip-label" dx="5">Bytes</tspan></text>
+    <rect class="chip" x="789" y="1160" width="120" height="22" rx="11"/>
+    <text x="799" y="1175" class="mono chip-ver">0.2.8.4<tspan class="chip-label" dx="5">Revision</tspan></text>
+    <rect class="chip" x="918" y="1160" width="98" height="22" rx="11"/>
+    <text x="928" y="1175" class="mono chip-ver">0.2.8.5<tspan class="chip-label" dx="5">Perf</tspan></text>
+    <rect class="chip" x="1025" y="1160" width="150" height="22" rx="11"/>
+    <text x="1035" y="1175" class="mono chip-ver">0.2.8.6<tspan class="chip-label" dx="5">Trampoline</tspan></text>
   </g>
 
   <!-- 0.2.9 -->
@@ -179,7 +187,7 @@
   <text x="72" y="1294" class="mono version">0.2.9</text>
   <text x="72" y="1316" class="mono range">0.2.9.0 – 0.2.9.9</text>
   <text x="340" y="1276" class="theme">The VM &amp; ecosystem</text>
-  <text x="340" y="1302" class="desc">TROLL, the Mårran VM, executing BAMSE archives; then Mörkö, packages and UX.</text>
+  <text x="340" y="1302" class="desc">TROLL through its alpha series, executing BAMSE archives; then Mörkö, packages and UX.</text>
   <g>
     <rect class="chip" x="340" y="1320" width="108" height="22" rx="11"/>
     <text x="350" y="1335" class="mono chip-ver">0.2.9.0<tspan class="chip-label" dx="5">TROLL</tspan></text>
@@ -197,23 +205,23 @@
   <line x1="72" y1="1372" x2="1208" y2="1372" stroke="#D8D7CF" stroke-width="1.5"/>
   <text x="72" y="1410" class="eyebrow">AFTER 0.2.9.9</text>
   <text x="340" y="1408" class="theme">Language surface after the freeze</text>
-  <text x="340" y="1432" class="desc">Opaque containers and protocols need a new declaration form; contracts and first-class patterns follow.</text>
-  <text x="340" y="1452" class="desc">0.3.1 makes Map and Set opaque; 0.3.3 adds protocols; TUI and concurrency land in 0.3.x.</text>
+  <text x="340" y="1432" class="desc">FFI handles and the opaque declaration form at 0.3.0; graphics, opaque containers and contracts follow; protocols last.</text>
+  <text x="340" y="1452" class="desc">TUI, concurrency and the native backend land in 0.3.x; first-class patterns at 0.4.0.</text>
   <g>
-    <rect class="chip" x="340" y="1470" width="90" height="22" rx="11"/>
-    <text x="350" y="1485" class="mono chip-ver">0.3.0<tspan class="chip-label" dx="5">FFI</tspan></text>
-    <rect class="chip" x="439" y="1470" width="110" height="22" rx="11"/>
-    <text x="449" y="1485" class="mono chip-ver">0.3.1<tspan class="chip-label" dx="5">Opaque</tspan></text>
-    <rect class="chip" x="558" y="1470" width="122" height="22" rx="11"/>
-    <text x="568" y="1485" class="mono chip-ver">0.3.2<tspan class="chip-label" dx="5">Graphics</tspan></text>
-    <rect class="chip" x="689" y="1470" width="118" height="22" rx="11"/>
-    <text x="699" y="1485" class="mono chip-ver">0.3.3<tspan class="chip-label" dx="5">Protocols</tspan></text>
-    <rect class="chip" x="816" y="1470" width="120" height="22" rx="11"/>
-    <text x="826" y="1485" class="mono chip-ver">0.3.4<tspan class="chip-label" dx="5">Contracts</tspan></text>
-    <rect class="chip" x="945" y="1470" width="118" height="22" rx="11"/>
-    <text x="955" y="1485" class="mono chip-ver">0.4.0<tspan class="chip-label" dx="5">Patterns</tspan></text>
-    <rect class="chip" x="1072" y="1470" width="130" height="22" rx="11"/>
-    <text x="1082" y="1485" class="mono chip-ver">0.3.x<tspan class="chip-label" dx="5">TUI/conc</tspan></text>
+    <rect class="chip" x="340" y="1470" width="124" height="22" rx="11"/>
+    <text x="350" y="1485" class="mono chip-ver">0.3.0<tspan class="chip-label" dx="5">FFI+opaque</tspan></text>
+    <rect class="chip" x="473" y="1470" width="104" height="22" rx="11"/>
+    <text x="483" y="1485" class="mono chip-ver">0.3.1<tspan class="chip-label" dx="5">Graphics</tspan></text>
+    <rect class="chip" x="586" y="1470" width="124" height="22" rx="11"/>
+    <text x="596" y="1485" class="mono chip-ver">0.3.2<tspan class="chip-label" dx="5">Containers</tspan></text>
+    <rect class="chip" x="719" y="1470" width="110" height="22" rx="11"/>
+    <text x="729" y="1485" class="mono chip-ver">0.3.3<tspan class="chip-label" dx="5">Contracts</tspan></text>
+    <rect class="chip" x="838" y="1470" width="116" height="22" rx="11"/>
+    <text x="848" y="1485" class="mono chip-ver">0.3.4<tspan class="chip-label" dx="5">Protocols</tspan></text>
+    <rect class="chip" x="963" y="1470" width="110" height="22" rx="11"/>
+    <text x="973" y="1485" class="mono chip-ver">0.3.x<tspan class="chip-label" dx="5">TUI/conc</tspan></text>
+    <rect class="chip" x="1082" y="1470" width="110" height="22" rx="11"/>
+    <text x="1092" y="1485" class="mono chip-ver">0.4.0<tspan class="chip-label" dx="5">Patterns</tspan></text>
   </g>
 
   <!-- Footer -->

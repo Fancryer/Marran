@@ -14,8 +14,9 @@ release themes, ordering and exit criteria.
   in the value (D13): `empty`/`singleton`/`of_array` take it and the other
   operations read it.  A function field has no structural `show`/`==`, so
   `Map`/`Set` export `show`/`equal`; other types keep structural `show`/`==`.
-  Opaque types at `0.3.0` hide the representation, so the fields stop being
-  part of the API; the stored comparator and `show`/`equal` stay.
+  Opaque types at `0.3.0` hide the representation, and `Map`/`Set` become
+  opaque at `0.3.2`, so the fields stop being part of the API; the stored
+  comparator and `show`/`equal` stay.
 - The 0.2.7 standard-library API is recorded by `design/stdlib-0.2.7.md`.
   `bytes` is `[Int]`, every decoder returns `Either`, `JNumber` is the exact
   decimal `Float`, and `regex` is a Mårran Thompson NFA.  The shipped names
@@ -126,25 +127,26 @@ release themes, ordering and exit criteria.
 The 0.2 releases change errors and semantics, not the surface.  The language
 work that needs a new form, or that changes what the existing forms mean, is
 tracked here so the roadmap does not pretend the 0.2 line ends the language.
-The placement below is the decision of 2026-12-03; the internal order of
-`0.3.x` still depends on what FFI exposes.
+The placement below is the decision of 2026-12-03, rebalanced on 2026-12-06
+so that the two heaviest language releases, FFI and protocols, are separated
+by graphics, container opacity and contracts.  The internal order of `0.3.x`
+still depends on what FFI exposes.
 
 | Thread | State | Why it matters | Depends on |
 |---|---|---|---|
 | Effect rows in aggregates | Landed for the current line: an array, pair or record carries a pending row, and a pure aggregate cannot be built from a row that is still open.  Eta-expanded and direct calls now report the same row; `Set.map`/`Map.map` build their result through `insert` (2026-12-03). | `map {x = f x} xs` used to typecheck while `map f xs` did not. | — |
 | Row join | Open.  `unionEffRows` can name one tail, so joining two open rows drops one.  The immediate case is fixed by keeping a rigid tail over a flexible one; the general case needs a row solver. | Inference completeness: a dropped tail can make an effectful call look pure. | Backlog B; the 0.4 row solver |
 | Conditional `Read` | Landed: an unsolved inference variable defers the `Read` charge, and each declaration flushes the obligations at its end. | Deciding `Read` too early rejected programs that later became pure; deciding it too late hid a real read. | — |
-| Opaque types | `0.3.0`, together with FFI.  A declaration that hides a representation outside its module.  `Map`/`Set` already store their comparator and export `map::show`/`map::equal` in 0.2.6; `0.3.0` makes the record opaque, so callers cannot forge a map or depend on the array inside. | Without opacity, `Map`/`Set` cannot change to a tree or hash representation, and FFI handles stay visible. | A decision on `show`/`==` for opaque types beyond `Map`/`Set` |
-| Protocols | `0.3.2`, after the container `show`/`equal`.  Proposal (`design/protocols.md`): dictionaries, package-level orphan rule, one implementation per type head.  No syntax, no implementation. | A container library wants `Show`, `Eq`, `Ord` and later `Iter`; the native trio is the only generic dispatch today. | Opaque types, explicit `map::show`/`map::equal`, the call spelling |
+| Opaque types | `0.3.0` adds the declaration form together with FFI, so a handle is opaque from the first release that exposes one; `0.3.2` makes `Map`/`Set` opaque.  `Map`/`Set` already store their comparator and export `map::show`/`map::equal` in 0.2.6; the `0.3.2` step hides the record, so callers cannot forge a map or depend on the array inside. | Without opacity, `Map`/`Set` cannot change to a tree or hash representation, and FFI handles stay visible. | A decision on `show`/`==` for opaque types beyond `Map`/`Set` |
+| Protocols | `0.3.4`, after the container `show`/`equal`.  Proposal (`design/protocols.md`): dictionaries, package-level orphan rule, one implementation per type head.  No syntax, no implementation. | A container library wants `Show`, `Eq`, `Ord` and later `Iter`; the native trio is the only generic dispatch today. | Opaque types, explicit `map::show`/`map::equal`, the call spelling |
 
-The order is: opaque types at `0.3.0` with FFI, then protocols at `0.3.2` for
-the MVP members (`funct`, `val`) with only `Show`, `Eq` and `Ord` native.  The
-container `show`/`equal` functions already exist in `0.2.6`; `0.3.0` only
-makes the record opaque.  `Ord` can later supply a default dictionary to
-`Map`/`Set`, but the stored comparator stays: it is what allows two orderings
-for one key type without a newtype wrapper.
-
-
+The order is: FFI and the opaque declaration form at `0.3.0`; graphics at
+`0.3.1`; container opacity at `0.3.2`; contracts at `0.3.3`; protocols at
+`0.3.4` for the MVP members (`funct`, `val`) with only `Show`, `Eq` and `Ord`
+native.  The container `show`/`equal` functions already exist in `0.2.6`;
+`0.3.2` only makes the record opaque.  `Ord` can later supply a default
+dictionary to `Map`/`Set`, but the stored comparator stays: it is what allows
+two orderings for one key type without a newtype wrapper.
 
 **0.2.3.0. P0.** Closed. The `Cell` analysis follows an escaping value into
 a declared enumeration and charges a constructor that allocates a `var` field;
@@ -403,37 +405,32 @@ plan.
 | The guide as one push in 0.2.3 | The guide incrementally, complete by 0.2.9.9 |
 | Specification in 0.2.4 | Reference manual in 0.2.8.2/0.2.9.9; formal semantics after 0.2.9.9 |
 | TUI in 0.2.6, graphics in 0.2.7 | TUI, concurrency and graphics in 0.3.x, after Mörkö |
-| The 0.2 line finishes the language | The surface freezes at 0.2.3.2; opaque types land at 0.3.0 and protocols at 0.3.2 |
-| `Map`/`Set` representation left to 0.2.6 | transparent record with stored comparator in 0.2.6 (D3, D13); opaque in 0.3.0 |
+| The 0.2 line finishes the language | The surface freezes at 0.2.3.2; opaque types land at 0.3.0 and protocols at 0.3.4 |
+| `Map`/`Set` representation left to 0.2.6 | transparent record with stored comparator in 0.2.6 (D3, D13); opaque in 0.3.2 |
 | The stdlib API is settled while coding | fixed in `design/stdlib-0.2.6.md` before the code, with D1–D15 accepted; D3/D13 revised on 2026-12-03 for the stored comparator |
 
 ## After 0.2.9.9
 
-- **0.3.0 — FFI and opaque types.** The C ABI, `libffi`, dynamic loading, an
-  explicit `unsafe` boundary and pointer lifetime rules. The native effect
-  handler as the main extension mechanism.  Opaque types land in the same
-  release, because an FFI handle must be opaque from the first release that
-  exposes one.  A declaration hides a representation outside its module; it is
-  the gate for changing `Map`/`Set` to a tree or hash table, and for keeping
-  handles out of patterns and `show`.  `Map`/`Set` already store the comparator
-  (`#{val cmp K -> K -> Ordering; val m [K, V]}`) behind a transparent alias in
-  0.2.6, and they already export `map::show`/`map::equal`.  Opacity keeps those
-  functions and the signatures, and stops callers from forging a value or
-  matching on the array inside.  See `design/protocols.md` §1.2.
+- **0.3.0 — FFI and the opaque declaration form.** The C ABI, `libffi`,
+  dynamic loading, an explicit `unsafe` boundary and pointer lifetime rules.
+  The native effect handler as the main extension mechanism.  Opaque types land
+  in the same release, because an FFI handle must be opaque from the first
+  release that exposes one: a declaration hides a representation outside its
+  module, keeps handles out of patterns and `show`, and gives the VM a value it
+  does not walk.  `Map`/`Set` stay transparent here, so FFI does not carry a
+  breaking container change.  Criterion: a handle crosses the boundary, cannot
+  be forged or matched outside its module, and `release`/`with` define its
+  lifetime.  See `design/ffi-interop.md`.
 - **0.3.1 — graphics on FFI.** The `gfx` package through SDL2, the test of FFI
   on a real task, and the first package with a native artifact that Mörkö has
-  to distribute.
-- **0.3.x — TUI and concurrency.** The `tui` package (ANSI rendering, the
-  `Term` and `Input` effects, raw keys from a native builtin) and
-  `concurrent`/`sync` (tasks, channels, mutexes, structured concurrency).
-  They need Mörkö and are experimental; keeping them in 0.2 would put the VM
-  behind another year of ecosystem work.
-- **0.3.2 — protocols.** `design/protocols.md` proposes
-  dictionaries: a constraint is an implicit dictionary parameter, the orphan
-  rule is package-level, one implementation per `(protocol, type head)`, MVP
-  members are `funct` and `val`, and only `Show`, `Eq`, `Ord` are native.
-  The call spelling is still open.  `Ord` may supply a default dictionary to
-  `Map`/`Set`, but the stored comparator stays for per-value orderings.
+  to distribute.  It follows FFI directly because an SDL binding is the honest
+  stress test of the boundary.
+- **0.3.2 — container opacity.** `Map`/`Set` become opaque and keep the stored
+  comparator (`#{val cmp K -> K -> Ordering; val m [K, V]}` behind a
+  transparent alias since 0.2.6); `map::show`/`map::equal` and
+  `set::show`/`set::equal` become the only interface.  The breaking change
+  moves out of 0.3.0, ships with a migration note, and puts the containers in
+  the shape protocols dispatch over.  See `design/protocols.md` §1.2.
 - **0.3.3 — Contracts (DbC).** `demands` (a pure `Bool` checked before the
   body), `ensures` (a pure `Bool` checked after the body, with the result
   bound) and `unwinds` (an abortive `Error` handler that returns the
@@ -446,12 +443,24 @@ plan.
   mutation contracts, loops and a future verifier.
   Criterion: a function states a pre- and postcondition and recovers from a
   failed check with `unwinds`.
+- **0.3.4 — protocols.** `design/protocols.md` proposes
+  dictionaries: a constraint is an implicit dictionary parameter, the orphan
+  rule is package-level, one implementation per `(protocol, type head)`, MVP
+  members are `funct` and `val`, and only `Show`, `Eq`, `Ord` are native.
+  The call spelling is still open.  `Ord` may supply a default dictionary to
+  `Map`/`Set`, but the stored comparator stays for per-value orderings.
+- **0.3.x — TUI and concurrency.** The `tui` package (ANSI rendering, the
+  `Term` and `Input` effects, raw keys from a native builtin) and
+  `concurrent`/`sync` (tasks, channels, mutexes, structured concurrency).
+  They need Mörkö and are experimental; keeping them in 0.2 would put the VM
+  behind another year of ecosystem work.
 - **0.3.x — formal semantics; compact values and the native backend**, the
   two prerequisites of the "2× Haskell" performance target that TROLL alone
   cannot reach.
 - Design records written before 2026-12-06 (`design/stdlib-0.2.6.md`,
   `design/stdlib-0.2.7.md`, `design/stdlib-0.2.8.md`) still say `0.3.1` for
-  opaque types; the number moved to `0.3.0` when opaque types joined FFI.
+  the containers; the opaque declaration form moved to `0.3.0` with FFI and
+  the container migration to `0.3.2`.
 - **0.4 — first-class patterns.** Patterns become runtime values: creatable
   anywhere, passable, storable in variables and data.  A pattern has the
   nominal type `${I; E; R}@ρ`: `I` is the input, `E` the environment it binds,
@@ -541,9 +550,9 @@ plan.
   is also a prerequisite of the 0.4 patterns.  Until then, new code should not
   rely on a dropped tail being remembered.
 - **Opacity and `show`/`==`** are decided for `Map`/`Set`: 0.2 keeps the
-  transparent array, 0.3.0 makes the containers opaque and replaces structural
+  transparent array, 0.3.2 makes the containers opaque and replaces structural
   `show`/`==` with `map::show`/`map::equal`.  The remaining risk is user code
-  that printed or compared a `Map` in 0.2: it breaks at 0.3.0, so the 0.2
+  that printed or compared a `Map` in 0.2: it breaks at 0.3.2, so the 0.2
   reference should say that the transparency of D3 is temporary.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
   the first candidates to move to 0.3.x are 0.2.9.3 and the second half of

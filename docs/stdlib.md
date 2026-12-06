@@ -933,7 +933,7 @@ type Map[K V] = #{
 
 The value is a sorted array of pairs with no duplicate keys, plus the key
 comparator.  The record is transparent in `0.2.6`: its fields are visible, and
-`0.3.0` makes it opaque.  A function field has no structural `show` or `==`,
+`0.3.2` makes it opaque.  A function field has no structural `show` or `==`,
 so the module exports `show` and `equal`; `show` prints the sorted array of
 pairs, and `equal` compares the arrays and ignores the comparator functions.
 

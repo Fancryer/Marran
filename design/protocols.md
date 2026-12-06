@@ -108,7 +108,7 @@ decisions from open proposals.
 | D7 | An implementation contains exactly the protocol's members.  "Any binding" (inherent implementations) is a separate, later feature. | Accepted direction |
 | D8 | Protocol extension, `permits`, generic members and higher-kinded protocol parameters are much later.  HKT is under a large question mark: soundness and decidability must be shown first. | Accepted |
 | D9 | The first native protocols are `Show`, `Eq` and `Ord`.  The existing native `show`, `==`, `!=`, `===` and `!==` stay until a separate migration. | Accepted |
-| D10 | Opaque types come first (`0.3.0`, with FFI); protocols follow at `0.3.2`.  `map::show`/`map::equal` and `set::show`/`set::equal` already exist in `0.2.6` with the stored comparator, so `0.3.0` only hides the record. | Accepted (2026-12-03); release numbers revised (2026-12-06) when opaque types joined FFI |
+| D10 | Opaque types come first (`0.3.0`, with FFI); `Map`/`Set` become opaque at `0.3.2`; protocols follow at `0.3.4`.  `map::show`/`map::equal` and `set::show`/`set::equal` already exist in `0.2.6` with the stored comparator, so `0.3.2` only hides the record. | Accepted (2026-12-03); release numbers revised (2026-12-06): container opacity and protocols each moved one release later |
 | D11 | Coherence: at most one implementation per `(protocol, type head)` in the program; overlapping implementations are rejected. | Proposed |
 | D12 | MVP member types have no member-level type or effect parameters.  A member may have a concrete latent effect row; effect-polymorphic members are later. | Proposed |
 | D13 | Implementations are top-level and are not names.  Their visibility follows the unit chosen for D3 (import closure, package evidence, or whole program); interfaces record them. | Proposed |
@@ -1174,19 +1174,23 @@ part of the MVP.
 
 | Release | Theme |
 |---|---|
-| 0.3.0 | FFI and opaque types; `Map`/`Set` become opaque and store the comparator in the value; `map::show`, `map::equal`, `set::show`, `set::equal` |
+| 0.3.0 | FFI and the opaque declaration form; a handle is opaque from the first release that exposes one |
 | 0.3.1 | graphics on FFI |
-| 0.3.2 | protocols MVP: `proto`/`impl`, constraints, dictionary passing, `Show`/`Eq`/`Ord`, native instances, coherence, package-level orphan rule |
+| 0.3.2 | `Map`/`Set` become opaque and keep the comparator in the value; `map::show`, `map::equal`, `set::show`, `set::equal` |
 | 0.3.3 | contracts |
+| 0.3.4 | protocols MVP: `proto`/`impl`, constraints, dictionary passing, `Show`/`Eq`/`Ord`, native instances, coherence, package-level orphan rule |
 | 0.3.x | concurrency if it slipped, formal semantics, a VM prototype, performance |
 | 0.4.0 | first-class patterns |
 | 0.5.0–0.6.0 | the compiler (TypedIR → ANF → CPS → VM → native) |
 
-Opaque types were previously unscheduled.  The decision of 2026-12-03 places
+Opaque types were previously unscheduled.  The decision of 2026-12-03 placed
 them at `0.3.1`, directly after FFI, because an external handle is the
 canonical opaque value and because `Map`/`Set` need the representation change
 to store the comparator.  On 2026-12-06 they moved into `0.3.0` together with
-FFI, so the later releases shifted down by one.
+FFI.  The rebalancing of the same day keeps the declaration form in `0.3.0`
+but moves the container migration to `0.3.2` and protocols to `0.3.4`, so
+`0.3.0` carries one breaking change rather than two and the two heavy language
+releases are not adjacent.
 
 ### 12.2 Why this order
 
@@ -1194,11 +1198,11 @@ FFI, so the later releases shifted down by one.
   comparator move from the parameter list into the value.  Protocols then
   dispatch over an opaque `Map[K; V]`, not over a structural alias whose
   representation is part of its public type.
-- `Ord` at `0.3.2` can supply the default dictionary (`empty_ord`), while the
+- `Ord` at `0.3.4` can supply the default dictionary (`empty_ord`), while the
   stored comparator remains available for a second ordering of the same key
   type — the reason `Map` keeps the field instead of relying on the constraint
   alone.
-- The explicit `map::show`/`map::equal` of `0.3.0` are the migration target
+- The explicit `map::show`/`map::equal` of `0.3.2` are the migration target
   for the protocol-backed `show`/`==`: the containers get a name and a
   behaviour before generic dispatch exists.
 
@@ -1223,17 +1227,17 @@ to keep the compiler at `0.5–0.6` and put protocols after it:
 
 That leaves opaque containers with `map::show`/`map::equal` for much longer
 and still forces the compiler to be retrofitted.  The accepted schedule keeps
-protocols at `0.3.2`, before the compiler; the choice was the maintainer's.
+protocols at `0.3.4`, before the compiler; the choice was the maintainer's.
 
-### 12.4 Why `0.3.2` and not later
+### 12.4 Why `0.3.4` and not later
 
-`0.3.x` already carries FFI, graphics, contracts, concurrency, formal
-semantics and a VM prototype.  Protocols touch the parser, AST, scope,
-elaborator, inference, unification, core, interpreter, interface format, LSP,
-documentation and the standard library; they are not a patch milestone.
-Placing them at `0.3.2`, after the opaque containers they depend on, keeps
-them in the line where the containers are fresh and leaves the compiler at
-`0.5–0.6`.
+`0.3.x` already carries FFI, graphics, container opacity, contracts,
+concurrency, formal semantics and a VM prototype.  Protocols touch the parser,
+AST, scope, elaborator, inference, unification, core, interpreter, interface
+format, LSP, documentation and the standard library; they are not a patch
+milestone.  Placing them at `0.3.4`, after the opaque containers they depend
+on, keeps them in the line where the containers are fresh and leaves the
+compiler at `0.5–0.6`.
 
 ## 13. Risks
 
@@ -1272,10 +1276,10 @@ them in the line where the containers are fresh and leaves the compiler at
 
 1. **Opaque types** (`0.3.0`, with FFI): nominal types, hidden
    representation, placeholder printing, `parse` restriction.  No protocols.
-   The same release makes `Map`/`Set` opaque and moves their comparator into
-   the value.
-2. **`Map`/`Set`**: opaque containers plus `map::show`/`map::equal` and
-   `set::show`/`set::equal`.  This is the fallback if protocols slip.
+   `Map`/`Set` keep the transparent record until the next step.
+2. **`Map`/`Set`** (`0.3.2`): opaque containers plus `map::show`/`map::equal`
+   and `set::show`/`set::equal`; the comparator moves into the value.  This is
+   the fallback if protocols slip.
 3. **Parser, AST, scope**: `proto`, `impl`, constraints, exports, imports,
    name resolution.  The call syntax must be fixed before this step.
 4. **Checker**: obligation collection, deferred solving, scheme constraints,
@@ -1345,8 +1349,8 @@ Later, not blocking:
 
 - It does not change the surface.  `docs/syntax.md` remains frozen until
   `0.3.0`, and `proto`/`impl` are not reserved.
-- It does not change `ROADMAP.md`.  The schedule in §12 is a proposal; the
-  roadmap is edited only after the maintainer accepts it.
+- Its §12 schedule is reflected in `ROADMAP.md`; release numbers are planning
+  and may move without changing the language.
 - It does not implement anything, and it does not touch `app/stdlib/`.
 - It does not decide any syntax or semantics marked "open".  Those are the
   maintainer's decisions.
