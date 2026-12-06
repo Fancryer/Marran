@@ -65,12 +65,15 @@ It does not change the language or the observable behaviour.
   error.
 - The canonical writer emits sections in this order:
 
-  `META`, `FILE`, `STR `, `CONST`, `TYPE`, `PAT `, `HAND`, `CODE`, `SYM `,
+  `META`, `FILE`, `STR `, `CST `, `TYPE`, `PAT `, `HAND`, `CODE`, `SYM `,
   `GLOB`, `EFF `, `NAT `, `SPAN`, `NAME`, `SRC `, `DBG `.
+
+  The constant table is `CST `, not `CONST`: a tag is exactly four bytes, and
+  `CONST` is the mnemonic of the instruction that pushes a constant.
 
   The reader accepts any order; offsets are the only guide.
 
-Required sections: `META`, `FILE`, `STR `, `CONST`, `TYPE`, `CODE`, `SYM `,
+Required sections: `META`, `FILE`, `STR `, `CST `, `TYPE`, `CODE`, `SYM `,
 `GLOB`, `EFF `, `NAT `, `SPAN`, `NAME`, `SRC `.  `PAT `, `HAND` and `DBG ` are
 optional; an absent table is empty.
 
@@ -122,7 +125,7 @@ Strings are deduplicated and sorted by their UTF-8 bytes; an index is stable
 for a given set.  Every string referenced elsewhere is an index here, except
 the inline strings of `META`.
 
-### 4.4 `CONST`
+### 4.4 `CST `
 
 ```text
 u32 count

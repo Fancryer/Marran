@@ -37,6 +37,7 @@ data Command
   | CommandTest (Maybe FilePath) [String]
   | CommandCheck (Maybe FilePath)
   | CommandDump Phase OutputFormat (Maybe FilePath)
+  | CommandBamse (Maybe FilePath) Bool
   | CommandBench [String]
   | CommandEdges [String]
   | CommandLsp
@@ -99,14 +100,22 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       setCommand opts (CommandCheck target)
 
     dump opts rest = case rest of
-      [] -> Left "`dump` needs a phase: lex, parse, elaborate, infer or interpret"
-      phaseName : rest' -> case readPhase phaseName of
-        Nothing -> Left ("unknown dump phase: " ++ phaseName)
-        Just phase -> do
-          (format, rest'') <- formatArg FormatPretty rest'
-          (target, rest''') <- targetArg rest''
-          noRest rest'''
-          setCommand opts (CommandDump phase format target)
+      [] -> Left "`dump` needs a phase: lex, parse, elaborate, infer, interpret or bamse"
+      phaseName : rest'
+        | map toLower phaseName == "bamse" -> do
+            let (check, rest'') = case rest' of
+                  "--check" : more -> (True, more)
+                  _ -> (False, rest')
+            (target, rest''') <- targetArg rest''
+            noRest rest'''
+            setCommand opts (CommandBamse target check)
+        | otherwise -> case readPhase phaseName of
+            Nothing -> Left ("unknown dump phase: " ++ phaseName)
+            Just phase -> do
+              (format, rest'') <- formatArg FormatPretty rest'
+              (target, rest''') <- targetArg rest''
+              noRest rest'''
+              setCommand opts (CommandDump phase format target)
 
     formatArg _ ("--format" : rest) = case rest of
       [] -> Left "`--format` needs `pretty` or `sexp`"
@@ -168,6 +177,7 @@ usage = unlines
   , "                  check [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
+  , "       marran-exe dump bamse [--check] FILE.bamse"
   , "       marran-exe lsp"
   , "       marran-exe --version | -V"
   , "       marran-exe bench [CRITERION_ARGS...]"

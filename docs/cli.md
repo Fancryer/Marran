@@ -21,6 +21,7 @@ marran-exe --version | -V
 | `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
 | `check [FILE]` | elaborate and type-check without running |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
+| `dump bamse [--check] FILE.bamse` | disassemble a BAMSE archive, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
 | `--version`, `-V` | print the compiler version and exit |
 | `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
@@ -53,8 +54,11 @@ program as `System.args`; it overrides the configured `args` for this run.
 | `elaborate` | name resolution and elaboration |
 | `infer` | type checking |
 | `interpret` | parsing, checking and interpretation (the same as `run`, without program arguments) |
+| `bamse` | reading and validating a BAMSE archive (the target is the `.bamse` file) |
 
-`--format` selects `pretty` (the default) or `sexp`.  Both writers are the
+`--format` selects `pretty` (the default) or `sexp` for the source phases.
+`bamse` has one format: the disassembly of `design/bamse-schema.md`; with
+`--check` it prints nothing and only reports the first problem as `E0024`.  Both writers are the
 ones the compiler uses internally; a dump is meant for debugging and for
 tests, not as a stable machine format.
 

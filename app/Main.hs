@@ -6,6 +6,7 @@ module Main (main) where
 import Control.Exception (IOException, try)
 import Control.Monad (unless)
 import Data.Maybe (fromMaybe)
+import qualified Data.ByteString as BS
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import Data.Version (showVersion)
@@ -13,6 +14,7 @@ import System.Environment (getArgs, setEnv, withArgs)
 import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitFailure, exitWith)
 import System.IO (hPutStrLn, stderr)
 
+import Bamse (BamseError(..), disassemble, parseArchive, renderBamseError)
 import Benchmark (runBenchmarks, runEdgeSweepBenchmarks)
 import Cli
 import Config
@@ -47,6 +49,8 @@ dispatch cli = case cliCommand cli of
     checkCommand cli target
   CommandDump phase format target ->
     dumpCommand cli phase format target
+  CommandBamse target check ->
+    bamseCommand cli target check
   CommandLsp ->
     runLanguageServer >>= \code ->
       exitWith (if code == 0 then ExitSuccess else ExitFailure code)
@@ -120,6 +124,20 @@ dumpCommand cli phase format target = withConfig cli $ \cfg -> do
   dumpProgram phase format name >>= \case
     Left failure -> failFailure failure
     Right out -> putStr out
+
+-- | @dump bamse@ reads one archive, validates it and either prints the
+--   disassembly or, with @--check@, prints nothing.  A failure is @E0024@.
+bamseCommand :: CliOptions -> Maybe FilePath -> Bool -> IO ()
+bamseCommand cli target check = withConfig cli $ \cfg -> do
+  let name = fromMaybe (cfgInputFile cfg) target
+  readResult <- try (BS.readFile name) :: IO (Either IOException BS.ByteString)
+  case readResult of
+    Left err ->
+      failFailure (Failure 1 (T.unpack (renderBamseError name
+        (BamseError Nothing (T.pack (show err))))))
+    Right bytes -> case parseArchive bytes of
+      Left err -> failFailure (Failure 1 (T.unpack (renderBamseError name err)))
+      Right archive -> unless check (putStr (T.unpack (disassemble archive)))
 
 withConfig :: CliOptions -> (Config -> IO ()) -> IO ()
 withConfig cli action = resolveConfig cli >>= \case

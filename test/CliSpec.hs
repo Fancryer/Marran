@@ -87,6 +87,14 @@ cliSpec = describe "CLI options" $ do
         Right (CliOptions Nothing Nothing
           (CommandDump PhaseParse FormatSexp Nothing))
 
+  it "reads dump bamse with a target" $
+    parseCliOptions ["dump", "bamse", "file.bamse"]
+      `shouldBe` Right (CliOptions Nothing Nothing (CommandBamse (Just "file.bamse") False))
+
+  it "reads dump bamse --check" $
+    parseCliOptions ["dump", "bamse", "--check", "file.bamse"]
+      `shouldBe` Right (CliOptions Nothing Nothing (CommandBamse (Just "file.bamse") True))
+
   it "reads dump with a format and a target" $
     parseCliOptions ["dump", "infer", "--format", "sexp", "file.marr"]
       `shouldBe`

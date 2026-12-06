@@ -111,6 +111,7 @@ tests:
       CliSpec
       ConfigSpec
       IlynSpec
+      BamseSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec
