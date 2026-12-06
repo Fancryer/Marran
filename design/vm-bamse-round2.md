@@ -1010,11 +1010,10 @@ covered programs.  If `show` or `==` later shows up in a V profile, the fast
 path is an instance of the same traversal, checked against it, not a second set
 of rules.
 
-Q48 blocks the loader and the frame layout; Q49 blocks the archive format.
-The ABI is recorded in `design/bamse-abi.md` (handler stack, continuations,
-`Error`, closure adapters, cells, tail calls).  The next document is
-`design/bamse-schema.md` (unit header, tables, instruction encoding, index),
-followed by alpha `.1`: schema, writer, reader, disassembler and the shared
-`Diagnostic` refactor.
+Q48 and Q49 are settled.  The ABI is recorded in `design/bamse-abi.md`
+(handler stack, continuations, `Error`, closure adapters, cells, tail calls);
+the archive format is in `design/bamse-schema.md` (unit header, tables,
+instruction encoding, index).  The next step is alpha `.1`: writer, reader,
+disassembler and the shared `Diagnostic` refactor.
 
 

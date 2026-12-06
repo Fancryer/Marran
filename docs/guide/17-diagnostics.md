@@ -110,6 +110,7 @@ first, then at the operation that introduced the missing label.
 | `E0021` | a `match` does not cover every value of its subject |
 | `E0022` | a configuration file is invalid |
 | `E0023` | an interface file is invalid or stale |
+| `E0024` | a BAMSE archive is invalid or stale |
 
 The full descriptions, including the module and import errors that have no
 code, are in the [diagnostics reference](../errors.md).

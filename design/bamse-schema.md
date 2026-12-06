@@ -1,0 +1,567 @@
+# The BAMSE archive schema
+
+Status: **design record**, 2026-12-06.  This record fixes the archive format
+that Q22 (c), Q23 (a), Q26 (b), Q37 (i) and Q49 (i) require, on top of Q1–Q54
+in `design/vm-bamse-round2.md` and the ABI in `design/bamse-abi.md`.  BS1–BS11
+are decided here; the opcode set is the first closed set.  The format version
+is `1`.  Alpha `.1` writes, reads and disassembles it; alpha `.2` executes it.
+It does not change the language or the observable behaviour.
+
+## 1. Decisions
+
+| # | Decision | Consequence |
+|---|---|---|
+| BS1 | Instructions are **fixed 32-bit words**: one opcode word plus 0–15 operand words. | Bounds checks and the disassembler are simple; the archive is larger than a varint encoding. |
+| BS2 | The container has a **section table** with `{tag, offset, length}`; unknown sections are skipped, required ones are validated. | Tools can add or ignore sections; the header is a little larger. |
+| BS3 | A corrupt, stale or unsupported archive is diagnostic **`E0024`**; a stale unit asks for `build`. | BAMSE is distinguishable from an invalid `ilyn` (`E0023`); no Haskell exception escapes. |
+| BS4 | The payload is **binary**; `marr.bamse` is an **Av text index**.  Each unit is a sidecar under `.marran/bamse/`. | Tools read the index without decoding code; code stays compact. |
+| BS5 | The writer is **canonical**: little-endian, 8-byte alignment, zero padding, no timestamps, sorted tables. | The same input and compiler version produce the same bytes. |
+| BS6 | `Int` and the coefficient of a finite float are **canonical sign + length + big-endian magnitude**; a float is the exact `Scientific` value, not IEEE-754. | `show` and `==` keep the interpreter's exact decimal behaviour; `0.1` does not become a binary approximation. |
+| BS7 | Strings, constants, types and symbols are **deduplicated and sorted** by their canonical bytes. | Deterministic indices; no hash-map iteration in the output. |
+| BS8 | Every code block carries a **frame name table**; the `NAME` section is required. | The interpreter fallback of AB8 can rebuild the same `EnvId` chain and the same `var` cells. |
+| BS9 | Effects, operations and natives are stored as **qualified names**; the loader assigns dense ids and patches the code (F4, I4). | Per-unit archives link without per-call string comparison; an unknown name is `E0024`. |
+| BS10 | Unit keys and file names mirror `ilyn`: a normalized project-relative key, `A+B-<hash>.bamse` for a cycle, `external/<sha256>` outside the root. | The two artifact trees use one identity rule. |
+| BS11 | Versioning is `formatVersion` (schema), `compilerVersion` (writer) and `builtinVersion` (native table); any mismatch is stale or unsupported. | A unit is never silently run against a different compiler or builtin table. |
+
+## 2. Conventions
+
+- A **word** is 32 bits, unsigned, little-endian.
+- A **u64** is little-endian.
+- A **string** is `u32 length` followed by that many bytes of UTF-8, no NUL.
+  A reader validates UTF-8; a length above `0x7fffffff` is invalid.
+- An **int** is `u8 sign` (0 non-negative, 1 negative), `u32 length`, then
+  `length` bytes of big-endian magnitude.  There is no leading zero; zero is
+  `sign = 0, length = 0`.
+- A **hash** is the 32 raw bytes of SHA-256; the text form is lowercase
+  hexadecimal with a `sha256:` prefix, as in `ilyn`.
+- **Alignment**: every section starts at an 8-byte boundary and its length is
+  padded with zero bytes to a multiple of 8.  The padding is not part of the
+  logical payload.
+- **No compression** in the unit.  A distribution bundle may compress the
+  whole `.bamse` file as a wrapper, but that is not this format.
+- **No timestamps**, no absolute paths, no locale-dependent text.
+
+## 3. File layout
+
+```text
++--------------------------------------------------+
+| magic "BAMSE\0\0\0"                 8 bytes      |
+| formatVersion                       u32          |
+| sectionCount                        u32          |
+| sectionTable[sectionCount]         24 bytes each |
+|   tag[4] | reserved u32 | offset u64 | length u64|
++--------------------------------------------------+
+| section payloads, 8-byte aligned                 |
++--------------------------------------------------+
+```
+
+- `magic` is exactly `42 41 4d 53 45 00 00 00`.
+- `formatVersion` is `1` for this schema.
+- `sectionCount` is at most 64.
+- `offset` is absolute from the start of the file; `length` is the logical
+  payload length.  Sections do not overlap and do not include the preamble.
+- `reserved` is zero and is ignored by a reader.
+- A tag is four ASCII bytes.  Unknown tags are skipped; duplicate tags are an
+  error.
+- The canonical writer emits sections in this order:
+
+  `META`, `FILE`, `STR `, `CONST`, `TYPE`, `PAT `, `HAND`, `CODE`, `SYM `,
+  `GLOB`, `EFF `, `NAT `, `SPAN`, `NAME`, `SRC `, `DBG `.
+
+  The reader accepts any order; offsets are the only guide.
+
+Required sections: `META`, `FILE`, `STR `, `CONST`, `TYPE`, `CODE`, `SYM `,
+`GLOB`, `EFF `, `NAT `, `SPAN`, `NAME`, `SRC `.  `PAT `, `HAND` and `DBG ` are
+optional; an absent table is empty.
+
+## 4. Sections
+
+### 4.1 `META`
+
+```text
+u32      flags            ; bit 0 runtime unit, bit 1 executable, bit 2 debug
+u32      builtinVersion
+u32      entryBlock       ; 0xffffffff when not executable
+u32      fileCount
+[32]byte interfaceHash
+string   compilerVersion
+string   unitKey
+```
+
+`unitKey` is the normalized project-relative unit key, the `external/<sha256>`
+key, or `@runtime` for the runtime unit.  `interfaceHash` is the unit's public
+hash from `ilyn`; the loader compares it with the current interface.  A runtime
+unit has bit 0 set, no entry, no source, `fileCount = 0` and a zero
+`interfaceHash`.
+
+### 4.2 `FILE`
+
+```text
+u32 count
+entry {
+  u32      pathString      ; index into STR
+  [32]byte sourceHash      ; over the normalized source bytes
+  u64      sourceOffset    ; into SRC
+  u64      sourceLength
+  u32      flags           ; bit 0 external, others reserved
+}
+```
+
+Source is normalized as in `ilyn`: UTF-8, LF, no BOM.  `pathString` is the
+project-relative path, or the logical `external/<sha256>` path.  The source
+bytes are stored once in `SRC `; the table points at the range.
+
+### 4.3 `STR `
+
+```text
+u32 count
+entry: u32 length, then `length` bytes of UTF-8
+```
+
+Strings are deduplicated and sorted by their UTF-8 bytes; an index is stable
+for a given set.  Every string referenced elsewhere is an index here, except
+the inline strings of `META`.
+
+### 4.4 `CONST`
+
+```text
+u32 count
+entry {
+  u8 tag
+  tag 1: int        { int value }                    ; Int
+  tag 2: float      { u8 kind; finite payload? }     ; Float
+  tag 3: string     { u32 stringIndex }              ; String
+  tag 4: bytes      { u32 length; u8[length] data }   ; Bytes
+  tag 5: ctor       { u32 nameString; u32 typeIndex; u32 arity;
+                      u8[arity] mutability }
+}
+```
+
+- `tag 2`, float: `kind` is 0 finite, 1 `+Infinity`, 2 `-Infinity`,
+  3 `NaN`.  A finite value is `{ int coefficient; i64 exponent }`, the exact
+  `Scientific` pair.  It is canonical: trailing zeros are removed from the
+  coefficient and the exponent is adjusted; zero is `coefficient = 0,
+  exponent = 0`.  This is required because `FloatValue` is exact decimal, not
+  IEEE-754; a binary double would change `show` and `==`.
+- `tag 5`, constructor or record layout: `nameString` is the constructor or
+  record name; `typeIndex` is the record or enum it belongs to, so the runtime
+  can recover the `TypeRep` without a separate operand; `arity` is the field
+  count; `mutability` is 0 `val`, 1 `var`, 2 `imm` per field, matching
+  `Types.Mutability`.
+
+Constants are deduplicated and sorted by their canonical bytes.  `VBottom` is
+a runtime value, not a constant; `VType` and `VTypeApp` are built by `TYPEAPP`
+from `TYPE`, not by `CONST`.
+
+### 4.5 `TYPE`
+
+The type table is the binary envelope of the `ilyn` type schema
+(`docs/ilyn-schema.md` §4–§7).  It does not define a second type expression
+grammar: a type entry is the **canonical `ilyn` text**, and the loader runs the
+existing `ilyn` reader on it.  Enum definitions and `with` argument tuples are
+small binary tables beside it, built from the same canonical types.  This is
+what keeps `with`, `parse`, printing and the checker from drifting apart.
+
+```text
+u32 typeCount
+type {
+  u32 length
+  u8[length] canonicalType        ; an `ilyn` `type` (§4), UTF-8
+}
+u32 enumCount
+enum {
+  u32 nameString
+  u32 paramCount
+  param[] { u32 binderString }    ; canonical a0, a1, ...
+  u32 caseCount
+  case[] {
+    u32 nameString
+    u32 fieldCount
+    field[] { u8 mutability; u32 nameString; u32 typeIndex }
+  }
+}
+u32 argTupleCount
+tuple { u32 arity; u32 typeIndex[arity] }
+```
+
+- A `type` entry is canonical: binders are `a0`, `e0`, `r0`, records are
+  sorted by field name, refs are `{module, name}` or `{native, name}`.  It is
+  the same text `ilyn` writes.  `forall` is a normal tag here even though the
+  runtime erases it: the entry has to round-trip.
+- An `enum` entry carries the reachable `EnumDef` of `TypedIR` (name,
+  parameters, cases and field mutabilities).  A type entry names an enum by
+  its `ref`; the loader resolves it against this table.  The support closure of
+  `ilyn` §8 decides which enums are present, so a recursive enum is finite.
+- A `tuple` is the argument list of `with`: `TYPEAPP` references one, and the
+  list is a value of the type table, not a run of consecutive indices.
+- Types, enums and tuples are deduplicated and sorted by their canonical
+  bytes.  A `typeIndex` in an enum field or a tuple points into the `type`
+  array; a `with` instruction points at a `tuple`.
+
+The runtime never re-parses source to rebuild a type: the canonical text is
+parsed once at load and interned into the existing `IR.TypeRep`.  A `record`
+field's name order is the canonical sorted order, which is also the interpreter
+`Env` map order, so the typed layout of Q13 (b) is the same in both engines.
+
+### 4.6 `PAT `
+
+```text
+u32 count
+entry { u8 kind; u32 length; u8[length] canonicalPattern }
+```
+
+The pattern table is for diagnostics and for the pattern id of Q15 (c).  The
+decision tree is compiled into the code (tests and jumps); a `MATCH`
+instruction names the pattern so a failed match can print the interpreter's
+wording and span.  `canonicalPattern` is the pattern as the shared
+pretty-printer writes it, in UTF-8; `kind` labels the entry for the
+disassembler: literal (int, float, string, unit or Boolean), bind, as, cast,
+wildcard, array, tuple, constructor, `val`, starts or ends.  A pattern may be
+absent from an archive that has no `match`; then the section is empty.
+
+### 4.7 `HAND`
+
+```text
+u32 count
+entry {
+  u32 effectIndex
+  u32 thenBlock
+  u32 captureCount
+  capture[] { u32 depth; u32 index }
+  u32 clauseCount
+  clause[] { u32 opIndex; u32 arity; u32 block; u32 flags }
+}
+```
+
+A handler is installed by `HANDLE handlerIndex, bodyBlock, cont`; the body runs
+under the handler, `then` runs after the handler is popped, and the clauses are
+the effect's operations.  `capture` uses the same `(depth, index)` addressing as
+`LOADCAP` to resolve the handler's lexical environment against the current
+frame: clauses and `then` run in that environment, which is what `makeClause`
+requires (AB5).  A handler with no captures has `captureCount = 0`.  `opIndex`
+is the operation's index inside the effect entry; `thenBlock` is a block of
+arity 1 applied to the body's WHNF result after the pop.  `flags` bit 0 marks a
+clause that mentions `resume`; the dispatcher uses it for the one-shot rule of
+AB5/AB6.
+
+### 4.8 `CODE`
+
+```text
+u32 blockCount
+block {
+  u32 nameString        ; 0 = empty
+  u32 arity
+  u32 freeVars
+  u32 frameSlots
+  u32 codeOffset        ; instruction index into the stream
+  u32 codeLength        ; instruction count
+  u32 flags
+}
+u32 instructionWordCount
+u32 words[]
+```
+
+The block table is followed by one instruction stream.  `codeOffset` and
+`codeLength` count **instructions**, not words.  A jump target is an absolute
+instruction index in the unit's stream.  The loader decodes the stream once,
+records the word offset of each instruction, and checks every operand count
+against the opcode table.  A block is a contiguous instruction range, so its
+spans are the parallel `SPAN` entries of the same range.
+
+#### Instruction frame
+
+```text
+word0: bits 0..7   opcode
+       bits 8..15  operand count n (0..15)
+       bits 16..31 flags (opcode-specific; 0 for now)
+operand: u32, little-endian, n of them
+```
+
+A `ref32` operand is a `u32` whose bit 31 selects the namespace: 0 is a local
+table index, 1 is an import index (resolved by the linker).  All other operands
+are local indices unless the table says otherwise.
+
+#### The first closed opcode set
+
+| # | Name | Operands | Meaning |
+|---|---|---|---|
+| `00` | `NOP` | — | no operation |
+| `01` | `CONST` | const | push a constant |
+| `02` | `LOADLOCAL` | slot | push a local slot |
+| `03` | `STORELOCAL` | slot | pop into a local slot |
+| `04` | `LOADCAP` | depth, index | push a captured cell |
+| `05` | `LOADGLOBAL` | ref32 | push a global `var` cell |
+| `06` | `STOREGLOBAL` | ref32 | pop into a global `var` cell |
+| `07` | `POP` | — | drop the top |
+| `08` | `DUP` | — | duplicate the top |
+| `09` | `SWAP` | — | swap the top two |
+| `0a` | `JUMP` | target | jump |
+| `0b` | `JUMPIF` | target | pop a Boolean, jump if true |
+| `0c` | `JUMPIFNOT` | target | pop a Boolean, jump if false |
+| `0d` | `CLOSURE` | block ref32, n | pop n captures, push a closure |
+| `0e` | `CALL` | n, cont | call with n arguments and a continuation |
+| `0f` | `TAILCALL` | n | tail call with the caller's continuation |
+| `10` | `RETURN` | — | apply the current continuation |
+| `11` | `CONSTRUCT` | ctor const, n | pop n fields, push the value |
+| `12` | `FIELDGET` | field | pop a record or enum, push the field |
+| `13` | `FIELDSET` | field | pop a value and a record, write the field |
+| `14` | `MATCH` | pattern | set the pattern id for diagnostics |
+| `15` | `RAISE` | — | pop the message and perform `Error.error` |
+| `16` | `PERFORM` | op ref32, n | perform an effect operation |
+| `17` | `HANDLE` | handler, body, cont | install a handler and run the body |
+| `18` | `RESUME` | — | resume the current continuation |
+| `19` | `NATIVE` | native ref32, n | call a native, or push a partial below its arity |
+| `1a` | `FORCE` | — | force the top to WHNF |
+| `1b` | `TYPEAPP` | tuple | apply a type-argument tuple (`with`) |
+
+`CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
+holding a computed continuation; clear means a static instruction index.  The
+callee is below the arguments on the stack.  `TAILCALL` uses the caller's
+continuation, so a self-tail-call is a jump with no frame (Q7 c).  `HANDLE`
+takes a handler descriptor, a body block and a continuation; the handler is
+popped before `then`, as in AB5.  `RAISE` is the encoding of a call to
+`Error.error`, not a second error channel: a user handler of `Error` sees it,
+and only an uncaught one reaches the bottom handler and `E0020` (AB7).
+`NATIVE` with `n` below the native's arity builds a `VPartial` (AB9), so a
+native used as a value and a saturated native call share one instruction.
+`field` is a zero-based index: the canonical sorted field order for a record,
+the case's field list for an enum.  `FIELDSET` expects `record, value` on the
+stack and pops the value first.
+
+The set covers constants, locals and globals, closures, calls, constructors,
+field access, effects, handlers, natives, forcing and `with`.  Arrays, pairs,
+record extension and the match tests are not encoded yet: `.2` and `.3` append
+their opcodes (the numbers are append-only), and until then a declaration that
+needs one is not compiled and is listed by `build` (AO1).  This is the same
+staging as the alpha ladder in `design/vm-bamse-round2.md` §8.
+
+The numbers are append-only: a later compiler may add an opcode, never renumber
+one.  The stack effects and control rules are the interpreter's and the ABI's;
+this table fixes the encoding, not a second semantics.  A reader rejects an
+unknown opcode with `E0024`.
+
+Every operation on a `var` cell logs the same `EvRead`, `EvRebind`, `EvCreate`
+and `EvSnapRead` events as the interpreter (AB4), whichever opcode touches it;
+in particular `CONSTRUCT` allocates the cells of `var` fields and `FIELDSET`
+rebinds one.
+
+### 4.9 `SYM ` and `GLOB`
+
+```text
+SYM:
+u32 exportCount
+export { u8 kind; u32 nameString; u32 target; u32 flags }
+u32 importCount
+import { u32 unitString; u8 kind; u32 nameString }
+
+GLOB:
+u32 count
+entry { u32 nameString; u32 initBlock; u32 flags }
+```
+
+Export kinds: 1 code (target is a block index), 2 `var` (target is a `GLOB`
+index), 3 type alias (target is a `TYPE` type entry), 4 effect (target is an
+`EFF` index), 5 operation (target is the **flat operation index**: effects in
+table order, operations in the order stored in the effect entry), 6 native
+(target is a `NAT` index), 7 enum (target is a `TYPE` enum entry).  Flags bit 0
+means the declaration is **not compiled**: the linker binds the qualified name
+to the interpreter's declaration through the AB8 adapter and ignores `target`
+(`0xffffffff`).  This is how a `.1` unit and a partially compiled later unit
+stay loadable while the fallback is visible to `build` (AO1).  Imports name the
+unit key and the qualified name; the linker resolves them, and a missing symbol
+is `E0024`.
+
+`GLOB` holds the unit's top-level `var` cells; a top-level `val` is a code
+block and has no entry.  `initBlock` is `0xffffffff` when there is no
+initializer, otherwise a code block that returns the initial value.  The linker
+creates one shared `Address` per exported `var` symbol, so an imported alias
+points at the same cell (Q36 i).  Initializers run in the interpreter's order:
+units in dependency order, declarations then imports (Q43 i).
+
+### 4.10 `EFF ` and `NAT `
+
+```text
+EFF:
+u32 effectCount
+effect { u32 nameString; u32 opCount; op[] { u32 nameString; u32 arity } }
+
+NAT:
+u32 count
+entry { u32 moduleString; u32 nameString; u32 arity; u32 flags }
+```
+
+Names are qualified and are stored as written by the compiler.  The loader
+merges the tables of all linked units, assigns dense ids (F4), resolves
+`NATIVE` against `Builtins` (I4), and patches the operands.  An unknown effect,
+operation or native is `E0024`, not a run-time name lookup.
+
+### 4.11 `SPAN`
+
+```text
+u32 count
+entry { u32 fileIndex; u32 startLine; u32 startColumn;
+        u32 endLine; u32 endColumn }
+```
+
+One entry per instruction: `SPAN[i]` is the span of instruction `i`.  A
+`0xffffffff` file index means no span.  Lines and columns are 1-based and match
+`Span`; the end points after the last character.  Diagnostics are rendered by
+the shared renderer (Q40 iii).
+
+### 4.12 `NAME`
+
+```text
+u32 frameCount
+entry {
+  u32 blockIndex
+  u32 bindingCount
+  binding[] { u32 nameString; u8 mutability; u32 depth; u32 index }
+}
+```
+
+The table maps a block's frame to the source names, mutabilities and
+`(depth, index)` slots; `frameCount` equals `blockCount`, and a block with no
+source names has `bindingCount = 0`.  It is what lets the AB8 adapter rebuild
+the same `EnvId` chain with the same `Address` cells when an interpreted
+declaration is called from V.  A unit that omits an entry cannot be crossed;
+the declaration escalates instead.
+
+### 4.13 `SRC `
+
+The concatenated normalized source bytes.  `FILE` gives each file's range.
+The writer stores the bytes once; the reader can quote a line for a diagnostic
+without the `.marr` file (Q37 i, S-c).
+
+### 4.14 `DBG `
+
+Optional.  Labels, comments and any data that the disassembler can show but the
+VM does not need.  A reader skips it when `META.flags` bit 2 is clear.
+
+## 5. Linking and initialization
+
+The loader reads the index, then each unit in dependency order:
+
+1. Check magic, `formatVersion`, `compilerVersion` and `builtinVersion`.
+2. Validate the section table, the counts and every index before allocating.
+3. Verify `interfaceHash` against the current `ilyn` and each `sourceHash`
+   against the embedded source; verify `payloadHash` from the index.
+4. Merge `STR `, `TYPE`, `EFF ` and `NAT ` into the process tables; assign
+   dense ids and patch `ref32` operands.
+5. Create one shared `Address` per global `var` and resolve imports against the
+   exporting unit's symbols.  An export with the "not compiled" flag is bound
+   to the interpreter through the AB8 adapter instead of a code block.
+6. Run the `GLOB` initializer blocks in Q43 order.
+7. Start TROLL at the root unit's `entryBlock`; a runtime unit (Q47) is linked
+   read-only and is not an entry point.
+
+A missing or stale unit is not rebuilt silently: `run` asks for `build`
+(Q25 b).  The index is a cache; a tool may rebuild it by scanning unit headers,
+but a normal run does not.
+
+## 6. The index
+
+`marr.bamse` is an Av document in the strict `ilyn` profile:
+
+```av
+{
+  format: "bamse"
+  formatVersion: 1
+  compilerVersion: "0.2.9.0-alpha"
+  builtinVersion: 1
+  units: [
+    {
+      unit: "src/Base.marr"
+      file: "Base.bamse"
+      sourceHash: "sha256:..."
+      interfaceHash: "sha256:..."
+      payloadHash: "sha256:..."
+    }
+  ]
+}
+```
+
+- The canonical writer sorts units by `unit` and uses the rules of
+  `docs/av-profile.md` §3.5.
+- `file` is relative to `.marran/bamse/`; a cycle unit is `A+B-<hash>.bamse`,
+  a single module `Base.bamse`.
+- `sourceHash` is the hash of the sorted `(path, sourceHash)` pairs of the
+  unit's files; `interfaceHash` is the unit's `ilyn` public hash;
+  `payloadHash` is SHA-256 over the whole `.bamse` file.
+- `build` writes each unit atomically (temporary file, rename) and writes the
+  index last under a lock file (Q49 i).  A crash leaves at most an unreferenced
+  unit and a rebuildable index.
+- `dump bamse --check` validates the preamble, every section, the cross-table
+  indices, the hashes and the index.  It reports the first failure as `E0024`.
+
+## 7. Loader checks and `E0024`
+
+`E0024` means "the BAMSE archive is invalid, stale or unsupported".  The
+message names the unit path and the reason; there is no source span, so the
+renderer uses the path and, when known, the byte offset.  The loader checks, in
+this order:
+
+1. magic, `formatVersion`, `sectionCount`;
+2. section ranges: inside the file, 8-byte aligned, non-overlapping,
+   non-duplicated;
+3. required sections present; counts and lengths within their section;
+   `SPAN` has exactly one entry per instruction; `PAT ` and `HAND` are present
+   when a `MATCH` or `HANDLE` names one;
+4. UTF-8 validity and string indices; type, constant, pattern, handler, block,
+   span, name and symbol indices in range;
+5. instruction decode: operand count, opcode, jump target, `ref32` namespace;
+6. effect, operation and native names resolvable; imports resolvable;
+7. hashes: source, interface, payload;
+8. `compilerVersion` and `builtinVersion` equal to the running compiler's.
+
+A failure is one diagnostic and a non-zero exit; no exception, no partial run.
+A stale unit is the same code, with the `build` instruction in the message.
+A newer `formatVersion` is "unsupported", not a crash.
+
+## 8. Determinism
+
+The canonical writer fixes every choice that could vary:
+
+- section order as in §3; tables sorted as in §4; strings by UTF-8 bytes;
+  constants by canonical bytes; types by canonical text; enums and tuples by
+  their canonical bytes; exports by `(kind, name)`, imports by `(unit, kind,
+  name)`;
+- integers and float coefficients canonical as in §2 and §4.4;
+- zero padding, no timestamps, no absolute paths, no platform-dependent
+  newlines;
+- a `ref32` namespace bit is part of the value, not of the formatting.
+
+The same source, compiler version, builtin table and flags produce the same
+bytes.  This is what makes the build cache, the differential runner and the
+golden disassembly meaningful.
+
+## 9. Alpha `.1`
+
+`.1` is tooling-only (Q2 a, Q38 i):
+
+- `build` writes `.bamse` units and `marr.bamse` for the declarations whose
+  bodies fit the closed opcode set; a declaration that needs an opcode from
+  `.2`/`.3` is written as an interpreted export (the `flags` bit of `SYM `)
+  and listed as not compiled (AO1); no execution;
+- `dump bamse` prints the preamble, tables, blocks and a disassembly;
+- `dump bamse --check` runs the checks of §7;
+- `run` still uses the interpreter;
+- the shared `Diagnostic` record refactor (Q45 ii) lands here.
+
+Acceptance: the same input produces identical bytes; a writer/reader round-trip
+over synthetic modules that cover every table and every opcode preserves every
+entry; a truncated, overlapping or unknown-opcode archive is `E0024` and never
+a Haskell exception; the disassembler shows the source span of every
+instruction that has one.
+
+## 10. Provisional
+
+The opcode set is the first closed set, not the final instruction selection.
+Alpha `.2` may add opcodes (append-only) or refine the stack effects; the
+encoding frame, the section layout and the versioning rule do not change.  The
+`PAT ` and `HAND` descriptor payloads may gain fields in `.2` for the same
+reason; a reader rejects a payload it does not know, and `formatVersion` covers
+a change that cannot be skipped.
+
+The type table is the canonical `ilyn` text plus the enum and tuple tables of
+§4.5; if `ilyn` gains a type tag, the BAMSE reader gains it in the same change,
+and a `formatVersion` bump is recorded here.
