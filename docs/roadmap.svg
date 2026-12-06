@@ -206,7 +206,7 @@
   <text x="72" y="1410" class="eyebrow">AFTER 0.2.9.9</text>
   <text x="340" y="1408" class="theme">Language surface after the freeze</text>
   <text x="340" y="1432" class="desc">FFI handles and the opaque declaration form at 0.3.0; graphics, opaque containers and contracts follow; protocols last.</text>
-  <text x="340" y="1452" class="desc">TUI, concurrency and the native backend land in 0.3.x; first-class patterns at 0.4.0.</text>
+  <text x="340" y="1452" class="desc">TUI and concurrency land in 0.3.x; first-class patterns at 0.4.0; the native C backend and its runtime at 0.5–0.6.</text>
   <g>
     <rect class="chip" x="340" y="1470" width="124" height="22" rx="11"/>
     <text x="350" y="1485" class="mono chip-ver">0.3.0<tspan class="chip-label" dx="5">FFI+opaque</tspan></text>

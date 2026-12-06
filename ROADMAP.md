@@ -44,6 +44,10 @@ release themes, ordering and exit criteria.
   0.3.x without blocking 0.2.9.9.
 - FFI stays in 0.3.0. Graphics that needs SDL comes after FFI or remains a
   native-backed stretch release.
+- The native backend is a **C code generator over BAMSE** with a standalone
+  runtime and its own GC: the artifact is a native executable and a C-ABI
+  library, not Haskell and not Haxe.  WASM/JS wait until after `1.0`; Haxe is
+  a future cross-target layer, not a backend.  See `design/native-backend.md`.
 - `0.2.9.0` is the virtual machine, not Mörkö.  The VM is **TROLL**
   (*Trampoline Runtime Of Lifted Lambdas*); it executes **BAMSE** (*Bytecode
   Archive for Mårran Stack Evaluation*) modules.  Mörkö, the package manager,
@@ -454,9 +458,13 @@ plan.
   `concurrent`/`sync` (tasks, channels, mutexes, structured concurrency).
   They need Mörkö and are experimental; keeping them in 0.2 would put the VM
   behind another year of ecosystem work.
-- **0.3.x — formal semantics; compact values and the native backend**, the
-  two prerequisites of the "2× Haskell" performance target that TROLL alone
-  cannot reach.
+- **0.3.x — formal semantics; the runtime and GC; compact values.** The
+  native backend is `0.5–0.6`, so this line builds what it cannot invent
+  later: the formal semantics of the current language, a standalone C runtime
+  with its own heap and GC, and the compact value representation (unboxed
+  scalars, flat arrays, typed record and enum layouts).  Whether the TROLL VM
+  adopts that runtime or stays on the GHC heap is still open; the interpreter
+  remains the reference either way.  See `design/native-backend.md`.
 - Design records written before 2026-12-06 (`design/stdlib-0.2.6.md`,
   `design/stdlib-0.2.7.md`, `design/stdlib-0.2.8.md`) still say `0.3.1` for
   the containers; the opaque declaration form moved to `0.3.0` with FFI and
@@ -511,14 +519,27 @@ plan.
   (total and idempotent, `unionEffRows`), `lacks` is the primitive negative
   constraint over effect identities, and `fuses` is deferred; it is not a
   keyword and remains an ordinary identifier.
-- **0.5.0–0.6.0 — the native backend.** TROLL keeps executing BAMSE;
-  this line adds the optimizing compiler and the native code generator behind
-  it. The interpreter remains the reference; `imm` is a `freeze(env)`
-  primitive or a fallback to the interpreter; differential tests are
-  mandatory.
+- **0.5.0–0.6.0 — the native backend: BAMSE → C.** TROLL keeps executing
+  BAMSE; this line adds the optimizing compiler and a C code generator behind
+  it, linked with the standalone runtime from `0.3.x`.  `0.5.0` is the
+  compiling MVP, `0.6.0` the optimizing pass and the performance target.  The
+  interpreter remains the reference for tests, and `imm` is a `freeze(env)`
+  primitive in the native runtime; the interpreter fallback belongs to TROLL,
+  not to the standalone artifact.  Differential tests are mandatory.  The
+  artifact is a native executable and a C-ABI library with no GHC runtime
+  dependency.  See `design/native-backend.md`.
 
 ## Risks
 
+- **The runtime and GC are the real cost of the native backend.** A precise
+  tracing collector, an explicit stack, one-shot continuations, laziness and
+  `Integer`/`Scientific` are all new C code.  A conservative collector is
+  cheaper, but it interacts badly with `imm`, finalizers and compaction.  The
+  `0.5.0` estimate assumes the `0.3.x` prototype is usable first.
+- **A C toolchain on the user's machine.** Mörkö can ship prebuilt binaries
+  per platform, but source packages then need a C compiler; MSVC and MinGW
+  differ on `musttail` and computed goto.  This is a packaging decision as
+  much as a compiler one.
 - **Concurrency** may turn out to be a research task: the scheduler, effects
   and `resume`. Keep it experimental and time-boxed.
 - **HTTP/TLS**: without TLS, HTTP is limited; TLS is a separate decision and

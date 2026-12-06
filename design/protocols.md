@@ -1179,9 +1179,9 @@ part of the MVP.
 | 0.3.2 | `Map`/`Set` become opaque and keep the comparator in the value; `map::show`, `map::equal`, `set::show`, `set::equal` |
 | 0.3.3 | contracts |
 | 0.3.4 | protocols MVP: `proto`/`impl`, constraints, dictionary passing, `Show`/`Eq`/`Ord`, native instances, coherence, package-level orphan rule |
-| 0.3.x | concurrency if it slipped, formal semantics, a VM prototype, performance |
+| 0.3.x | concurrency if it slipped, formal semantics, the standalone runtime and GC, compact values, performance |
 | 0.4.0 | first-class patterns |
-| 0.5.0–0.6.0 | the compiler (TypedIR → ANF → CPS → VM → native) |
+| 0.5.0–0.6.0 | the compiler (BAMSE → C + runtime) |
 
 Opaque types were previously unscheduled.  The decision of 2026-12-03 placed
 them at `0.3.1`, directly after FFI, because an external handle is the
