@@ -1,10 +1,9 @@
 # TROLL and BAMSE — architecture and bytecode
 
-Status: **design record**, 2026-12-06.  V1–V6, Q1–Q53 and the two boundary
-decisions A1/A3 are settled; Q54 (the structural-traversal sub-question of Q51)
-is open in §10.  §1 states what the decisions force; §2–§8 set out the
-architecture and bytecode questions with the consequences of each option; §9
-records round 2; §10 records round 3.
+Status: **design record**, 2026-12-06.  V1–V6, Q1–Q54 and the two boundary
+decisions A1/A3 are settled.  §1 states what the decisions force; §2–§8 set out
+the architecture and bytecode questions with the consequences of each option;
+§9 records round 2; §10 records round 3.
 
 The reference implementation is still `src/Interpreter.hs`.  The VM must
 produce the same stdout, stderr, exit code, diagnostics and final value.
@@ -97,7 +96,7 @@ the executable rather than in `package.yaml`.  The final release is
 | Q53 | Cross-engine tail calls | **(i)** constant stack inside one engine; **(iii)** escalation is in the backlog |
 | A1 | Lazy values at the engine boundary | **(a)** an internal `VEngineRef` in `Value`, covering a VM thunk, closure or continuation |
 | A3 | `imm` over VM code | **(i)** whole-run interpreter fallback in `0.2.9.0`; Q31 (ii) later |
-| Q54 | Structural traversal in the VM | **open**: one shared traversal over both value representations vs. two implementations with differential/golden tests |
+| Q54 | Structural traversal in the VM | **(i)** one shared traversal over the shared value view; two implementations rejected |
 
 
 ## 1. What the decisions force
@@ -891,9 +890,9 @@ a hook into the VM loop; (ii) bytecode `FORCE`/`SHOW`/`EQ` state machines;
 and `parse`, which traverse a value structurally: either a shared traversal
 parameterised over the value representation (one algorithm, both engines) or
 two implementations with differential and golden tests.  A shared traversal
-is a refactor of the interpreter's `Conv` code; two implementations are
+reuses the structural code behind the `Conv` natives; two implementations are
 cheaper now but can drift.  **Answer: (i) for the forcing hook.**  The
-shared-traversal part is Q54.
+shared-traversal part is Q54 (i) in §10.6.
 
 **Sub-question Q52 — mutable cells across engines.**  (i) VM cells use the
 interpreter's `Address`/`Value`, converting on read and write; simple and
@@ -997,12 +996,19 @@ remains the later implementation.
 
 ### 10.6 Q54 and next
 
-**Q54. Structural traversal.**  `show`, `==`, `===` and `parse` walk a value.
-The two options are (i) one traversal parameterised over the value
-representation, shared by both engines, or (ii) two implementations with
-differential and golden tests.  Option (i) removes the drift risk and is a
-refactor of the interpreter's `Conv` code; (ii) is cheaper now and keeps the
-engines independent, at the cost of mirroring every rule.  **Open.**
+**Q54. Structural traversal.**  `show`, `==` and `parse` walk a value; `===`
+forces to WHNF and compares identity.  The options are (i) one traversal
+parameterised over the value representation, shared by both engines, and (ii)
+two implementations with differential and golden tests.  **Answer: (i).**  With
+AB2 in `design/bamse-abi.md` every value that reaches a native is a shared
+`Address` whose `Value` view is materialised at the boundary, so the ABI already
+supplies the uniform representation the traversal needs; the structural code
+behind the `Conv` natives stays the single implementation.  Option (ii) would
+mirror float formatting, escaping, record and enum order, array handling and
+the `parse` grammar, and the differential runner would catch a drift only on
+covered programs.  If `show` or `==` later shows up in a V profile, the fast
+path is an instance of the same traversal, checked against it, not a second set
+of rules.
 
 Q48 blocks the loader and the frame layout; Q49 blocks the archive format.
 The ABI is recorded in `design/bamse-abi.md` (handler stack, continuations,

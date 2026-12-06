@@ -2,9 +2,9 @@
 
 Status: **design record**, 2026-12-06.  This record fixes the ABI between the
 interpreter and TROLL that Q35 (ii) and Q48 (H2) require, on top of Q1–Q53 in
-`design/vm-bamse-round2.md`.  AB1–AB9 record the ABI; AO1–AO3 are open.  It does
-not change the language or the observable behaviour: stdout, stderr, the exit
-code, the final value and every diagnostic stay those of the interpreter
+`design/vm-bamse-round2.md`.  AB1–AB9 record the ABI; AO1–AO3 are settled.  It
+does not change the language or the observable behaviour: stdout, stderr, the
+exit code, the final value and every diagnostic stay those of the interpreter
 (Q24 a).  The archive format is `design/bamse-schema.md`; the pipeline is
 `design/vm-0.2.9.md`.
 
@@ -251,9 +251,10 @@ code must reach the same cell, whether the name is resolved by `TextMap` or by
 `(depth, index)`.
 
 `imm` is whole-run escalation in `0.2.9.0` (A3 i): if a snapshot meets a
-`VEngineRef`, the run continues on the interpreter, with the notice that AO1
-still has to place.  The Q31 (ii) code-identity snapshot stays the later
-implementation.
+`VEngineRef`, the run continues on the interpreter.  The fallback is silent in
+a normal run, so the byte-identical comparison holds; `build` lists the
+declarations it did not compile and `--vm-trace` reports a runtime escalation
+(AO1).  The Q31 (ii) code-identity snapshot stays the later implementation.
 
 ## 9. Natives and type representations (AB9)
 
@@ -273,6 +274,12 @@ the operating system.  The table follows Q19 (d) and Q34 (iii):
 Type representations are interned in the archive (Q14 b).  At the boundary they
 are the existing `IR.TypeRep`; conversion is a table lookup, not a re-parse, so
 `with`, `parse` and printing see the same representation in both engines.
+
+The structural operations are natives over the shared view (Q54 i):
+`show`, `==` and `parse` receive `Address`es, force through `forceValue` and walk
+the `Value` graph, so the structural code behind the `Conv` natives is the
+single implementation and V carries no second traversal.  `===` forces to WHNF
+and compares the shared identity of AB3.
 
 ## 10. Invariants
 
@@ -295,23 +302,20 @@ place where a boundary bug would be silent otherwise.
    (AB8), and the fallback set is the per-alpha skip list of Q3 (a).
 9. a malformed archive is a diagnostic, never an exception (Q24 a).
 
-## 11. Open questions
+## 11. Resolved questions (2026-12-06)
 
-**AO1. The fallback notice.**  A fallback is supposed to be visible, but stderr
-is part of the byte-identical comparison, so a notice printed by V and not by I
-would fail the runner.  Options: (i) a report or trace line outside stdout and
-stderr, silent in a normal run; (ii) a stderr line that the runner normalises;
-(iii) a build-time report only.  The channel is a CLI decision, not a language
-one, but it decides what "visible" means.
+**AO1. The fallback notice.**  **Answer: (i).**  A normal run stays silent;
+`build` lists the declarations it did not compile and `--vm-trace` reports a
+runtime escalation.  stdout and stderr therefore keep the interpreter's bytes
+(Q24 a), and "visible" means visible to the tooling rather than to a program's
+output.
 
-**AO2. Q54, the structural traversal.**  `show`, `==` and `parse` walk a value;
-`===` forces to WHNF and compares identity.  One shared traversal over both
-representations, or two implementations with differential and golden tests.
-Q54 is still open in `design/vm-bamse-round2.md`; the ABI only requires that
-whichever is chosen produce the interpreter's text and equality.
+**AO2. Q54, the structural traversal.**  **Answer: (i).**  One shared traversal
+over the shared value view; V materialises at the boundary (AB2), so the
+interpreter's `Conv` code is the single implementation.  The decision and its
+reasoning are recorded in `design/vm-bamse-round2.md` §10.6.
 
-**AO3. The reach of Q52 (i).**  This record reads Q52 (i) as governing shared
-cells, in particular every `var` binding and every object that has crossed, and
-leaves V-local objects in `VmValue` (Q13 b).  If Q52 (i) was meant to cover
-every heap object, V's records lose their typed layout at every access and Q13
-(b) has to be revisited.  The reading has to be confirmed before the loader.
+**AO3. The reach of Q52 (i).**  **Answer: confirmed.**  Q52 (i) governs shared
+cells: every `var` binding and every object that has crossed.  V-local objects
+stay in `VmValue` and keep the typed layout of Q13 (b).  The alternative reading
+is not adopted.
