@@ -1005,8 +1005,8 @@ refactor of the interpreter's `Conv` code; (ii) is cheaper now and keeps the
 engines independent, at the cost of mirroring every rule.  **Open.**
 
 Q48 blocks the loader and the frame layout; Q49 blocks the archive format.
-After the answers, the next documents are `design/bamse-abi.md` (handler
-stack, continuations, `Error`, closure adapters, cells, tail calls) and
+The ABI is recorded in `design/bamse-abi.md` (handler stack, continuations,
+`Error`, closure adapters, cells, tail calls).  The next document is
 `design/bamse-schema.md` (unit header, tables, instruction encoding, index),
 followed by alpha `.1`: schema, writer, reader, disassembler and the shared
 `Diagnostic` refactor.

@@ -2,8 +2,10 @@
 
 Status: **draft**, 2026-12-05.  This is the design record for the line that
 starts after `0.2.8.6`, not a language decision.  V1–V6 are decided
-(2026-12-06), and the architecture and bytecode questions Q1–Q46 are settled
-in `design/vm-bamse-round2.md`.
+(2026-12-06), and the architecture and bytecode questions Q1–Q53, with the
+boundary decisions A1/A3, are settled in `design/vm-bamse-round2.md`.  The
+engine ABI is in `design/bamse-abi.md`; the archive format will be in
+`design/bamse-schema.md`.
 
 ## 1. Names
 
