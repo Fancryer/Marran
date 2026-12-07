@@ -65,6 +65,41 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated immBinding
     map gbName (guBlocks gen) `shouldBe` ["noisy"]
 
+  -- A lambda is a block of its own.  Its parameter is the first slot, the
+  -- captured cells follow, and the creation site pushes them before @CLOSURE@.
+  it "compiles a lambda into a block with its captures" $ do
+    gen <- generated closures
+    map gbName (guBlocks gen) `shouldBe` ["make", "main", "<lambda>0"]
+    let lambdas = [ b | b <- guBlocks gen, gbName b == "<lambda>0" ]
+    map gbArity lambdas `shouldBe` [1]
+    map gbFreeVars lambdas `shouldBe` [1]
+    let asm = assembleUnit (const 0) Map.empty gen
+        lambdaIdx = length (guBlocks gen) - 1
+    blockFreeVars (auBlocks asm !! lambdaIdx) `shouldBe` 1
+    -- The creation site in @make@ loads the captured parameter and closes over
+    -- the lambda block; the lambda body reads the capture with @LOADCAP@.
+    let makeInsns = blockInstructions asm 0
+        lambdaInsns = blockInstructions asm lambdaIdx
+    [ instrOperands i | i <- makeInsns, instrOpcode i == OpClosure ]
+      `shouldBe` [[fromIntegral lambdaIdx, 1]]
+    [ instrOperands i | i <- lambdaInsns, instrOpcode i == OpLoadCap ]
+      `shouldBe` [[0, 0]]
+
+  -- Fewer arguments than the declaration takes build a partial value, not a
+  -- call: the callee is pushed as a closure and @CALL@ receives the prefix.
+  it "compiles a partial application as a closure and a short call" $ do
+    gen <- generated partial
+    map gbName (guBlocks gen) `shouldBe` ["add", "main"]
+    let asm = assembleUnit (const 0) Map.empty gen
+        mainInsns = blockInstructions asm 1
+    [ instrOperands i | i <- mainInsns, instrOpcode i == OpClosure ]
+      `shouldBe` [[0, 0]]
+    let firstCall = head [ i | (i, insn) <- zip [0 :: Int ..] mainInsns
+                         , instrOpcode insn == OpCall ]
+    head (instrOperands (mainInsns !! firstCall)) `shouldBe` 1
+    map (instrOpcode . (mainInsns !!)) [firstCall - 2, firstCall - 1]
+      `shouldBe` [OpClosure, OpConst]
+
   it "emits a load, a constant, a native call and a return" $ do
     gen <- generated total
     let asm = assembleUnit (const 0) Map.empty gen
@@ -214,9 +249,44 @@ immBinding = T.unlines
   , "  sayn b"
   ]
 
+-- | A lambda is a block of its own; the block it is created in captures the
+--   parameter and closes over it.
+closures :: T.Text
+closures = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct make (a Int) : (Int -> Int) = {x = + x a}"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val f = make 10;"
+  , "  sayn (f 1)"
+  ]
+
+-- | A call with fewer arguments than the declaration takes is a partial
+--   application, not a call.
+partial :: T.Text
+partial = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val inc = add 1;"
+  , "  sayn (inc 2)"
+  ]
+
 -- ---------------------------------------------------------------------------
 -- Helpers
 -- ---------------------------------------------------------------------------
+
+blockInstructions :: AssembledUnit -> Int -> [Instruction]
+blockInstructions asm i =
+  let b = auBlocks asm !! i
+      start = fromIntegral (blockCodeOffset b)
+  in take (fromIntegral (blockCodeLength b))
+          (drop start (auInstructions asm))
 
 generated :: T.Text -> IO GenUnit
 generated src =

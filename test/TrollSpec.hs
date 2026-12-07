@@ -236,6 +236,57 @@ programs =
       , "  sayn pair;"
       , "  ()"
       ])
+  , ("closures", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct apply (f Int -> Int) (x Int) : Int = f x"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val base = 10;"
+      , "  val offset = {x = + x base};"
+      , "  sayn (offset 5);"
+      , "  val twice = {x = * 2 x};"
+      , "  sayn (apply twice 21);"
+      , "  val make = {(a Int) = {x = + x a}};"
+      , "  val add5 = make 5;"
+      , "  sayn (add5 7);"
+      , "  sayn ({x = * x x} 6);"
+      , "  ()"
+      ])
+  , ("partials", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct add3 (a Int) (b Int) (c Int) : Int = + (+ a b) c"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val g = add3 1;"
+      , "  val h = g 2;"
+      , "  sayn (h 3);"
+      , "  val inc = + 1;"
+      , "  sayn (inc 41);"
+      , "  sayn (({a = {b = + a b}} 2) 3);"
+      , "  sayn ({a = {b = {c = + (+ a b) c}}} 1 2 3);"
+      , "  ()"
+      ])
+  , ("closure-effect", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (x Int) : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  + x 1"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val d = noisy 5;"
+      , "  val f = {x = + x d};"
+      , "  sayn 'before';"
+      , "  sayn (f 1);"
+      , "  val print = {x = sayn x};"
+      , "  print 7;"
+      , "  ()"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of
@@ -256,6 +307,9 @@ modules =
   , ("deferred-branch", twoModules numbersTaint mainTaintBranch)
   , ("deferred-condition", twoModules numbersTaint mainTaintCondition)
   , ("deferred-snapshot", twoModules numbersSnapshot mainSnapshot)
+  , ("closure-import", twoModules numbersClosure mainClosure)
+  , ("closure-snapshot", twoModules numbersSnapshotClosure mainSnapshotClosure)
+  , ("deferred-closure-snapshot", twoModules numbersDeferredClosure mainDeferredClosure)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -479,6 +533,105 @@ mainSnapshot = T.unlines
   , "  val a = noisy ();"
   , "  sayn 'before';"
   , "  sayn (store a)"
+  ]
+
+-- | Closures cross the unit boundary in both directions: a compiled caller
+--   passes a lambda to an imported function and applies the closure the
+--   imported function returns.  The imported function itself compiles too, so
+--   the call is patched to its block when the image is linked.
+numbersClosure :: T.Text
+numbersClosure = T.unlines
+  [ "module Numbers [plus apply twice make]"
+  , "import @native"
+  , ""
+  , "funct plus (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct apply (f Int -> Int) (x Int) : Int = f x"
+  , ""
+  , "funct twice (f Int -> Int) (x Int) : Int = f (f x)"
+  , ""
+  , "funct make (a Int) : (Int -> Int) = {x = + x a}"
+  ]
+
+mainClosure :: T.Text
+mainClosure = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [plus apply twice make]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val inc = plus 1;"
+  , "  sayn (inc 5);"
+  , "  val dbl = {x = * 2 x};"
+  , "  sayn (apply dbl 21);"
+  , "  sayn (twice dbl 3);"
+  , "  val plus10 = make 10;"
+  , "  sayn (plus10 5);"
+  , "  ()"
+  ]
+
+-- | The imported function keeps an @imm@, so it stays with the interpreter.
+--   The compiled caller still passes it a lambda and applies the closure it
+--   returns; the snapshot copies the compiled closure when the binding is
+--   made, exactly as it copies the interpreter's own.
+numbersSnapshotClosure :: T.Text
+numbersSnapshotClosure = T.unlines
+  [ "module Numbers [snap make]"
+  , "import @native"
+  , ""
+  , "funct snap (f Int -> Int) (x Int) : {Output} Int ="
+  , "  imm g = f;"
+  , "  sayn (f x);"
+  , "  g x"
+  , ""
+  , "funct make (a Int) : (Int -> Int) = {x = + x a}"
+  ]
+
+mainSnapshotClosure :: T.Text
+mainSnapshotClosure = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [snap make]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val f = {x = * 2 x};"
+  , "  sayn (snap f 4);"
+  , "  val g = make 10;"
+  , "  sayn (g 5);"
+  , "  ()"
+  ]
+
+-- | The deferred application of a closure captures a cell that still holds a
+--   deferred call.  The snapshot of the application must freeze the capture,
+--   so each copy forces its own call, exactly as the interpreter's copied
+--   thunk and its environment do.
+numbersDeferredClosure :: T.Text
+numbersDeferredClosure = T.unlines
+  [ "module Numbers [snap]"
+  , "import @native"
+  , ""
+  , "funct snap (x Int) : {Output} Int ="
+  , "  imm y = x;"
+  , "  sayn x;"
+  , "  y"
+  ]
+
+mainDeferredClosure :: T.Text
+mainDeferredClosure = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [snap]"
+  , ""
+  , "funct noisy (x Int) : {Output} Int ="
+  , "  sayn 'noisy';"
+  , "  + x 1"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val d = noisy 5;"
+  , "  val f = {z = + z d};"
+  , "  val a = f 1;"
+  , "  sayn (snap a);"
+  , "  ()"
   ]
 
 -- | Two modules that import each other.  The loader groups them into one

@@ -274,6 +274,15 @@ records the word offset of each instruction, and checks every operand count
 against the opcode table.  A block is a contiguous instruction range, so its
 spans are the parallel `SPAN` entries of the same range.
 
+`freeVars` is the number of captured cells a closure of this block carries.  A
+declared function has zero.  A lambda block has one parameter and `freeVars`
+captures: its frame slots are the argument slots first, then the captured
+cells, and `LOADCAP depth index` reads capture `index` of the current block
+(`depth 0`) at slot `arity + index`.  `CLOSURE` pops its captures in creation
+order, so the generator pushes them in the order the block reads them.  A
+closure with zero captures is still a block value: it is the same object as the
+block reference, and no capture table is allocated.
+
 #### Instruction frame
 
 ```text
@@ -345,7 +354,9 @@ popped before `then`, as in AB5.  `RAISE` is the encoding of a call to
 and only an uncaught one reaches the bottom handler and `E0020` (AB7).
 `NATIVE` with `n` below the native's arity builds a `VPartial` (AB9), so a
 native used as a value and a saturated native call share one instruction.
-`field` is a zero-based index: the canonical sorted field order for a record,
+`CALL` and `TAILCALL` apply a callee with fewer, exactly or more arguments than
+its arity: fewer build a partial value, exactly enter the block, and more apply
+the remaining arguments to the value the block returns.  `field` is a zero-based index: the canonical sorted field order for a record,
 the case's field list for an enum.  `FIELDSET` expects `record, value` on the
 stack and pops the value first.
 

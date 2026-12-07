@@ -47,9 +47,9 @@ import Bamse
   , noEntry
   )
 import Interpreter
-  ( Address, Env(..), EnvId, FloatValue(..), Interp, Value(..)
-  , alloc, applyValue, deferApply, forceValue, getEnv, readCell, rtError
-  , whnfAddr
+  ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
+  , Value(..), alloc, applyValue, deferApply, forceValue, freezeCell, getEnv
+  , readCell, rtError, whnfAddr
   )
 
 -- ---------------------------------------------------------------------------
@@ -62,6 +62,11 @@ import Interpreter
 data Item
   = IValue Address
   | IBlock Int
+  -- | A block together with the values its closure captured.  It is still an
+  --   operand, not a heap value: a call that consumes it runs the block
+  --   directly, and only a value that leaves the operand stack is boxed into
+  --   a 'VBlockClosure'.
+  | IClosure Int [Address]
   deriving (Eq, Show)
 
 -- | Where a returning frame goes.  A compiled block normally resumes its
@@ -151,14 +156,23 @@ runArchiveWith traced root fallbacks arc = do
 --   compiled block: the machine runs until the block returns, then hands the
 --   address back instead of unwinding to the program's entry frame.
 runBlock :: Runtime -> Int -> [Address] -> Interp Address
-runBlock rt blk args = do
+runBlock rt blk args = runBlockWith rt blk args []
+
+-- | 'runBlock' with the captures of a compiled closure.  The frame's slots are
+--   the arguments, then the captured cells, which is the layout @LOADCAP@
+--   addresses.
+runBlockWith :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
+runBlockWith rt blk args caps = do
   block <- blockAt rt blk
   unless (length args == fromIntegral (blockArity block)) $
     vmError "a thunk does not match the block's arity"
+  unless (length caps == fromIntegral (blockFreeVars block)) $
+    vmError "a closure does not match the block's captures"
   let frame = Frame
         { frBlock = blk
         , frPc = fromIntegral (blockCodeOffset block)
-        , frSlots = IntMap.fromList (zip [0 ..] args)
+        , frSlots = IntMap.fromList
+            (zip [0 ..] args <> zip [fromIntegral (blockArity block) ..] caps)
         , frStack = []
         , frRet = Just RetHost
         }
@@ -186,17 +200,29 @@ exec rt (fr : rest) = do
       v <- constantAt rt (op 0)
       advance (push (IValue v) fr)
 
+    OpLoadCap -> do
+      let depth = op 0
+          index = op 1
+      if depth /= 0
+        then vmError "a capture depth above zero is outside the beta subset"
+        else do
+          block <- blockAt rt (frBlock fr)
+          let slot = fromIntegral (blockArity block) + fromIntegral index
+          case IntMap.lookup slot (frSlots fr) of
+            Just a -> advance (push (IValue a) fr)
+            Nothing -> vmError "LOADCAP read a capture that has no value"
+
     OpLoadLocal ->
       case IntMap.lookup (fromIntegral (op 0)) (frSlots fr) of
         Just a -> advance (push (IValue a) fr)
         Nothing -> vmError "LOADLOCAL read a slot that has no value"
 
     OpStoreLocal -> do
-      (a, fr') <- popValue fr
+      (a, fr') <- popValue rt fr
       advance fr' { frSlots = IntMap.insert (fromIntegral (op 0)) a (frSlots fr') }
 
     OpPop -> do
-      (a, fr') <- popValue fr
+      (a, fr') <- popValue rt fr
       -- A statement is evaluated to weak head normal form in the interpreter
       -- (S-Expr).  Dropping the value unforced would lose the effect of a
       -- delayed call that the statement was written for, and the two engines
@@ -215,75 +241,81 @@ exec rt (fr : rest) = do
     OpJump -> advanceTo (op 0) fr
 
     OpJumpIf -> do
-      (a, fr') <- popValue fr
+      (a, fr') <- popValue rt fr
       forceBoolean a >>= \case
         True -> advanceTo (op 0) fr'
         False -> advance fr'
 
     OpJumpIfNot -> do
-      (a, fr') <- popValue fr
+      (a, fr') <- popValue rt fr
       forceBoolean a >>= \case
         True -> advance fr'
         False -> advanceTo (op 0) fr'
 
     OpClosure -> do
       let blk = op 0
-      when (op 1 /= 0) $
-        vmError "a closure with captures is outside the beta subset"
+          n = fromIntegral (op 1)
+      (captures, fr') <- popValues rt n fr
       if blk .&. 0x80000000 /= 0
         then do
+          when (n /= 0) $
+            vmError "an imported closure cannot carry captures"
           let i = fromIntegral (blk .&. 0x7fffffff)
           case rtFallbacks rt V.!? i of
-            Just (Just a) -> advance (push (IValue a) fr)
+            Just (Just a) -> advance (push (IValue a) fr')
             Just Nothing -> vmError "the imported block is not a function"
             Nothing -> vmError "an import index is out of range"
-        else advance (push (IBlock (fromIntegral blk)) fr)
+        else do
+          let idx = fromIntegral blk
+          block <- blockAt rt idx
+          unless (n == fromIntegral (blockFreeVars block)) $
+            vmError "a closure does not match the block's captures"
+          if n == 0
+            then advance (push (IBlock idx) fr')
+            else advance (push (IClosure idx captures) fr')
 
     OpCall -> do
       let argc = fromIntegral (op 0)
           cont = fromIntegral (clearBits (op 1))
       when (op 1 .&. 0x40000000 /= 0) $
         vmError "a computed continuation is outside the beta subset"
-      (args, fr1) <- popValues argc fr
+      (args, fr1) <- popValues rt argc fr
       (callee, fr2) <- popItem fr1
       if delayed
         then do
           cell <- deferCall rt callee args
           exec rt (push (IValue cell) fr2 { frPc = cont } : rest)
         else case callee of
-          IBlock blk -> do
-            calleeFrame <- newFrame rt blk args (Just (RetFrame cont))
-            exec rt (calleeFrame : fr2 : rest)
+          IBlock blk ->
+            enterBlockCall rt blk [] args argc cont fr2 rest
+          IClosure blk caps ->
+            enterBlockCall rt blk caps args argc cont fr2 rest
           IValue fun -> do
             result <- foldM applyValue fun args
             exec rt (push (IValue result) fr2 { frPc = cont } : rest)
 
     OpTailCall -> do
       let argc = fromIntegral (op 0)
-      (args, fr1) <- popValues argc fr
+      (args, fr1) <- popValues rt argc fr
       (callee, _fr2) <- popItem fr1
       if delayed
         then do
           cell <- deferCall rt callee args
           retire rt rest cell (frRet fr)
         else case callee of
-          IBlock blk -> do
-            -- A tail call replaces the current frame: the callee returns to
-            -- this frame's caller, so keeping this frame would make it resume
-            -- the caller's continuation with its own slots and stack.
-            calleeFrame <- newFrame rt blk args (frRet fr)
-            exec rt (calleeFrame : rest)
+          IBlock blk -> leaveBlockCall rt blk [] args argc (frRet fr) rest
+          IClosure blk caps -> leaveBlockCall rt blk caps args argc (frRet fr) rest
           IValue fun -> do
             result <- foldM applyValue fun args
             retire rt rest result (frRet fr)
 
     OpReturn -> do
-      (result, _) <- popValue fr
+      (result, _) <- popValue rt fr
       retire rt rest result (frRet fr)
 
     OpNative -> do
       let argc = fromIntegral (op 1)
-      (args, fr') <- popValues argc fr
+      (args, fr') <- popValues rt argc fr
       if delayed
         then do
           fun <- nativeAt rt (op 0)
@@ -296,7 +328,7 @@ exec rt (fr : rest) = do
 
     OpPerform -> do
       let argc = fromIntegral (op 1)
-      (args, fr') <- popValues argc fr
+      (args, fr') <- popValues rt argc fr
       if delayed
         then do
           fun <- operationAt rt (op 0)
@@ -316,8 +348,30 @@ exec rt (fr : rest) = do
 --   the interpreter's copy of a thunk does.
 deferCall :: Runtime -> Item -> [Address] -> Interp Address
 deferCall rt callee args = case callee of
-  IBlock blk -> deferApply args (runBlock rt blk)
+  IBlock blk -> deferBlockCall rt blk [] args
+  IClosure blk caps -> deferBlockCall rt blk caps args
   IValue fun -> deferApplyValue fun args
+
+-- | The delayed form of a compiled call.  A full argument list runs the block
+--   when forced; a shorter or longer one builds the closure then and applies
+--   what it received.  The captures are part of the delayed computation, so a
+--   snapshot freezes them as well as the arguments and runs the copy on the
+--   copies: a captured deferred cell is then a new cell per reader, exactly as
+--   the interpreter's copied environment is.
+deferBlockCall :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
+deferBlockCall rt blk caps args = do
+  block <- blockAt rt blk
+  let arity = fromIntegral (blockArity block)
+      run as cs
+        | length as == arity = runBlockWith rt blk as cs
+        | otherwise = do
+            cell <- mkBlockClosure rt blk cs []
+            foldM applyValue cell as
+      copy = do
+        as <- mapM freezeCell args
+        cs <- mapM freezeCell caps
+        pure (Defer (run as cs) copy)
+  alloc (VDefer (Defer (run args caps) copy))
 
 -- | The same for a callee the machine holds as an address: a native, an
 --   operation, or a closure the linker bound across the boundary.
@@ -329,19 +383,86 @@ deferApplyValue fun args =
 
 -- | Build the frame for a compiled block.  The argument count is the block's
 --   arity; a disagreement means the generator and the block table do not
---   describe the same function.
-newFrame :: Runtime -> Int -> [Address] -> Maybe Ret -> Interp Frame
-newFrame rt blk args ret = do
+--   describe the same function.  The captures fill the slots after the
+--   arguments, which is the layout @LOADCAP@ addresses.
+newFrame :: Runtime -> Int -> [Address] -> [Address] -> Maybe Ret -> Interp Frame
+newFrame rt blk args caps ret = do
   block <- blockAt rt blk
-  unless (length args == fromIntegral (blockArity block)) $
+  let arity = fromIntegral (blockArity block)
+  unless (length args == arity) $
     vmError "a call does not match the block's arity"
+  unless (length caps == fromIntegral (blockFreeVars block)) $
+    vmError "a closure does not match the block's captures"
   pure Frame
     { frBlock = blk
     , frPc = fromIntegral (blockCodeOffset block)
-    , frSlots = IntMap.fromList (zip [0 ..] args)
+    , frSlots = IntMap.fromList
+        (zip [0 ..] args <> zip [arity ..] caps)
     , frStack = []
     , frRet = ret
     }
+
+-- | Box a compiled callee that is leaving the operand stack.  Captures and
+--   the arguments of a partial application are addresses, so a snapshot can
+--   freeze them, exactly as it freezes the arguments of a native partial.
+mkBlockClosure :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
+mkBlockClosure rt blk caps args = do
+  block <- blockAt rt blk
+  name <- stringAt rt (blockName block)
+  alloc (VBlockClosure BlockClosure
+    { bcName = name
+    , bcArity = fromIntegral (blockArity block)
+    , bcArgs = args
+    , bcCaps = caps
+    , bcRun = \allArgs caps' -> runBlockWith rt blk allArgs caps'
+    })
+
+-- | Enter a compiled callee in a non-tail position.  Filling its arity runs
+--   the block; fewer arguments build a partial value, which is what the
+--   interpreter's curried application leaves behind.
+enterBlockCall ::
+     Runtime -> Int -> [Address] -> [Address] -> Int -> Int -> Frame -> [Frame]
+  -> Interp Outcome
+enterBlockCall rt blk caps args argc cont caller rest = do
+  block <- blockAt rt blk
+  let arity = fromIntegral (blockArity block)
+  if argc == arity
+    then do
+      calleeFrame <- newFrame rt blk args caps (Just (RetFrame cont))
+      exec rt (calleeFrame : caller : rest)
+    else if argc < arity
+      then do
+        cell <- mkBlockClosure rt blk caps args
+        exec rt (push (IValue cell) caller { frPc = cont } : rest)
+      else do
+        -- Over-application: the block returns a function value, and the
+        -- arguments beyond its arity are applied to that value, one at a time,
+        -- as the interpreter's curried application does.
+        cell <- mkBlockClosure rt blk caps []
+        result <- foldM applyValue cell args
+        exec rt (push (IValue result) caller { frPc = cont } : rest)
+
+-- | The tail position: the callee replaces the current frame, so a self tail
+--   call does not grow the stack.  A partial has no call to make and is the
+--   result.
+leaveBlockCall ::
+     Runtime -> Int -> [Address] -> [Address] -> Int -> Maybe Ret -> [Frame]
+  -> Interp Outcome
+leaveBlockCall rt blk caps args argc ret rest = do
+  block <- blockAt rt blk
+  let arity = fromIntegral (blockArity block)
+  if argc == arity
+    then do
+      calleeFrame <- newFrame rt blk args caps ret
+      exec rt (calleeFrame : rest)
+    else if argc < arity
+      then do
+        cell <- mkBlockClosure rt blk caps args
+        retire rt rest cell ret
+      else do
+        cell <- mkBlockClosure rt blk caps []
+        result <- foldM applyValue cell args
+        retire rt rest result ret
 
 -- | Leave a frame with a result.  A host frame answers 'runBlock'; a caller
 --   frame resumes at its continuation.  The outermost frame's result is the
@@ -366,27 +487,30 @@ popItem fr = case frStack fr of
   (item : more) -> pure (item, fr { frStack = more })
   [] -> vmError "the operand stack is empty"
 
-popValue :: Frame -> Interp (Address, Frame)
-popValue fr = do
+popValue :: Runtime -> Frame -> Interp (Address, Frame)
+popValue rt fr = do
   (item, fr') <- popItem fr
-  case item of
-    IValue a -> pure (a, fr')
-    IBlock _ -> vmError "a block reference where a value was expected"
+  a <- boxItem rt item
+  pure (a, fr')
+
+-- | A compiled callee that leaves the operand stack becomes a heap value.  A
+--   value the program stores, passes or returns is a closure like any other,
+--   while a call that consumes the operand keeps the unboxed form.
+boxItem :: Runtime -> Item -> Interp Address
+boxItem _ (IValue a) = pure a
+boxItem rt (IBlock blk) = mkBlockClosure rt blk [] []
+boxItem rt (IClosure blk caps) = mkBlockClosure rt blk caps []
 
 -- | Pop @n@ arguments.  The stack holds them last-argument-first, so the
 --   popped list is reversed to call order.
-popValues :: Int -> Frame -> Interp ([Address], Frame)
-popValues n fr =
+popValues :: Runtime -> Int -> Frame -> Interp ([Address], Frame)
+popValues rt n fr =
   let (taken, more) = splitAt n (frStack fr)
   in if length taken < n
        then vmError "the operand stack is too short for the call"
        else do
-         args <- traverse asValue taken
+         args <- traverse (boxItem rt) taken
          pure (reverse args, fr { frStack = more })
-  where
-    asValue = \case
-      IValue a -> pure a
-      IBlock _ -> vmError "a block reference used as an argument"
 
 -- ---------------------------------------------------------------------------
 -- Tables

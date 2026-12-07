@@ -303,7 +303,16 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
             (1, Just _) -> False
             _ -> True
         ]
-    , builtUnitCompiled = length (auBlocks assembled)
+    , builtUnitCompiled =
+        -- A declaration is one export, not one block: a lambda adds a block
+        -- without adding a declaration.
+        length
+          [ ()
+          | (code, _, name) <- pubEntries
+          , case (code, compiledTarget name) of
+              (1, Just _) -> True
+              _ -> False
+          ]
     }
 
 -- | The source hash of every unit of a program, in unit order.  It is the

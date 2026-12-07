@@ -627,6 +627,32 @@ runtime treats it as the thunk it replaces: a snapshot copies it (freezing the
 callee and the arguments) and a statement forces its value before `POP` drops
 it, so the `imm` copy and the S-Expr rule of statements stay the interpreter's.
 
+**Closures and partial application (gamma).**  A lambda becomes an anonymous
+block of the unit.  The generator numbers the lambdas of each declaration,
+plans the body in a forced position, and records the free variables that are
+runtime locals as captures; the frame of the block is its parameter followed by
+those cells, and `LOADCAP` reads them.  The creation site pushes the captured
+cells and emits `CLOSURE`, so capture is by reference and a closure shares the
+binding with the block that made it.
+
+A compiled block stays an operand while a call enters it directly.  When it
+leaves the operand stack it is boxed as `VBlockClosure`, which carries the
+block, a partial application's argument prefix and the captured cells and is
+applied through `applyValue`, one argument at a time.  That is the same shape
+as the interpreter's own partials, so a closure crosses the boundary in either
+direction; a snapshot copies it by freezing the prefix and the captures and
+running the same immutable block.  `CALL` and `TAILCALL` now accept fewer
+arguments (a partial), exactly the block's arity (a direct entry) and more (the
+block's result applied to the rest), and `freeVars` is no longer always zero.
+
+A bare top-level function used as a value stays refused for now: the
+interpreter binds it once while the machine would allocate a new closure at
+each mention, and `===` is physical equality, so a program that compares two
+mentions would see a difference.  Lambdas, local closures, calls through a
+value and partial applications of local, imported and native functions are
+compiled; recursion, collections, records, `match` and handlers remain the next
+gamma increments.
+
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
 - (b) numeric alphas `0.2.9.0.1`, `0.2.9.0.2`, … — Cabal-valid and correctly ordered among themselves; Cabal orders them *after* the final `0.2.9.0`, so they must never be published, and the name is not literally `-alpha`.

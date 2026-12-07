@@ -7,11 +7,14 @@
 --
 --   The subset is deliberately small and total:
 --
---     * scalar values: @Int@, @Float@, @Boolean@, @String@ and @()@;
+--     * scalar values: @Int@, @Float@, @Boolean@, @String@ and @()@, and
+--       functions over them;
 --     * parameters and @val@/@imm@ bindings whose right-hand side is total;
 --     * literals, local reads, annotations, parenthesised blocks and @if@;
---     * saturated calls to another function of the same unit and to a
---       whitelisted native.
+--     * lambdas, which become blocks of the unit, and applications through a
+--       value, which the machine performs one argument at a time;
+--     * saturated and partial calls to another function of the same unit and
+--       to a whitelisted native.
 --
 --   A call to a declaration of another unit is not compiled here: the block is
 --   emitted with a @CLOSURE@ reference to the unit's symbol import, and the
@@ -20,9 +23,9 @@
 --   generator therefore does not need to know how the other unit was compiled,
 --   only its unit key and the name it exports.
 --
---   There is no recursion, no @var@, no closure, no collection, no handler and
---   no effect other than @sayn@/@say in a forced position.  A function outside
---   the subset is simply not compiled: the builder marks its export "not
+--   There is no recursion, no @var@, no collection, no handler and no effect
+--   other than @sayn@/@say in a forced position.  A function outside the
+--   subset is simply not compiled: the builder marks its export "not
 --   compiled" and @build@ lists it (AO1).  Compiled code may evaluate a delayed
 --   expression eagerly only when it is pure and total, and a call to an
 --   imported declaration in a delayed position is emitted with the @delayed@
@@ -133,6 +136,9 @@ data GBlock = GBlock
   { gbKey   :: (Text, Text)      -- ^ module path and function name
   , gbName  :: Text              -- ^ the name written in @NAME@
   , gbArity :: Int
+    -- | The captured cells a closure of this block carries.  A lambda block
+    --   has them, a declared function has none.
+  , gbFreeVars :: Int
   , gbSlots :: Int
   , gbItems :: [GItem]
   } deriving (Eq, Show)
@@ -210,8 +216,22 @@ data PlanExpr
   = PEConst GConst
   | PELocal Text
   | PECall CallTarget [PlanExpr] Forcedness Deferred
+  | PEApply PlanExpr [PlanExpr] Forcedness Deferred
+  | PELambda PlanLambda
   | PEIf PlanExpr PlanExpr PlanExpr
   | PEBlock PlanBlock
+
+-- | A lambda the generator turns into a block of its own.  'plCaps' lists the
+--   cells the closure captures, in the order the creation site pushes them;
+--   the lambda's frame holds its parameter first, then those captures.
+--
+--   'plKey' is filled in after planning, when the unit numbers its lambdas.
+data PlanLambda = PlanLambda
+  { plKey  :: (Text, Text)
+  , plArg  :: Text
+  , plBody :: PlanBlock
+  , plCaps :: [Text]
+  }
 
 data CallTarget
   = TLocal (Text, Text)          -- ^ module path and function name, this unit
@@ -279,7 +299,7 @@ analyzeFun pureFuns ownKey unitOf unitFuns modKey (M.Module header decls) fd
         , pfDecl = fd
         , pfBody = body
         , pfCalls = Set.fromList [ k | TLocal k <- targets ]
-        , pfImpure = any impureTarget targets
+        , pfImpure = any impureTarget targets || hasValueCall body
         }
   where
     ana = Ana
@@ -306,6 +326,11 @@ supportedTyp = \case
   Types.TBoolean -> True
   Types.TString -> True
   Types.TNil -> True
+  -- A function is a value like any other: the machine keeps it as a closure
+  -- and applies it through the interpreter's application, so a parameter or a
+  -- result may be a function as long as its argument and result types are
+  -- themselves supported.
+  Types.TFunct (Types.Funct arg ret _) -> supportedTyp arg && supportedTyp ret
   _ -> False
 
 analyzeBlock :: Ana -> Forcedness -> IR.Block -> Either Text PlanBlock
@@ -391,6 +416,7 @@ analyzeExpr ana ctx = \case
       | Map.member n (anOwnFuns ana) -> Left "a function used as a value"
       | Map.member n (anImports ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
+  IR.TEXLambda lam -> analyzeLambda ana lam
   e@IR.TEApply {} -> analyzeCall ana ctx e
   IR.TEIfElse c t f -> PEIf
     <$> analyzeExpr ana (strictCtx ctx) c
@@ -398,6 +424,53 @@ analyzeExpr ana ctx = \case
     <*> analyzeExpr ana ctx f
   IR.TEParen block -> PEBlock <$> analyzeBlock ana ctx block
   _ -> Left "an expression the beta subset does not compile"
+
+-- | A lambda becomes a block with one parameter and the free cells of its
+--   body as captures.  The body runs in a forced position, as a function body
+--   does, so an operation or a call there is emitted the way it is in any
+--   other body.
+analyzeLambda :: Ana -> IR.Lambda -> Either Text PlanExpr
+analyzeLambda ana lam
+  | lam.lTypeDirected || not (null lam.lTvars) =
+      Left "a type-directed lambda"
+  | otherwise = do
+      let outer = ana.anLocals
+      body <- analyzeBlock ana { anLocals = Set.insert lam.lArg outer }
+                            Forced lam.lBlock
+      let free = Set.delete lam.lArg (freePlanBlock body)
+          caps = Set.toList (Set.intersection free outer)
+      pure (PELambda (PlanLambda
+        { plKey = (anModKey ana, "")
+        , plArg = lam.lArg
+        , plBody = body
+        , plCaps = caps
+        }))
+
+-- | The names a plan reads from outside the bindings it introduces itself.
+--   A lambda expression is closed by its captures: the creation site has to
+--   supply those cells, and nothing inside the block reads an outer name
+--   directly.
+freePlanBlock :: PlanBlock -> Set Text
+freePlanBlock (PlanBlock stats final) = go Set.empty stats
+  where
+    go bound [] = Set.difference (freePlanExpr final) bound
+    go bound (stat : rest) = case stat of
+      PlanBind n e ->
+        Set.union (Set.difference (freePlanExpr e) bound)
+                  (go (Set.insert n bound) rest)
+      PlanExprStat e ->
+        Set.union (Set.difference (freePlanExpr e) bound) (go bound rest)
+
+freePlanExpr :: PlanExpr -> Set Text
+freePlanExpr = \case
+  PEConst _ -> Set.empty
+  PELocal n -> Set.singleton n
+  PECall _ args _ _ -> Set.unions (map freePlanExpr args)
+  PEApply headExpr args _ _ ->
+    Set.unions (map freePlanExpr (headExpr : args))
+  PELambda pl -> Set.fromList pl.plCaps
+  PEIf c t f -> Set.unions (map freePlanExpr [c, t, f])
+  PEBlock block -> freePlanBlock block
 
 -- | Flatten the curried application spine, resolve its head and analyse every
 --   argument.
@@ -422,50 +495,92 @@ analyzeExpr ana ctx = \case
 analyzeCall :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeCall ana ctx expr =
   case unfoldApply expr of
-    (IR.TEXVar n typ, args) -> do
-      target <- resolveCall ana n typ (length args)
-      (form, plans) <- case (target, ctx) of
-        -- A strict position runs before the interpreter would, so nothing
-        -- observable may happen there: the call is performed now and only
-        -- pure computation may reach it.
-        (TImported _, Strict) ->
-          Left "an imported call in a strict position"
-        (TNative _ (NOperation _) _, Strict) ->
-          Left "an effect in a strict position"
-        (TLocal key, Strict)
-          | not (Set.member key ana.anPure) ->
-              Left "an impure call in a strict position"
-        (_, Strict) -> do
-          plans <- mapM (analyzeExpr ana Strict) args
-          pure (Now, plans)
-        -- A delayed position may postpone the whole application: the cell
-        -- runs it when the value is forced, exactly as the interpreter does.
-        -- An imported call and an operation always take that form, because
-        -- their effect must not happen at binding time.
-        (TImported _, Delayed) -> do
+    (IR.TEXVar n typ, args)
+      | Set.member n (anLocals ana) ->
+          analyzeValueCall ana ctx (PELocal n) args
+      | otherwise -> do
+          (target, arity) <- resolveCall ana n typ
+          let argc = length args
+          if argc < arity
+            then analyzePartial ana ctx target args
+            else if argc == arity
+              then analyzeSaturated ana ctx target args
+              else Left "an over-applied function"
+    (headExpr, args) -> do
+      headPlan <- analyzeExpr ana ctx headExpr
+      analyzeValueCall ana ctx headPlan args
+
+-- | A call whose callee is a value rather than a declaration.  The callee has
+--   to be evaluated before the arguments are applied; in a delayed position
+--   that evaluation is pure (a local read or a closure allocation), and the
+--   whole application is postponed.  A strict position may not run a function
+--   whose effects this unit cannot see, so such a call is refused there.
+analyzeValueCall ::
+     Ana -> Forcedness -> PlanExpr -> [IR.TypedExpr] -> Either Text PlanExpr
+analyzeValueCall ana ctx headPlan args
+  | ctx == Strict = Left "a call through a value in a strict position"
+  | otherwise = do
+      plans <- mapM (analyzeExpr ana Delayed) args
+      pure (PEApply headPlan plans ctx
+        (case ctx of Forced -> Now; _ -> Later))
+
+-- | A partial application only builds the closure: no body runs and no
+--   operation is performed, so it can be constructed in any position.  Its
+--   arguments are captured as cells, exactly as the interpreter delays them.
+analyzePartial ::
+     Ana -> Forcedness -> CallTarget -> [IR.TypedExpr]
+  -> Either Text PlanExpr
+analyzePartial ana ctx target args = case target of
+  TNative _ (NOperation _) _ -> Left "a partially applied operation"
+  _ -> do
+    plans <- mapM (analyzeExpr ana Delayed) args
+    pure (PECall target plans ctx Now)
+
+-- | A saturated application, planned by the position it stands in.
+analyzeSaturated ::
+     Ana -> Forcedness -> CallTarget -> [IR.TypedExpr] -> Either Text PlanExpr
+analyzeSaturated ana ctx target args = do
+  (form, plans) <- case (target, ctx) of
+    -- A strict position runs before the interpreter would, so nothing
+    -- observable may happen there: the call is performed now and only
+    -- pure computation may reach it.
+    (TImported _, Strict) ->
+      Left "an imported call in a strict position"
+    (TNative _ (NOperation _) _, Strict) ->
+      Left "an effect in a strict position"
+    (TLocal key, Strict)
+      | not (Set.member key ana.anPure) ->
+          Left "an impure call in a strict position"
+    (_, Strict) -> do
+      plans <- mapM (analyzeExpr ana Strict) args
+      pure (Now, plans)
+    -- A delayed position may postpone the whole application: the cell
+    -- runs it when the value is forced, exactly as the interpreter does.
+    -- An imported call and an operation always take that form, because
+    -- their effect must not happen at binding time.
+    (TImported _, Delayed) -> do
+      plans <- mapM (analyzeExpr ana Delayed) args
+      pure (Later, plans)
+    (TNative _ (NOperation _) _, Delayed) -> do
+      plans <- mapM (analyzeExpr ana Delayed) args
+      pure (Later, plans)
+    -- A local callee with an effect is the whole point of the delayed
+    -- form: the call runs when the value is forced, as in the interpreter.
+    (TLocal key, Delayed)
+      | not (Set.member key ana.anPure) -> do
           plans <- mapM (analyzeExpr ana Delayed) args
           pure (Later, plans)
-        (TNative _ (NOperation _) _, Delayed) -> do
-          plans <- mapM (analyzeExpr ana Delayed) args
-          pure (Later, plans)
-        -- A local callee with an effect is the whole point of the delayed
-        -- form: the call runs when the value is forced, as in the interpreter.
-        (TLocal key, Delayed)
-          | not (Set.member key ana.anPure) -> do
-              plans <- mapM (analyzeExpr ana Delayed) args
-              pure (Later, plans)
-        -- A pure call whose arguments need no postponement is still performed
-        -- at binding time: it leaves no cell and no effect behind.
-        (_, Delayed) -> case mapM (analyzeExpr ana Strict) args of
-          Right plans -> pure (Now, plans)
-          Left _ -> do
-            plans <- mapM (analyzeExpr ana Delayed) args
-            pure (Later, plans)
-        (_, Forced) -> do
-          plans <- mapM (analyzeExpr ana Delayed) args
-          pure (Now, plans)
-      pure (PECall target plans ctx form)
-    _ -> Left "an application whose head is not a name"
+    -- A pure call whose arguments need no postponement is still performed
+    -- at binding time: it leaves no cell and no effect behind.
+    (_, Delayed) -> case mapM (analyzeExpr ana Strict) args of
+      Right plans -> pure (Now, plans)
+      Left _ -> do
+        plans <- mapM (analyzeExpr ana Delayed) args
+        pure (Later, plans)
+    (_, Forced) -> do
+      plans <- mapM (analyzeExpr ana Delayed) args
+      pure (Now, plans)
+  pure (PECall target plans ctx form)
 
 -- | Whether a planned expression may produce a cell that still holds an
 --   unevaluated computation with an observable effect.
@@ -488,6 +603,9 @@ mayDefer ana = \case
   PELocal n -> Set.member n ana.anDeferred
   PECall _ _ _ Later -> True
   PECall _ _ _ Now -> False
+  PEApply _ _ _ Later -> True
+  PEApply _ _ _ Now -> False
+  PELambda _ -> False
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
   PEBlock block -> mayDeferBlock ana block
   PEConst _ -> False
@@ -517,44 +635,44 @@ unfoldApply = go []
 --   native scope.  A name imported from another unit becomes an import
 --   reference; whether the linker finds a compiled block behind it or the
 --   interpreter's declaration is decided after the whole program is built.
-resolveCall :: Ana -> Text -> Types.Typ -> Int -> Either Text CallTarget
-resolveCall ana name typ argc
+--
+--   The arity is the number of value arguments the declaration takes.  A call
+--   with fewer builds a partial; 'analyzeCall' decides that, because a partial
+--   application has its own position rules.
+resolveCall :: Ana -> Text -> Types.Typ -> Either Text (CallTarget, Int)
+resolveCall ana name typ
   | Set.member name (anLocals ana) = Left "a call through a local value"
   | Just fd <- Map.lookup name (anOwnFuns ana) =
-      saturated (TLocal (anModKey ana, name)) (length (IR.fArgs fd))
+      pure (TLocal (anModKey ana, name), length (IR.fArgs fd))
   | Just imp <- Map.lookup name (anImports ana) = case M.imOrigin imp of
       M.FromModule path
         | Map.lookup (T.pack path) (anUnitOf ana) == Just (anOwnKey ana) ->
             case Map.lookup (T.pack path, M.imName imp) (anUnitFuns ana) of
-              Just fd -> saturated (TLocal (T.pack path, M.imName imp))
-                                   (length (IR.fArgs fd))
+              Just fd -> pure ( TLocal (T.pack path, M.imName imp)
+                              , length (IR.fArgs fd) )
               Nothing -> Left "a name imported from this unit but not declared"
         | otherwise -> case Map.lookup (T.pack path) (anUnitOf ana) of
             Just targetKey -> case arityOf typ of
-              Just n | n == argc ->
-                pure (TImported (targetKey, M.imName imp))
-              _ -> Left "a partially applied imported function"
+              Just n -> pure (TImported (targetKey, M.imName imp), n)
+              Nothing -> Left "an imported function of unknown arity"
             Nothing -> Left ("an import from a module that is not built")
-      M.FromNative _ -> builtin name typ argc
-  | findBuiltin name /= Nothing = builtin name typ argc
+      M.FromNative _ -> builtin name typ
+  | findBuiltin name /= Nothing = builtin name typ
   | otherwise = Left ("an unknown function " <> name)
   where
-    saturated target arity
-      | argc == arity = pure target
-      | otherwise = Left "a partially applied function"
-    builtin n t nargs = case findBuiltin n of
+    builtin n t = case findBuiltin n of
       Just b -> case Builtins.bKind b of
         Builtins.Native
           | Set.member n pureNatives ->
-              nativeOf (Builtins.bModule b, Builtins.bName b) NValue t nargs
+              nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
         Builtins.Op eff
           | Set.member n effectNatives ->
-              nativeOf (eff, Builtins.bName b) (NOperation eff) t nargs
+              nativeOf (eff, Builtins.bName b) (NOperation eff) t
         _ -> Left "a native outside the beta subset"
       Nothing -> Left ("an unknown function " <> n)
-    nativeOf key kind t nargs = case arityOf t of
-      Just n | n == nargs -> pure (TNative key kind (fromIntegral n))
-      _ -> Left "a native call with the wrong arity"
+    nativeOf key kind t = case arityOf t of
+      Just n -> pure (TNative key kind (fromIntegral n), n)
+      Nothing -> Left "a native of unknown arity"
 
 findBuiltin :: Text -> Maybe Builtins.Builtin
 findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
@@ -585,13 +703,36 @@ floatConst f
   | coefficient f == 0 = FloatFinite 0 0
   | otherwise = FloatFinite (coefficient f) (base10Exponent f)
 
--- | A call whose body this unit cannot inspect: an operation, or a declaration
---   imported from another unit.
+-- | A call whose callee this unit cannot inspect: an operation, a declaration
+--   imported from another unit, or a function value.  The last has no declared
+--   effect row the generator can read, so it makes its caller impure: an eager
+--   copy of the call could otherwise run an unseen operation at binding time.
 impureTarget :: CallTarget -> Bool
 impureTarget = \case
   TNative _ (NOperation _) _ -> True
   TImported _ -> True
   _ -> False
+
+-- | Does the body apply a value (a local closure or a lambda)?  Such a call
+--   is impure for the purposes of the eager form, because the closure may
+--   perform any effect of its own.
+hasValueCall :: PlanBlock -> Bool
+hasValueCall (PlanBlock stats final) =
+  any statCall stats || exprCall final
+  where
+    statCall = \case
+      PlanBind _ e -> exprCall e
+      PlanExprStat e -> exprCall e
+
+exprCall :: PlanExpr -> Bool
+exprCall = \case
+  PEConst _ -> False
+  PELocal _ -> False
+  PECall _ args _ _ -> any exprCall args
+  PEApply _ _ _ _ -> True
+  PELambda pl -> hasValueCall pl.plBody
+  PEIf c t f -> any exprCall [c, t, f]
+  PEBlock block -> hasValueCall block
 
 targetsIn :: PlanBlock -> [CallTarget]
 targetsIn (PlanBlock stats final) =
@@ -606,13 +747,11 @@ exprTargets = \case
   PEConst _ -> []
   PELocal _ -> []
   PECall t args _ _ -> t : concatMap exprTargets args
+  PEApply headExpr args _ _ ->
+    concatMap exprTargets (headExpr : args)
+  PELambda pl -> targetsIn pl.plBody
   PEIf c t f -> concatMap exprTargets [c, t, f]
-  PEBlock (PlanBlock stats final) ->
-    concatMap statTargets stats <> exprTargets final
-  where
-    statTargets = \case
-      PlanBind _ e -> exprTargets e
-      PlanExprStat e -> exprTargets e
+  PEBlock block -> targetsIn block
 
 -- ---------------------------------------------------------------------------
 -- Which functions can be compiled
@@ -684,13 +823,11 @@ exprEdges = \case
   PEConst _ -> []
   PELocal _ -> []
   PECall t args f d -> (t, f, d) : concatMap exprEdges args
+  PEApply headExpr args _ _ ->
+    concatMap exprEdges (headExpr : args)
+  PELambda pl -> targetsWithPos pl.plBody
   PEIf c t f -> concatMap exprEdges [c, t, f]
-  PEBlock (PlanBlock stats final) ->
-    concatMap statEdges stats <> exprEdges final
-  where
-    statEdges = \case
-      PlanBind _ e -> exprEdges e
-      PlanExprStat e -> exprEdges e
+  PEBlock block -> targetsWithPos block
 
 cyclicKeys :: Map (Text, Text) PlanFun -> [(Text, Text)] -> Set (Text, Text)
 cyclicKeys byKey keys = Set.fromList
@@ -706,6 +843,9 @@ cyclicKeys byKey keys = Set.fromList
 
 data CG = CG
   { cgSlots     :: Map Text Int
+    -- | The captures of the block being generated, by their index.  A
+    --   declared function has none; a lambda block reads them with @LOADCAP@.
+  , cgCaps      :: Map Text Int
   , cgNext      :: Int
   , cgNextLabel :: Int
   , cgItems     :: [GItem]     -- ^ reversed
@@ -715,6 +855,7 @@ data CG = CG
 emptyCG :: Set (Text, Text) -> Int -> CG
 emptyCG compiled arity = CG
   { cgSlots = Map.empty
+  , cgCaps = Map.empty
   , cgNext = arity
   , cgNextLabel = 0
   , cgItems = []
@@ -754,6 +895,86 @@ genFun compiled pf = do
     { gbKey = pf.pfKey
     , gbName = snd pf.pfKey
     , gbArity = length (IR.fArgs fd)
+    , gbFreeVars = 0
+    , gbSlots = cg.cgNext
+    , gbItems = reverse cg.cgItems
+    }
+
+-- | Number the lambdas of a function and collect them.  A block reference is
+--   a unit-wide index, so every lambda needs a key of its own; the pre-order
+--   walk gives outer lambdas the lower numbers and lets the body refer to the
+--   lambdas nested in it.
+numberOne :: (Int, [PlanFun], [PlanLambda]) -> PlanFun
+          -> (Int, [PlanFun], [PlanLambda])
+numberOne (n, funs, lams) pf =
+  let (body', lams', n') = numberBlock (fst (pfKey pf)) n (pfBody pf)
+  in (n', funs <> [pf { pfBody = body' }], lams <> lams')
+
+lambdaBlockName :: Int -> Text
+lambdaBlockName n = "<lambda>" <> T.pack (show n)
+
+numberBlock :: Text -> Int -> PlanBlock -> (PlanBlock, [PlanLambda], Int)
+numberBlock modKey n0 (PlanBlock stats final) =
+  let (stats', lams, n1) = foldl step ([], [], n0) stats
+      (final', lams', n2) = numberExpr modKey n1 final
+  in (PlanBlock stats' final', lams <> lams', n2)
+  where
+    step (ss, ls, n) stat = case stat of
+      PlanBind name e ->
+        let (e', ls', n') = numberExpr modKey n e
+        in (ss <> [PlanBind name e'], ls <> ls', n')
+      PlanExprStat e ->
+        let (e', ls', n') = numberExpr modKey n e
+        in (ss <> [PlanExprStat e'], ls <> ls', n')
+
+numberExpr :: Text -> Int -> PlanExpr -> (PlanExpr, [PlanLambda], Int)
+numberExpr modKey n = \case
+  PEConst c -> (PEConst c, [], n)
+  PELocal name -> (PELocal name, [], n)
+  PECall target args ctx form ->
+    let (args', lams, n') = numberExprs modKey n args
+    in (PECall target args' ctx form, lams, n')
+  PEApply headExpr args ctx form ->
+    let (head', lams, n1) = numberExpr modKey n headExpr
+        (args', lams', n2) = numberExprs modKey n1 args
+    in (PEApply head' args' ctx form, lams <> lams', n2)
+  PELambda pl ->
+    let key = (modKey, lambdaBlockName n)
+        (body', inner, n') = numberBlock modKey (n + 1) (plBody pl)
+        pl' = pl { plKey = key, plBody = body' }
+    in (PELambda pl', pl' : inner, n')
+  PEIf c t f ->
+    let (c', l1, n1) = numberExpr modKey n c
+        (t', l2, n2) = numberExpr modKey n1 t
+        (f', l3, n3) = numberExpr modKey n2 f
+    in (PEIf c' t' f', l1 <> l2 <> l3, n3)
+  PEBlock block ->
+    let (block', lams, n') = numberBlock modKey n block
+    in (PEBlock block', lams, n')
+
+numberExprs :: Text -> Int -> [PlanExpr] -> ([PlanExpr], [PlanLambda], Int)
+numberExprs modKey n0 = foldl step ([], [], n0)
+  where
+    step (es, ls, n) e =
+      let (e', ls', n') = numberExpr modKey n e
+      in (es <> [e'], ls <> ls', n')
+
+-- | A lambda is a block of its own.  Its frame holds the parameter first, then
+--   the captured cells, so a variable read is either a local slot or a capture
+--   operand; the captured names are bound in the block by 'cgCaps'.
+genLambda :: Set (Text, Text) -> PlanLambda -> Either Text GBlock
+genLambda compiled pl = do
+  let cg0 = (emptyCG compiled 1)
+        { cgSlots = Map.singleton pl.plArg 0
+        , cgCaps = Map.fromList (zip pl.plCaps [0 ..])
+        , cgNext = 1 + length pl.plCaps
+        }
+  cg <- genTail pl.plBody cg0
+  pure GBlock
+    { gbKey = pl.plKey
+    , gbName = snd pl.plKey
+    , gbArity = 1
+    , gbFreeVars = length pl.plCaps
     , gbSlots = cg.cgNext
     , gbItems = reverse cg.cgItems
     }
@@ -785,6 +1006,8 @@ genTailExpr :: PlanExpr -> CG -> Either Text CG
 genTailExpr expr cg = case expr of
   PECall t args _ctx deferred
     | callable t -> genCall True t args deferred cg
+  PEApply headExpr args _ctx deferred ->
+    genValueCall True headExpr args deferred cg
   PEBlock (PlanBlock stats final) -> do
     cg1 <- foldM genStat cg stats
     genTailExpr final cg1
@@ -802,10 +1025,15 @@ genTailExpr expr cg = case expr of
 genExpr :: PlanExpr -> CG -> Either Text CG
 genExpr = \case
   PEConst c -> \cg -> pure (emitOp OpConst [OConst c] cg)
-  PELocal n -> \cg -> do
-    slot <- slotFor n cg
-    pure (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
-  PECall t args _ctx deferred -> \cg -> genCall False t args deferred cg
+  PELocal n -> loadVar n
+  PECall t args _ctx deferred -> \cg ->
+    genCall False t args deferred cg
+  PEApply headExpr args _ctx deferred -> \cg ->
+    genValueCall False headExpr args deferred cg
+  PELambda pl -> \cg0 -> do
+    cg1 <- foldM (\cg n -> loadVar n cg) cg0 pl.plCaps
+    pure (emitOp OpClosure
+      [OBlock pl.plKey, OWord (fromIntegral (length pl.plCaps))] cg1)
   PEIf c t f -> \cg -> do
     cg1 <- genExpr c cg
     let (elseL, cg2) = newLabel cg1
@@ -818,10 +1046,27 @@ genExpr = \case
     cg1 <- genValueBlock block cg0
     pure cg1 { cgSlots = saved }
 
+-- | Load a name from the block being generated: a local slot shadows a
+--   capture of the same name, which is how a parameter or a binding inside a
+--   lambda hides the outer cell.
+loadVar :: Text -> CG -> Either Text CG
+loadVar name cg
+  | Just i <- Map.lookup name cg.cgSlots =
+      pure (emitOp OpLoadLocal [OWord (fromIntegral i)] cg)
+  | Just i <- Map.lookup name cg.cgCaps =
+      pure (emitOp OpLoadCap [OWord 0, OWord (fromIntegral i)] cg)
+  | otherwise = Left ("no slot or capture for " <> name)
+
 -- | Emit a call.  A local callee is pushed as a block reference; an imported
 --   one as a symbol import.  A call in the delayed form carries the
 --   @delayed@ flag: the evaluator allocates a cell and runs the call when the
 --   value is forced, exactly where the interpreter would run it.
+--
+--   A call with fewer arguments than the declaration takes leaves the closure
+--   a partial application creates: the machine boxes the block and prefix, and
+--   the rest of the arguments complete it later.  A native below its arity is
+--   the same idea, and @NATIVE@ already says so by taking the number of
+--   supplied arguments.
 genCall ::
      Bool
   -> CallTarget
@@ -851,10 +1096,27 @@ genCall tailCall target args deferred cg0 = do
       if tailCall
         then emitOpF flag OpTailCall [OWord n] cg2
         else emitOpF flag OpCall [OWord n, OCont] cg2
-    TNative key NValue arity ->
-      emitOpF flag OpNative [ONative key, OWord arity] cg2
-    TNative key (NOperation _) arity ->
-      emitOpF flag OpPerform [OEffect key, OWord arity] cg2
+    TNative key NValue _ ->
+      emitOpF flag OpNative [ONative key, OWord n] cg2
+    TNative key (NOperation _) _ ->
+      emitOpF flag OpPerform [OEffect key, OWord n] cg2
+
+-- | A call whose callee is a value: a local closure, a lambda, or a partial
+--   the program already holds.  The callee is on the stack below its
+--   arguments, and @CALL@ applies it one argument at a time, which is exactly
+--   the interpreter's curried application.
+genValueCall ::
+     Bool -> PlanExpr -> [PlanExpr] -> Deferred -> CG -> Either Text CG
+genValueCall tailCall headExpr args deferred cg0 = do
+  cg1 <- genExpr headExpr cg0
+  cg2 <- foldM (\cg e -> genExpr e cg) cg1 args
+  let n = fromIntegral (length args)
+      flag = case deferred of
+        Later -> 1
+        Now -> 0
+  pure $ if tailCall
+    then emitOpF flag OpTailCall [OWord n] cg2
+    else emitOpF flag OpCall [OWord n, OCont] cg2
 
 -- ---------------------------------------------------------------------------
 -- Planning a unit
@@ -893,7 +1155,12 @@ genUnit unitOf ownKey modules =
       comp = compilableSet plans
       compiled = [ p | p <- plans, Set.member (pfKey p) (cCompilable comp) ]
       compiledKeys = Set.fromList (map pfKey compiled)
-      blocks = [ b | p <- compiled, Right b <- [genFun compiledKeys p] ]
+      -- Every lambda becomes a block of its own, so the walk that numbers
+      -- them also collects them: a lambda nested in another has to be
+      -- generated too, and its key is what the enclosing block refers to.
+      (_, numbered, lambdas) = foldl numberOne (0 :: Int, [], []) compiled
+      blocks = [ b | p <- numbered, Right b <- [genFun compiledKeys p] ]
+            <> [ b | pl <- lambdas, Right b <- [genLambda compiledKeys pl] ]
       targets = concatMap (targetsIn . pfBody) compiled
       natives = nub
         [ GNative m n a
@@ -945,9 +1212,11 @@ constsOf = concatMap (constsBlock . pfBody)
       PEConst _ -> []
       PELocal _ -> []
       PECall _ args _ _ -> concatMap constsExpr args
+      PEApply headExpr args _ _ ->
+        concatMap constsExpr (headExpr : args)
+      PELambda pl -> constsBlock pl.plBody
       PEIf c t f -> concatMap constsExpr [c, t, f]
-      PEBlock (PlanBlock stats final) ->
-        concatMap statConsts stats <> constsExpr final
+      PEBlock block -> constsBlock block
 
 -- ---------------------------------------------------------------------------
 -- Assembling
@@ -1030,7 +1299,7 @@ emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf gbs =
           block = Block
             { blockName = strIndex gb.gbName
             , blockArity = fromIntegral gb.gbArity
-            , blockFreeVars = 0
+            , blockFreeVars = fromIntegral gb.gbFreeVars
             , blockFrameSlots = fromIntegral gb.gbSlots
             , blockCodeOffset = fromIntegral offset
             , blockCodeLength = fromIntegral len

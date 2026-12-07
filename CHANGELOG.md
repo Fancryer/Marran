@@ -44,6 +44,34 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
 - A statement forces its value to weak head normal form, so `POP` does too
   before dropping it.  A statement whose value is a deferred cell performs the
   call, which the interpreter's S-Expr rule also does.
+- A lambda becomes an anonymous BAMSE block.  The generator numbers the
+  lambdas of each declaration, plans the body in a forced position and records
+  the free runtime locals as captures; the frame is the parameter followed by
+  the captured cells, and `LOADCAP` reads them.  `CLOSURE` pushes the closure,
+  capture is by reference (the closure and the creation site share the cell),
+  and a function may take or return a function value.  `build` still counts
+  declarations, not blocks, so a lambda does not change the notice.
+- A compiled block is boxed as `VBlockClosure` when it leaves the operand
+  stack: stored in a local, passed as an argument or returned.  The value keeps
+  its block, its captured cells and a partial application's argument prefix,
+  and `applyValue` applies it one argument at a time, so a compiled closure
+  reaches either engine and the interpreter's own closure reaches compiled
+  code through the same path.  `CALL` and `TAILCALL` build a partial below the
+  arity, enter the block at the arity and apply the rest to the result above
+  it.  A snapshot freezes the prefix and the captures and runs the immutable
+  block again.
+- Partial application is compiled for a same-unit function, an imported one
+  and a whitelisted native; a native stays the shared `VPartial`.  A bare
+  top-level function used as a value still stays with the interpreter, because
+  the interpreter binds it once while the machine would allocate a closure at
+  each mention and `===` is physical equality; the refusal is per declaration.
+- The differential suite gains closures, nested functions, calls through a
+  value, partial applications (local, imported and native), over-application,
+  an effectful closure and a closure captured from a deferred cell, plus two
+  cross-unit programs that pass a compiled closure into an imported function --
+  compiled and interpreted -- and apply the closure it returns.  The generator
+  tests check the lambda block, its `freeVars`, `LOADCAP` and the short `CALL`
+  of a partial.
 - The differential suite gains a deferred operation, an impure local callee, an
   unforced binding, an `imm` copy and a snapshot of a deferred cell, and the
   generator tests check the delayed flag on `CALL` and `NATIVE` and the

@@ -327,6 +327,44 @@ for a call the compiled code performs eagerly: the call itself is done, but a
 callee of the unit may hand back a deferred cell it created, and dropping that
 cell unforced would lose an effect the interpreter performs.
 
+### 8.1 Closures and partial application
+
+A lambda becomes a block of its unit: one parameter, the captured cells after
+it, and a `LOADCAP` for each read of a capture.  The creation site pushes the
+captured cells in the block's capture order and emits `CLOSURE`, so the closure
+holds the same `Address` cells the enclosing frame holds.  Capture is by
+reference, not by copy, exactly as the interpreter's environment capture is;
+a `var` seen through a closure is the same cell both sides reach, and `imm`
+inside compiled code stays with the interpreter for the same reason as before.
+
+A compiled block is an operand while the machine can still enter it directly
+(`CALL`/`TAILCALL` with exactly its arity).  Once it leaves the operand stack --
+stored in a local, passed as an argument or returned -- it is boxed as
+`VBlockClosure`: the block, its arity, the argument prefix of a partial and the
+captured addresses.  `applyValue` feeds it one argument at a time, which is what
+the interpreter's curried application does, so a compiled closure can be applied
+from either engine without a second calling convention.
+
+A partial application is a `VBlockClosure` with a shorter prefix, built by the
+same `CALL` with fewer arguments; a native partial stays the shared `VPartial`
+of AB9, and an imported function is the boundary's own closure.  Over-application
+enters the block with its arity and applies the rest to the returned value, one
+argument at a time.
+
+A snapshot copies a `VBlockClosure` the way it copies a thunk or a native
+partial: the argument prefix and the captured cells are frozen, and the copy
+runs the same block on the copies.  The code image is immutable and is not
+copied.  A snapshot therefore keeps the interpreter's separate-effect rule for
+two readers of an `imm` without a second closure representation.
+
+A bare top-level function used as a value (not called and not partially applied)
+still stays with the interpreter in this increment.  The interpreter binds the
+declaration once in its root environment, while the machine would allocate a
+fresh closure at each mention; `===` is physical equality, so the two would
+differ on a program that compares two mentions.  Lambdas, locals that already
+hold a closure, calls through a value and partial applications are compiled,
+and the refusal is per declaration, so the run surface is unchanged.
+
 ## 9. Natives and type representations (AB9)
 
 Natives are the only place where either engine touches the standard library or

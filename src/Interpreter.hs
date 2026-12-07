@@ -19,9 +19,10 @@ module Interpreter
   --   pieces it shares are exported here rather than duplicated in a module
   --   that would then drift from the interpreter.
   , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId, Defer(..)
+  , BlockClosure(..)
   , useUtf8Streams, runTop, programMainSpan
   , alloc, applyValue, readCell, forceValue, whnfAddr, rtError
-  , deferApply
+  , deferApply, freezeCell
   , currentEnv, getEnv
   , evalProgram, findBindingEnvMaybe
   ) where
@@ -216,6 +217,39 @@ deferApply args run = alloc (VDefer (Defer (run args) copy))
       args' <- mapM freezeCell args
       pure (Defer (run args') copy)
 
+-- | A closure whose code is a block of the BAMSE image rather than a typed
+--   expression.  The machine owns the block and its operand stack; the
+--   interpreter only needs to know how to apply the value, how to print it and
+--   how a snapshot copies it.
+--
+--   'bcArgs' is the argument prefix a partial application has already
+--   received, and 'bcCaps' is the lexical environment the block was created
+--   with.  Both are addresses so that a snapshot can freeze them: the same
+--   representation the interpreter's own partials use.  'bcRun' takes the
+--   complete argument list and the captures and runs the block; it captures
+--   the code image, which a snapshot does not rewrite.
+data BlockClosure = BlockClosure
+  { bcName  :: Text
+  , bcArity :: Int
+  , bcArgs  :: [Address]
+  , bcCaps  :: [Address]
+  , bcRun   :: [Address] -> [Address] -> Interp Address
+  }
+
+-- | Feed one argument to a compiled closure.  Before the arity is reached the
+--   value stays a closure that remembers the prefix; at the arity the block
+--   runs.  A compiled function is curried in the language, but a block takes
+--   its whole parameter list at once, so the prefix is what bridges the two.
+applyBlockClosure :: BlockClosure -> Address -> Interp Address
+applyBlockClosure bc argAddr = do
+  let args' = bcArgs bc <> [argAddr]
+      (ready, rest) = splitAt (bcArity bc) args'
+  if length ready < bcArity bc
+    then alloc (VBlockClosure bc { bcArgs = ready })
+    else do
+      result <- bcRun bc ready (bcCaps bc)
+      foldM applyValue result rest
+
 -- | Значения во время выполнения
 data Value
   = VInt Integer
@@ -244,6 +278,10 @@ data Value
   --   code that consumes them, makes them copyable -- exactly as the argument
   --   environments of a user function's partial application are.
   | VPartial EnvId Text [Address] Int ([Address] -> Interp Address)
+  -- | A closure of compiled code.  The block, its captures and the arguments
+  --   a partial has received are the whole state; the interpreter applies it
+  --   and prints it the way it applies and prints its own closures.
+  | VBlockClosure BlockClosure
   | VThunk TypedExpr EnvId
   | VBThunk Block EnvId
   -- | A tail call waiting for the driver.  Function bodies do not call
@@ -315,6 +353,11 @@ instance Show Value where
     VEnum n fs -> concat ["(VEnum ", T.unpack n, " [", unwords $ map (show . snd) fs, "])"]
     VClosure _ _ code _ -> T.unpack (codeName code)
     VPartial _ name args _ _ -> T.unpack (T.concat ["(VPartial ", name, " ", T.pack (show (length args)), ")"])
+    VBlockClosure bc -> T.unpack (T.unwords
+      [ "(VBlockClosure", bcName bc
+      , T.pack (show (bcArity bc))
+      , T.pack (show (length (bcArgs bc)))
+      , T.pack (show (length (bcCaps bc))), ")" ])
     VThunk te _ -> "!vthunk" <> show te <> "!"
     VBThunk b _ -> "!bthunk" <> show b <> "!"
     VTailCall f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
@@ -341,6 +384,7 @@ instance Pretty Value where
     -- A native that has not received an argument yet is still the whole
     -- function, and prints by its name; only a partial says so.
     VPartial _ name args _ _ -> if null args then name else partialName name
+    VBlockClosure bc -> if null (bcArgs bc) then bcName bc else partialName (bcName bc)
     VThunk e _env -> T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
     VTailCall _ _ -> "<tail call>"
@@ -389,6 +433,7 @@ instance Stringify Value where
       pure $ T.intercalate " " (n : fields)
     VClosure _ _ code _ -> pure $ codeName code
     VPartial _ name args _ _ -> pure $ if null args then name else partialName name
+    VBlockClosure bc -> pure $ if null (bcArgs bc) then bcName bc else partialName (bcName bc)
     VThunk e _env -> pure $ T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
     VTailCall _ _ -> pure "<tail call>"
@@ -1627,6 +1672,11 @@ describe = \case
     | otherwise -> T.concat
         [ "a partially applied `", name, "` with "
         , T.pack (show (length args)), " argument(s)" ]
+  VBlockClosure bc
+    | null (bcArgs bc) -> T.concat ["the function `", bcName bc, "`"]
+    | otherwise -> T.concat
+        [ "a partially applied `", bcName bc, "` with "
+        , T.pack (show (length (bcArgs bc))), " argument(s)" ]
   VThunk _ _ -> "an unevaluated expression"
   VBThunk _ _ -> "an unevaluated expression"
   VTailCall _ _ -> "an internal tail call"
@@ -2082,6 +2132,7 @@ buildInitialEnv _cmdArgs = do
           VClosure env _ _ clos -> runInEnv env (clos argAddr) >>= resolveTail
           VPartial env name args arity run ->
             applyPartial env name args arity run argAddr >>= resolveTail
+          VBlockClosure bc -> applyBlockClosure bc argAddr >>= resolveTail
           other -> rtError $ "`" <> what <> "` expected a function, but got " <> describe other
 
       -- Two addresses as a pair, for `curry` and `zip`.
@@ -3120,6 +3171,7 @@ applyValue fAddr argAddr = do
     VClosure env _ _ clos -> runInEnv env (clos argAddr)
     VPartial env name args arity run ->
       applyPartial env name args arity run argAddr
+    VBlockClosure bc -> applyBlockClosure bc argAddr
     other ->
       rtError $ "the left side of an application is not a function: it is " <> describe other
 
@@ -3241,6 +3293,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
               pure result
         VClosure env' _ _ clos -> runInEnv env' (clos xAddr) >>= resolveTail
         VPartial {} -> applyValue fAddr xAddr >>= resolveTail
+        VBlockClosure {} -> applyValue fAddr xAddr >>= resolveTail
         _ -> rtError $ "the left side of an application is not a function: it is " <> describe v
     TERecord _ ps _ -> do
       when (any (\p -> p.terMut == Var) ps) $ logEvent EvCreate
@@ -4096,6 +4149,15 @@ freezeCell a = do
           a' <- placeholder
           args' <- mapM freezeCell args
           setCell a' (VPartial env name args' arity run)
+          pure a'
+        -- A compiled closure keeps its block, but the argument prefix and the
+        -- captured cells are values of the snapshot, so each is frozen and the
+        -- copy runs the same block with the copies.
+        VBlockClosure bc -> do
+          a' <- placeholder
+          args' <- mapM freezeCell (bcArgs bc)
+          caps' <- mapM freezeCell (bcCaps bc)
+          setCell a' (VBlockClosure bc { bcArgs = args', bcCaps = caps' })
           pure a'
         -- @f with [T]@ is a function waiting for its type arguments; the
         -- target is a real value the snapshot has to copy.
