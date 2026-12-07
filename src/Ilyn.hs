@@ -77,6 +77,7 @@ import Module
   ( DeclKind(..), Imported(..), ImportOrigin(..), Module(..), ModuleHeader(..)
   , Program(..), Table, Unit(..), prettyDeclKind, tableEntries
   )
+import Release (releaseVersion)
 import Span (Span(..), isNoSpan)
 import qualified Types
 import Types
@@ -273,7 +274,7 @@ shortHash = T.take 8 . T.drop (T.length ("sha256:" :: Text))
 -- ---------------------------------------------------------------------------
 
 defaultCompilerVersion :: Text
-defaultCompilerVersion = "0.2.8.3"
+defaultCompilerVersion = releaseVersion
 
 data EmitOptions = EmitOptions
   { emitCompilerVersion :: Text

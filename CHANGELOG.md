@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.0-alpha - 2026-12-07
+
+The first stage of the `0.2.9.0` series, and a tooling-only one.  It adds no
+syntax, no typing rule, no effect row and no observable behaviour: `run`
+still uses the interpreter, and a program's stdout, stderr and exit code do
+not change.  The version banner, the `compilerVersion` of `ilyn` sidecars and
+the `compilerVersion` of BAMSE units are all `0.2.9.0-alpha`.
+
+- The BAMSE archive format is written, read and disassembled: a fixed 32-bit
+  instruction word, a section table, canonical tables, a validating reader
+  that reports a corrupt, stale or unsupported archive as `E0024`, and a
+  deterministic writer.
+- `build [FILE]` writes one symbol-only `.bamse` unit per checking unit and
+  the `marr.bamse` index under `.marran/bamse/`, plus the `ilyn` sidecars.
+  A unit carries `META`, `FILE`, `STR `, the embedded sources and the export
+  table, but no code; every export is marked "not compiled" and the command
+  lists each declaration that stays with the interpreter.
+- `dump bamse [--check] [FILE|DIR]` disassembles a unit or a whole tree, and
+  with `--check` validates the index, every unit and the hashes that tie them
+  together.
+- The `.marran/bamse` index is canonical Av, sorted by unit key, with
+  `sourceHash`, `interfaceHash` and `payloadHash` per unit.
+
 ## 0.2.8.6 - 2026-12-06
 
 The trampoline release.  It adds no syntax, no typing rule, no effect row and

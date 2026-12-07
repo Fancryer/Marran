@@ -4,7 +4,7 @@ Status: **design record**, 2026-12-06.  This record fixes the archive format
 that Q22 (c), Q23 (a), Q26 (b), Q37 (i) and Q49 (i) require, on top of Q1–Q54
 in `design/vm-bamse-round2.md` and the ABI in `design/bamse-abi.md`.  BS1–BS11
 are decided here; the opcode set is the first closed set.  The format version
-is `1`.  Alpha `.1` writes, reads and disassembles it; alpha `.2` executes it.
+is `1`.  The alpha stage writes, reads and disassembles it; beta executes it.
 It does not change the language or the observable behaviour.
 
 ## 1. Decisions
@@ -333,10 +333,10 @@ stack and pops the value first.
 
 The set covers constants, locals and globals, closures, calls, constructors,
 field access, effects, handlers, natives, forcing and `with`.  Arrays, pairs,
-record extension and the match tests are not encoded yet: `.2` and `.3` append
+record extension and the match tests are not encoded yet: beta and gamma append
 their opcodes (the numbers are append-only), and until then a declaration that
 needs one is not compiled and is listed by `build` (AO1).  This is the same
-staging as the alpha ladder in `design/vm-bamse-round2.md` §8.
+staging as the stage ladder in `design/vm-bamse-round2.md` §8.
 
 The numbers are append-only: a later compiler may add an opcode, never renumber
 one.  The stack effects and control rules are the interpreter's and the ABI's;
@@ -369,7 +369,7 @@ table order, operations in the order stored in the effect entry), 6 native
 (target is a `NAT` index), 7 enum (target is a `TYPE` enum entry).  Flags bit 0
 means the declaration is **not compiled**: the linker binds the qualified name
 to the interpreter's declaration through the AB8 adapter and ignores `target`
-(`0xffffffff`).  This is how a `.1` unit and a partially compiled later unit
+(`0xffffffff`).  This is how an alpha unit and a partially compiled later unit
 stay loadable while the fallback is visible to `build` (AO1).  Imports name the
 unit key and the qualified name; the linker resolves them, and a missing symbol
 is `E0024`.
@@ -539,17 +539,17 @@ The same source, compiler version, builtin table and flags produce the same
 bytes.  This is what makes the build cache, the differential runner and the
 golden disassembly meaningful.
 
-## 9. Alpha `.1`
+## 9. Alpha
 
-`.1` is tooling-only (Q2 a, Q38 i):
+Alpha is tooling-only (Q2 a, Q38 i):
 
 - `build` writes a **symbol-only** unit for every unit of the program:
   `META`, `FILE`, `STR `, the source blob and the `SYM ` exports, with the
   constant, type, pattern, handler, code and global tables empty.  Every
   export carries the "not compiled" flag and is listed by `build` (AO1); code
-  generation starts in `.2`, when the loader can execute what it writes, and
+  generation starts in beta, when the loader can execute what it writes, and
   the closed opcode set then decides which declarations stop being
-  interpreted.  No execution happens in `.1`;
+  interpreted.  No execution happens in alpha;
 - `dump bamse` prints the preamble, tables, blocks and a disassembly;
 - `dump bamse --check` runs the checks of §7;
 - `run` still uses the interpreter;
@@ -564,9 +564,9 @@ instruction that has one.
 ## 10. Provisional
 
 The opcode set is the first closed set, not the final instruction selection.
-Alpha `.2` may add opcodes (append-only) or refine the stack effects; the
+Beta may add opcodes (append-only) or refine the stack effects; the
 encoding frame, the section layout and the versioning rule do not change.  The
-`PAT ` and `HAND` descriptor payloads may gain fields in `.2` for the same
+`PAT ` and `HAND` descriptor payloads may gain fields in beta for the same
 reason; a reader rejects a payload it does not know, and `formatVersion` covers
 a change that cannot be skipped.
 

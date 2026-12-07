@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.2.8.6
+version:        0.2.9.0
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://fancryer.github.io/Marran/
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -90,6 +90,7 @@ library
       Parser
       Qualified
       Record
+      Release
       Resume
       Scope
       Sexp

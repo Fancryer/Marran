@@ -10,7 +10,6 @@ import qualified Data.ByteString as BS
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
-import Data.Version (showVersion)
 import System.Directory (doesDirectoryExist, makeAbsolute)
 import System.Environment (getArgs, setEnv, withArgs)
 import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitFailure, exitWith)
@@ -27,7 +26,7 @@ import Config
 import qualified Ilyn
 import Lsp.Server (runLanguageServer)
 import Module (Program)
-import Paths_Marran (version)
+import Release (releaseBanner)
 import Suite (Failure(..), checkProgram, dumpProgram, prepareInterfaces,
               programPath, runProgramStreaming, runSuite)
 import qualified Types
@@ -65,7 +64,7 @@ dispatch cli = case cliCommand cli of
     runLanguageServer >>= \code ->
       exitWith (if code == 0 then ExitSuccess else ExitFailure code)
   CommandVersion ->
-    putStrLn ("marran-exe " ++ showVersion version)
+    putStrLn ("marran-exe " ++ releaseBanner)
 
 runCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
 runCommand cli target args = withConfig cli $ \cfg ->

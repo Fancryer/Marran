@@ -43,7 +43,7 @@ mv marran-exe-linux-x64 marran-exe
 The last command prints the compiler version:
 
 ```text
-marran-exe 0.2.8.3
+marran-exe 0.2.9.0-alpha
 ```
 
 On macOS the commands are the same with `darwin-arm64` or `darwin-x64` in

@@ -41,7 +41,7 @@ the executable rather than in `package.yaml`.  The final release is
 | ID | Question | Decision |
 |---|---|---|
 | Q1 | Alpha version representation | **(a)** package stays `0.2.9.0`; tags and banner use the Greek series `-alpha`, `-beta`, …, `-omega`; final `0.2.9.0` |
-| Q2 | Alpha `.1` content | **(a)** BAMSE schema, writer, reader and disassembler first; no execution |
+| Q2 | Alpha content | **(a)** BAMSE schema, writer, reader and disassembler first; no execution |
 | Q3 | Acceptance per alpha | **(a)** full suite for the supported subset plus the interpreter for the rest, with an explicit, shrinking skip list |
 | Q4 | Control model | **(a)** E-A: CPS bytecode with defunctionalized continuations |
 | Q5 | Instruction dispatch | **(d)** threaded code |
@@ -78,15 +78,15 @@ the executable rather than in `package.yaml`.  The final release is
 | Q35 | Cross-engine ABI | **(ii)** request protocol; reopened as Q48 to settle the handler/continuation/cell representation |
 | Q36 | Per-unit linking | **(i)** symbolic qualified names; `var` symbols point at the declaring cell |
 | Q37 | Source text location | **(i)** in each unit's binary payload |
-| Q38 | Alpha `.1` and the default | **(i)** tooling-only `.1`; TROLL default from the first executing alpha |
+| Q38 | Alpha and the default | **(i)** tooling-only alpha; TROLL default from the first executing stage |
 | Q39 | Performance gate | **(iii)** wall time per workload plus geomean, same commit |
 | Q40 | Diagnostic renderer | **(iii)** shared `Diagnostic` record, one renderer |
 | Q41 | What stays native | **(ii)** world/OS + number/string/byte and evaluation primitives; non-cycle arrays, `Pairs`, `Functions` and collection loops become bytecode |
 | Q42 | Reading of Q41 | **(A)** `@native` names stay; the compiler lowers them to intrinsics |
 | Q43 | Cross-unit `var` initialization | **(i)** same order as the interpreter: units in order, declarations then imports |
 | Q44 | Q39 gate detail | **(i)** each workload ≥ 1.0×; geomean only reported |
-| Q45 | `Diagnostic` refactor timing | **(ii)** inside alpha `.1` |
-| Q46 | Early-alpha fallback scope | **(i)** scheduler and ABI from `.2`; all unsupported declarations fall back |
+| Q45 | `Diagnostic` refactor timing | **(ii)** inside alpha |
+| Q46 | Early-alpha fallback scope | **(i)** scheduler and ABI from beta; all unsupported declarations fall back |
 | Q47 | Collection loops | **(a)** runtime-provided bytecode blocks in a read-only runtime unit |
 | Q48 | Cross-engine ABI | **H2** shared dynamic runtime, two evaluators; **H3** full stepper is in the backlog |
 | Q49 | Artifact consistency | **(i)** derived index; `run` asks for `build` when the index is missing |
@@ -599,18 +599,18 @@ decisions take interpreter fallback, which needs a granularity.
 
 ## 8. Alpha slicing and process
 
-A possible ladder (not a proposal, just the shape of one).  The `.N` is only an
-ordinal: each stage is tagged with the next Greek letter (`v0.2.9.0-alpha`,
+A possible ladder (not a proposal, just the shape of one).  The stages are
+ordered, and each is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 `v0.2.9.0-beta`, …), and the final release is `v0.2.9.0`.
 
-| alpha | deliverable | gate |
+| stage | deliverable | gate |
 |---|---|---|
-| `.1` | BAMSE schema, writer, reader, disassembler, symbol-only `build`; shared `Diagnostic` record refactor; no execution | deterministic bytes, malformed archive diagnostics |
-| `.2` | loader + core TROLL: constants, locals, calls, tail calls, arithmetic, `sayn`; shared scheduler and fallback for unsupported declarations | straight-line programs equal the interpreter |
-| `.3` | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match` | the subset of the suite that uses no effects |
-| `.4` | effects/handlers/`resume`, `Error`, `with`/type reps, natives | effect examples equal the interpreter |
-| `.5` | whole stdlib + whole suite + differential runner; `imm` fallback | 793/0 on TROLL where supported, diff runner green |
-| `.6` | performance pass and report | final `0.2.9.0` |
+| alpha | BAMSE schema, writer, reader, disassembler, symbol-only `build`; shared `Diagnostic` record refactor; no execution | deterministic bytes, malformed archive diagnostics |
+| beta | loader + core TROLL: constants, locals, calls, tail calls, arithmetic, `sayn`; shared scheduler and fallback for unsupported declarations | straight-line programs equal the interpreter |
+| gamma | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match` | the subset of the suite that uses no effects |
+| delta | effects/handlers/`resume`, `Error`, `with`/type reps, natives | effect examples equal the interpreter |
+| epsilon | whole stdlib + whole suite + differential runner; `imm` fallback | 793/0 on TROLL where supported, diff runner green |
+| zeta | performance pass and report | final `0.2.9.0` |
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
@@ -619,7 +619,7 @@ ordinal: each stage is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 - (d) something else — say what it buys over (a)–(c).
 - **Answer: (a)**, with tags `v0.2.9.0-alpha`, `v0.2.9.0-beta`, … up to `v0.2.9.0-omega` if needed; the final tag is `v0.2.9.0`.
 
-**Q2. What does alpha `.1` contain?**
+**Q2. What does alpha contain?**
 - (a) archive + tooling first — the format is stable before execution; longer until anything runs, and the format may not survive contact with the runtime.
 - (b) vertical slice that runs `sayn` end-to-end — early end-to-end signal and a format tested by real programs; format churn, and early archives break.
 - (c) defunctionalized-CPS runner first — control semantics are validated before serialization; it is not BAMSE yet, so the code is serialized or rewritten later.
@@ -627,7 +627,7 @@ ordinal: each stage is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 
 **Q3. Acceptance per alpha.**
 - (a) full suite for the supported subset + interpreter for the rest, with an explicit skip list — regressions are caught immediately; more infrastructure and a skip list to maintain.
-- (b) smaller per-alpha gates, full suite only at `.5` — faster alphas; full-suite problems may surface late.
+- (b) smaller per-alpha gates, full suite only at epsilon — faster alphas; full-suite problems may surface late.
 - (c) internal builds with no release gate — least process; no guarantee an alpha does not regress.
 - **Answer: (a).**
 
@@ -637,8 +637,8 @@ ordinal: each stage is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 - `--interpreter` — reversibility and a debugging path; two engines to test.
 - `dump bamse` — disassembly for debugging; one more output format to keep stable.
 - `--vm-trace` — instruction tracing; slowdown and large output.
-- TROLL default from `.1` — the VM is exercised by every run; alpha users see breakage early.
-- TROLL default from `.5` — safer alphas; the default path is not exercised until late.
+- TROLL default from alpha — the VM is exercised by every run; alpha users see breakage early.
+- TROLL default from epsilon — safer alphas; the default path is not exercised until late.
 - **Answer:** `build`, `run`, `--interpreter`, `dump bamse`, `--vm-trace`; TROLL is the default from the first alpha.
 
 ## 9. Follow-up decisions (2026-12-06, round 2)
@@ -675,9 +675,9 @@ ordinal: each stage is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 - **Answer: (i).**  Each unit archive is self-contained; the text index only points at units.
 
 **Q38. TROLL default from the first alpha.**
-- (i) alpha `.1` is tooling-only and `run` uses the interpreter; TROLL is default from the first executing alpha;
-- (ii) alpha `.1` gets a minimal executor;
-- (iii) alpha `.1` requires `--interpreter` for `run`.
+- (i) alpha is tooling-only and `run` uses the interpreter; TROLL is default from the first executing stage;
+- (ii) alpha gets a minimal executor;
+- (iii) alpha requires `--interpreter` for `run`.
 - **Answer: (i).**
 
 **Q39. Performance gate.**
@@ -739,9 +739,9 @@ Two readings of "move to bytecode":
   least 1.0× the interpreter of the same commit; the geomean is reported as a
   summary, not as the gate.
 - **Q45. When the shared `Diagnostic` refactor lands.**  **Answer: (ii).**
-  Inside alpha `.1`, together with the archive and tooling, before any
+  Inside alpha, together with the archive and tooling, before any
   execution.
-- **Q46. Fallback scope in early alphas.**  **Answer: (i).**  `.2` already has
+- **Q46. Fallback scope in early alphas.**  **Answer: (i).**  Beta already has
   the shared scheduler and falls back for laziness, effects and unsupported
   standard-library declarations; the ABI is built from the first executing
   alpha.
@@ -815,7 +815,7 @@ array length).  This is Q51.
   unchanged (Q24 a).
 - The six benchmarks are not exposed to a regression here: only `weblog`
   uses a collection loop (`map` over five entries); the hot loops in
-  `events`, `sales`, `walk`, `grep` and `utf8` are user recursion.  The `.3`
+  `events`, `sales`, `walk`, `grep` and `utf8` are user recursion.  The gamma
   performance spike still measures the VM's per-call cost against `applyTo`.
 - If a future workload is hot in a collection loop, the answer is a
   specialised instruction (for example an integer-array fast path), not a
@@ -876,7 +876,7 @@ full stepper.
 constant stack across engines, but it requires defunctionalising the
 interpreter (or writing a second interpreter), which is the largest risk to
 the reference implementation and weakens differential testing.  Not
-recommended for `.2`.
+recommended for beta.
 
 **Answer: H2.**  H2 is the only shape that keeps effectful `imm` and
 higher-order fallback exact without rewriting the reference interpreter.  H3
@@ -1013,7 +1013,7 @@ of rules.
 Q48 and Q49 are settled.  The ABI is recorded in `design/bamse-abi.md`
 (handler stack, continuations, `Error`, closure adapters, cells, tail calls);
 the archive format is in `design/bamse-schema.md` (unit header, tables,
-instruction encoding, index).  The next step is alpha `.1`: writer, reader,
-disassembler and the shared `Diagnostic` refactor.
+instruction encoding, index).  The first stage, alpha, is the writer, reader and
+disassembler plus the shared `Diagnostic` refactor.
 
 

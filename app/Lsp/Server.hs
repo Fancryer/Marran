@@ -25,7 +25,6 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
-import Data.Version (showVersion)
 import System.Directory (doesFileExist, makeAbsolute, setCurrentDirectory)
 import System.FilePath (isAbsolute, normalise)
 
@@ -39,7 +38,7 @@ import ErrorContext (Diagnostic(..))
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
 import Loader (loadModuleText)
-import Paths_Marran (version)
+import Release (releaseBanner)
 import Suite (
     Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource
   )
@@ -104,7 +103,7 @@ definition config = ServerDefinition
   , interpretHandler = \env -> Iso (runLspT env) liftIO
   , options = defaultOptions
       { optTextDocumentSync = Just syncOptions
-      , optServerInfo = Just (L.ServerInfo "marran" (Just (T.pack (showVersion version))))
+      , optServerInfo = Just (L.ServerInfo "marran" (Just (T.pack releaseBanner)))
       }
   }
   where
