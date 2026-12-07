@@ -257,49 +257,75 @@ declarations it did not compile and `--vm-trace` reports a runtime escalation
 (AO1).  The Q31 (ii) code-identity snapshot stays the later implementation.
 
 A call the generator cannot see -- one to a declaration of another unit -- is
-the one place where compiled code has to keep the interpreter's delay.  The
-callee's body may perform an effect, and the interpreter does not run a call in
-a binding's right-hand side until the binding is forced, so performing it
-eagerly would reorder effects.  The delayed form of `CALL` (§4.8 of the schema)
-therefore pushes a `VDefer` cell that holds the interpreter action instead of
-calling: resolving the closure and applying the arguments, one argument at a
-time through `applyValue`.  Forcing the cell runs the action in the shared
-runtime and memoises the result through the ordinary chain writeback, so the
-action runs once and later readers see the same `Address`.  The `VDefer` is not
-immutable and a snapshot cannot copy it; a snapshot that meets one is the A3
-escalation, not a structural copy, and says so as an internal error because the
-beta subset rejects `imm` before that point.
+the reason the delayed form exists, and the form covers every call in a
+position the interpreter postpones, not only the boundary ones.  The callee's
+body may perform an effect, and the interpreter does not run a call in a
+binding's right-hand side until the binding is forced, so performing it eagerly
+would reorder effects.  The delayed form of `CALL`, `TAILCALL`, `NATIVE` and
+`PERFORM` (§4.8 of the schema) allocates a `VDefer` cell instead of calling.
+For an interpreted callee the cell holds the interpreter action: resolving the
+closure and applying the arguments, one argument at a time through `applyValue`.
+For a compiled block it holds `runBlock` over the same argument addresses; for a
+native or an operation it holds the application the eager form would have
+performed.  Forcing the cell runs the action in the shared runtime and memoises
+the result through the ordinary chain writeback, so the action runs once and
+later readers see the same `Address`.
 
-The delayed form is only correct where the interpreter itself would postpone
+A snapshot copies the deferred cell the way it copies a thunk: the callee and
+every argument the action closes over are frozen, and the copy runs the call on
+the copies, so each reader runs the effect separately as in the interpreter.
+That is why a compiled declaration may hand a deferred cell to an interpreted
+one that binds it with `imm`; the copied call is a new cell, not the original.
+An `imm` binding inside a compiled declaration still stays with the
+interpreter, because the compiled form of a binding is the cell itself and has
+no snapshot; the Q31 (ii) code-identity snapshot is the later implementation of
+that.
+
+The delayed form is correct exactly where the interpreter itself would postpone
 the call: a binding's right-hand side, an argument of a call the interpreter
 performs, a branch of a delayed `if`.  Inside such a region compiled code still
 evaluates some sub-expressions eagerly -- the condition of a delayed `if`, a
-statement of a delayed block, the arguments of a native or local call it
-performs now -- and a call in one of those positions has no form that would
-keep its time.  The generator rejects the declaration and leaves it to the
-interpreter: `val a = noisy ()` may be compiled, because the binding can hold
-the deferred cell unforced, while `val a = + (noisy ()) 1` stays interpreted,
-because computing the sum at binding time would run `noisy` too early.  An
-operation in a delayed position falls under the same rule.
+statement of a delayed block, the arguments of a call it performs now.  A call
+among those operands makes the enclosing application defer, so the whole
+application runs at the force; a call in a condition or in a statement has no
+application to defer.  The generator therefore compiles `val a = + (noisy ()) 1`
+with `NATIVE.delayed` and lets `noisy` run when `a` is forced, while `val c =
+noisyBool (); val d = if c then 1 else 2` keeps the caller with the interpreter,
+because the condition of a delayed `if` is evaluated when the binding is created
+and there is no delayed branch.  A statement of a delayed block is the other
+such position.
 
-A local call stays eager even in a delayed position.  The beta subset excludes
-recursion and requires the callee, and every argument the compiled code
-evaluates for it, to be free of effects and of imported calls, so evaluating it
-early produces the value the force would have produced, in the same order with
-respect to every effect that can be observed.
+A call in a delayed position is emitted eagerly only when that is unobservable:
+the callee and every argument the compiled code evaluates for it are pure, so
+the value computed at binding time is the value the force would have produced,
+in the same order with respect to every effect that can be observed.  An
+impure local callee, an operation, an imported call, or an argument that may
+hold a deferred cell makes the emission take the delayed form.  Purity is the
+fixpoint of §8's `cPure`; an operation or an imported call anywhere in a body
+makes it impure, and a call to an impure function makes the caller impure in
+turn.
 
 The deferred cell may be stored but not read early.  `val x = noisy ()` compiles
 because keeping the cell costs nothing, and `sayn x` compiles because the
 operation forces the cell at the point the interpreter performs it.  A binding
-whose right-hand side *consumes* `x`, however, would force it where the
-interpreter would not: `val y = + x 1` computes the sum at binding time, so it
-would print `noisy` before `before`, while the interpreter prints it when `y` is
-forced.  The generator therefore records which locals may hold a deferred cell
--- the result of an imported call in a delayed position, and any local that
-merely copies one through an alias, a branch of an `if` or the value of a block
--- and refuses a declaration that reads one from a position it evaluates eagerly.
-The whole declaration then stays with the interpreter, exactly as it does for
-the calls above; `build` lists it and nothing about the run surface changes.
+whose right-hand side *consumes* `x` also compiles now: `val y = + x 1` emits
+`NATIVE.delayed`, so the sum runs when `y` is forced, exactly where the
+interpreter runs it.  What stays refused is a read from a position compiled
+code evaluates before the interpreter would -- the condition of a delayed `if`,
+or a statement of a delayed block.  The generator records which locals may
+hold a deferred cell -- a call in the delayed form, and any local that merely
+copies one through an alias, a branch of an `if` or the value of a block -- and
+refuses a declaration that reads one in such a position.  The whole
+declaration then stays with the interpreter, exactly as it does for the calls
+above; `build` lists it and nothing about the run surface changes.
+
+A statement is a forced position, and the interpreter brings its value to weak
+head normal form (S-Expr) rather than dropping it.  Compiled code ends a
+statement with `POP`, which does the same before dropping the value, so a
+statement whose value is a deferred cell performs its call.  That matters even
+for a call the compiled code performs eagerly: the call itself is done, but a
+callee of the unit may hand back a deferred cell it created, and dropping that
+cell unforced would lose an effect the interpreter performs.
 
 ## 9. Natives and type representations (AB9)
 

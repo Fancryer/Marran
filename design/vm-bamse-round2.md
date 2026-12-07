@@ -622,6 +622,10 @@ when the value is forced.  Both forms already exist in the VM -- `NATIVE` and
 `PERFORM` with the flag allocate a `VDefer` of the application, and `CALL` with
 the flag defers a compiled block through `runBlock` -- so the change is in the
 generator's analysis and in the flags it emits, not in the instruction set.
+Since a deferred cell can now survive in a binding and be handed around, the
+runtime treats it as the thunk it replaces: a snapshot copies it (freezing the
+callee and the arguments) and a statement forces its value before `POP` drops
+it, so the `imm` copy and the S-Expr rule of statements stay the interpreter's.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

@@ -285,12 +285,14 @@ operand: u32, little-endian, n of them
 
 Flag bit 0 is `delayed`: the call instruction is in a position the interpreter
 does not evaluate until the value is forced.  It is meaningful on `CALL`,
-`TAILCALL`, `NATIVE` and `PERFORM`; the beta generator emits it only on `CALL`
-to an imported declaration, because that body is not visible to the generator
-and may perform an effect.  A reader rejects any other flag bit, and a flag on
-any other opcode, with `E0024`.  The delayed form pushes the interpreter's
-`VDefer` cell instead of performing the call, so a `val` bound to an imported
-call keeps the interpreter's call-by-need order (AB8, §8 of the ABI).
+`TAILCALL`, `NATIVE` and `PERFORM`.  The generator sets it for a call in a
+delayed position whose eager form would be observable: an imported declaration
+(whose body it cannot see), an operation, a call to an impure function of the
+unit, or an application with an operand that may hold a deferred cell.  A pure
+call with pure operands keeps the eager form.  A reader rejects any other flag
+bit, and a flag on any other opcode, with `E0024`.  The delayed form allocates
+a `VDefer` cell instead of performing the call, so a `val` bound to such a call
+keeps the interpreter's call-by-need order (AB8, §8 of the ABI).
 
 A `ref32` operand is a `u32` whose bit 31 selects the namespace: 0 is a local
 table index, 1 is an import index (resolved by the linker).  All other operands
@@ -311,7 +313,7 @@ when the declaration stays interpreted.
 | `04` | `LOADCAP` | depth, index | push a captured cell |
 | `05` | `LOADGLOBAL` | ref32 | push a global `var` cell |
 | `06` | `STOREGLOBAL` | ref32 | pop into a global `var` cell |
-| `07` | `POP` | — | drop the top |
+| `07` | `POP` | — | force the top to weak head normal form and drop it |
 | `08` | `DUP` | — | duplicate the top |
 | `09` | `SWAP` | — | swap the top two |
 | `0a` | `JUMP` | target | jump |
@@ -510,7 +512,7 @@ but a normal run does not.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.2.9.0-beta"
+  compilerVersion: "0.2.9.0-gamma"
   builtinVersion: 1
   units: [
     {

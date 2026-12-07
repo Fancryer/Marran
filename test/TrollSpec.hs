@@ -23,10 +23,10 @@ import Suite (Backend(..), Failure(..), prepareInterfaces, prepareTyped,
               runSourceOnWithArgs)
 
 -- | Every case is run twice -- once by the interpreter and once by TROLL -- and
---   the two results must agree byte for byte (Q24 a).  The subset the beta code
+--   the two results must agree byte for byte (Q24 a).  The subset the code
 --   generator accepts performs no operation before the interpreter would, keeps
---   an imported call deferred until it is forced, and has no mutation at all,
---   so the only observable difference could be a bug.
+--   every postponed call deferred until it is forced, and has no mutation at
+--   all, so the only observable difference could be a bug.
 --
 --   @MARRAN_CHECK_EVENTS@ is the interpreter's event-report hook, which
 --   @ExamplesSpec@ turns on for the whole process.  It appends a report to
@@ -163,6 +163,70 @@ programs =
       , "  sayn a;"
       , "  ()"
       ])
+  , ("deferred-perform", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val a = sayn 'one';"
+      , "  sayn 'before';"
+      , "  sayn a"
+      ])
+  , ("deferred-local", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct twice (x Int) : {Output} Int ="
+      , "  sayn 'twice';"
+      , "  * x 2"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val y = twice 3;"
+      , "  sayn 'before';"
+      , "  sayn y"
+      ])
+  , ("deferred-unforced", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct twice (x Int) : {Output} Int ="
+      , "  sayn 'twice';"
+      , "  * x 2"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val y = twice 3;"
+      , "  sayn 'before'"
+      ])
+  , ("deferred-statement", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct twice (x Int) : {Output} Int ="
+      , "  sayn 'twice';"
+      , "  * x 2"
+      , ""
+      , "funct h () : {Output} Int ="
+      , "  val a = twice 3;"
+      , "  a"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  h ();"
+      , "  sayn 'after'"
+      ])
+  , ("imm-copy", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy () : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  7"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val a = noisy ();"
+      , "  imm b = a;"
+      , "  sayn a;"
+      , "  sayn b"
+      ])
   , ("fallback", T.unlines
       [ "module Main"
       , "import @native"
@@ -184,13 +248,14 @@ modules =
   [ ("forced-import", twoModules numbersForced mainForced)
   , ("delayed-import", twoModules numbersDelayed mainDelayed)
   , ("delayed-operation", twoModules numbersDelayed mainOperationArgument)
-  , ("strict-import", twoModules numbersDelayed mainStrict)
+  , ("deferred-argument", twoModules numbersDelayed mainDeferredArgument)
   , ("interpreted-callee", twoModules numbersRecursive mainRecursive)
   , ("mutual-modules", mutualModules)
   , ("deferred-alias", twoModules numbersTaint mainTaintAlias)
   , ("deferred-value", twoModules numbersTaint mainTaintValue)
   , ("deferred-branch", twoModules numbersTaint mainTaintBranch)
   , ("deferred-condition", twoModules numbersTaint mainTaintCondition)
+  , ("deferred-snapshot", twoModules numbersSnapshot mainSnapshot)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -290,13 +355,11 @@ mainOperationArgument = T.unlines
   , "  sayn 'after'"
   ]
 
--- | The interpreter delays the right-hand side of @a@, so the imported call is
---   never performed.  The compiled code evaluates the native application at
---   binding time, which would force the call early if the generator accepted
---   it; the generator must refuse the declaration instead, and the whole
---   program stays with the interpreter.
-mainStrict :: T.Text
-mainStrict = T.unlines
+-- | The interpreter delays the right-hand sides of @a@ and @b@, so neither
+--   imported call is performed.  The applications that consume them take the
+--   delayed form and run only when the bindings are forced, after @before@.
+mainDeferredArgument :: T.Text
+mainDeferredArgument = T.unlines
   [ "module Main"
   , "import @native"
   , "import Numbers [noisy]"
@@ -313,11 +376,12 @@ mainStrict = T.unlines
 
 -- | The interpreter delays the cell an imported call produces and forces it
 --   only when the value that needs it is forced.  A compiled declaration that
---   reaches such a cell from a position it evaluates at binding time would run
---   the effect there, so the generator has to refuse it instead.  Each of
---   these programs is a different way to reach the cell: through an alias,
---   through a native application, through the value of a block, and through
---   the condition of an @if@.
+--   consumes such a cell makes the application take the delayed form, so the
+--   effect still happens when the result is forced.  Each of these programs
+--   is a different way to reach the cell: through an alias, through a native
+--   application, through the value of a block, and through the condition of
+--   an @if@.  The first three compile; the condition has no deferred form and
+--   keeps its declaration with the interpreter.
 numbersTaint :: T.Text
 numbersTaint = T.unlines
   [ "module Numbers [noisy noisyBool]"
@@ -384,6 +448,37 @@ mainTaintCondition = T.unlines
   , "  val d = if c then 1 else 2;"
   , "  sayn 'before';"
   , "  sayn d"
+  ]
+
+-- | An @imm@ binding in an interpreted declaration copies the thunk, so
+--   forcing the copy runs the imported call again.  When the argument is the
+--   delayed cell compiled code built, the snapshot has to copy that cell the
+--   same way instead of sharing the one force.
+numbersSnapshot :: T.Text
+numbersSnapshot = T.unlines
+  [ "module Numbers [noisy store]"
+  , "import @native"
+  , ""
+  , "funct noisy () : {Output} Int ="
+  , "  sayn 'noisy';"
+  , "  7"
+  , ""
+  , "funct store (x Int) : {Output} Int ="
+  , "  imm y = x;"
+  , "  sayn y;"
+  , "  y"
+  ]
+
+mainSnapshot :: T.Text
+mainSnapshot = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy store]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val a = noisy ();"
+  , "  sayn 'before';"
+  , "  sayn (store a)"
   ]
 
 -- | Two modules that import each other.  The loader groups them into one

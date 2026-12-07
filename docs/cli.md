@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.9.0-beta`.  The Av profile itself is described in
+Status: reference for `0.2.9.0-gamma`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -74,10 +74,12 @@ with one `.bamse` unit per checking unit and the `marr.bamse` index.  It
 writes the same files that `check` and `run` refresh, so a build is not a
 separate compilation mode.
 
-The beta code generator compiles a total, scalar subset that never performs an
-effect earlier than the interpreter; everything else is interpreted.  A
-compiled unit
-carries its blocks and instruction stream, and the entry unit whose `main` was
+The code generator compiles a total, scalar subset that never performs an
+effect earlier than the interpreter; everything else is interpreted.  A call
+in a postponed position keeps its time through the delayed form, so an
+operation or an effectful callee bound to a `val` runs when the binding is
+forced.  A compiled unit carries its blocks and instruction stream, and the
+entry unit whose `main` was
 compiled gets the executable flag and an entry block.  `build` prints one
 `interpreted UNIT KIND NAME` line for each declaration that stays with the
 interpreter, then a summary line `declarations: N interpreted, M compiled`
@@ -182,7 +184,7 @@ Options are global: they may appear before the command.  A command may appear
 only once.  An unknown option, an unknown dump phase or a missing option
 argument is a usage error.
 
-`run` and `test` reach for TROLL when the beta subset compiled the entry
+`run` and `test` reach for TROLL when the code generator compiled the entry
 unit's `main`, and fall back to the interpreter otherwise.  TROLL reads the tree
 `build` wrote under `.marran/bamse` and checks it against the current sources;
 a missing or stale tree is `E0024` with a request to run `build`, not a silent

@@ -199,10 +199,17 @@ data PlanStat
 data Forcedness = Forced | Delayed | Strict
   deriving (Eq, Show)
 
+-- | How a call is emitted.  'Later' carries the @delayed@ flag: the evaluator
+--   allocates the cell and performs the call only when the value is forced, so
+--   a delayed position whose operands reach a deferred computation keeps the
+--   interpreter's time instead of forcing it early.
+data Deferred = Now | Later
+  deriving (Eq, Show)
+
 data PlanExpr
   = PEConst GConst
   | PELocal Text
-  | PECall CallTarget [PlanExpr] Forcedness
+  | PECall CallTarget [PlanExpr] Forcedness Deferred
   | PEIf PlanExpr PlanExpr PlanExpr
   | PEBlock PlanBlock
 
@@ -225,10 +232,15 @@ data NativeKind = NValue | NOperation Text
 --   belongs to.
 --
 --   'anDeferred' is the set of locals that may hold an unevaluated computation
---   with an observable effect: the result of an imported call, or a local that
---   aliases one.  Compiled code stores such a cell without forcing it, but must
---   not force it in a position the interpreter would postpone, because that
---   would run the effect early.
+--   with an observable effect: a call emitted in the delayed form, or a local
+--   that aliases one.  Compiled code stores such a cell without forcing it, but
+--   must not force it in a position the interpreter would postpone, because
+--   that would run the effect early.
+--
+--   'anPure' is the set of this unit's functions with no observable effect.
+--   It decides whether a call in a delayed position may be performed at binding
+--   time: that is unobservable only for a pure callee, and a call to anything
+--   else takes the delayed form instead.
 data Ana = Ana
   { anOwnFuns  :: Map Text IR.FunctDecl
   , anUnitFuns :: Map (Text, Text) IR.FunctDecl
@@ -238,10 +250,13 @@ data Ana = Ana
   , anModKey   :: Text
   , anLocals   :: Set Text
   , anDeferred :: Set Text
+  , anPure     :: Set (Text, Text)
   }
 
 analyzeFun ::
-     Text
+     Set (Text, Text)
+     -- ^ This unit's pure functions, from the first planning pass.
+  -> Text
      -- ^ This unit's key.
   -> Map Text Text
      -- ^ Module path to unit key, for the whole program.
@@ -252,7 +267,7 @@ analyzeFun ::
   -> M.Module IR.TopLevelStat
   -> IR.FunctDecl
   -> Either Text PlanFun
-analyzeFun ownKey unitOf unitFuns modKey (M.Module header decls) fd
+analyzeFun pureFuns ownKey unitOf unitFuns modKey (M.Module header decls) fd
   | not (null (IR.fHiddenTypes fd)) = Left "a type-directed function"
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
   | not (supportedTyp (snd (IR.fRet fd))) = Left "a non-scalar result"
@@ -281,6 +296,7 @@ analyzeFun ownKey unitOf unitFuns modKey (M.Module header decls) fd
       , anModKey = modKey
       , anLocals = Set.fromList (map fst (IR.fArgs fd))
       , anDeferred = Set.empty
+      , anPure = pureFuns
       }
 
 supportedTyp :: Types.Typ -> Bool
@@ -301,6 +317,12 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
     go ana (st : rest) acc = case st of
       IR.Bind m n e
         | m == Types.Var -> Left "a var binding"
+        -- An @imm@ binding copies the thunk and its environment; a compiled
+        -- binding would keep the cell itself, so two readers would share one
+        -- force where the interpreter runs the effect twice.  The snapshot
+        -- that would make the copy is a later stage (Q31 ii), so the
+        -- declaration stays with the interpreter.
+        | m == Types.Imm -> Left "an imm binding"
         | otherwise -> do
             -- A binding's right-hand side is a thunk in the interpreter.  It
             -- stays 'Delayed' in a forced or delayed block: creating the cell
@@ -382,44 +404,80 @@ analyzeExpr ana ctx = \case
 --
 --   The argument context follows what the emitted code does with the argument.
 --   In a forced position the call is performed now and its arguments stay
---   delayed, as in the interpreter.  In a delayed or strict position the
---   compiled code performs the call eagerly even though the interpreter would
---   delay it, so every argument has to be a pure total computation: an imported
---   call there would run before its time, and so would a local that still holds
---   one.  An imported callee in a delayed position is the exception the whole
---   boundary mechanism exists for: the call itself is emitted as a delayed
---   call, so its arguments stay delayed too and are forced only when the callee
---   asks for them.
+--   delayed, as in the interpreter.  In a strict position the compiled code
+--   performs the call eagerly even though the interpreter would delay it, so
+--   every argument has to be a pure total computation: an imported call there
+--   would run before its time, and so would a local that still holds one.
+--
+--   A delayed position may postpone the whole application, so the delayed
+--   form is the general rule there.  The eager form is still tried first for
+--   a pure callee whose arguments need no postponement: it is computed at
+--   binding time, which is unobservable and leaves no cell behind.  If an
+--   argument needs the deferred computation the strict analysis refuses, the
+--   call is emitted in the delayed form and its arguments are analysed as the
+--   interpreter would analyse them.  The cell then holds the application, and
+--   forcing it runs the call in the interpreter's order.  An imported callee,
+--   an operation, and a local callee with an effect always take the delayed
+--   form: their effect must not happen at binding time.
 analyzeCall :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeCall ana ctx expr =
   case unfoldApply expr of
     (IR.TEXVar n typ, args) -> do
       target <- resolveCall ana n typ (length args)
-      argCtx <- case (target, ctx) of
+      (form, plans) <- case (target, ctx) of
+        -- A strict position runs before the interpreter would, so nothing
+        -- observable may happen there: the call is performed now and only
+        -- pure computation may reach it.
         (TImported _, Strict) ->
           Left "an imported call in a strict position"
-        (TImported _, Delayed) -> pure Delayed
-        (TImported _, Forced) -> pure Delayed
-        (TNative _ (NOperation _) _, Forced) -> pure Delayed
-        (TNative _ (NOperation _) _, _) ->
-          Left "an effect in a delayed position"
-        (_, Forced) -> pure Delayed
-        (_, _) -> pure Strict
-      plans <- mapM (analyzeExpr ana argCtx) args
-      pure (PECall target plans ctx)
+        (TNative _ (NOperation _) _, Strict) ->
+          Left "an effect in a strict position"
+        (TLocal key, Strict)
+          | not (Set.member key ana.anPure) ->
+              Left "an impure call in a strict position"
+        (_, Strict) -> do
+          plans <- mapM (analyzeExpr ana Strict) args
+          pure (Now, plans)
+        -- A delayed position may postpone the whole application: the cell
+        -- runs it when the value is forced, exactly as the interpreter does.
+        -- An imported call and an operation always take that form, because
+        -- their effect must not happen at binding time.
+        (TImported _, Delayed) -> do
+          plans <- mapM (analyzeExpr ana Delayed) args
+          pure (Later, plans)
+        (TNative _ (NOperation _) _, Delayed) -> do
+          plans <- mapM (analyzeExpr ana Delayed) args
+          pure (Later, plans)
+        -- A local callee with an effect is the whole point of the delayed
+        -- form: the call runs when the value is forced, as in the interpreter.
+        (TLocal key, Delayed)
+          | not (Set.member key ana.anPure) -> do
+              plans <- mapM (analyzeExpr ana Delayed) args
+              pure (Later, plans)
+        -- A pure call whose arguments need no postponement is still performed
+        -- at binding time: it leaves no cell and no effect behind.
+        (_, Delayed) -> case mapM (analyzeExpr ana Strict) args of
+          Right plans -> pure (Now, plans)
+          Left _ -> do
+            plans <- mapM (analyzeExpr ana Delayed) args
+            pure (Later, plans)
+        (_, Forced) -> do
+          plans <- mapM (analyzeExpr ana Delayed) args
+          pure (Now, plans)
+      pure (PECall target plans ctx form)
     _ -> Left "an application whose head is not a name"
 
 -- | Whether a planned expression may produce a cell that still holds an
 --   unevaluated computation with an observable effect.
 --
---   The generator emits exactly one such cell: an imported call in a delayed
---   position carries @CALL.delayed@, and the evaluator answers it with a
---   deferred cell (AB8).  A bare reference copies that cell, and an @if@ or a
---   parenthesised block hands on the cell of the branch or of the final
---   expression, so those carry the property along.  Every other form leaves a
---   value behind: a native application and a call to a compiled function are
---   performed where they stand, and a call to a pure compiled function cannot
---   reach an imported call at all.
+--   The delayed emission form produces such a cell, and an imported call or an
+--   operation in a delayed position always takes that form.  A bare reference
+--   copies the cell, and an @if@ or a parenthesised block hands on the cell of
+--   the branch or of the final expression, so those carry the property along.
+--   An eager call is performed where it stands and leaves a value behind; when
+--   its callee is a compiled pure function, every deferred cell the callee
+--   could return is pure as well, so its result never carries an observable
+--   computation.
 --
 --   The question is asked when a binding is analysed, and its answer is what
 --   'anDeferred' records.  Storing a deferred cell is harmless; reaching one
@@ -428,8 +486,8 @@ analyzeCall ana ctx expr =
 mayDefer :: Ana -> PlanExpr -> Bool
 mayDefer ana = \case
   PELocal n -> Set.member n ana.anDeferred
-  PECall (TImported _) _ Delayed -> True
-  PECall _ _ _ -> False
+  PECall _ _ _ Later -> True
+  PECall _ _ _ Now -> False
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
   PEBlock block -> mayDeferBlock ana block
   PEConst _ -> False
@@ -547,7 +605,7 @@ exprTargets :: PlanExpr -> [CallTarget]
 exprTargets = \case
   PEConst _ -> []
   PELocal _ -> []
-  PECall t args _ -> t : concatMap exprTargets args
+  PECall t args _ _ -> t : concatMap exprTargets args
   PEIf c t f -> concatMap exprTargets [c, t, f]
   PEBlock (PlanBlock stats final) ->
     concatMap statTargets stats <> exprTargets final
@@ -602,12 +660,18 @@ compilableSet plans = loop (Compilable Set.empty Set.empty)
     okEdge old (key, Delayed) = Set.member key (cPure old)
     okEdge old (key, Strict) = Set.member key (cPure old)
 
-    localEdges p = [ (k, f) | (TLocal k, f) <- edgesOf p ]
+    localEdges p = [ (k, edgePosition f d) | (TLocal k, f, d) <- edgesOf p ]
 
-edgesOf :: PlanFun -> [(CallTarget, Forcedness)]
+    -- A call emitted in the delayed form runs when the value is forced, which
+    -- is what the interpreter would do, so its callee only has to be compiled.
+    -- An eager call in a delayed or strict position still needs a pure callee.
+    edgePosition _ Later = Forced
+    edgePosition f Now = f
+
+edgesOf :: PlanFun -> [(CallTarget, Forcedness, Deferred)]
 edgesOf pf = targetsWithPos (pfBody pf)
 
-targetsWithPos :: PlanBlock -> [(CallTarget, Forcedness)]
+targetsWithPos :: PlanBlock -> [(CallTarget, Forcedness, Deferred)]
 targetsWithPos (PlanBlock stats final) =
   concatMap statEdges stats <> exprEdges final
   where
@@ -615,11 +679,11 @@ targetsWithPos (PlanBlock stats final) =
       PlanBind _ e -> exprEdges e
       PlanExprStat e -> exprEdges e
 
-exprEdges :: PlanExpr -> [(CallTarget, Forcedness)]
+exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
 exprEdges = \case
   PEConst _ -> []
   PELocal _ -> []
-  PECall t args f -> (t, f) : concatMap exprEdges args
+  PECall t args f d -> (t, f, d) : concatMap exprEdges args
   PEIf c t f -> concatMap exprEdges [c, t, f]
   PEBlock (PlanBlock stats final) ->
     concatMap statEdges stats <> exprEdges final
@@ -719,8 +783,8 @@ genStat cg = \case
 
 genTailExpr :: PlanExpr -> CG -> Either Text CG
 genTailExpr expr cg = case expr of
-  PECall t args ctx
-    | callable t -> genCall True ctx t args cg
+  PECall t args _ctx deferred
+    | callable t -> genCall True t args deferred cg
   PEBlock (PlanBlock stats final) -> do
     cg1 <- foldM genStat cg stats
     genTailExpr final cg1
@@ -741,7 +805,7 @@ genExpr = \case
   PELocal n -> \cg -> do
     slot <- slotFor n cg
     pure (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
-  PECall t args ctx -> \cg -> genCall False ctx t args cg
+  PECall t args _ctx deferred -> \cg -> genCall False t args deferred cg
   PEIf c t f -> \cg -> do
     cg1 <- genExpr c cg
     let (elseL, cg2) = newLabel cg1
@@ -755,11 +819,17 @@ genExpr = \case
     pure cg1 { cgSlots = saved }
 
 -- | Emit a call.  A local callee is pushed as a block reference; an imported
---   one as a symbol import.  The delayed flag is set only for an imported call
---   in a delayed position: its body is not visible, so the evaluator must keep
---   the interpreter's call-by-need rule there.
-genCall :: Bool -> Forcedness -> CallTarget -> [PlanExpr] -> CG -> Either Text CG
-genCall tailCall ctx target args cg0 = do
+--   one as a symbol import.  A call in the delayed form carries the
+--   @delayed@ flag: the evaluator allocates a cell and runs the call when the
+--   value is forced, exactly where the interpreter would run it.
+genCall ::
+     Bool
+  -> CallTarget
+  -> [PlanExpr]
+  -> Deferred
+  -> CG
+  -> Either Text CG
+genCall tailCall target args deferred cg0 = do
   cg1 <- case target of
     TLocal key
       | Set.member key cg0.cgCompiled ->
@@ -769,23 +839,22 @@ genCall tailCall ctx target args cg0 = do
     TNative _ _ _ -> pure cg0
   cg2 <- foldM (\cg e -> genExpr e cg) cg1 args
   let n = fromIntegral (length args)
-      delayed = case (target, ctx) of
-        (TImported _, Delayed) -> 1
-        _ -> 0
+      flag = case deferred of
+        Later -> 1
+        Now -> 0
   pure $ case target of
     TLocal _ ->
       if tailCall
-        then emitOp OpTailCall [OWord n] cg2
-        else emitOp OpCall [OWord n, OCont] cg2
+        then emitOpF flag OpTailCall [OWord n] cg2
+        else emitOpF flag OpCall [OWord n, OCont] cg2
     TImported _ ->
       if tailCall
-        -- A tail position is forced, so the call is performed at once.  The
-        -- delayed flag is a property of the position, not of the target.
-        then emitOp OpTailCall [OWord n] cg2
-        else emitOpF delayed OpCall [OWord n, OCont] cg2
-    TNative key NValue arity -> emitOp OpNative [ONative key, OWord arity] cg2
+        then emitOpF flag OpTailCall [OWord n] cg2
+        else emitOpF flag OpCall [OWord n, OCont] cg2
+    TNative key NValue arity ->
+      emitOpF flag OpNative [ONative key, OWord arity] cg2
     TNative key (NOperation _) arity ->
-      emitOp OpPerform [OEffect key, OWord arity] cg2
+      emitOpF flag OpPerform [OEffect key, OWord arity] cg2
 
 -- ---------------------------------------------------------------------------
 -- Planning a unit
@@ -807,12 +876,20 @@ genUnit unitOf ownKey modules =
         | (modKey, M.Module _ decls) <- modules
         , IR.SFunctDef fd <- decls
         ]
-      plans =
+      -- The purity of a function does not depend on how a call is emitted, so
+      -- a first pass can plan with every local callee assumed pure and still
+      -- yield the right pure set: 'cPure' reads the call graph and the
+      -- effects, not the emission form.  The second pass uses that set to
+      -- decide between the eager and the delayed form, and to refuse a call
+      -- in a strict position only when its callee really has an effect.
+      analyze pureFuns =
         [ p
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
-        , Right p <- [analyzeFun ownKey unitOf unitFuns modKey m fd]
+        , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns modKey m fd]
         ]
+      pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
+      plans = analyze pureFuns
       comp = compilableSet plans
       compiled = [ p | p <- plans, Set.member (pfKey p) (cCompilable comp) ]
       compiledKeys = Set.fromList (map pfKey compiled)
@@ -867,7 +944,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PEConst (GString s) -> [GString s]
       PEConst _ -> []
       PELocal _ -> []
-      PECall _ args _ -> concatMap constsExpr args
+      PECall _ args _ _ -> concatMap constsExpr args
       PEIf c t f -> concatMap constsExpr [c, t, f]
       PEBlock (PlanBlock stats final) ->
         concatMap statConsts stats <> constsExpr final

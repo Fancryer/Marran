@@ -48,7 +48,7 @@ marran-exe --version
 ```
 
 `check` is silent when the program is accepted, and `--version` prints
-`marran-exe 0.2.9.0-beta`.
+`marran-exe 0.2.9.0-gamma`.
 
 ## 3. What the compiler did
 
@@ -58,7 +58,7 @@ marran-exe --version
 2. elaboration resolves every name and checks the module header and imports;
 3. type inference checks the program against the declared effect row and
    result type;
-4. the program runs: `main` is evaluated by TROLL when the beta subset
+4. the program runs: `main` is evaluated by TROLL when the code generator
    compiled it, and by the interpreter otherwise.
 
 An accepted program also has its interfaces written to `.marran/ilyn` in the

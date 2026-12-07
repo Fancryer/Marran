@@ -48,7 +48,8 @@ import Bamse
   )
 import Interpreter
   ( Address, Env(..), EnvId, FloatValue(..), Interp, Value(..)
-  , alloc, applyValue, forceValue, getEnv, readCell, rtError, whnfAddr
+  , alloc, applyValue, deferApply, forceValue, getEnv, readCell, rtError
+  , whnfAddr
   )
 
 -- ---------------------------------------------------------------------------
@@ -195,7 +196,12 @@ exec rt (fr : rest) = do
       advance fr' { frSlots = IntMap.insert (fromIntegral (op 0)) a (frSlots fr') }
 
     OpPop -> do
-      (_, fr') <- popItem fr
+      (a, fr') <- popValue fr
+      -- A statement is evaluated to weak head normal form in the interpreter
+      -- (S-Expr).  Dropping the value unforced would lose the effect of a
+      -- delayed call that the statement was written for, and the two engines
+      -- would print different things.
+      _ <- whnfAddr a
       advance fr'
 
     OpDup -> case frStack fr of
@@ -280,8 +286,8 @@ exec rt (fr : rest) = do
       (args, fr') <- popValues argc fr
       if delayed
         then do
-          cell <- alloc (VDefer (nativeAt rt (op 0) >>= \fun ->
-                                    foldM applyValue fun args))
+          fun <- nativeAt rt (op 0)
+          cell <- deferApplyValue fun args
           exec rt (push (IValue cell) fr' { frPc = frPc fr + 1 } : rest)
         else do
           fun <- nativeAt rt (op 0)
@@ -293,8 +299,8 @@ exec rt (fr : rest) = do
       (args, fr') <- popValues argc fr
       if delayed
         then do
-          cell <- alloc (VDefer (operationAt rt (op 0) >>= \fun ->
-                                    foldM applyValue fun args))
+          fun <- operationAt rt (op 0)
+          cell <- deferApplyValue fun args
           exec rt (push (IValue cell) fr' { frPc = frPc fr + 1 } : rest)
         else do
           fun <- operationAt rt (op 0)
@@ -305,11 +311,21 @@ exec rt (fr : rest) = do
 
 -- | A call in a delayed position.  The callee and its arguments are already
 --   on hand; the cell runs the call when something forces it, and memoises
---   the result exactly like a thunk.
+--   the result exactly like a thunk.  A snapshot copies the cell -- the callee
+--   and every argument are frozen -- so the copy runs the call on its own, as
+--   the interpreter's copy of a thunk does.
 deferCall :: Runtime -> Item -> [Address] -> Interp Address
-deferCall rt callee args = alloc $ VDefer $ case callee of
-  IBlock blk -> runBlock rt blk args
-  IValue fun -> foldM applyValue fun args
+deferCall rt callee args = case callee of
+  IBlock blk -> deferApply args (runBlock rt blk)
+  IValue fun -> deferApplyValue fun args
+
+-- | The same for a callee the machine holds as an address: a native, an
+--   operation, or a closure the linker bound across the boundary.
+deferApplyValue :: Address -> [Address] -> Interp Address
+deferApplyValue fun args =
+  deferApply (fun : args) $ \case
+    f : rest -> foldM applyValue f rest
+    [] -> vmError "a deferred call lost its callee"
 
 -- | Build the frame for a compiled block.  The argument count is the block's
 --   arity; a disagreement means the generator and the block table do not

@@ -18,9 +18,10 @@ module Interpreter
   --   rule and the top-level harness, not a second copy of any of them, so the
   --   pieces it shares are exported here rather than duplicated in a module
   --   that would then drift from the interpreter.
-  , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId
+  , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId, Defer(..)
   , useUtf8Streams, runTop, programMainSpan
   , alloc, applyValue, readCell, forceValue, whnfAddr, rtError
+  , deferApply
   , currentEnv, getEnv
   , evalProgram, findBindingEnvMaybe
   ) where
@@ -195,6 +196,26 @@ orderingToInt = \case
   EQ -> 0
   GT -> 1
 
+-- | A delayed call and how a snapshot copies it.  'deferCopy' freezes every
+--   address the application closes over and answers an action built from the
+--   copies, so forcing the copy runs the call again instead of sharing the
+--   original's result.  A snapshot of a thunk in the interpreter does the same
+--   with the thunk's environment, and the deferred cell has to answer the same
+--   way for the two engines to stay byte-identical.
+data Defer = Defer
+  { deferRun :: Interp Address
+  , deferCopy :: Interp Defer
+  }
+
+-- | Allocate the cell of a delayed application.  @run@ performs it on the
+--   argument addresses; the copier hands it the frozen copies instead.
+deferApply :: [Address] -> ([Address] -> Interp Address) -> Interp Address
+deferApply args run = alloc (VDefer (Defer (run args) copy))
+  where
+    copy = do
+      args' <- mapM freezeCell args
+      pure (Defer (run args') copy)
+
 -- | Значения во время выполнения
 data Value
   = VInt Integer
@@ -241,9 +262,10 @@ data Value
   --   action runs the call and answers the cell that holds its result, so a
   --   compiled binding can keep the interpreter's call-by-need rule even when
   --   the call itself is compiled.  It is transient plumbing like
-  --   'VTailCall': every reader forces it, and a snapshot that meets one
-  --   escalates (A3).
-  | VDefer (Interp Address)
+  --   'VTailCall': every reader forces it.  A snapshot copies it, freezing the
+  --   callee and arguments the action closes over, exactly as it copies a
+  --   thunk.
+  | VDefer Defer
   -- | A run-time type, carried by @with@.  It is a value so that a
   --   type-directed native can receive it as a hidden argument, and so that
   --   @parse with [Int]@ can be stored, passed and applied like any function.
@@ -3558,12 +3580,12 @@ chaseValue addr = ContT $ \k -> do
           -- A delayed call: run it now, then chase the cell it answered.
           -- The cell that held the call is memoised by the ordinary chain
           -- writeback, so a second reader sees the value, not the call.
-          VDefer action -> do
+          VDefer d -> do
             visited <- liftIO $ readIORef seenRef
             when (IS.member (addrId a) visited) $
               void $ runContT (blackholeError a) k
             liftIO $ writeIORef seenRef (IS.insert (addrId a) visited)
-            runContT action $ \resultAddr ->
+            runContT (deferRun d) $ \resultAddr ->
               go (budget - 1)
                  (if budget > 0 then a : pending else pending)
                  resultAddr
@@ -4087,8 +4109,15 @@ freezeCell a = do
         -- it, which is an interpreter bug rather than a program one.
         VTailCall _ _ ->
           rtError "internal error: a snapshot tried to copy an unevaluated tail call"
-        VDefer _ ->
-          rtError "internal error: a snapshot tried to copy an unevaluated call"
+        -- A delayed call is copied the way a thunk is: the callee and its
+        -- arguments are frozen, and the copy runs the call again.  Sharing the
+        -- action instead would force the original's arguments once for both
+        -- readers, while the interpreter's copy runs them separately.
+        VDefer d -> do
+          a' <- placeholder
+          d' <- deferCopy d
+          setCell a' (VDefer d')
+          pure a'
         _ -> share a
   where
     remember x y = modify $ \s -> s {sFreezeMemo = IM.insert (addrId x) y s.sFreezeMemo}

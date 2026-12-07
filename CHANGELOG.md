@@ -6,6 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.0-gamma - 2026-12-07
+
+The third stage of the `0.2.9.0` series.  Like the stages before it, it adds no
+syntax, no typing rule and no effect row; a compiled program still prints the
+same bytes, reports the same errors and exits the same way (Q24 a).  The
+version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
+`0.2.9.0-gamma`.
+
+- A call in a delayed position is postponed as a whole instead of leaving its
+  declaration to the interpreter.  `CALL`, `TAILCALL`, `NATIVE` and `PERFORM`
+  carry the `delayed` flag and allocate a `VDefer` cell that performs the
+  application when the value is forced: an imported declaration, a compiled
+  block, a native, or an operation.  `val y = + (noisy ()) 1` now compiles and
+  prints `noisy` when `y` is forced, not when it is bound; `val y = f 3` does
+  the same for an impure function of the same unit, and an operation bound to a
+  `val` is performed when the binding is forced.
+- The generator keeps the eager form for a call whose callee and operands are
+  pure, so a chain of arithmetic bindings still allocates no deferred cells.
+  Purity is a fixpoint over the unit's call graph: an operation or an imported
+  call anywhere in a body makes it impure, and a call to an impure function
+  makes the caller impure in turn.  The generator plans twice, once with every
+  local callee assumed pure to compute that set and once with the real one to
+  choose the form.
+- A call that compiled code has to evaluate before the interpreter would -- the
+  condition of a delayed `if`, a statement of a delayed block -- still keeps
+  its declaration with the interpreter, because neither has a deferred form.
+- An `imm` binding stays with the interpreter.  The interpreter gives it a copy
+  of the thunk and its environment, so two readers run the effect twice; a
+  compiled binding has no snapshot and would share one cell.  The snapshot is a
+  later stage (Q31 ii).
+- A snapshot copies a deferred cell the way it copies a thunk: the callee and
+  every argument are frozen and the copy runs the call again.  An interpreted
+  declaration that binds compiled code's delayed cell with `imm` therefore sees
+  a new call, as the interpreter would, and a differential run stays
+  byte-identical.
+- A statement forces its value to weak head normal form, so `POP` does too
+  before dropping it.  A statement whose value is a deferred cell performs the
+  call, which the interpreter's S-Expr rule also does.
+- The differential suite gains a deferred operation, an impure local callee, an
+  unforced binding, an `imm` copy and a snapshot of a deferred cell, and the
+  generator tests check the delayed flag on `CALL` and `NATIVE` and the
+  remaining refusals.
+
 ## 0.2.9.0-beta - 2026-12-07
 
 The second stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
