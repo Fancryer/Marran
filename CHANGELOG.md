@@ -22,7 +22,9 @@ the `compilerVersion` of BAMSE units are all `0.2.9.0-alpha`.
   the `marr.bamse` index under `.marran/bamse/`, plus the `ilyn` sidecars.
   A unit carries `META`, `FILE`, `STR `, the embedded sources and the export
   table, but no code; every export is marked "not compiled" and the command
-  lists each declaration that stays with the interpreter.
+  lists each declaration that stays with the interpreter.  Rows are exported
+  too (kind 8), so the symbol table mirrors `ilyn`, even though a row has no
+  run-time representation.
 - `dump bamse [--check] [FILE|DIR]` disassembles a unit or a whole tree, and
   with `--check` validates the index, every unit and the hashes that tie them
   together.

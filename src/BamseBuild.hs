@@ -145,8 +145,9 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
       -- The concatenated blobs and each file's range in them.
       placed = place 0 sources
 
-      -- The symbol table: everything the unit offers, with rows left out
-      -- because a row is erased at run time.
+      -- The symbol table: everything the unit offers, rows included so that
+      -- `SYM ` mirrors `ilyn`; a row is erased at run time and is always
+      -- marked not compiled.
       pubEntries = dedupOn (\(code, _, name) -> (code, name)) (sortOn order
         [ (code, pubKind p, pubName p)
         | m <- uiModules iface
@@ -272,14 +273,15 @@ notCompiled :: Word32
 notCompiled = 1
 
 -- | Export kinds of schema §4.9.  A row is a checking-only declaration and
---   is erased at run time, so it has no export; its name still travels in
---   @ilyn@.
+--   is erased at run time, but it is still exported (kind 8) so that @SYM @
+--   mirrors the unit's @ilyn@ declarations.
 exportKindOf :: Text -> Maybe Word8
 exportKindOf = \case
   "funct" -> Just 1
   "type" -> Just 3
   "effect" -> Just 4
   "enum" -> Just 7
+  "row" -> Just 8
   _ -> Nothing
 
 importKindOf :: DeclKind -> Maybe Word8
@@ -288,7 +290,7 @@ importKindOf = \case
   KindType -> Just 3
   KindEffect -> Just 4
   KindEnum -> Just 7
-  KindRow -> Nothing
+  KindRow -> Just 8
 
 -- | The AO1 notice: one line per declaration the archive did not compile,
 --   then the count.  The list is in archive order, so two builds print the

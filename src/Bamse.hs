@@ -809,6 +809,7 @@ validateForWrite arc = do
       5 -> checkIndex (exportTarget e) (sum (map (length . effectOps) (arcEffects arc))) "operation"
       6 -> checkIndex (exportTarget e) (length (arcNatives arc)) "native"
       7 -> checkIndex (exportTarget e) (length (arcEnums arc)) "enum"
+      8 -> Left (BamseError Nothing "a row export has no runtime target")
       _ -> Left (BamseError Nothing ("unknown export kind " <> tshow (exportKind e)))
     checkIndex v n what =
       unless (fromIntegral v < n)
@@ -1090,6 +1091,7 @@ exportKindName = \case
   5 -> "operation"
   6 -> "native"
   7 -> "enum"
+  8 -> "row"
   n -> "kind" <> tshow n
 
 mutText :: Word8 -> Text
@@ -1627,6 +1629,7 @@ validateArchive arc = do
                     < sum (map (length . effectOps) effects)) "export target is outside EFF"
       6 -> nativeIndex (exportTarget e)
       7 -> check (fromIntegral (exportTarget e) < length enums) "export target is outside TYPE enums"
+      8 -> Left (BamseError Nothing "a row export has no runtime target")
       _ -> Left (BamseError Nothing ("unknown export kind " <> tshow (exportKind e)))
   forM_ (arcImports arc) $ \i -> do
     stringIndex (importUnit i)

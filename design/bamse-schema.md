@@ -366,10 +366,13 @@ Export kinds: 1 code (target is a block index), 2 `var` (target is a `GLOB`
 index), 3 type alias (target is a `TYPE` type entry), 4 effect (target is an
 `EFF` index), 5 operation (target is the **flat operation index**: effects in
 table order, operations in the order stored in the effect entry), 6 native
-(target is a `NAT` index), 7 enum (target is a `TYPE` enum entry).  Flags bit 0
-means the declaration is **not compiled**: the linker binds the qualified name
-to the interpreter's declaration through the AB8 adapter and ignores `target`
-(`0xffffffff`).  This is how an alpha unit and a partially compiled later unit
+(target is a `NAT` index), 7 enum (target is a `TYPE` enum entry), 8 row (a
+checking-only declaration: `target` is `0xffffffff` and the entry always
+carries the not-compiled flag).  A row has no runtime representation; the
+entry exists so that `SYM ` mirrors the unit's `ilyn` declarations.  Flags bit
+0 means the declaration is **not compiled**: the linker binds the qualified
+name to the interpreter's declaration through the AB8 adapter and ignores
+`target` (`0xffffffff`).  This is how an alpha unit and a partially compiled later unit
 stay loadable while the fallback is visible to `build` (AO1).  Imports name the
 unit key and the qualified name; the linker resolves them, and a missing symbol
 is `E0024`.

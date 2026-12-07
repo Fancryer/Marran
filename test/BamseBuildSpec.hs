@@ -41,10 +41,29 @@ bamseBuildSpec = describe "BAMSE build" $ do
     [ (exportKind e, nameAt archive (exportName e)) | e <- arcExports archive ]
       `shouldBe`
         [ (1, "Green"), (1, "Red"), (1, "main")
-        , (3, "Point"), (4, "Doubt"), (7, "Colour")
+        , (3, "Point"), (4, "Doubt"), (7, "Colour"), (8, "Console")
         ]
     [ (exportTarget e, exportFlags e) | e <- arcExports archive ]
       `shouldSatisfy` all (== (noEntry, 1))
+
+  it "names a row export in the disassembly" $ do
+    Right plan <- planOf program
+    Right archive <- archiveOf plan
+    disassemble archive
+      `shouldSatisfy` T.isInfixOf "row Console -> #4294967295 (not compiled)"
+
+  it "rejects a row export that claims a runtime target" $ do
+    Right plan <- planOf program
+    Right archive <- archiveOf plan
+    let broken = archive
+          { arcExports =
+              [ if exportKind e == 8
+                  then e { exportFlags = 0, exportTarget = 0 }
+                  else e
+              | e <- arcExports archive
+              ]
+          }
+    renderArchive broken `shouldSatisfy` isLeft
 
   it "lists the declarations it left to the interpreter" $ do
     Right plan <- planOf program
@@ -55,7 +74,8 @@ bamseBuildSpec = describe "BAMSE build" $ do
       , "interpreted src/Main.marr type Point"
       , "interpreted src/Main.marr effect Doubt"
       , "interpreted src/Main.marr enum Colour"
-      , "6 declarations are interpreted; this alpha generates no code"
+      , "interpreted src/Main.marr row Console"
+      , "7 declarations are interpreted; this alpha generates no code"
       ]
 
   it "keeps the string table sorted by UTF-8 bytes" $ do
@@ -139,6 +159,8 @@ program = T.unlines
   , "effect Doubt"
   , "  ask : Int -> Int"
   , "end"
+  , ""
+  , "row Console = {Output}"
   , ""
   , "funct main () : {Output} () ="
   , "  sayn 'ok'"
