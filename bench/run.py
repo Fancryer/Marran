@@ -16,6 +16,12 @@ Usage:
     stack build            # optimized; --fast numbers are not representative
     python3 bench/run.py --marran "$(stack path --local-install-root)/bin/marran-exe"
     python3 bench/run.py --profile small --runs 3
+    python3 bench/run.py --engine interpreter --profile small --runs 3
+
+``--engine vm`` (the default) runs the shipped path: TROLL when the program
+is inside the beta subset and the interpreter otherwise.  ``--engine
+interpreter`` passes ``--interpreter`` to the compiler, so a pair of runs with
+the two engines separates the evaluator's cost from the shared front end.
 
 The profile selects its own input directory: `default` uses ``bench/data`` and
 any other profile uses ``bench/data-<profile>``.  Pass ``--data`` only for a
@@ -246,6 +252,7 @@ def summarize(name: str, samples: list[dict], expected: str, size: int) -> dict:
 def run_workload(
     name: str,
     marran: str,
+    engine: str,
     data_dir: str,
     expected: dict[str, str],
     runs: int,
@@ -260,6 +267,8 @@ def run_workload(
         raise SystemExit(f"missing benchmark program: {program}")
     args = [os.path.join(data_dir, name) for name in spec["input"]]
     command = [marran, "run", program, "--", *args]
+    if engine == "interpreter":
+        command.insert(1, "--interpreter")
     size = input_bytes(data_dir, spec["input"])
     want = expected[spec["expected"]]
     samples: list[dict] = []
@@ -334,6 +343,12 @@ def format_table(results: list[dict]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--marran", help="path to marran-exe")
+    parser.add_argument(
+        "--engine",
+        choices=["vm", "interpreter"],
+        default="vm",
+        help="evaluator: TROLL with fallback (default) or --interpreter",
+    )
     parser.add_argument("--profile", choices=["tiny", "small", "default", "large"], default="default")
     parser.add_argument(
         "--data",
@@ -385,7 +400,8 @@ def main() -> int:
         [marran, "--version"], capture_output=True, text=True, check=False
     ).stdout.strip()
     print(f"marran: {version or marran}")
-    print(f"profile: {args.profile}, runs: {args.runs}, warm-up: {args.warmup}")
+    print(f"profile: {args.profile}, engine: {args.engine}, "
+          f"runs: {args.runs}, warm-up: {args.warmup}")
 
     selected = args.workload or ORDER
     mem_limit_kb = int(args.mem_mib * 1024) if args.mem_mib > 0 else None
@@ -394,6 +410,7 @@ def main() -> int:
         summary = run_workload(
             name,
             marran,
+            args.engine,
             data_dir,
             expected,
             args.runs,
@@ -418,6 +435,7 @@ def main() -> int:
     payload = {
         "label": args.label,
         "profile": args.profile,
+        "engine": args.engine,
         "marran": version or marran,
         "timestamp": stamp,
         "host": os.uname().nodename,
