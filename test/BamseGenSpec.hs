@@ -3,6 +3,7 @@
 
 module BamseGenSpec (bamseGenSpec) where
 
+import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import Test.Hspec
 
@@ -32,9 +33,16 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated unsupported
     map gbName (guBlocks gen) `shouldBe` []
 
+  -- A binding is delayed in the interpreter.  A native application in its
+  -- right-hand side is evaluated at binding time by compiled code, so it may
+  -- not force an effect early; the caller must stay interpreted.
+  it "refuses a caller that would force an effect at binding time" $ do
+    gen <- generated earlyEffect
+    map gbName (guBlocks gen) `shouldBe` ["noisy"]
+
   it "emits a load, a constant, a native call and a return" $ do
     gen <- generated total
-    let asm = assembleUnit (const 0) gen
+    let asm = assembleUnit (const 0) Map.empty gen
     case auBlocks asm of
       (b : _) -> do
         map (instrOpcode . (auInstructions asm !!)) [0 .. 3]
@@ -49,7 +57,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
 
   it "gives every block a name and every instruction a span" $ do
     gen <- generated total
-    let asm = assembleUnit (const 0) gen
+    let asm = assembleUnit (const 0) Map.empty gen
     length (auNames asm) `shouldBe` length (auBlocks asm)
     length (auSpans asm) `shouldBe` length (auInstructions asm)
     map nameBlock (auNames asm)
@@ -109,6 +117,24 @@ unsupported = T.unlines
   , "  sayn (label 0)"
   ]
 
+-- | @main@ binds a native application that forces an operation.  The
+--   interpreter does not run it until @a@ is used, so compiled code may not
+--   run it at binding time.
+earlyEffect :: T.Text
+earlyEffect = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct noisy () : {Output} Int ="
+  , "  sayn 'noisy';"
+  , "  7"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val a = + (noisy ()) 1;"
+  , "  sayn 'before';"
+  , "  sayn a"
+  ]
+
 -- ---------------------------------------------------------------------------
 -- Helpers
 -- ---------------------------------------------------------------------------
@@ -118,6 +144,9 @@ generated src =
   prepareTyped "src/Main.marr" src >>= \case
     Left (Failure _ message) ->
       expectationFailure ("the front end rejected the test program: " <> message)
-        >> pure (genUnit [])
-    Right typed -> pure (genUnit
-      [ (T.pack path, m) | u <- progUnits typed, (path, m) <- unitModules u ])
+        >> pure (genUnit Map.empty "" [])
+    Right typed ->
+      let mods = [ (T.pack path, m)
+                 | u <- progUnits typed, (path, m) <- unitModules u ]
+      in pure (genUnit (Map.fromList [ (k, "Main.marr") | (k, _) <- mods ])
+                       "Main.marr" mods)

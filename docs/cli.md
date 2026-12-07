@@ -74,8 +74,9 @@ with one `.bamse` unit per checking unit and the `marr.bamse` index.  It
 writes the same files that `check` and `run` refresh, so a build is not a
 separate compilation mode.
 
-The beta code generator compiles a total, effect-free-in-delayed-position
-subset of the typed program; everything else is interpreted.  A compiled unit
+The beta code generator compiles a total, scalar subset that never performs an
+effect earlier than the interpreter; everything else is interpreted.  A
+compiled unit
 carries its blocks and instruction stream, and the entry unit whose `main` was
 compiled gets the executable flag and an entry block.  `build` prints one
 `interpreted UNIT KIND NAME` line for each declaration that stays with the
@@ -182,11 +183,13 @@ only once.  An unknown option, an unknown dump phase or a missing option
 argument is a usage error.
 
 `run` and `test` reach for TROLL when the beta subset compiled the entry
-unit's `main`, and fall back to the interpreter otherwise.  `--interpreter`
-deselects TROLL; `--vm-trace` adds an instruction trace on standard error for
-a run that TROLL performs, and reports a fallback there.  Neither flag changes
-standard output, which is what keeps a differential run against the
-interpreter byte-identical (Q24 a).
+unit's `main`, and fall back to the interpreter otherwise.  TROLL reads the tree
+`build` wrote under `.marran/bamse` and checks it against the current sources;
+a missing or stale tree is `E0024` with a request to run `build`, not a silent
+rebuild.  `--interpreter` deselects TROLL and needs no artifacts; `--vm-trace`
+adds an instruction trace on standard error for a run that TROLL performs, and
+reports a fallback there.  Neither flag changes standard output, which is what
+keeps a differential run against the interpreter byte-identical (Q24 a).
 
 ## 4. Configuration: `marr.av`
 

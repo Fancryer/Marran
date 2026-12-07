@@ -247,6 +247,24 @@ bamseSpec = do
           let firstWord = off + 4 + 28 + 4
           expectLeft (parseArchive (setWord32At firstWord 0xff bytes))
 
+    it "rejects an unknown instruction flag" $ do
+      let bytes = renderOk opcodeArchive
+      case sectionBody bytes "CODE" of
+        Nothing -> expectationFailure "no CODE section"
+        Just (off, _) -> do
+          let firstWord = off + 4 + 28 + 4
+          expectLeft (parseArchive (setWord32At firstWord (2 `shiftL` 16) bytes))
+
+    it "rejects a delayed flag on an opcode without one" $ do
+      let bytes = renderOk opcodeArchive
+      case sectionBody bytes "CODE" of
+        Nothing -> expectationFailure "no CODE section"
+        Just (off, _) -> do
+          let firstWord = off + 4 + 28 + 4
+              -- CONST with the delayed bit in the flag word
+              word = 0x01 + (1 `shiftL` 16)
+          expectLeft (parseArchive (setWord32At firstWord word bytes))
+
     it "rejects sections that overlap" $ do
       let bytes = renderOk sampleArchive
           first = word64At bytes (16 + 8)
@@ -267,7 +285,7 @@ bamseSpec = do
 
     it "shows the preamble, the tables and the blocks" $ do
       let out = disassemble sampleArchive
-      T.isInfixOf "bamse 1" out `shouldBe` True
+      T.isInfixOf "bamse 2" out `shouldBe` True
       T.isInfixOf "unit src/Base.marr" out `shouldBe` True
       T.isInfixOf "types 2" out `shouldBe` True
       T.isInfixOf "blocks 3" out `shouldBe` True
@@ -283,6 +301,19 @@ bamseSpec = do
       let out = disassemble opcodeArchive
       [ opcodeName op | op <- [minBound .. maxBound] ]
         `shouldSatisfy` all (\name -> T.isInfixOf (" " <> name) out)
+
+    it "marks a delayed call" $ do
+      let arc = sampleArchive
+            { arcInstructions =
+                [ Instruction OpCall 1 [0, 4]
+                , Instruction OpReturn 0 []
+                ]
+            , arcSpans =
+                [ SpanEntry 0 1 1 1 8
+                , SpanEntry 0 1 1 1 8
+                ]
+            }
+      T.isInfixOf "CALL.delayed" (disassemble arc) `shouldBe` True
 
 renderOk :: Archive -> ByteString
 renderOk arc = case renderArchive arc of

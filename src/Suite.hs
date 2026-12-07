@@ -40,16 +40,16 @@ module Suite (
   ) where
 
 import qualified Data.ByteString as BS
+import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
+import qualified Data.Vector as V
 import Control.Exception (bracket, finally, try)
 import Control.Monad (filterM, when)
 import Control.Monad.State.Lazy (evalState)
 import Control.Monad.Except (runExceptT)
-import Data.Bits ((.&.))
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf, intercalate)
-import Data.Maybe (listToMaybe)
 import System.Directory (doesFileExist, getTemporaryDirectory, makeAbsolute, removeFile)
 import System.Environment (setEnv)
 import System.IO
@@ -68,9 +68,14 @@ import ErrorContext (
   )
 import Infer (inferProgram)
 import Interpreter (interpretProgram, InterpError(..), Value, errorCodeOf,
-                    programMainSpan, runTop, useUtf8Streams)
-import Bamse (Archive, arcMeta, metaFlags, renderBamseError)
-import BamseBuild (BuildPlan, BuiltUnit(..), builtinVersion, planBuild, planUnits)
+                    programMainSpan, runTop, useUtf8Streams,
+                    Address, EnvId, Interp, evalProgram, findBindingEnvMaybe)
+import Bamse (Archive, BamseError(..), Import(..), arcImports, arcMeta,
+              arcStrings, metaEntryBlock, noEntry, renderBamseError)
+import BamseBuild (BuiltUnit(..), bamseDirectory, builtinVersion, planBuild,
+                   planUnits, readIndexAt, unitSourceHashes)
+import BamseIndex (Index(..), IndexUnit(..))
+import BamseLoad (Linked(..), linkArchives, loadTree)
 import qualified Ilyn
 import qualified Troll
 import Lexer (LToken(..))
@@ -78,7 +83,7 @@ import Loader (LoadError(..), loadModuleText, loadText)
 import Parser (parseTokensNamed)
 import Sexp (Sexp(..))
 import Span (isNoSpan)
-import Module (Program(..))
+import Module (Program(..), Unit(..))
 import Unify (TypeCheckState(..), evalTypeCheckM, errorCode)
 import Utils (Pretty(..))
 
@@ -282,7 +287,17 @@ runSourceOnWithArgs backend path input args src = do
 --   interpreted exactly as before (AO1).  'ViaTrollTraced' adds the
 --   @--vm-trace@ report on standard error, which is why it is a separate
 --   constructor: a run without the flag must keep the interpreter's bytes.
-data Backend = ViaInterpreter | ViaTroll | ViaTrollTraced
+--
+--   The @Built@ pair reads the tree under @.marran\/bamse@ instead of planning
+--   it in memory.  That is what the CLI does, so a run uses exactly the
+--   archives @build@ wrote; the API and the test suite keep the in-memory form
+--   because their programs do not have a project tree to build into.
+data Backend
+  = ViaInterpreter
+  | ViaTroll
+  | ViaTrollTraced
+  | ViaTrollBuilt
+  | ViaTrollBuiltTraced
   deriving (Eq, Show)
 
 runSourceDetailed :: FilePath -> String -> [String] -> T.Text -> IO (Either Failure String)
@@ -329,6 +344,8 @@ runSourceWithCaptureOn backend capture path input args src =
                 runNow sources (interpretProgram inferred args)
               ViaTroll -> troll False sources elaborated inferred
               ViaTrollTraced -> troll True sources elaborated inferred
+              ViaTrollBuilt -> trollBuilt False sources elaborated inferred
+              ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
   where
     troll traced sources elaborated inferred =
       vmArchive path elaborated inferred >>= \case
@@ -338,7 +355,47 @@ runSourceWithCaptureOn backend capture path input args src =
             hPutStrLn stderr "troll: main is not compiled; running the interpreter"
           runNow sources (interpretProgram inferred args)
         Right (Just arc) ->
-          runNow sources (runArchiveWith traced inferred args arc)
+          runNow sources (runArchiveWith traced elaborated inferred args arc)
+
+    -- The CLI reads the tree @build@ wrote.  The program is still loaded and
+    -- checked, because the interpreted declarations the image falls back to
+    -- live in its module environments; the tree only has to still describe the
+    -- same sources.
+    trollBuilt traced sources elaborated inferred = do
+      root <- makeAbsolute "."
+      loadTree root >>= \case
+        Left err -> pure (Left (bamseFailure (adviseBuild err)))
+        Right linked -> treeIsFresh root elaborated >>= \case
+          Left err -> pure (Left (bamseFailure err))
+          Right () -> case metaEntryBlock (arcMeta (linkedImage linked)) of
+            b | b == noEntry -> do
+                  when traced $ hPutStrLn stderr
+                    "troll: main is not compiled; running the interpreter"
+                  runNow sources (interpretProgram inferred args)
+              | otherwise ->
+                  runNow sources (runArchiveWith traced elaborated inferred args
+                                                     (linkedImage linked))
+
+    treeIsFresh root elaborated =
+      readIndexAt (bamseDirectory root) >>= \case
+        Left err -> pure (Left (stale err))
+        Right index ->
+          let expected = Map.fromList (unitSourceHashes root elaborated)
+              built = Map.fromList
+                [ (iuUnit u, iuSourceHash u) | u <- indexUnits index ]
+          in pure $ if expected == built
+                      then Right ()
+                      else Left (stale (BamseError Nothing "the tree is out of date"))
+      where
+        stale err = err { bamseMessage =
+          bamseMessage err <> "; run `marran-exe build` first" }
+
+    bamseFailure err =
+      Failure 1 (T.unpack (renderBamseError path err))
+
+    adviseBuild err = err { bamseMessage =
+      bamseMessage err <> "; run `marran-exe build` first" }
+
     runNow sources action =
       if capture
         then do
@@ -352,7 +409,9 @@ runSourceWithCaptureOn backend capture path input args src =
             Left err -> pure (Left (interpFailure sources err))
             Right _ -> pure (Right "")
 
--- | The entry unit's archive, when the beta subset compiled @main@.
+-- | The executable image of the entry unit, when the beta subset compiled
+--   @main@.  The plan's units are linked exactly as the CLI links the tree on
+--   disk, so the in-memory path exercises the same linker.
 --
 --   A build that fails here is a BAMSE error (E0024), not an interpretation
 --   failure: the program is well typed, and what could not be produced is the
@@ -364,25 +423,79 @@ vmArchive ::
   -> IO (Either Failure (Maybe Archive))
 vmArchive path elaborated inferred = do
   root <- makeAbsolute "."
-  pure $ case planBuild root Ilyn.defaultCompilerVersion builtinVersion
-                       elaborated inferred of
-    Left err -> Left (Failure 1 (T.unpack (renderBamseError path err)))
-    Right plan -> Right (listToMaybe
-      [ builtUnitArchive u
-      | u <- planUnits plan
-      , metaFlags (arcMeta (builtUnitArchive u)) .&. 2 /= 0
-      ])
+  pure $ do
+    plan <- case planBuild root Ilyn.defaultCompilerVersion builtinVersion
+                         elaborated inferred of
+      Left err -> Left (Failure 1 (T.unpack (renderBamseError path err)))
+      Right plan -> Right plan
+    linked <- case linkArchives
+      [ (builtUnitKey u, builtUnitFile u, builtUnitArchive u)
+      | u <- planUnits plan ] of
+        Left err -> Left (Failure 1 (T.unpack (renderBamseError path err)))
+        Right linked -> Right linked
+    pure $ case metaEntryBlock (arcMeta (linkedImage linked)) of
+      b | b == noEntry -> Nothing
+        | otherwise -> Just (linkedImage linked)
 
 runArchiveWith ::
      Bool
+  -> Program Types.TopLevelStat
   -> Program TypedIR.TopLevelStat
   -> [String]
   -> Archive
   -> IO (Either InterpError Value)
-runArchiveWith traced inferred args arc = do
+runArchiveWith traced elaborated inferred args arc = do
   useUtf8Streams
-  runTop (programMainSpan inferred) args
-    (\root -> Troll.runArchiveWith traced root arc)
+  projectRoot <- makeAbsolute "."
+  runTop (programMainSpan inferred) args $ \root -> do
+    envs <- evalProgram inferred root
+    fallbacks <- fallbackVector projectRoot root elaborated inferred envs arc
+    Troll.runArchiveWith traced root fallbacks arc
+
+-- | Bind every @SYM @ function import to the interpreter declaration it names
+--   (AB8).  The entry unit's code uses an import as a callee; the linker has
+--   already checked that the name exists and has the right kind, so a missing
+--   binding here is an internal error of the run, not a program error.
+--
+--   Imports of types, effects and rows have no run-time value and stay
+--   'Nothing'; the code generator never emits a call to one.
+fallbackVector ::
+     FilePath
+  -> EnvId
+  -> Program Types.TopLevelStat
+  -> Program TypedIR.TopLevelStat
+  -> Map.Map FilePath EnvId
+  -> Archive
+  -> Interp (V.Vector (Maybe Address))
+fallbackVector projectRoot root elaborated inferred envs arc = do
+  let keyToPaths = Map.fromList
+        [ (Ilyn.uiKey iface, unitPaths unit)
+        | (unit, iface) <- zip (progUnits inferred)
+                               (Ilyn.interfaceUnits projectRoot elaborated)
+        ]
+  V.fromList <$> mapM (resolve keyToPaths) (arcImports arc)
+  where
+    resolve keyToPaths imp
+      | importKind imp /= 1 = pure Nothing
+      | otherwise = do
+          unitKey <- textAt (importUnit imp)
+          name <- textAt (importName imp)
+          let paths = Map.findWithDefault [] unitKey keyToPaths
+          firstJustM [ lookupIn path name | path <- paths ]
+
+    lookupIn path name = case Map.lookup path envs of
+      Nothing -> pure Nothing
+      Just eid -> fmap (fmap (\(_, _, a) -> a)) (findBindingEnvMaybe eid name)
+
+    textAt i = case drop (fromIntegral i) (arcStrings arc) of
+      (s : _) -> pure s
+      [] -> pure ""
+
+firstJustM :: [Interp (Maybe a)] -> Interp (Maybe a)
+firstJustM [] = pure Nothing
+firstJustM (action : rest) = action >>= \case
+  Just x -> pure (Just x)
+  Nothing -> firstJustM rest
 
 checkSource :: FilePath -> T.Text -> IO (Either Failure ())
 checkSource path src = do

@@ -9,11 +9,11 @@ saturated calls to same-unit functions, ``if``, arithmetic and the whitelisted
 string natives -- and runs that same file through both engines.
 
 The measurement is end-to-end, like ``run.py``: process start-up, the shared
-front end and interface writing are all inside the sample.  The two engines
-share that work, so the difference is the evaluator plus the in-memory build
-that the default path performs (``--engine vm`` in ``run.py``).  The probe
-prints the full stdout of both engines and refuses to report numbers if they
-differ.
+front end and interface writing are all inside the sample.  TROLL also reads
+and checks the tree ``build`` wrote; the build itself runs once, outside every
+sample.  The two engines share the remaining work, so the difference is the
+evaluator plus that check.  The probe prints the full stdout of both engines
+and refuses to report numbers if they differ.
 
 Usage:
     stack build            # optimized; --fast numbers are not representative
@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -87,6 +88,7 @@ def run_one(
     marran: str,
     engine: str,
     program: str,
+    project: str,
     runs: int,
     warmup: int,
     timeout: float,
@@ -97,7 +99,7 @@ def run_one(
     stderr = ""
     for index in range(warmup + runs):
         sample = harness.measure(
-            command(marran, engine, program), ROOT, timeout, mem_limit_kb
+            command(marran, engine, program), project, timeout, mem_limit_kb
         )
         if sample["timed_out"] or sample["mem_exceeded"]:
             raise SystemExit(f"{engine}: run {index + 1} hit a resource limit")
@@ -181,13 +183,22 @@ def main() -> int:
     with open(program, "w", encoding="utf-8") as handle:
         handle.write(source)
 
+    # TROLL runs the tree `build` wrote next to the program; the interpreter
+    # does not need one.  The build is outside every measured sample.
+    built = subprocess.run([marran, "build", program], cwd=workdir,
+                           capture_output=True, text=True)
+    if built.returncode != 0:
+        raise SystemExit(
+            f"build failed: {built.stderr.strip() or built.returncode}"
+        )
+
     mem_limit_kb = int(args.mem_mib * 1024) if args.mem_mib > 0 else None
     raw: dict[str, list[dict]] = {}
     outputs: dict[str, str] = {}
     for engine in ("interpreter", "vm"):
         print(f"  {engine}:")
         samples, stdout, stderr = run_one(
-            marran, engine, program, args.runs, args.warmup,
+            marran, engine, program, workdir, args.runs, args.warmup,
             args.timeout, mem_limit_kb,
         )
         raw[engine] = samples
@@ -200,9 +211,7 @@ def main() -> int:
     if outputs["vm"] != outputs["interpreter"]:
         raise SystemExit("the engines printed different output")
     if not args.keep_program:
-        for name in os.listdir(workdir):
-            os.unlink(os.path.join(workdir, name))
-        os.rmdir(workdir)
+        shutil.rmtree(workdir, ignore_errors=True)
 
     results = {engine: stats(samples) for engine, samples in raw.items()}
     report = table(results, results["interpreter"])

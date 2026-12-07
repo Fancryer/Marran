@@ -13,6 +13,7 @@ module BamseBuild
   , BuiltUnit(..)
   , builtinVersion
   , bamseDirectory
+  , unitSourceHashes
   , planBuild
   , buildNotice
   , writeBuild
@@ -24,7 +25,7 @@ module BamseBuild
   ) where
 
 import Control.Exception (IOException, bracket, finally, try)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import qualified Data.ByteString as BS
 import Data.ByteString (ByteString)
 import Data.List (sortOn)
@@ -145,6 +146,11 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
       ("unit " <> uiKey iface <> " has an invalid interface hash"))
   let key = uiKey iface
 
+      -- The unit key of every module of the program.  The generator needs it
+      -- to tell a module of this unit from a declaration of another one.
+      unitOf = Map.fromList
+        [ (T.pack path, k) | (path, k) <- Map.toList unitKeys ]
+
       -- The unit's files, keyed like @ilyn@, with the source normalized once.
       sources = sortOn fst
         [ (pathKeyOf path,
@@ -180,8 +186,20 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
 
       -- The code generator plans the unit before the string table exists; its
       -- names and string constants are interned together with the ones the
-      -- symbol table needs.
-      generated = genUnit [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
+      -- symbol table needs.  A call to a declaration of another unit is an
+      -- import reference, so the generator is told which unit each module
+      -- path belongs to.
+      generated = genUnit unitOf key
+        [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
+
+      importIndex = Map.fromList
+        [ ((targetKey, name), fromIntegral i)
+        | (i, (targetKey, code, name)) <- zip [0 :: Int ..] importEntries
+        , code == 1
+        ]
+
+      missingImports =
+        [ k | k <- guImports generated, not (Map.member k importIndex) ]
 
       strings = dedupOn id (sortOn TE.encodeUtf8
         ( [ pathKey | (pathKey, _, _, _) <- placed ]
@@ -194,7 +212,7 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
         [ (s, fromIntegral i) | (i, s) <- zip [0 :: Int ..] strings ]
       strIndex s = fromIntegral (Map.findWithDefault 0 s stringIndex)
 
-      assembled = assembleUnit strIndex generated
+      assembled = assembleUnit strIndex importIndex generated
       blockOf = auBlockOf assembled
 
       -- A function of this unit, by the name the interface exports it under.
@@ -221,10 +239,7 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
       sourceBlob = TE.encodeUtf8 (T.concat [ src | (_, src, _, _) <- placed ])
 
       -- The hash the index records is over the sorted (path, file hash) pairs.
-      unitSourceHash = hashText (renderDocument (list
-        [ obj [("path", text pathKey), ("sourceHash", text (sourceHash src))]
-        | (pathKey, src, _, _) <- placed
-        ]))
+      unitSourceHash = unitSourceHashOf program unitKeys unit
 
       exports =
         [ case (code, compiledTarget name) of
@@ -269,6 +284,10 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
         , arcDebug = Nothing
         }
 
+  when (not (null missingImports)) $
+    Left (BamseError Nothing ("internal error: " <> key
+      <> " calls an import its symbol table does not carry: "
+      <> T.intercalate ", " [ u <> "::" <> n | (u, n) <- missingImports ]))
   payload <- renderArchive archive
   pure BuiltUnit
     { builtUnitKey = key
@@ -286,6 +305,41 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
         ]
     , builtUnitCompiled = length (auBlocks assembled)
     }
+
+-- | The source hash of every unit of a program, in unit order.  It is the
+--   value the index records, and the CLI compares it with the built tree
+--   before it runs one (a stale tree asks for @build@ instead of mixing an old
+--   archive with a new program).
+unitSourceHashes :: FilePath -> Program Types.TopLevelStat -> [(Text, Text)]
+unitSourceHashes root program = zip keys hashes
+  where
+    units = progUnits program
+    ifaces = interfaceUnits root program
+    keys = [ uiKey iface | iface <- ifaces ]
+    unitKeys = Map.fromList
+      [ (p, uiKey iface)
+      | (unit, iface) <- zip units ifaces
+      , p <- unitPaths unit
+      ]
+    hashes = [ unitSourceHashOf program unitKeys unit | unit <- units ]
+
+-- | The hash of a unit's sources, over the sorted (unit key, file hash) pairs.
+--   The order and the spelling are part of the index format, so 'buildUnit'
+--   and 'unitSourceHashes' both call this.
+unitSourceHashOf ::
+     Program Types.TopLevelStat
+  -> Map FilePath Text
+  -> Unit Types.TopLevelStat
+  -> Text
+unitSourceHashOf program unitKeys unit = hashText (renderDocument (list
+  [ obj [("path", text pathKey), ("sourceHash", text (sourceHash src))]
+  | (pathKey, src) <- sortOn fst
+      [ ( Map.findWithDefault (T.pack path) path unitKeys
+        , normalizeSource (fromMaybe "" (lookup path (progSources program)))
+        )
+      | path <- unitPaths unit
+      ]
+  ]))
 
 -- | A file name mirrors @ilyn@: @Base.bamse@ for one module,
 --   @A+B-<hash>.bamse@ for a cycle (BS10).  The unit interface already chose

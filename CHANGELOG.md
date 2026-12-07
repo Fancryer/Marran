@@ -20,13 +20,32 @@ BAMSE artifacts are `0.2.9.0-beta`.
   instead of a second store (AB1, Q52).  A frame holds the block's slots, the
   operand stack and a return index; `CALL`, `TAILCALL`, `RETURN`, `JUMP*`,
   `JUMPIF*`, `CLOSURE`, `NATIVE` and `PERFORM` are implemented.
-- The beta code generator compiles total, scalar functions whose delayed
-  positions are pure: `Int`, `Float`, `Boolean`, `String` and `()`, literals,
+- The beta code generator compiles total, scalar functions that never perform
+  an effect earlier than the interpreter: `Int`, `Float`, `Boolean`, `String`
+  and `()`, literals,
   parameters and `val`/`imm` bindings, `if`, parenthesised blocks, saturated
-  calls to a same-unit function and to a whitelisted native.  Lambdas,
+  calls to a same-unit function, to a declaration of another unit and to a
+  whitelisted native.  A call to another module of the same unit is a local
+  block; a call to another unit is a symbol import the linker resolves.  When
+  the callee was compiled the call becomes a block call; otherwise the
+  interpreter answers it.  A call in a delayed position keeps the interpreter's
+  call-by-need order, so an imported call bound to a `val` is not performed
+  until the binding is forced.  A declaration whose eager evaluation would
+  perform an imported call or an operation earlier than the interpreter does --
+  directly, or by forcing a value that still holds a deferred call -- stays
+  interpreted, so the boundary cannot reorder effects.  Lambdas,
   collections, records, enums, `match`, handlers, `with`, `var`, division,
-  partial application, cross-unit calls and recursion stay with the
-  interpreter.
+  partial application and recursion stay with the interpreter.
+- `run` reads the tree `build` wrote under `.marran/bamse`, checks each unit's
+  source hash against the current sources, and asks for `build` (E0024) when
+  the tree is missing or stale.  A program is still loaded and checked first,
+  because the interpreted declarations the image falls back to live in its
+  module environments.  `--interpreter` needs no artifacts.
+- The linker assembles the units into one executable image: it merges the
+  tables, rebases every table operand and continuation, patches a compiled
+  import to the callee's block, and keeps an interpreted import as a boundary
+  reference with a fallback slot.  An exported symbol is answered by a block or
+  by the interpreter's declaration, per declaration (AB8).
 - `run` and `test` use TROLL when the entry unit's `main` was compiled and fall
   back to the interpreter otherwise.  `build` lists every declaration it left
   to the interpreter and ends with `declarations: N interpreted, M compiled`,
@@ -42,6 +61,11 @@ BAMSE artifacts are `0.2.9.0-beta`.
   an operation in the concatenation of the `EFF ` tables, so the reader now
   checks that operand against the operation count rather than the effect
   count, and the generator deduplicates repeated operations.
+- BAMSE `formatVersion` is 2.  The instruction word's upper half is a flag
+  word, and bit 0 marks a delayed call; a reader rejects any other bit and a
+  flag on an opcode that has no delayed form.  `CLOSURE`'s operand names either
+  a block of the unit or, with bit 31 set, a `SYM ` import; the linker patches
+  a compiled import to a block index and keeps an interpreted one.
 
 ## 0.2.9.0-alpha - 2026-12-07
 

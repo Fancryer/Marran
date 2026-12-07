@@ -56,7 +56,8 @@ It does not change the language or the observable behaviour.
 ```
 
 - `magic` is exactly `42 41 4d 53 45 00 00 00`.
-- `formatVersion` is `1` for this schema.
+- `formatVersion` is `2` for this schema.  Version 2 added the instruction flags
+  word (`CALL.delayed`) and the import form of `CLOSURE`.
 - `sectionCount` is at most 64.
 - `offset` is absolute from the start of the file; `length` is the logical
   payload length.  Sections do not overlap and do not include the preamble.
@@ -278,13 +279,26 @@ spans are the parallel `SPAN` entries of the same range.
 ```text
 word0: bits 0..7   opcode
        bits 8..15  operand count n (0..15)
-       bits 16..31 flags (opcode-specific; 0 for now)
+       bits 16..31 flags (opcode-specific)
 operand: u32, little-endian, n of them
 ```
 
+Flag bit 0 is `delayed`: the call instruction is in a position the interpreter
+does not evaluate until the value is forced.  It is meaningful on `CALL`,
+`TAILCALL`, `NATIVE` and `PERFORM`; the beta generator emits it only on `CALL`
+to an imported declaration, because that body is not visible to the generator
+and may perform an effect.  A reader rejects any other flag bit, and a flag on
+any other opcode, with `E0024`.  The delayed form pushes the interpreter's
+`VDefer` cell instead of performing the call, so a `val` bound to an imported
+call keeps the interpreter's call-by-need order (AB8, §8 of the ABI).
+
 A `ref32` operand is a `u32` whose bit 31 selects the namespace: 0 is a local
 table index, 1 is an import index (resolved by the linker).  All other operands
-are local indices unless the table says otherwise.
+are local indices unless the table says otherwise.  `CLOSURE` uses the same
+rule: bit 31 clear names a block of this unit, bit 31 set names the unit's
+`SYM ` import whose declaration the closure calls.  The linker patches an
+import reference to a block index when the target was compiled, and leaves it
+when the declaration stays interpreted.
 
 #### The first closed opcode set
 
@@ -461,6 +475,28 @@ The loader reads the index, then each unit in dependency order:
 6. Run the `GLOB` initializer blocks in Q43 order.
 7. Start TROLL at the root unit's `entryBlock`; a runtime unit (Q47) is linked
    read-only and is not an entry point.
+
+The executable view is one image assembled from the ordered units.  The merged
+tables concatenate the units' tables in dependency order: strings, constants,
+blocks, instructions, imports, effects and natives, with effects flattened by
+operation.  Every operand that names a table moves by that unit's offset:
+`CONST`, `JUMP*`, `HANDLE`'s body and continuation, `NATIVE`, `PERFORM`,
+`CONSTRUCT`, and a `CLOSURE` that names a local block.  A `CALL` continuation
+keeps bits 30 and 31 (computed, none) and has only its index rebased.
+
+`CLOSURE`'s import reference is resolved through the target unit's `SYM `
+table.  When the declaration was compiled, the operand becomes the callee's
+block in the merged block table and the call is an ordinary block call.  When
+it was not, the reference stays an import, moves to the merged import table,
+and the evaluator answers the call by binding the interpreter's declaration
+(AB8); the run keeps a fallback slot per merged import.  A declaration of
+another module in the same unit is a plain block reference and needs no import
+row.  The image's `entryBlock` is the root unit's entry moved by that unit's
+block offset, and is `0xffffffff` when no unit compiled `main`.
+
+The merged image keeps only the tables the evaluator reads; `SPAN`, `NAME`,
+`FILE`, `SRC ` and `DBG ` stay in the per-unit archives, which is what `dump`
+and the checks use.
 
 A missing or stale unit is not rebuilt silently: `run` asks for `build`
 (Q25 b).  The index is a cache; a tool may rebuild it by scanning unit headers,

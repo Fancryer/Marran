@@ -266,14 +266,36 @@ def run_workload(
     if not os.path.isfile(program):
         raise SystemExit(f"missing benchmark program: {program}")
     args = [os.path.join(data_dir, name) for name in spec["input"]]
-    command = [marran, "run", program, "--", *args]
-    if engine == "interpreter":
-        command.insert(1, "--interpreter")
     size = input_bytes(data_dir, spec["input"])
     want = expected[spec["expected"]]
+
+    # TROLL reads the tree `build` writes next to the program, so a VM run is
+    # only possible after a build.  Both engines use a private copy of the
+    # program, which keeps the build out of the repository tree and gives the
+    # run a stable project root; the build itself is outside the measurement.
+    workdir = tempfile.mkdtemp(prefix=f"marr-bench-{name}-")
+    local = os.path.join(workdir, os.path.basename(program))
+    shutil.copyfile(program, local)
+    command = [marran, "run", local, "--", *args]
+    if engine == "interpreter":
+        command.insert(1, "--interpreter")
+    else:
+        built = subprocess.run(
+            [marran, "build", local], cwd=workdir, capture_output=True, text=True
+        )
+        if built.returncode != 0:
+            shutil.rmtree(workdir, ignore_errors=True)
+            message = built.stderr.strip() or f"exit {built.returncode}"
+            print(f"  {name}: build failed: {message}", file=sys.stderr)
+            return None
+
+    def stop(result: dict | None) -> dict | None:
+        shutil.rmtree(workdir, ignore_errors=True)
+        return result
+
     samples: list[dict] = []
     for index in range(warmup + runs):
-        sample = measure(command, ROOT, timeout, mem_limit_kb)
+        sample = measure(command, workdir, timeout, mem_limit_kb)
         if sample["timed_out"]:
             print(
                 f"  {name}: run {index + 1} exceeded the {timeout:.0f}s wall limit "
@@ -281,7 +303,7 @@ def run_workload(
                 file=sys.stderr,
             )
             if not keep_going:
-                return None
+                return stop(None)
             continue
         if sample["mem_exceeded"]:
             print(
@@ -290,14 +312,14 @@ def run_workload(
                 file=sys.stderr,
             )
             if not keep_going:
-                return None
+                return stop(None)
             continue
         got = result_line(sample["stdout"])
         if sample["code"] != 0:
             message = sample["stderr"].strip() or f"exit {sample['code']}"
             print(f"  {name}: run {index + 1} failed: {message}", file=sys.stderr)
             if not keep_going:
-                return None
+                return stop(None)
             continue
         if got != want:
             print(
@@ -307,14 +329,14 @@ def run_workload(
                 file=sys.stderr,
             )
             if not keep_going:
-                return None
+                return stop(None)
             continue
         if index >= warmup:
             samples.append(sample)
         else:
             print(f"  {name}: warm-up {index + 1}/{warmup} {sample['wall_s']:.3f}s")
     if not samples:
-        return None
+        return stop(None)
     summary = summarize(name, samples, want, size)
     print(
         f"  {name}: {summary['mean_wall_s']:.3f}s wall, "
@@ -322,7 +344,7 @@ def run_workload(
         f"{summary['mean_rss_kb'] / 1024:.1f} MiB rss, "
         f"{summary['throughput_mib_s']:.2f} MiB/s"
     )
-    return summary
+    return stop(summary)
 
 
 def format_table(results: list[dict]) -> str:

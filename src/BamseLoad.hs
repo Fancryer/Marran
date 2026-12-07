@@ -6,8 +6,17 @@
 --   The loader reads @marr.bamse@, checks the units with the rules of
 --   @design\/bamse-schema.md@ §5 and §7, resolves every import against the
 --   exporting unit's @SYM @ table, and orders the units so that a unit comes
---   after everything it imports.  Table merging and @ref32@ patching arrive
---   with the executor; this module is the symbol layer they need.
+--   after everything it imports.
+--
+--   Linking produces two things.  'linkedUnits' keeps every unit as it was
+--   read, which is what @dump@ and the checks need.  'linkedImage' is the
+--   executable view: one archive whose tables are the concatenation of the
+--   units' tables, whose block and instruction indices are rebased, and whose
+--   @ref32@ operands point at the merged tables.  A @CLOSURE@ that names an
+--   import is either patched to the callee's block -- the declaration was
+--   compiled -- or left as an import reference, which the interpreter answers
+--   through the AB8 boundary.  The image carries only the tables the evaluator
+--   reads; source, spans, names and the checking-only tables stay in the units.
 module BamseLoad
   ( Linked(..)
   , LinkedUnit(..)
@@ -22,13 +31,12 @@ module BamseLoad
 
 import Control.Exception (IOException, try)
 import Control.Monad (foldM, forM, forM_)
-import Data.Bits ((.&.))
+import Data.Bits ((.&.), (.|.), shiftL)
 import qualified Data.ByteString as BS
 import Data.ByteString (ByteString)
 import Data.List (sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
-import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -36,8 +44,9 @@ import Data.Word (Word32, Word8)
 import System.FilePath ((</>))
 
 import Bamse
-  ( Archive(..), BamseError(..), Export(..), Import(..), Meta(..)
-  , parseArchive
+  ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
+  , EffectOp(..), Export(..), Import(..), Instruction(..), Meta(..)
+  , NativeEntry(..), Opcode(..), noEntry, parseArchive
   )
 import BamseBuild
   ( bamseDirectory, readIndexAt, verifyUnitsAt )
@@ -69,6 +78,10 @@ data LinkedUnit = LinkedUnit
 data Linked = Linked
   { linkedUnits   :: [LinkedUnit]
   , linkedSymbols :: Map SymbolKey Symbol
+    -- | The merged archive the evaluator runs.  Its @metaEntryBlock@ is
+    --   'noEntry' when no unit compiled @main@; the caller then runs the
+    --   interpreter (AO1).
+  , linkedImage   :: Archive
   } deriving (Eq, Show)
 
 -- | What a unit exports, before the table is turned into 'Linked'.
@@ -129,9 +142,14 @@ linkArchives units = do
       pure (if target == linkedUnitKey u then [] else [target])
     pure (linkedUnitKey u, sortOn id targets)
   ordered <- orderUnits deps (Map.keys table)
+  let archives = Map.fromList
+        [ (key, linkedUnitArchive u) | (key, (u, _)) <- Map.toList table ]
+      offs = offsetsOf archives ordered
+  image <- mergeUnits table ordered offs
   pure Linked
     { linkedUnits = [ fst (table Map.! key) | key <- ordered ]
     , linkedSymbols = symbols
+    , linkedImage = image
     }
 
 addUnit :: UnitTable -> (Text, Text, Archive) -> Either BamseError UnitTable
@@ -181,12 +199,259 @@ resolveImport table u imp = do
   where
     archive = linkedUnitArchive u
 
+-- ---------------------------------------------------------------------------
+-- Merging the image
+-- ---------------------------------------------------------------------------
+
+-- | The offset of each of a unit's tables in the merged archive.  @oEffect@
+--   counts operations, because @PERFORM@ names an operation in the flattened
+--   table, not an effect.
+data Offsets = Offsets
+  { oStr    :: Word32
+  , oConst  :: Word32
+  , oBlock  :: Word32
+  , oInsn   :: Word32
+  , oEffect :: Word32
+  , oNative :: Word32
+  , oImport :: Word32
+  } deriving (Eq, Show)
+
+noOffsets :: Offsets
+noOffsets = Offsets 0 0 0 0 0 0 0
+
+offsetsOf :: Map Text Archive -> [Text] -> Map Text Offsets
+offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
+  where
+    step (off, acc) key =
+      let arc = archives Map.! key
+          next = Offsets
+            { oStr = oStr off + count (arcStrings arc)
+            , oConst = oConst off + count (arcConstants arc)
+            , oBlock = oBlock off + count (arcBlocks arc)
+            , oInsn = oInsn off + count (arcInstructions arc)
+            , oEffect = oEffect off + count (concatMap effectOps (arcEffects arc))
+            , oNative = oNative off + count (arcNatives arc)
+            , oImport = oImport off + count (arcImports arc)
+            }
+      in (next, Map.insert key off acc)
+    count = fromIntegral . length
+
+-- | How a @CLOSURE@ that names an import is satisfied.
+data Resolution
+  = CompiledBlock Word32
+    -- ^ The callee was compiled; the operand becomes its merged block index.
+  | Boundary
+    -- ^ The callee stays interpreted; the operand keeps the import reference.
+
+mergeUnits ::
+     UnitTable
+  -> [Text]
+  -> Map Text Offsets
+  -> Either BamseError Archive
+mergeUnits table ordered offs = do
+  parts <- mapM rebase ordered
+  let strings = concatMap pStrings parts
+      constants = concatMap pConstants parts
+      blocks = concatMap pBlocks parts
+      instructions = concatMap pInstructions parts
+      imports = concatMap pImports parts
+      effects = concatMap pEffects parts
+      natives = concatMap pNatives parts
+      entry = firstEntry
+  pure Archive
+    { arcMeta = Meta
+        { metaFlags = maybe 0 (metaFlags . arcMeta) entry
+        , metaBuiltinVersion = maybe 1 (metaBuiltinVersion . arcMeta) entry
+        , metaEntryBlock = case entry of
+            Nothing -> noEntry
+            Just arc -> case metaEntryBlock (arcMeta arc) of
+              b | b == noEntry -> noEntry
+                | otherwise -> b + oBlock (offFor arc)
+        , metaFileCount = 0
+        , metaInterfaceHash = maybe mempty (metaInterfaceHash . arcMeta) entry
+        , metaCompilerVersion = maybe "" (metaCompilerVersion . arcMeta) entry
+        , metaUnitKey = maybe "" (metaUnitKey . arcMeta) entry
+        }
+    , arcFiles = []
+    , arcStrings = strings
+    , arcConstants = constants
+    , arcTypes = []
+    , arcEnums = []
+    , arcArgTuples = []
+    , arcPatterns = []
+    , arcHandlers = []
+    , arcBlocks = blocks
+    , arcInstructions = instructions
+    , arcExports = []
+    , arcImports = imports
+    , arcGlobals = []
+    , arcEffects = effects
+    , arcNatives = natives
+    , arcSpans = []
+    , arcNames = []
+    , arcSource = BS.empty
+    , arcDebug = Nothing
+    }
+  where
+    arcs = Map.fromList
+      [ (key, linkedUnitArchive u) | (key, (u, _)) <- Map.toList table ]
+
+    firstEntry = case
+      [ arc
+      | key <- ordered
+      , let arc = arcs Map.! key
+      , metaFlags (arcMeta arc) .&. 2 /= 0
+      , metaEntryBlock (arcMeta arc) /= noEntry
+      ] of
+        (arc : _) -> Just arc
+        [] -> Nothing
+
+    offFor arc = case Map.lookup (metaUnitKey (arcMeta arc)) offs of
+      Just off -> off
+      Nothing -> noOffsets
+
+    rebase key = do
+      let arc = arcs Map.! key
+          off = offs Map.! key
+      resolutions <- resolutionsFor table offs arc
+      pure Part
+        { pStrings = arcStrings arc
+        , pConstants = map (rebaseConstant off) (arcConstants arc)
+        , pBlocks = map (rebaseBlock off) (arcBlocks arc)
+        , pInstructions = map (rebaseInstruction off resolutions)
+                               (arcInstructions arc)
+        , pImports = map (rebaseImport off) (arcImports arc)
+        , pEffects = map (rebaseEffect off) (arcEffects arc)
+        , pNatives = map (rebaseNative off) (arcNatives arc)
+        }
+
+-- | Resolve the unit's import references.  The symbol pass has already
+--   checked that every import exists, so a miss here is a link error rather
+--   than a program one.
+resolutionsFor ::
+     UnitTable
+  -> Map Text Offsets
+  -> Archive
+  -> Either BamseError (Map Int Resolution)
+resolutionsFor table offs arc = fmap Map.fromList $ forM importsAt $ \(i, imp) -> do
+  target <- textAt arc (importUnit imp)
+  name <- textAt arc (importName imp)
+  case Map.lookup target table of
+    Nothing -> Left (missing target name)
+    Just (_, syms) -> case Map.lookup (symbolKeyOf target (importKind imp) name) syms of
+      Nothing -> Left (missing target name)
+      Just sym
+        | importKind imp == 1 && symbolIsCompiled sym ->
+            case Map.lookup target offs of
+              Just off -> pure (i, CompiledBlock (symbolTarget sym + oBlock off))
+              Nothing -> Left (missing target name)
+        | otherwise -> pure (i, Boundary)
+  where
+    importsAt = zip [0 :: Int ..] (arcImports arc)
+    missing target name = BamseError Nothing
+      ("internal link error: " <> linkedKey <> " imports " <> name
+        <> " from " <> target)
+    linkedKey = case [ u | (_, (u, _)) <- Map.toList table
+                        , linkedUnitArchive u == arc ] of
+      (u : _) -> linkedUnitKey u
+      [] -> "a unit"
+
+rebaseConstant :: Offsets -> Constant -> Constant
+rebaseConstant off = \case
+  CString s -> CString (s + oStr off)
+  CCtor name ty arity muts -> CCtor (name + oStr off) ty arity muts
+  c -> c
+
+rebaseBlock :: Offsets -> Block -> Block
+rebaseBlock off b = b
+  { blockName = blockName b + oStr off
+  , blockCodeOffset = blockCodeOffset b + oInsn off
+  }
+
+rebaseEffect :: Offsets -> EffectEntry -> EffectEntry
+rebaseEffect off e = e
+  { effectName = effectName e + oStr off
+  , effectOps =
+      [ op { effectOpName = effectOpName op + oStr off } | op <- effectOps e ]
+  }
+
+rebaseNative :: Offsets -> NativeEntry -> NativeEntry
+rebaseNative off n = n
+  { nativeModule = nativeModule n + oStr off
+  , nativeName = nativeName n + oStr off
+  }
+
+rebaseImport :: Offsets -> Import -> Import
+rebaseImport off i = i
+  { importUnit = importUnit i + oStr off
+  , importName = importName i + oStr off
+  }
+
+-- | One unit's rebased tables, ready to be concatenated.
+data Part = Part
+  { pStrings      :: [Text]
+  , pConstants    :: [Constant]
+  , pBlocks       :: [Block]
+  , pInstructions :: [Instruction]
+  , pImports      :: [Import]
+  , pEffects      :: [EffectEntry]
+  , pNatives      :: [NativeEntry]
+  }
+
+-- | Rebase one instruction's operands.  The high bits of a continuation and
+--   the namespace bit of a @ref32@ mean something to the evaluator, so they
+--   are kept and only the index part moves.
+rebaseInstruction ::
+     Offsets
+  -> Map Int Resolution
+  -> Instruction
+  -> Instruction
+rebaseInstruction off resolutions insn =
+  Instruction (instrOpcode insn) (instrFlags insn)
+              (zipWith rebaseOperand [0 :: Int ..] (instrOperands insn))
+  where
+    rebaseOperand i w = case instrOpcode insn of
+      OpConst -> w + oConst off
+      OpJump -> w + oInsn off
+      OpJumpIf -> w + oInsn off
+      OpJumpIfNot -> w + oInsn off
+      OpClosure -> if i == 0 then closureRef w else w
+      OpCall -> if i == 1 then continuation w else w
+      OpConstruct -> if i == 0 then w + oConst off else w
+      OpPerform -> if i == 0 then w + oEffect off else w
+      OpHandle -> case i of
+        1 -> w + oBlock off
+        2 -> w + oInsn off
+        _ -> w
+      OpNative -> if i == 0 then w + oNative off else w
+      _ -> w
+
+    -- A closure operand names either a block of its own unit or a symbol
+    -- import.  A compiled import becomes a block index in the merged image;
+    -- an interpreted one keeps the import namespace and moves to the merged
+    -- import table.
+    closureRef w
+      | w .&. (1 `shiftL` 31) /= 0 =
+          let idx = fromIntegral (w .&. (2 ^ (31 :: Int) - 1))
+          in case Map.lookup idx resolutions of
+            Just (CompiledBlock b) -> b
+            _ -> (oImport off + fromIntegral idx) .|. (1 `shiftL` 31)
+      | otherwise = w + oBlock off
+
+    -- A continuation is an absolute instruction index; bits 30 and 31 keep
+    -- their meaning ("computed", "none").
+    continuation w
+      | w == noEntry = w
+      | otherwise =
+          (w .&. 0xc0000000) .|. ((w .&. 0x3fffffff) + oInsn off)
+
+
 -- | Dependency order: a unit comes after every unit it imports.  The input
 --   order breaks ties, so the result is deterministic.
 orderUnits :: Map Text [Text] -> [Text] -> Either BamseError [Text]
 orderUnits deps keys = fmap reverse (go Set.empty Set.empty [] keys)
   where
-    go done active acc [] = Right acc
+    go _ _ acc [] = Right acc
     go done active acc (k : ks)
       | Set.member k done = go done active acc ks
       | Set.member k active = cycleAt k

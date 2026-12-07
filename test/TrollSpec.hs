@@ -1,32 +1,75 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module TrollSpec (trollSpec) where
 
-import Control.Exception (bracket)
+import Control.Exception (bracket, bracket_)
 import Control.Monad (forM_)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
+import System.Directory
+  ( createDirectoryIfMissing, getTemporaryDirectory, removePathForcibly
+  , withCurrentDirectory
+  )
 import System.Environment (lookupEnv, setEnv, unsetEnv)
+import System.FilePath ((</>))
+import System.IO (hClose, openTempFile)
 import Test.Hspec
 
-import Suite (Backend(..), runSourceOnWithArgs)
+import Bamse (BamseError(..))
+import BamseBuild (builtinVersion, planBuild, writeBuild)
+import Ilyn (defaultCompilerVersion)
+import Suite (Backend(..), Failure(..), prepareInterfaces, prepareTyped,
+              runSourceOnWithArgs)
 
 -- | Every case is run twice -- once by the interpreter and once by TROLL -- and
 --   the two results must agree byte for byte (Q24 a).  The subset the beta code
---   generator accepts is total and effect-free in delayed positions and has no
---   mutation at all, so the only observable difference could be a bug.
+--   generator accepts performs no operation before the interpreter would, keeps
+--   an imported call deferred until it is forced, and has no mutation at all,
+--   so the only observable difference could be a bug.
 --
 --   @MARRAN_CHECK_EVENTS@ is the interpreter's event-report hook, which
 --   @ExamplesSpec@ turns on for the whole process.  It appends a report to
 --   stdout that no compiler-emitted code produces, so both runs here are made
 --   without it; the differential guarantee is about the default surface.
 trollSpec :: Spec
-trollSpec = describe "TROLL" $ forM_ programs $ \(name, src) ->
-  it ("agrees with the interpreter on " <> name) $ do
+trollSpec = describe "TROLL" $ do
+  forM_ programs $ \(name, src) ->
+    it ("agrees with the interpreter on " <> name) $ do
+      (interpreted, compiled) <- withoutEventCheck $ do
+        i <- runSourceOnWithArgs ViaInterpreter ("vm/" <> name <> ".marr") "" [] src
+        c <- runSourceOnWithArgs ViaTroll ("vm/" <> name <> ".marr") "" [] src
+        pure (i, c)
+      compiled `shouldBe` interpreted
+
+  -- Cross-unit calls go through the AB8 boundary: the compiled caller keeps
+  -- the interpreter's call-by-need rule, so the order of effects has to match
+  -- even when the call sits in a delayed position.
+  forM_ modules $ \(name, files) ->
+    it ("agrees across units on " <> name) $ do
+      (interpreted, compiled) <- withoutEventCheck $ do
+        i <- runModules False files
+        c <- runModules True files
+        pure (i, c)
+      compiled `shouldBe` interpreted
+
+  it "runs the same program from the tree build wrote" $ do
+    let files = lookupModule "delayed-import" modules
     (interpreted, compiled) <- withoutEventCheck $ do
-      i <- runSourceOnWithArgs ViaInterpreter ("vm/" <> name <> ".marr") "" [] src
-      c <- runSourceOnWithArgs ViaTroll ("vm/" <> name <> ".marr") "" [] src
+      i <- runModules False files
+      c <- runBuilt files
       pure (i, c)
     compiled `shouldBe` interpreted
+
+  it "asks for build when the tree is missing" $ do
+    let files = lookupModule "delayed-import" modules
+    result <- withModules files $ \_ ->
+      runSourceOnWithArgs ViaTrollBuilt "Main.marr" "" [] (entryOf files)
+    case result of
+      Left message -> do
+        message `shouldContain` "E0024"
+        message `shouldContain` "run `marran-exe build` first"
+      Right _ -> expectationFailure "a run without a tree succeeded"
 
 withoutEventCheck :: IO a -> IO a
 withoutEventCheck action =
@@ -130,3 +173,295 @@ programs =
       , "  ()"
       ])
   ]
+
+-- | Programs split over two modules.  @Main@ imports every declaration of
+--   @Numbers@, so the compiled code has to cross the unit boundary: a
+--   compiled callee becomes a block of the linked image, an interpreted one
+--   goes through the AB8 adapter, and a delayed call keeps the interpreter's
+--   call-by-need order.
+modules :: [(String, [(FilePath, T.Text)])]
+modules =
+  [ ("forced-import", twoModules numbersForced mainForced)
+  , ("delayed-import", twoModules numbersDelayed mainDelayed)
+  , ("delayed-operation", twoModules numbersDelayed mainOperationArgument)
+  , ("strict-import", twoModules numbersDelayed mainStrict)
+  , ("interpreted-callee", twoModules numbersRecursive mainRecursive)
+  , ("mutual-modules", mutualModules)
+  , ("deferred-alias", twoModules numbersTaint mainTaintAlias)
+  , ("deferred-value", twoModules numbersTaint mainTaintValue)
+  , ("deferred-branch", twoModules numbersTaint mainTaintBranch)
+  , ("deferred-condition", twoModules numbersTaint mainTaintCondition)
+  ]
+
+twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
+twoModules numbers main = [("Numbers.marr", numbers), ("Main.marr", main)]
+
+entryOf :: [(FilePath, T.Text)] -> T.Text
+entryOf files = case [ s | (p, s) <- files, p == "Main.marr" ] of
+  (s : _) -> s
+  [] -> error "the module list has no Main.marr"
+
+lookupModule :: String -> [(String, [(FilePath, T.Text)])] -> [(FilePath, T.Text)]
+lookupModule name = \case
+  ((n, files) : rest)
+    | n == name -> files
+    | otherwise -> lookupModule name rest
+  [] -> error ("no module program " <> name)
+
+numbersForced :: T.Text
+numbersForced = T.unlines
+  [ "module Numbers [one twice]"
+  , "import @native"
+  , ""
+  , "funct one (x Int) : Int = + x 1"
+  , ""
+  , "funct twice (x Int) : Int = one (one x)"
+  ]
+
+mainForced :: T.Text
+mainForced = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [one twice]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (one 1);"
+  , "  sayn (twice 40);"
+  , "  ()"
+  ]
+
+numbersDelayed :: T.Text
+numbersDelayed = T.unlines
+  [ "module Numbers [noisy]"
+  , "import @native"
+  , ""
+  , "funct noisy () : {Output} Int ="
+  , "  sayn 'noisy';"
+  , "  7"
+  ]
+
+-- | The import is bound to a @val@, so the interpreter defers the call until
+--   the binding is forced.  A compiled caller that performed it eagerly would
+--   print @noisy@ before @before@.
+mainDelayed :: T.Text
+mainDelayed = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val x = noisy ();"
+  , "  sayn 'before';"
+  , "  sayn x;"
+  , "  sayn x"
+  ]
+
+numbersRecursive :: T.Text
+numbersRecursive = T.unlines
+  [ "module Numbers [fact]"
+  , "import @native"
+  , ""
+  , "funct fact (n Int) : Int ="
+  , "  if < n 1 then 1 else * n (fact (- n 1))"
+  ]
+
+mainRecursive :: T.Text
+mainRecursive = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [fact]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (fact 5);"
+  , "  sayn (+ (fact 0) (fact 3))"
+  ]
+
+-- | A delayed call is forced by an operation, which happens when the
+--   operation is performed and not when the image is linked.  The import is
+--   evaluated before @after@ in both engines.
+mainOperationArgument :: T.Text
+mainOperationArgument = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (noisy ());"
+  , "  sayn 'after'"
+  ]
+
+-- | The interpreter delays the right-hand side of @a@, so the imported call is
+--   never performed.  The compiled code evaluates the native application at
+--   binding time, which would force the call early if the generator accepted
+--   it; the generator must refuse the declaration instead, and the whole
+--   program stays with the interpreter.
+mainStrict :: T.Text
+mainStrict = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy]"
+  , ""
+  , "funct inc (x Int) : Int = + x 1"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val a = + (noisy ()) 1;"
+  , "  val b = inc (noisy ());"
+  , "  sayn 'before';"
+  , "  sayn a;"
+  , "  sayn b"
+  ]
+
+-- | The interpreter delays the cell an imported call produces and forces it
+--   only when the value that needs it is forced.  A compiled declaration that
+--   reaches such a cell from a position it evaluates at binding time would run
+--   the effect there, so the generator has to refuse it instead.  Each of
+--   these programs is a different way to reach the cell: through an alias,
+--   through a native application, through the value of a block, and through
+--   the condition of an @if@.
+numbersTaint :: T.Text
+numbersTaint = T.unlines
+  [ "module Numbers [noisy noisyBool]"
+  , "import @native"
+  , ""
+  , "funct noisy () : {Output} Int ="
+  , "  sayn 'noisy';"
+  , "  7"
+  , ""
+  , "funct noisyBool () : {Output} Boolean ="
+  , "  sayn 'cond';"
+  , "  true"
+  ]
+
+mainTaintAlias :: T.Text
+mainTaintAlias = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val x = noisy ();"
+  , "  val y = x;"
+  , "  val z = + y 1;"
+  , "  sayn 'before';"
+  , "  sayn z"
+  ]
+
+mainTaintValue :: T.Text
+mainTaintValue = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val y = (val q = noisy (); q);"
+  , "  val z = + y 2;"
+  , "  sayn 'before';"
+  , "  sayn z"
+  ]
+
+mainTaintBranch :: T.Text
+mainTaintBranch = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisy]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val x = noisy ();"
+  , "  val y = if true then x else 1;"
+  , "  val z = + y 2;"
+  , "  sayn 'before';"
+  , "  sayn z"
+  ]
+
+mainTaintCondition :: T.Text
+mainTaintCondition = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [noisyBool]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val c = noisyBool ();"
+  , "  val d = if c then 1 else 2;"
+  , "  sayn 'before';"
+  , "  sayn d"
+  ]
+
+-- | Two modules that import each other.  The loader groups them into one
+--   unit, so the call crosses a module inside the unit and the generator
+--   emits a local block reference rather than a symbol import.
+mutualModules :: [(FilePath, T.Text)]
+mutualModules =
+  [ ("Even.marr", T.unlines
+      [ "module Even [even]"
+      , "import @native"
+      , "import Odd [odd]"
+      , ""
+      , "funct even (n Int) : Int ="
+      , "  if < n 1 then 1 else odd (- n 1)"
+      ])
+  , ("Odd.marr", T.unlines
+      [ "module Odd [odd]"
+      , "import @native"
+      , "import Even [even]"
+      , ""
+      , "funct odd (n Int) : Int ="
+      , "  if < n 1 then 0 else even (- n 1)"
+      ])
+  , ("Main.marr", T.unlines
+      [ "module Main"
+      , "import @native"
+      , "import Even [even]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (even 10);"
+      , "  sayn (even 7)"
+      ])
+  ]
+
+-- | Run a multi-module program in a fresh directory.  The loader reads the
+--   imported files from the entry file's directory, and the plan is computed
+--   against the same working directory the CLI uses, so relative paths in the
+--   archive match what @build@ writes.
+runModules :: Bool -> [(FilePath, T.Text)] -> IO (Either String String)
+runModules useTroll files = withModules files $ \_ ->
+  runSourceOnWithArgs backend "Main.marr" "" [] (entryOf files)
+  where
+    backend = if useTroll then ViaTroll else ViaInterpreter
+
+-- | The same program, but the TROLL run reads the artifacts @build@ wrote
+--   instead of planning them in memory.
+runBuilt :: [(FilePath, T.Text)] -> IO (Either String String)
+runBuilt files = withModules files $ \_ -> do
+  let mainSource = entryOf files
+  prepared <- prepareInterfaces "Main.marr" mainSource
+  typed <- prepareTyped "Main.marr" mainSource
+  case (prepared, typed) of
+    (Right elaborated, Right inferred) ->
+      case planBuild "." defaultCompilerVersion builtinVersion
+                     elaborated inferred of
+        Left err -> pure (Left (T.unpack (bamseMessage err)))
+        Right plan -> do
+          written <- writeBuild "." plan
+          case written of
+            Left err -> pure (Left (T.unpack (bamseMessage err)))
+            Right () -> runSourceOnWithArgs ViaTrollBuilt "Main.marr" "" []
+                                        mainSource
+    (Left failure, _) -> pure (Left (failureText failure))
+    (_, Left failure) -> pure (Left (failureText failure))
+
+withModules :: [(FilePath, T.Text)] -> (FilePath -> IO a) -> IO a
+withModules files action = do
+  dir <- freshDirectory
+  bracket_
+    (do createDirectoryIfMissing True dir
+        mapM_ (\(p, s) -> TIO.writeFile (dir </> p) s) files)
+    (removePathForcibly dir)
+    (withCurrentDirectory dir (action dir))
+
+freshDirectory :: IO FilePath
+freshDirectory = do
+  tmp <- getTemporaryDirectory
+  (path, handle) <- openTempFile tmp "marran-troll-"
+  hClose handle
+  removePathForcibly path
+  pure path

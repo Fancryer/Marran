@@ -20,8 +20,9 @@
 --   The beta subset has no first-class functions, so the only callable a
 --   block can see is the one @CLOSURE@ pushes immediately before @CALL@.  It
 --   lives on the operand stack as a block reference and never reaches the
---   heap; a value call is still handled, because a future subset will emit
---   one.
+--   heap; an imported or interpreted callee is an @Address@ the linker bound
+--   through AB8, and a call in a delayed position becomes a 'VDefer' cell so
+--   the boundary keeps the interpreter's call-by-need rule.
 module Troll
   ( runArchive
   , runArchiveWith
@@ -62,6 +63,15 @@ data Item
   | IBlock Int
   deriving (Eq, Show)
 
+-- | Where a returning frame goes.  A compiled block normally resumes its
+--   caller; a block entered through 'runBlock' returns to its host instead,
+--   which is how a deferred call or a thunk hands a value back to the
+--   interpreter.
+data Ret
+  = RetFrame Int
+  | RetHost
+  deriving (Eq, Show)
+
 data Frame = Frame
   { frBlock :: Int
     -- | An absolute instruction index into the unit's stream.
@@ -69,33 +79,42 @@ data Frame = Frame
   , frSlots :: IntMap Address
     -- | Reversed: the head is the top of the stack.
   , frStack :: [Item]
-    -- | Where the caller resumes; 'Nothing' for the outermost frame.
-  , frRet   :: Maybe Int
+    -- | Where the callee resumes; 'Nothing' for the outermost frame.
+  , frRet   :: Maybe Ret
   }
 
 data Runtime = Runtime
-  { rtRoot    :: EnvId
-  , rtTrace   :: Bool
-  , rtCode    :: V.Vector Instruction
-  , rtBlocks  :: V.Vector Block
-  , rtStrings :: V.Vector Text
-  , rtConsts  :: V.Vector Constant
-  , rtNatives :: V.Vector NativeEntry
-  , rtEffects :: V.Vector (EffectEntry, EffectOp)
+  { rtRoot      :: EnvId
+  , rtTrace     :: Bool
+  , rtCode      :: V.Vector Instruction
+  , rtBlocks    :: V.Vector Block
+  , rtStrings   :: V.Vector Text
+  , rtConsts    :: V.Vector Constant
+  , rtNatives   :: V.Vector NativeEntry
+  , rtEffects   :: V.Vector (EffectEntry, EffectOp)
+    -- | One entry per @SYM @ import: the interpreter declaration the linker
+    --   bound to it, or 'Nothing' when the import names a type or an effect.
+  , rtFallbacks :: V.Vector (Maybe Address)
   }
+
+-- | How an instruction loop stops.  The outermost frame answers the program;
+--   a frame entered by 'runBlock' answers its host.
+data Outcome
+  = ExecTop Value
+  | ExecHost Address
 
 -- ---------------------------------------------------------------------------
 -- Entry
 -- ---------------------------------------------------------------------------
 
 runArchive :: EnvId -> Archive -> Interp Value
-runArchive = runArchiveWith False
+runArchive root arc = runArchiveWith False root V.empty arc
 
 -- | 'runArchive' with the optional instruction trace of @--vm-trace@.  The
 --   trace goes to standard error, so a program's own output is untouched; it
 --   is off unless the flag was given, and an ordinary run stays silent.
-runArchiveWith :: Bool -> EnvId -> Archive -> Interp Value
-runArchiveWith traced root arc = do
+runArchiveWith :: Bool -> EnvId -> V.Vector (Maybe Address) -> Archive -> Interp Value
+runArchiveWith traced root fallbacks arc = do
   entry <- case metaEntryBlock (arcMeta arc) of
     b | b == noEntry -> vmError "the archive has no entry block"
       | otherwise -> pure (fromIntegral b)
@@ -109,7 +128,9 @@ runArchiveWith traced root arc = do
         , frStack = []
         , frRet = Nothing
         }
-  exec rt [frame]
+  exec rt [frame] >>= \case
+    ExecTop value -> pure value
+    ExecHost _ -> vmError "the entry block returned to a host that is not there"
   where
     rt = Runtime
       { rtRoot = root
@@ -121,18 +142,40 @@ runArchiveWith traced root arc = do
       , rtNatives = V.fromList (arcNatives arc)
       , rtEffects = V.fromList
           [ (e, op) | e <- arcEffects arc, op <- effectOps e ]
+      , rtFallbacks = fallbacks
       }
+
+-- | Enter a block from the interpreter and return the cell holding its
+--   result.  This is the host side of @THUNK@ and of a deferred call to a
+--   compiled block: the machine runs until the block returns, then hands the
+--   address back instead of unwinding to the program's entry frame.
+runBlock :: Runtime -> Int -> [Address] -> Interp Address
+runBlock rt blk args = do
+  block <- blockAt rt blk
+  unless (length args == fromIntegral (blockArity block)) $
+    vmError "a thunk does not match the block's arity"
+  let frame = Frame
+        { frBlock = blk
+        , frPc = fromIntegral (blockCodeOffset block)
+        , frSlots = IntMap.fromList (zip [0 ..] args)
+        , frStack = []
+        , frRet = Just RetHost
+        }
+  exec rt [frame] >>= \case
+    ExecHost result -> pure result
+    ExecTop _ -> vmError "a thunk block returned to the program"
 
 -- ---------------------------------------------------------------------------
 -- The instruction loop
 -- ---------------------------------------------------------------------------
 
-exec :: Runtime -> [Frame] -> Interp Value
+exec :: Runtime -> [Frame] -> Interp Outcome
 exec rt (fr : rest) = do
   insn <- codeAt rt (frPc fr)
   when (rtTrace rt) $ traceInstruction (frPc fr) insn
   let ops = instrOperands insn
       op i = ops !! i
+      delayed = instrFlags insn .&. 1 /= 0
       advance fr' = exec rt (fr' { frPc = frPc fr + 1 } : rest)
       advanceTo pc fr' = exec rt (fr' { frPc = fromIntegral pc } : rest)
   case instrOpcode insn of
@@ -181,9 +224,14 @@ exec rt (fr : rest) = do
       let blk = op 0
       when (op 1 /= 0) $
         vmError "a closure with captures is outside the beta subset"
-      when (blk .&. 0x80000000 /= 0) $
-        vmError "an imported block is outside the beta subset"
-      advance (push (IBlock (fromIntegral blk)) fr)
+      if blk .&. 0x80000000 /= 0
+        then do
+          let i = fromIntegral (blk .&. 0x7fffffff)
+          case rtFallbacks rt V.!? i of
+            Just (Just a) -> advance (push (IValue a) fr)
+            Just Nothing -> vmError "the imported block is not a function"
+            Nothing -> vmError "an import index is out of range"
+        else advance (push (IBlock (fromIntegral blk)) fr)
 
     OpCall -> do
       let argc = fromIntegral (op 0)
@@ -192,28 +240,36 @@ exec rt (fr : rest) = do
         vmError "a computed continuation is outside the beta subset"
       (args, fr1) <- popValues argc fr
       (callee, fr2) <- popItem fr1
-      case callee of
-        IBlock blk -> do
-          calleeFrame <- newFrame rt blk args (Just cont)
-          exec rt (calleeFrame : fr2 : rest)
-        IValue fun -> do
-          result <- foldM applyValue fun args
-          exec rt (push (IValue result) fr2 { frPc = cont } : rest)
+      if delayed
+        then do
+          cell <- deferCall rt callee args
+          exec rt (push (IValue cell) fr2 { frPc = cont } : rest)
+        else case callee of
+          IBlock blk -> do
+            calleeFrame <- newFrame rt blk args (Just (RetFrame cont))
+            exec rt (calleeFrame : fr2 : rest)
+          IValue fun -> do
+            result <- foldM applyValue fun args
+            exec rt (push (IValue result) fr2 { frPc = cont } : rest)
 
     OpTailCall -> do
       let argc = fromIntegral (op 0)
       (args, fr1) <- popValues argc fr
-      (callee, fr2) <- popItem fr1
-      case callee of
-        IBlock blk -> do
-          -- A tail call replaces the current frame: the callee returns to
-          -- this frame's caller, so keeping this frame would make it resume
-          -- the caller's continuation with its own slots and stack.
-          calleeFrame <- newFrame rt blk args (frRet fr)
-          exec rt (calleeFrame : rest)
-        IValue fun -> do
-          result <- foldM applyValue fun args
-          retire rt rest result (frRet fr)
+      (callee, _fr2) <- popItem fr1
+      if delayed
+        then do
+          cell <- deferCall rt callee args
+          retire rt rest cell (frRet fr)
+        else case callee of
+          IBlock blk -> do
+            -- A tail call replaces the current frame: the callee returns to
+            -- this frame's caller, so keeping this frame would make it resume
+            -- the caller's continuation with its own slots and stack.
+            calleeFrame <- newFrame rt blk args (frRet fr)
+            exec rt (calleeFrame : rest)
+          IValue fun -> do
+            result <- foldM applyValue fun args
+            retire rt rest result (frRet fr)
 
     OpReturn -> do
       (result, _) <- popValue fr
@@ -221,24 +277,44 @@ exec rt (fr : rest) = do
 
     OpNative -> do
       let argc = fromIntegral (op 1)
-      fun <- nativeAt rt (op 0)
       (args, fr') <- popValues argc fr
-      result <- foldM applyValue fun args
-      exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+      if delayed
+        then do
+          cell <- alloc (VDefer (nativeAt rt (op 0) >>= \fun ->
+                                    foldM applyValue fun args))
+          exec rt (push (IValue cell) fr' { frPc = frPc fr + 1 } : rest)
+        else do
+          fun <- nativeAt rt (op 0)
+          result <- foldM applyValue fun args
+          exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
 
     OpPerform -> do
       let argc = fromIntegral (op 1)
-      fun <- operationAt rt (op 0)
       (args, fr') <- popValues argc fr
-      result <- foldM applyValue fun args
-      exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+      if delayed
+        then do
+          cell <- alloc (VDefer (operationAt rt (op 0) >>= \fun ->
+                                    foldM applyValue fun args))
+          exec rt (push (IValue cell) fr' { frPc = frPc fr + 1 } : rest)
+        else do
+          fun <- operationAt rt (op 0)
+          result <- foldM applyValue fun args
+          exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
 
     other -> vmError ("the beta subset does not run " <> opcodeName other)
+
+-- | A call in a delayed position.  The callee and its arguments are already
+--   on hand; the cell runs the call when something forces it, and memoises
+--   the result exactly like a thunk.
+deferCall :: Runtime -> Item -> [Address] -> Interp Address
+deferCall rt callee args = alloc $ VDefer $ case callee of
+  IBlock blk -> runBlock rt blk args
+  IValue fun -> foldM applyValue fun args
 
 -- | Build the frame for a compiled block.  The argument count is the block's
 --   arity; a disagreement means the generator and the block table do not
 --   describe the same function.
-newFrame :: Runtime -> Int -> [Address] -> Maybe Int -> Interp Frame
+newFrame :: Runtime -> Int -> [Address] -> Maybe Ret -> Interp Frame
 newFrame rt blk args ret = do
   block <- blockAt rt blk
   unless (length args == fromIntegral (blockArity block)) $
@@ -251,14 +327,16 @@ newFrame rt blk args ret = do
     , frRet = ret
     }
 
--- | Leave a frame with a result.  The outermost frame's result is the
+-- | Leave a frame with a result.  A host frame answers 'runBlock'; a caller
+--   frame resumes at its continuation.  The outermost frame's result is the
 --   program's; it is brought to weak head normal form and read the way
 --   'runEntry' does, even though the harness then discards it.
-retire :: Runtime -> [Frame] -> Address -> Maybe Int -> Interp Value
-retire rt (caller : rest) result (Just pc) =
+retire :: Runtime -> [Frame] -> Address -> Maybe Ret -> Interp Outcome
+retire _ _ result (Just RetHost) = pure (ExecHost result)
+retire rt (caller : rest) result (Just (RetFrame pc)) =
   exec rt (push (IValue result) caller { frPc = pc } : rest)
-retire _ [] result Nothing = whnfAddr result >>= readCell
-retire _ [] _ (Just _) = vmError "RETURN found no caller frame"
+retire _ [] _ (Just (RetFrame _)) = vmError "RETURN found no caller frame"
+retire _ [] result Nothing = ExecTop <$> (whnfAddr result >>= readCell)
 
 -- ---------------------------------------------------------------------------
 -- Operands
@@ -372,6 +450,7 @@ rootBinding rt name = do
 traceInstruction :: Int -> Instruction -> Interp ()
 traceInstruction pc insn = liftIO $ hPutStrLn stderr $
   "troll " <> pad <> " " <> T.unpack (opcodeName (instrOpcode insn))
+    <> (if instrFlags insn .&. 1 /= 0 then ".delayed" else "")
     <> concat [ " " <> show w | w <- instrOperands insn ]
   where
     pad = let s = show pc in replicate (5 - length s) ' ' <> s

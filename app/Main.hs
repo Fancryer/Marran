@@ -81,13 +81,15 @@ testCommand cli target args = withConfig cli $ \cfg ->
   runResolved (backendOf cli) cfg (testTarget cli target) args
 
 -- | The evaluator @run@ uses: TROLL unless @--interpreter@ was given, with
---   @--vm-trace@ selecting the traced form of a TROLL run.
+--   @--vm-trace@ selecting the traced form of a TROLL run.  TROLL reads the
+--   tree @build@ wrote, so the artifact the user inspected is the one that
+--   runs.
 backendOf :: CliOptions -> Backend
 backendOf cli = case cliEngine cli of
   EngineInterpreter -> ViaInterpreter
   EngineTroll
-    | cliVmTrace cli -> ViaTrollTraced
-    | otherwise -> ViaTroll
+    | cliVmTrace cli -> ViaTrollBuiltTraced
+    | otherwise -> ViaTrollBuilt
 
 runResolved :: Backend -> Config -> FilePath -> [String] -> IO ()
 runResolved backend cfg name args = do

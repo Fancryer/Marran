@@ -85,7 +85,7 @@ magic :: ByteString
 magic = BS.pack [0x42, 0x41, 0x4d, 0x53, 0x45, 0x00, 0x00, 0x00]
 
 formatVersion :: Word32
-formatVersion = 1
+formatVersion = 2
 
 maxSections :: Int
 maxSections = 64
@@ -945,7 +945,11 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
 
     instructionLine j insn =
       "    " <> pad 4 (tshow j) <> " " <> opcodeName (instrOpcode insn)
-        <> operands insn <> spanComment j
+        <> flagSuffix insn <> operands insn <> spanComment j
+
+    flagSuffix insn
+      | instrFlags insn .&. 1 == 0 = ""
+      | otherwise = ".delayed"
 
     operands insn =
       let ops = instrOperands insn
@@ -959,7 +963,7 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpJump -> ["@" <> tshow (ops !! 0)]
             OpJumpIf -> ["@" <> tshow (ops !! 0)]
             OpJumpIfNot -> ["@" <> tshow (ops !! 0)]
-            OpClosure -> ["block #" <> tshow (ops !! 0), "captures " <> tshow (ops !! 1)]
+            OpClosure -> [ref32 (ops !! 0), "captures " <> tshow (ops !! 1)]
             OpCall -> [tshow (ops !! 0) <> " args", continuation (ops !! 1)]
             OpTailCall -> [tshow (ops !! 0) <> " args"]
             OpConstruct -> [constRef (ops !! 0), tshow (ops !! 1) <> " fields"]
@@ -1636,7 +1640,8 @@ validateArchive arc = do
     check (length (instrOperands insn) == opcodeOperands (instrOpcode insn))
       ("instruction " <> tshow i <> " has the wrong operand count")
     validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
-      nativeIndex (length instructions) (length (arcArgTuples arc)) insn
+      nativeIndex (length (arcImports arc)) (length instructions)
+      (length (arcArgTuples arc)) insn
   forM_ (arcExports arc) $ \e -> do
     stringIndex (exportName e)
     when (exportFlags e .&. 1 == 0) $ case exportKind e of
@@ -1679,34 +1684,46 @@ validateArchive arc = do
       check (nameMutability b <= mutImm) "name mutability is invalid"
   where
     validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
-      nativeIndex count tupleCount insn =
+      nativeIndex importCount count tupleCount insn =
       let op = instrOpcode insn
           ops = instrOperands insn
           at i = ops !! i
-      in case op of
-        OpConst -> constantIndex (at 0)
-        OpLoadGlobal -> pure ()
-        OpStoreGlobal -> pure ()
-        OpJump -> checkTarget (at 0)
-        OpJumpIf -> checkTarget (at 0)
-        OpJumpIfNot -> checkTarget (at 0)
-        OpClosure -> blockIndex (at 0)
-        OpCall -> do
-          let cont = at 1
-          if cont .&. (1 `shiftL` 30) /= 0
-            then pure ()
-            else checkTarget cont
-        OpConstruct -> constantIndex (at 0)
-        OpMatch -> pure ()
-        OpPerform -> operationIndex (at 0)
-        OpHandle -> do
-          _ <- handlerIndex (at 0)
-          blockIndex (at 1)
-          checkTarget (at 2)
-        OpNative -> nativeIndex (at 0)
-        OpTypeApp -> unless (fromIntegral (at 0) < tupleCount) $
-          Left (BamseError Nothing "tuple index is outside TYPE")
-        _ -> pure ()
+      in do
+        unless (instrFlags insn .&. 0xfffe == 0) $
+          Left (BamseError Nothing
+            ("instruction has unknown flags " <> tshow (instrFlags insn)))
+        unless (op `elem` [OpCall, OpTailCall, OpNative, OpPerform]) $
+          unless (instrFlags insn == 0) $
+            Left (BamseError Nothing
+              ("opcode " <> opcodeName op <> " does not take flags"))
+        case op of
+          OpConst -> constantIndex (at 0)
+          OpLoadGlobal -> pure ()
+          OpStoreGlobal -> pure ()
+          OpJump -> checkTarget (at 0)
+          OpJumpIf -> checkTarget (at 0)
+          OpJumpIfNot -> checkTarget (at 0)
+          OpClosure
+            | at 0 .&. (1 `shiftL` 31) /= 0 ->
+                unless (fromIntegral (at 0 .&. (2 ^ (31 :: Int) - 1)) < importCount) $
+                  Left (BamseError Nothing "import index is outside SYM imports")
+            | otherwise -> blockIndex (at 0)
+          OpCall -> do
+            let cont = at 1
+            if cont .&. (1 `shiftL` 30) /= 0
+              then pure ()
+              else checkTarget cont
+          OpConstruct -> constantIndex (at 0)
+          OpMatch -> pure ()
+          OpPerform -> operationIndex (at 0)
+          OpHandle -> do
+            _ <- handlerIndex (at 0)
+            blockIndex (at 1)
+            checkTarget (at 2)
+          OpNative -> nativeIndex (at 0)
+          OpTypeApp -> unless (fromIntegral (at 0) < tupleCount) $
+            Left (BamseError Nothing "tuple index is outside TYPE")
+          _ -> pure ()
       where
         checkTarget t = unless (fromIntegral t < count) $
           Left (BamseError Nothing "jump target is outside CODE")

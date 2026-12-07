@@ -29,9 +29,11 @@ import argparse
 import json
 import math
 import os
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 BENCH = os.path.dirname(os.path.abspath(__file__))
@@ -42,9 +44,9 @@ import run as harness  # noqa: E402  (bench/run.py)
 ENGINES = ("vm", "interpreter")
 
 
-def command(marran: str, engine: str, workload: str, data_dir: str) -> list[str]:
+def command(marran: str, engine: str, program: str, data_dir: str,
+            workload: str) -> list[str]:
     spec = harness.WORKLOADS[workload]
-    program = os.path.join(harness.PROGRAMS, spec["program"])
     args = [os.path.join(data_dir, name) for name in spec["input"]]
     cmd = [marran, "run", program, "--", *args]
     if engine == "interpreter":
@@ -78,35 +80,55 @@ def compare_workload(
     timeout: float,
     mem_limit_kb: int | None,
 ) -> dict[str, dict]:
+    # TROLL reads the tree `build` writes, so the VM run needs a build next to
+    # the program.  Both engines run the same private copy, and the build sits
+    # outside the measured window.
+    workdir = tempfile.mkdtemp(prefix=f"marr-compare-{workload}-")
+    program = os.path.join(workdir,
+                           os.path.basename(harness.WORKLOADS[workload]["program"]))
+    shutil.copyfile(
+        os.path.join(harness.PROGRAMS, harness.WORKLOADS[workload]["program"]),
+        program,
+    )
+    built = subprocess.run([marran, "build", program], cwd=workdir,
+                           capture_output=True, text=True)
+    if built.returncode != 0:
+        shutil.rmtree(workdir, ignore_errors=True)
+        message = built.stderr.strip() or f"exit {built.returncode}"
+        raise SystemExit(f"{workload}: build failed: {message}")
+
     samples: dict[str, list[dict]] = {engine: [] for engine in ENGINES}
-    for index in range(warmup + runs):
-        order = ENGINES if index % 2 == 0 else tuple(reversed(ENGINES))
-        for engine in order:
-            sample = harness.measure(
-                command(marran, engine, workload, data_dir),
-                harness.ROOT,
-                timeout,
-                mem_limit_kb,
-            )
-            if sample["timed_out"] or sample["mem_exceeded"]:
-                raise SystemExit(f"{workload}/{engine}: run {index + 1} hit a resource limit")
-            if sample["code"] != 0:
-                message = sample["stderr"].strip() or f"exit {sample['code']}"
-                raise SystemExit(f"{workload}/{engine}: run {index + 1} failed: {message}")
-            got = harness.result_line(sample["stdout"])
-            if got != want:
-                raise SystemExit(
-                    f"{workload}/{engine}: run {index + 1} produced the wrong result\n"
-                    f"    expected: {want}\n"
-                    f"    actual:   {got or '<no RESULT line>'}"
+    try:
+        for index in range(warmup + runs):
+            order = ENGINES if index % 2 == 0 else tuple(reversed(ENGINES))
+            for engine in order:
+                sample = harness.measure(
+                    command(marran, engine, program, data_dir, workload),
+                    workdir,
+                    timeout,
+                    mem_limit_kb,
                 )
-            tag = "warm-up" if index < warmup else "run"
-            print(
-                f"  {workload}/{engine}: {tag} {index + 1}/{warmup + runs} "
-                f"{sample['wall_s']:.3f}s"
-            )
-            if index >= warmup:
-                samples[engine].append(sample)
+                if sample["timed_out"] or sample["mem_exceeded"]:
+                    raise SystemExit(f"{workload}/{engine}: run {index + 1} hit a resource limit")
+                if sample["code"] != 0:
+                    message = sample["stderr"].strip() or f"exit {sample['code']}"
+                    raise SystemExit(f"{workload}/{engine}: run {index + 1} failed: {message}")
+                got = harness.result_line(sample["stdout"])
+                if got != want:
+                    raise SystemExit(
+                        f"{workload}/{engine}: run {index + 1} produced the wrong result\n"
+                        f"    expected: {want}\n"
+                        f"    actual:   {got or '<no RESULT line>'}"
+                    )
+                tag = "warm-up" if index < warmup else "run"
+                print(
+                    f"  {workload}/{engine}: {tag} {index + 1}/{warmup + runs} "
+                    f"{sample['wall_s']:.3f}s"
+                )
+                if index >= warmup:
+                    samples[engine].append(sample)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
     return {engine: stats(values) for engine, values in samples.items()}
 
 

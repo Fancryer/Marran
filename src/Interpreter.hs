@@ -22,6 +22,7 @@ module Interpreter
   , useUtf8Streams, runTop, programMainSpan
   , alloc, applyValue, readCell, forceValue, whnfAddr, rtError
   , currentEnv, getEnv
+  , evalProgram, findBindingEnvMaybe
   ) where
 
 import qualified TypedIR as IR
@@ -236,6 +237,13 @@ data Value
   --   shared and released immediately; 'readCell' follows the pointer.  Like
   --   'VTailCall' it is interpreter plumbing and never a program value.
   | VIndirect Address
+  -- | A call whose evaluation is delayed until the value is demanded.  The
+  --   action runs the call and answers the cell that holds its result, so a
+  --   compiled binding can keep the interpreter's call-by-need rule even when
+  --   the call itself is compiled.  It is transient plumbing like
+  --   'VTailCall': every reader forces it, and a snapshot that meets one
+  --   escalates (A3).
+  | VDefer (Interp Address)
   -- | A run-time type, carried by @with@.  It is a value so that a
   --   type-directed native can receive it as a hidden argument, and so that
   --   @parse with [Int]@ can be stored, passed and applied like any function.
@@ -289,6 +297,7 @@ instance Show Value where
     VBThunk b _ -> "!bthunk" <> show b <> "!"
     VTailCall f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
     VIndirect a -> concat ["(VIndirect ", show a, ")"]
+    VDefer _ -> "!defer!"
     VType r -> concat ["(VType ", show (pretty r), ")"]
     VTypeApp _ reps -> concat ["(VTypeApp ", show reps, ")"]
     VBottom -> "!bottom!"
@@ -314,6 +323,7 @@ instance Pretty Value where
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
     VTailCall _ _ -> "<tail call>"
     VIndirect a -> pretty a
+    VDefer _ -> "<deferred call>"
     VType r -> pretty r
     VTypeApp _ reps -> "<" <> T.intercalate " " (map pretty reps) <> ">"
     VBottom -> "⊥"
@@ -361,6 +371,7 @@ instance Stringify Value where
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
     VTailCall _ _ -> pure "<tail call>"
     VIndirect a -> stringify a
+    VDefer _ -> pure "<deferred call>"
     VType r -> pure $ pretty r
     VTypeApp _ reps -> pure $ T.concat ["<", T.intercalate " " (map pretty reps), ">"]
     VBottom -> pure "⊥"
@@ -1598,6 +1609,7 @@ describe = \case
   VBThunk _ _ -> "an unevaluated expression"
   VTailCall _ _ -> "an internal tail call"
   VIndirect a -> "a forwarding cell to " <> T.pack (show a)
+  VDefer _ -> "an unevaluated call"
   VType _ -> "a type"
   VTypeApp _ _ -> "a function waiting for type arguments"
   VBottom -> "an undefined value"
@@ -3543,6 +3555,18 @@ chaseValue addr = ContT $ \k -> do
             go (budget - 1)
                (if budget > 0 then a : pending else pending)
                target
+          -- A delayed call: run it now, then chase the cell it answered.
+          -- The cell that held the call is memoised by the ordinary chain
+          -- writeback, so a second reader sees the value, not the call.
+          VDefer action -> do
+            visited <- liftIO $ readIORef seenRef
+            when (IS.member (addrId a) visited) $
+              void $ runContT (blackholeError a) k
+            liftIO $ writeIORef seenRef (IS.insert (addrId a) visited)
+            runContT action $ \resultAddr ->
+              go (budget - 1)
+                 (if budget > 0 then a : pending else pending)
+                 resultAddr
           -- A function body in tail position returns one of these instead of
           -- calling the next function in Haskell.  Apply it here, in the chase
           -- loop, so the previous call's frame is gone before the next one
@@ -3636,6 +3660,7 @@ forceValue addr = withForcing addr $ do
     VThunk _ _ -> forceChased
     VTailCall _ _ -> forceChased
     VIndirect _ -> forceChased
+    VDefer _ -> forceChased
     _ -> do
       traceEval $ "forceValue | No need to force " <> T.unpack (pretty addr)
       pure v0
@@ -4062,6 +4087,8 @@ freezeCell a = do
         -- it, which is an interpreter bug rather than a program one.
         VTailCall _ _ ->
           rtError "internal error: a snapshot tried to copy an unevaluated tail call"
+        VDefer _ ->
+          rtError "internal error: a snapshot tried to copy an unevaluated call"
         _ -> share a
   where
     remember x y = modify $ \s -> s {sFreezeMemo = IM.insert (addrId x) y s.sFreezeMemo}
@@ -4923,6 +4950,7 @@ isImmutableValue v = evalStateT (go v) IntMap.empty
 
       VBottom; VThunk{} -> pure False
       VIndirect target -> checkAddr target
+      VDefer _ -> pure False
       _ -> pure True
 
     checkAddr a = do
