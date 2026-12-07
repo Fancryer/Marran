@@ -5,55 +5,61 @@ import Test.Hspec
 
 import Cli
 
+plain :: Command -> CliOptions
+plain = CliOptions Nothing Nothing EngineTroll False
+
+withInput :: Maybe FilePath -> Maybe FilePath -> Command -> CliOptions
+withInput config input = CliOptions config input EngineTroll False
+
 cliSpec :: Spec
 cliSpec = describe "CLI options" $ do
 
   it "defaults to the example suite" $
-    parseCliOptions [] `shouldBe` Right (CliOptions Nothing Nothing CommandSuite)
+    parseCliOptions [] `shouldBe` Right (plain CommandSuite)
 
   it "reads --config and --input-file" $
     parseCliOptions ["--config", "marr.av", "--input-file", "src/Main.marr"]
-      `shouldBe` Right (CliOptions (Just "marr.av") (Just "src/Main.marr") CommandSuite)
+      `shouldBe` Right (withInput (Just "marr.av") (Just "src/Main.marr") CommandSuite)
 
   it "reads the short input-file form" $
     parseCliOptions ["-i", "src/Main.marr", "--run"]
-      `shouldBe` Right (CliOptions Nothing (Just "src/Main.marr") (CommandRun Nothing []))
+      `shouldBe` Right (withInput Nothing (Just "src/Main.marr") (CommandRun Nothing []))
 
   it "reads --run with an explicit target" $
     parseCliOptions ["--run", "app/marr/scoping.marr"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing (CommandRun (Just "app/marr/scoping.marr") []))
+        Right (plain (CommandRun (Just "app/marr/scoping.marr") []))
 
   it "reads run with program arguments" $
     parseCliOptions ["run", "file.marr", "--", "--verbose", "input.dat"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing
+        Right (plain
           (CommandRun (Just "file.marr") ["--verbose", "input.dat"]))
 
   it "reads run with only program arguments" $
     parseCliOptions ["--run", "--", "x"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandRun Nothing ["x"]))
+      `shouldBe` Right (plain (CommandRun Nothing ["x"]))
 
   it "reads test with its default target" $
     parseCliOptions ["test"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandTest Nothing []))
+      `shouldBe` Right (plain (CommandTest Nothing []))
 
   it "reads test with a target and program arguments" $
     parseCliOptions ["test", "spec.marr", "--", "-q"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing
+        Right (plain
           (CommandTest (Just "spec.marr") ["-q"]))
 
   it "reads test with only program arguments" $
     parseCliOptions ["test", "--", "x"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandTest Nothing ["x"]))
+      `shouldBe` Right (plain (CommandTest Nothing ["x"]))
 
   it "resolves the test target from the command line" $ do
-    testTarget (CliOptions Nothing Nothing CommandSuite) Nothing
+    testTarget (plain CommandSuite) Nothing
       `shouldBe` "tests.marr"
-    testTarget (CliOptions Nothing (Just "explicit.marr") CommandSuite) Nothing
+    testTarget (withInput Nothing (Just "explicit.marr") CommandSuite) Nothing
       `shouldBe` "explicit.marr"
-    testTarget (CliOptions Nothing (Just "explicit.marr") CommandSuite)
+    testTarget (withInput Nothing (Just "explicit.marr") CommandSuite)
       (Just "positional.marr")
       `shouldBe` "positional.marr"
 
@@ -62,60 +68,88 @@ cliSpec = describe "CLI options" $ do
 
   it "reads check" $
     parseCliOptions ["check", "file.marr"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandCheck (Just "file.marr")))
+      `shouldBe` Right (plain (CommandCheck (Just "file.marr")))
 
   it "reads build" $
     parseCliOptions ["build", "file.marr"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandBuild (Just "file.marr")))
+      `shouldBe` Right (plain (CommandBuild (Just "file.marr")))
 
   it "reads build without a target" $
     parseCliOptions ["build"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandBuild Nothing))
+      `shouldBe` Right (plain (CommandBuild Nothing))
 
   it "reads --version" $
     parseCliOptions ["--version"]
-      `shouldBe` Right (CliOptions Nothing Nothing CommandVersion)
+      `shouldBe` Right (plain CommandVersion)
 
   it "reads -V" $
     parseCliOptions ["-V"]
-      `shouldBe` Right (CliOptions Nothing Nothing CommandVersion)
+      `shouldBe` Right (plain CommandVersion)
 
   it "rejects arguments after --version" $
     parseCliOptions ["--version", "extra"] `shouldSatisfy` isLeft
 
+  it "prints the usage for --help" $
+    parseCliOptions ["--help"] `shouldBe` Right (plain CommandHelp)
+
+  it "prints the usage for -h" $
+    parseCliOptions ["-h"] `shouldBe` Right (plain CommandHelp)
+
+  it "prints the usage for run --help" $
+    parseCliOptions ["run", "--help"] `shouldBe` Right (plain CommandHelp)
+
+  it "prints the usage for any command with --help" $
+    parseCliOptions ["build", "--help"] `shouldBe` Right (plain CommandHelp)
+
+  it "leaves --help after -- to the program" $
+    parseCliOptions ["run", "file.marr", "--", "--help"]
+      `shouldBe` Right (plain (CommandRun (Just "file.marr") ["--help"]))
+
+  it "selects the interpreter with --interpreter" $
+    parseCliOptions ["--interpreter", "run", "file.marr"]
+      `shouldBe`
+        Right (CliOptions Nothing Nothing EngineInterpreter False
+          (CommandRun (Just "file.marr") []))
+
+  it "traces a TROLL run with --vm-trace" $
+    parseCliOptions ["run", "--vm-trace", "file.marr"]
+      `shouldBe`
+        Right (CliOptions Nothing Nothing EngineTroll True
+          (CommandRun (Just "file.marr") []))
+
   it "reads dump with a phase and a target" $
     parseCliOptions ["dump", "infer", "file.marr"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing
+        Right (plain
           (CommandDump PhaseInfer FormatPretty (Just "file.marr")))
 
   it "reads dump with a format" $
     parseCliOptions ["dump", "parse", "--format", "sexp"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing
+        Right (plain
           (CommandDump PhaseParse FormatSexp Nothing))
 
   it "reads dump bamse with a target" $
     parseCliOptions ["dump", "bamse", "file.bamse"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandBamse (Just "file.bamse") False))
+      `shouldBe` Right (plain (CommandBamse (Just "file.bamse") False))
 
   it "reads dump bamse --check" $
     parseCliOptions ["dump", "bamse", "--check", "file.bamse"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandBamse (Just "file.bamse") True))
+      `shouldBe` Right (plain (CommandBamse (Just "file.bamse") True))
 
   it "reads dump with a format and a target" $
     parseCliOptions ["dump", "infer", "--format", "sexp", "file.marr"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing
+        Right (plain
           (CommandDump PhaseInfer FormatSexp (Just "file.marr")))
 
   it "reads bench" $
     parseCliOptions ["bench", "--csv", "out.csv"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandBench ["--csv", "out.csv"]))
+      `shouldBe` Right (plain (CommandBench ["--csv", "out.csv"]))
 
   it "leaves the benchmark arguments for criterion" $
     parseCliOptions ["--bench", "--csv", "out.csv"]
-      `shouldBe` Right (CliOptions Nothing Nothing (CommandBench ["--csv", "out.csv"]))
+      `shouldBe` Right (plain (CommandBench ["--csv", "out.csv"]))
 
   it "rejects a missing --config argument" $
     parseCliOptions ["--config"] `shouldSatisfy` isLeft

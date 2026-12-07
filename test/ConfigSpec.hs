@@ -19,8 +19,14 @@ import System.FilePath ((</>), takeDirectory)
 import System.IO (hClose, openTempFile)
 import Test.Hspec
 
-import Cli (CliOptions(..), Command(..))
+import Cli (CliOptions(..), Command(..), Engine(..))
 import Config
+
+plain :: CliOptions
+plain = CliOptions Nothing Nothing EngineTroll False CommandSuite
+
+withInput :: Maybe FilePath -> Maybe FilePath -> CliOptions
+withInput config input = CliOptions config input EngineTroll False CommandSuite
 
 configSpec :: Spec
 configSpec = describe "configuration" $ do
@@ -30,7 +36,7 @@ configSpec = describe "configuration" $ do
     withCurrentDirectory dir $
     withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
     withEnv "MARR_CONFIG" Nothing $ do
-      r <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
+      r <- resolveConfig (plain)
       fmap cfgInputFile r `shouldBe` Right "main.marr"
       fmap cfgArgs r `shouldBe` Right []
       fmap cfgLogLevel r `shouldBe` Right Nothing
@@ -64,7 +70,7 @@ configSpec = describe "configuration" $ do
       writeConfig userFile "log { level \"debug\" }"
       writeConfig projectFile "log { level \"info\" }"
       writeConfig envFile "log { level \"error\" }"
-      r <- resolveConfig (CliOptions (Just projectFile) Nothing CommandSuite)
+      r <- resolveConfig (withInput (Just projectFile) Nothing)
       fmap cfgLogLevel r `shouldBe` Right (Just "error")
 
   it "reports an unknown log.level" $
@@ -114,7 +120,7 @@ configSpec = describe "configuration" $ do
       let project = dir </> "proj"
           file = project </> "marr.av"
       writeConfig file "inputFile \"src/Main.marr\"\nargs [\"--x\", \"y\"]\n"
-      r <- resolveConfig (CliOptions (Just file) Nothing CommandSuite)
+      r <- resolveConfig (withInput (Just file) Nothing)
       fmap cfgInputFile r `shouldBe` Right (project </> "src/Main.marr")
       fmap cfgArgs r `shouldBe` Right ["--x", "y"]
 
@@ -129,14 +135,14 @@ configSpec = describe "configuration" $ do
       writeConfig userFile "inputFile \"user.marr\""
       writeConfig projectFile "inputFile \"project.marr\""
       writeConfig envFile "inputFile \"env.marr\""
-      cli <- resolveConfig (CliOptions (Just projectFile) (Just "cli.marr") CommandSuite)
+      cli <- resolveConfig (withInput (Just projectFile) (Just "cli.marr"))
       fmap cfgInputFile cli `shouldBe` Right "cli.marr"
-      fromEnv <- resolveConfig (CliOptions (Just projectFile) Nothing CommandSuite)
+      fromEnv <- resolveConfig (withInput (Just projectFile) Nothing)
       fmap cfgInputFile fromEnv `shouldBe` Right (dir </> "env" </> "env.marr")
       withEnv "MARR_CONFIG" Nothing $ do
-        fromProject <- resolveConfig (CliOptions (Just projectFile) Nothing CommandSuite)
+        fromProject <- resolveConfig (withInput (Just projectFile) Nothing)
         fmap cfgInputFile fromProject `shouldBe` Right (dir </> "proj" </> "project.marr")
-        fromUser <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
+        fromUser <- resolveConfig (plain)
         fmap cfgInputFile fromUser
           `shouldBe` Right (dir </> "xdg" </> "marr" </> "user.marr")
 
@@ -145,7 +151,7 @@ configSpec = describe "configuration" $ do
     withCurrentDirectory dir $
     withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
     withEnv "MARR_CONFIG" Nothing $ do
-      r <- resolveConfig (CliOptions Nothing (Just "cli.marr") CommandSuite)
+      r <- resolveConfig (withInput Nothing (Just "cli.marr"))
       fmap cfgInputFile r `shouldBe` Right "cli.marr"
 
   it "reports an unknown key with E0022" $
@@ -186,7 +192,7 @@ configSpec = describe "configuration" $ do
     withTempDir $ \dir ->
     withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
     withEnv "MARR_CONFIG" (Just (dir </> "missing.av")) $ do
-      r <- resolveConfig (CliOptions Nothing Nothing CommandSuite)
+      r <- resolveConfig (plain)
       r `shouldSatisfy` isLeft
 
   it "reports a relative inputFile against the configuration directory" $

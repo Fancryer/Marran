@@ -18,10 +18,13 @@ module Suite (
   , runProgramWithArgs
   , runProgramDetailed
   , runProgramStreaming
+  , runProgramStreamingOn
+  , Backend(..)
   , checkProgram
   , dumpProgram
   , runUntilPhase
   , prepareInterfaces
+  , prepareTyped
   , frontendSource
   , elaborateProgramDiagnostics
   , Frontend(..)
@@ -30,6 +33,8 @@ module Suite (
   , runSource
   , runSourceWithInput
   , runSourceWithArgs
+  , runSourceOn
+  , runSourceOnWithArgs
   , withModuleHeader
   , programPath
   ) where
@@ -39,11 +44,13 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
 import Control.Exception (bracket, finally, try)
-import Control.Monad (filterM)
+import Control.Monad (filterM, when)
 import Control.Monad.State.Lazy (evalState)
 import Control.Monad.Except (runExceptT)
+import Data.Bits ((.&.))
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf, intercalate)
-import System.Directory (doesFileExist, getTemporaryDirectory, removeFile)
+import Data.Maybe (listToMaybe)
+import System.Directory (doesFileExist, getTemporaryDirectory, makeAbsolute, removeFile)
 import System.Environment (setEnv)
 import System.IO
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
@@ -60,7 +67,12 @@ import ErrorContext (
     Diagnostic(..), innermost, SourceMap
   )
 import Infer (inferProgram)
-import Interpreter (interpretProgram, InterpError(..), errorCodeOf)
+import Interpreter (interpretProgram, InterpError(..), Value, errorCodeOf,
+                    programMainSpan, runTop, useUtf8Streams)
+import Bamse (Archive, arcMeta, metaFlags, renderBamseError)
+import BamseBuild (BuildPlan, BuiltUnit(..), builtinVersion, planBuild, planUnits)
+import qualified Ilyn
+import qualified Troll
 import Lexer (LToken(..))
 import Loader (LoadError(..), loadModuleText, loadText)
 import Parser (parseTokensNamed)
@@ -211,12 +223,16 @@ runProgramDetailed name input args =
 --   returned string is always empty; it exists so the failure category is the
 --   same as 'runProgramDetailed'.
 runProgramStreaming :: FilePath -> String -> [String] -> IO (Either Failure String)
-runProgramStreaming name input args =
+runProgramStreaming = runProgramStreamingOn ViaInterpreter
+
+-- | 'runProgramStreaming' with a chosen evaluator.
+runProgramStreamingOn :: Backend -> FilePath -> String -> [String] -> IO (Either Failure String)
+runProgramStreamingOn backend name input args =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      runSourceWithCapture False path input args src
+      runSourceWithCaptureOn backend False path input args src
 
 -- | Parse, elaborate and type-check without interpreting.
 checkProgram :: FilePath -> IO (Either Failure ())
@@ -250,8 +266,37 @@ runSourceWithArgs path input args src = do
   result <- runSourceDetailed path input args src
   pure (either (Left . failureText) Right result)
 
+-- | Run a source with a chosen evaluator.
+runSourceOn :: Backend -> FilePath -> String -> T.Text -> IO (Either String String)
+runSourceOn backend path input src = runSourceOnWithArgs backend path input [] src
+
+runSourceOnWithArgs :: Backend -> FilePath -> String -> [String] -> T.Text -> IO (Either String String)
+runSourceOnWithArgs backend path input args src = do
+  result <- runSourceDetailedOn backend path input args src
+  pure (either (Left . failureText) Right result)
+
+-- | Which evaluator runs a program.
+--
+--   'ViaTroll' still falls back to the interpreter when the entry unit has no
+--   compiled @main@: the beta subset is a subset, and a program outside it is
+--   interpreted exactly as before (AO1).  'ViaTrollTraced' adds the
+--   @--vm-trace@ report on standard error, which is why it is a separate
+--   constructor: a run without the flag must keep the interpreter's bytes.
+data Backend = ViaInterpreter | ViaTroll | ViaTrollTraced
+  deriving (Eq, Show)
+
 runSourceDetailed :: FilePath -> String -> [String] -> T.Text -> IO (Either Failure String)
-runSourceDetailed = runSourceWithCapture True
+runSourceDetailed = runSourceDetailedOn ViaInterpreter
+
+runSourceDetailedOn ::
+     Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceDetailedOn backend path input args src =
+  runSourceWithCaptureOn backend True path input args src
 
 runSourceWithCapture ::
      Bool
@@ -260,7 +305,17 @@ runSourceWithCapture ::
   -> [String]
   -> T.Text
   -> IO (Either Failure String)
-runSourceWithCapture capture path input args src =
+runSourceWithCapture = runSourceWithCaptureOn ViaInterpreter
+
+runSourceWithCaptureOn ::
+     Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceWithCaptureOn backend capture path input args src =
   loadStage path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
@@ -269,18 +324,65 @@ runSourceWithCapture capture path input args src =
         Right elaborated ->
           inferStage sources elaborated >>= \case
             Left failure -> pure (Left failure)
-            Right inferred ->
-              if capture
-                then do
-                  result <- captureStdoutWith (withStdin input (interpretProgram inferred args))
-                  case result of
-                    (Left err, _) -> pure (Left (interpFailure sources err))
-                    (Right _, out) -> pure (Right out)
-                else do
-                  result <- withStdin input (interpretProgram inferred args)
-                  case result of
-                    Left err -> pure (Left (interpFailure sources err))
-                    Right _ -> pure (Right "")
+            Right inferred -> case backend of
+              ViaInterpreter ->
+                runNow sources (interpretProgram inferred args)
+              ViaTroll -> troll False sources elaborated inferred
+              ViaTrollTraced -> troll True sources elaborated inferred
+  where
+    troll traced sources elaborated inferred =
+      vmArchive path elaborated inferred >>= \case
+        Left failure -> pure (Left failure)
+        Right Nothing -> do
+          when traced $
+            hPutStrLn stderr "troll: main is not compiled; running the interpreter"
+          runNow sources (interpretProgram inferred args)
+        Right (Just arc) ->
+          runNow sources (runArchiveWith traced inferred args arc)
+    runNow sources action =
+      if capture
+        then do
+          result <- captureStdoutWith (withStdin input action)
+          case result of
+            (Left err, _) -> pure (Left (interpFailure sources err))
+            (Right _, out) -> pure (Right out)
+        else do
+          result <- withStdin input action
+          case result of
+            Left err -> pure (Left (interpFailure sources err))
+            Right _ -> pure (Right "")
+
+-- | The entry unit's archive, when the beta subset compiled @main@.
+--
+--   A build that fails here is a BAMSE error (E0024), not an interpretation
+--   failure: the program is well typed, and what could not be produced is the
+--   archive.
+vmArchive ::
+     FilePath
+  -> Program Types.TopLevelStat
+  -> Program TypedIR.TopLevelStat
+  -> IO (Either Failure (Maybe Archive))
+vmArchive path elaborated inferred = do
+  root <- makeAbsolute "."
+  pure $ case planBuild root Ilyn.defaultCompilerVersion builtinVersion
+                       elaborated inferred of
+    Left err -> Left (Failure 1 (T.unpack (renderBamseError path err)))
+    Right plan -> Right (listToMaybe
+      [ builtUnitArchive u
+      | u <- planUnits plan
+      , metaFlags (arcMeta (builtUnitArchive u)) .&. 2 /= 0
+      ])
+
+runArchiveWith ::
+     Bool
+  -> Program TypedIR.TopLevelStat
+  -> [String]
+  -> Archive
+  -> IO (Either InterpError Value)
+runArchiveWith traced inferred args arc = do
+  useUtf8Streams
+  runTop (programMainSpan inferred) args
+    (\root -> Troll.runArchiveWith traced root arc)
 
 checkSource :: FilePath -> T.Text -> IO (Either Failure ())
 checkSource path src = do
@@ -304,6 +406,21 @@ prepareInterfaces path src =
           inferStage sources elaborated >>= \case
             Left failure -> pure (Left failure)
             Right _ -> pure (Right elaborated)
+
+-- | Parse, elaborate and type-check a source, returning the inferred program.
+--   The code generator needs the typed nodes; the interface emitter needs the
+--   elaborated ones, so the two entry points share the same front end.
+prepareTyped ::
+     FilePath
+  -> T.Text
+  -> IO (Either Failure (Program TypedIR.TopLevelStat))
+prepareTyped path src =
+  loadStage path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (sources, program) ->
+      elaborateStage sources program >>= \case
+        Left failure -> pure (Left failure)
+        Right elaborated -> inferStage sources elaborated
 
 -- | Run the front end up to and including one phase and render the result.
 --   Both @check@ and @dump@ go through here, so a phase cannot behave one way

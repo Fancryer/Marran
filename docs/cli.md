@@ -1,13 +1,15 @@
 # Command line and configuration
 
-Status: reference for `0.2.9.0-alpha`.  The Av profile itself is described in
+Status: reference for `0.2.9.0-beta`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
 command, and (for `run`) the program's own arguments.
 
 ```text
-marran-exe [--config FILE] [--input-file FILE | -i FILE] COMMAND ...
+marran-exe [--config FILE] [--input-file FILE | -i FILE]
+           [--interpreter] [--vm-trace] COMMAND ...
+marran-exe --help | -h
 marran-exe --version | -V
 ```
 
@@ -16,7 +18,7 @@ marran-exe --version | -V
 | Command | Meaning |
 |---|---|
 | *(no command)* | run the bundled example suite |
-| `run [FILE] [-- ARGS...]` | elaborate, type-check and interpret a program |
+| `run [FILE] [-- ARGS...]` | elaborate, type-check and run a program |
 | `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
 | `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
 | `check [FILE]` | elaborate and type-check without running |
@@ -24,6 +26,7 @@ marran-exe --version | -V
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
+| `--help`, `-h` | print the usage and exit 0 |
 | `--version`, `-V` | print the compiler version and exit |
 | `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
 | `--bench [CRITERION_ARGS...]` | the long spelling of `bench` |
@@ -71,12 +74,14 @@ with one `.bamse` unit per checking unit and the `marr.bamse` index.  It
 writes the same files that `check` and `run` refresh, so a build is not a
 separate compilation mode.
 
-This alpha is **symbol-only**: a unit records the canonical tables, the
-embedded sources and the export table, but no code, and every export carries
-the "not compiled" flag.  `build` prints one `interpreted UNIT KIND NAME` line
-for each declaration that stays with the interpreter, then a summary line.
-`run` still uses the interpreter, so a program's stdout, stderr and exit code
-do not change.
+The beta code generator compiles a total, effect-free-in-delayed-position
+subset of the typed program; everything else is interpreted.  A compiled unit
+carries its blocks and instruction stream, and the entry unit whose `main` was
+compiled gets the executable flag and an entry block.  `build` prints one
+`interpreted UNIT KIND NAME` line for each declaration that stays with the
+interpreter, then a summary line `declarations: N interpreted, M compiled`
+(AO1).  A normal `run` is silent about the split, so stdout, stderr and the
+exit code stay those of the interpreter.
 
 `dump bamse` with no target, or with a directory target, reads the tree in
 `.marran/bamse/`.  Without `--check` it prints every unit's disassembly with a
@@ -168,10 +173,20 @@ example suite do not write interfaces.  A write failure is reported as
 |---|---|
 | `--config FILE` | use `FILE` as the project configuration |
 | `--input-file FILE`, `-i FILE` | set the source file when the command names no target |
+| `--interpreter` | run `run` and `test` with the interpreter instead of TROLL |
+| `--vm-trace` | write every TROLL instruction to standard error |
+| `--help`, `-h` | print the usage and exit 0 |
 
 Options are global: they may appear before the command.  A command may appear
 only once.  An unknown option, an unknown dump phase or a missing option
 argument is a usage error.
+
+`run` and `test` reach for TROLL when the beta subset compiled the entry
+unit's `main`, and fall back to the interpreter otherwise.  `--interpreter`
+deselects TROLL; `--vm-trace` adds an instruction trace on standard error for
+a run that TROLL performs, and reports a fallback there.  Neither flag changes
+standard output, which is what keeps a differential run against the
+interpreter byte-identical (Q24 a).
 
 ## 4. Configuration: `marr.av`
 

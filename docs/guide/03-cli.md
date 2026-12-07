@@ -70,8 +70,10 @@ neighbours); that is how the compiler's own examples run, and a project
 normally uses explicit file names.
 
 The other commands are listed in the reference: `dump` stops after one phase,
-`lsp` starts the language server for an editor, and `--version` prints the
-compiler version.
+`build` writes the `ilyn` and BAMSE artifacts, `lsp` starts the language server
+for an editor, `--help` prints the usage and `--version` prints the compiler
+version.  `run` and `test` use TROLL unless `--interpreter` is given, and
+`--vm-trace` prints the instructions it executes.
 
 ## 3. Project configuration
 

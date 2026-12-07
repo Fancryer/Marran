@@ -68,6 +68,7 @@ library
       Av
       Bamse
       BamseBuild
+      BamseGen
       BamseIndex
       BamseLoad
       Benchmark
@@ -99,6 +100,7 @@ library
       StdlibSources
       Suggest
       Suite
+      Troll
       TypedIR
       Types
       Unify
@@ -183,7 +185,7 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec
+      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N

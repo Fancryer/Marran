@@ -20,7 +20,7 @@ import Bamse
 import BamseBuild
 import BamseLoad
 import Ilyn (defaultCompilerVersion)
-import Suite (Failure(..), prepareInterfaces)
+import Suite (Failure(..), prepareInterfaces, prepareTyped)
 
 bamseLoadSpec :: Spec
 bamseLoadSpec = describe "BAMSE loader" $ do
@@ -146,8 +146,11 @@ planOf dir = do
   TIO.writeFile (dir </> "Main.marr") program
   prepareInterfaces (dir </> "Main.marr") program >>= \case
     Left (Failure _ message) -> pure (Left message)
-    Right prepared -> pure $ either (Left . T.unpack . bamseMessage) Right
-      (planBuild dir defaultCompilerVersion builtinVersion prepared)
+    Right prepared ->
+      prepareTyped (dir </> "Main.marr") program >>= \case
+        Left (Failure _ message) -> pure (Left message)
+        Right typed -> pure $ either (Left . T.unpack . bamseMessage) Right
+          (planBuild dir defaultCompilerVersion builtinVersion prepared typed)
 
 freshDirectory :: IO FilePath
 freshDirectory = do

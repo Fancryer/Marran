@@ -146,6 +146,12 @@ data Constant
   | CString Word32
   | CBytes ByteString
   | CCtor Word32 Word32 Word32 [Word8]
+  -- | A Boolean literal.  The beta code generator needs one because a
+  --   @JUMPIF@ consumes a Boolean and a program may write @true@ directly.
+  | CBoolean Bool
+  -- | The unit value.  It is the argument of @main@ and the result of every
+  --   statement and of @sayn@.
+  | CNil
   deriving (Eq, Show)
 
 data FloatConst
@@ -521,6 +527,8 @@ putConstant = \case
   CCtor name ty arity muts ->
     BB.word8 5 <> BB.word32LE name <> BB.word32LE ty <> BB.word32LE arity
       <> mconcat (map BB.word8 muts)
+  CBoolean b -> BB.word8 6 <> BB.word8 (if b then 1 else 0)
+  CNil -> BB.word8 7
 
 putFloat :: FloatConst -> BB.Builder
 putFloat = \case
@@ -1041,6 +1049,9 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
         "ctor " <> strOf name <> " type #" <> tshow ty
           <> " arity " <> tshow arity
           <> " [" <> T.intercalate "," (map mutText muts) <> "]"
+      CBoolean True -> "boolean true"
+      CBoolean False -> "boolean false"
+      CNil -> "nil"
 
     showFloat = \case
       FloatFinite coeff expo -> tshow coeff <> "e" <> tshow expo
@@ -1399,6 +1410,12 @@ parseConstants = do
         arity <- getWord32LE
         muts <- replicateM (fromIntegral arity) getWord8
         pure (CCtor name ty arity muts)
+      6 -> do
+        value <- getWord8
+        if value > 1
+          then failAt ("a Boolean constant is 0 or 1, not " <> tshow value)
+          else pure (CBoolean (value == 1))
+      7 -> pure CNil
       _ -> failAt ("unknown constant tag " <> tshow tag)
 
 parseTypes :: Get ([TypeEntry], [EnumEntry], [ArgTuple])
@@ -1553,6 +1570,8 @@ validateArchive arc = do
       constantIndex i = check (fromIntegral i < length constants) "constant index is outside CONST"
       handlerIndex i = check (fromIntegral i < length (arcHandlers arc)) "handler index is outside HAND"
       effectIndex i = check (fromIntegral i < length effects) "effect index is outside EFF"
+      operationIndex i = check (fromIntegral i < sum (map (length . effectOps) effects))
+        "operation index is outside EFF"
       nativeIndex i = check (fromIntegral i < length natives) "native index is outside NAT"
 
   check (BS.length (metaInterfaceHash (arcMeta arc)) == 32)
@@ -1616,8 +1635,8 @@ validateArchive arc = do
   forM_ (zip [0 :: Int ..] instructions) $ \(i, insn) -> do
     check (length (instrOperands insn) == opcodeOperands (instrOpcode insn))
       ("instruction " <> tshow i <> " has the wrong operand count")
-    validateOperands constantIndex blockIndex handlerIndex effectIndex nativeIndex
-      (length instructions) (length (arcArgTuples arc)) insn
+    validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
+      nativeIndex (length instructions) (length (arcArgTuples arc)) insn
   forM_ (arcExports arc) $ \e -> do
     stringIndex (exportName e)
     when (exportFlags e .&. 1 == 0) $ case exportKind e of
@@ -1659,7 +1678,8 @@ validateArchive arc = do
       stringIndex (nameString b)
       check (nameMutability b <= mutImm) "name mutability is invalid"
   where
-    validateOperands constantIndex blockIndex handlerIndex effectIndex nativeIndex count tupleCount insn =
+    validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
+      nativeIndex count tupleCount insn =
       let op = instrOpcode insn
           ops = instrOperands insn
           at i = ops !! i
@@ -1678,7 +1698,7 @@ validateArchive arc = do
             else checkTarget cont
         OpConstruct -> constantIndex (at 0)
         OpMatch -> pure ()
-        OpPerform -> effectIndex (at 0)
+        OpPerform -> operationIndex (at 0)
         OpHandle -> do
           _ <- handlerIndex (at 0)
           blockIndex (at 1)

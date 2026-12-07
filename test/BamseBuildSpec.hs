@@ -21,7 +21,7 @@ import Bamse
 import BamseBuild
 import BamseIndex (Index(..), IndexUnit(..), parseIndex, renderIndex)
 import Ilyn (defaultCompilerVersion, sha256Hex)
-import Suite (Failure(..), prepareInterfaces)
+import Suite (Failure(..), prepareInterfaces, prepareTyped)
 
 bamseBuildSpec :: Spec
 bamseBuildSpec = describe "BAMSE build" $ do
@@ -33,18 +33,33 @@ bamseBuildSpec = describe "BAMSE build" $ do
     map planCompilerVersion [plan] `shouldBe` [defaultCompilerVersion]
     map planBuiltinVersion [plan] `shouldBe` [builtinVersion]
 
-  it "writes no code and marks every export not compiled" $ do
+  it "compiles main and leaves the rest not compiled" $ do
     Right plan <- planOf program
     Right archive <- archiveOf plan
-    arcBlocks archive `shouldBe` []
-    arcInstructions archive `shouldBe` []
+    length (arcBlocks archive) `shouldBe` 1
+    map (nameAt archive . blockName) (arcBlocks archive) `shouldBe` ["main"]
+    arcInstructions archive `shouldSatisfy` (not . null)
     [ (exportKind e, nameAt archive (exportName e)) | e <- arcExports archive ]
       `shouldBe`
         [ (1, "Green"), (1, "Red"), (1, "main")
         , (3, "Point"), (4, "Doubt"), (7, "Colour"), (8, "Console")
         ]
-    [ (exportTarget e, exportFlags e) | e <- arcExports archive ]
-      `shouldSatisfy` all (== (noEntry, 1))
+    let mainExports =
+          [ (exportTarget e, exportFlags e)
+          | e <- arcExports archive
+          , exportKind e == 1
+          , nameAt archive (exportName e) == "main"
+          ]
+        otherExports =
+          [ (exportTarget e, exportFlags e)
+          | e <- arcExports archive
+          , not (exportKind e == 1
+                  && nameAt archive (exportName e) == "main")
+          ]
+    mainExports `shouldBe` [(0, 0)]
+    otherExports `shouldSatisfy` all (== (noEntry, 1))
+    metaFlags (arcMeta archive) `shouldBe` 2
+    metaEntryBlock (arcMeta archive) `shouldBe` 0
 
   it "names a row export in the disassembly" $ do
     Right plan <- planOf program
@@ -70,12 +85,11 @@ bamseBuildSpec = describe "BAMSE build" $ do
     buildNotice plan `shouldBe`
       [ "interpreted src/Main.marr funct Green"
       , "interpreted src/Main.marr funct Red"
-      , "interpreted src/Main.marr funct main"
       , "interpreted src/Main.marr type Point"
       , "interpreted src/Main.marr effect Doubt"
       , "interpreted src/Main.marr enum Colour"
       , "interpreted src/Main.marr row Console"
-      , "7 declarations are interpreted; this alpha generates no code"
+      , "declarations: 6 interpreted, 1 compiled"
       ]
 
   it "keeps the string table sorted by UTF-8 bytes" $ do
@@ -171,8 +185,12 @@ planOf src =
   prepareInterfaces "src/Main.marr" src >>= \case
     Left (Failure _ message) -> pure (Left message)
     Right prepared ->
-      pure $ either (Left . T.unpack . bamseMessage) Right
-        (planBuild "/project" defaultCompilerVersion builtinVersion prepared)
+      prepareTyped "src/Main.marr" src >>= \case
+        Left (Failure _ message) -> pure (Left message)
+        Right typed ->
+          pure $ either (Left . T.unpack . bamseMessage) Right
+            (planBuild "/project" defaultCompilerVersion builtinVersion
+              prepared typed)
 
 archiveOf :: BuildPlan -> IO (Either String Archive)
 archiveOf plan = case planUnits plan of

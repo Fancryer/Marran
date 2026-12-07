@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.0-beta - 2026-12-07
+
+The second stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
+and no effect row, and the observable surface stays the interpreter's: a
+compiled program prints the same bytes, reports the same errors and exits the
+same way (Q24 a).  The version banner and the `compilerVersion` of `ilyn` and
+BAMSE artifacts are `0.2.9.0-beta`.
+
+- TROLL, the BAMSE evaluator, runs a compiled unit's entry block.  It executes
+  the instruction stream inside the interpreter's own `Interp` monad, so
+  constants, calls and natives allocate and apply the same `Address` cells
+  instead of a second store (AB1, Q52).  A frame holds the block's slots, the
+  operand stack and a return index; `CALL`, `TAILCALL`, `RETURN`, `JUMP*`,
+  `JUMPIF*`, `CLOSURE`, `NATIVE` and `PERFORM` are implemented.
+- The beta code generator compiles total, scalar functions whose delayed
+  positions are pure: `Int`, `Float`, `Boolean`, `String` and `()`, literals,
+  parameters and `val`/`imm` bindings, `if`, parenthesised blocks, saturated
+  calls to a same-unit function and to a whitelisted native.  Lambdas,
+  collections, records, enums, `match`, handlers, `with`, `var`, division,
+  partial application, cross-unit calls and recursion stay with the
+  interpreter.
+- `run` and `test` use TROLL when the entry unit's `main` was compiled and fall
+  back to the interpreter otherwise.  `build` lists every declaration it left
+  to the interpreter and ends with `declarations: N interpreted, M compiled`,
+  so a normal run stays silent (AO1).
+- `--interpreter` selects the interpreter for `run` and `test`;
+  `--vm-trace` writes the TROLL instruction trace to standard error and
+  reports a fallback there.  Neither changes standard output.
+- `--help`/`-h` print the usage and exit 0, including after `run` and `test`.
+- The linker orders units by their imports, rejects a missing unit, a missing
+  name, a kind mismatch, a duplicate export and a cycle, and checks every unit
+  against the index before returning it.
+- BAMSE constants gain `CBoolean` (tag 6) and `CNil` (tag 7).  `PERFORM` names
+  an operation in the concatenation of the `EFF ` tables, so the reader now
+  checks that operand against the operation count rather than the effect
+  count, and the generator deduplicates repeated operations.
+
 ## 0.2.9.0-alpha - 2026-12-07
 
 The first stage of the `0.2.9.0` series, and a tooling-only one.  It adds no

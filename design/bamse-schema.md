@@ -137,6 +137,8 @@ entry {
   tag 4: bytes      { u32 length; u8[length] data }   ; Bytes
   tag 5: ctor       { u32 nameString; u32 typeIndex; u32 arity;
                       u8[arity] mutability }
+  tag 6: boolean    { u8 value }                      ; Boolean, 0 or 1
+  tag 7: nil        { }                               ; ()
 }
 ```
 
@@ -472,7 +474,7 @@ but a normal run does not.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.2.9.0-alpha"
+  compilerVersion: "0.2.9.0-beta"
   builtinVersion: 1
   units: [
     {

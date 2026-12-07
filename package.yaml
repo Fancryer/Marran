@@ -113,7 +113,9 @@ tests:
       IlynSpec
       BamseBuildSpec
       BamseLoadSpec
+      BamseGenSpec
       BamseSpec
+      TrollSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec

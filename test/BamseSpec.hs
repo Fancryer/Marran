@@ -39,6 +39,8 @@ sampleArchive = Archive
       , CString 5
       , CBytes "abc"
       , CCtor 3 1 1 [mutVar]
+      , CBoolean True
+      , CNil
       ]
   , arcTypes = [TypeEntry "()", TypeEntry "Int"]
   , arcEnums =

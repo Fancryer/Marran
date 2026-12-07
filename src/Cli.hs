@@ -8,6 +8,7 @@ module Cli
   ( Command(..)
   , Phase(..)
   , OutputFormat(..)
+  , Engine(..)
   , CliOptions(..)
   , parseCliOptions
   , testTarget
@@ -42,17 +43,33 @@ data Command
   | CommandBench [String]
   | CommandEdges [String]
   | CommandLsp
+  | CommandHelp
   | CommandVersion
+  deriving (Eq, Show)
+
+-- | Which evaluator @run@ uses.
+--
+--   TROLL is the default from beta; @--interpreter@ selects the interpreter,
+--   which is what a differential run compares against (Q24 a).
+data Engine
+  = EngineTroll
+  | EngineInterpreter
   deriving (Eq, Show)
 
 data CliOptions = CliOptions
   { cliConfig    :: Maybe FilePath
   , cliInputFile :: Maybe FilePath
+  , cliEngine    :: Engine
+  , cliVmTrace   :: Bool
   , cliCommand   :: Command
   } deriving (Eq, Show)
 
 parseCliOptions :: [String] -> Either String CliOptions
-parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
+parseCliOptions args
+  | helpRequested args =
+      Right (CliOptions Nothing Nothing EngineTroll False CommandHelp)
+  | otherwise =
+      go (CliOptions Nothing Nothing EngineTroll False CommandSuite) args
   where
     go opts [] = Right opts
     go opts ("--config" : rest) = case rest of
@@ -60,6 +77,9 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       file : rest' -> go opts { cliConfig = Just file } rest'
     go opts ("--input-file" : rest) = inputFile opts rest
     go opts ("-i" : rest) = inputFile opts rest
+    go opts ("--interpreter" : rest) =
+      go opts { cliEngine = EngineInterpreter } rest
+    go opts ("--vm-trace" : rest) = go opts { cliVmTrace = True } rest
     go opts ("run" : rest) = run opts rest
     go opts ("--run" : rest) = run opts rest
     go opts ("test" : rest) = test opts rest
@@ -81,20 +101,28 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       file : rest' -> go opts { cliInputFile = Just file } rest'
 
     run opts rest = do
-      (target, rest') <- targetArg rest
-      let (programArgs, rest'') = case rest' of
+      let (opts', rest') = engineFlags opts rest
+      (target, rest'') <- targetArg rest'
+      let (programArgs, rest''') = case rest'' of
             "--" : xs -> (xs, [])
-            _ -> ([], rest')
-      noRest rest''
-      setCommand opts (CommandRun target programArgs)
+            _ -> ([], rest'')
+      noRest rest'''
+      setCommand opts' (CommandRun target programArgs)
 
     test opts rest = do
-      (target, rest') <- targetArg rest
-      let (programArgs, rest'') = case rest' of
+      let (opts', rest') = engineFlags opts rest
+      (target, rest'') <- targetArg rest'
+      let (programArgs, rest''') = case rest'' of
             "--" : xs -> (xs, [])
-            _ -> ([], rest')
-      noRest rest''
-      setCommand opts (CommandTest target programArgs)
+            _ -> ([], rest'')
+      noRest rest'''
+      setCommand opts' (CommandTest target programArgs)
+
+    engineFlags opts ("--interpreter" : rest) =
+      engineFlags opts { cliEngine = EngineInterpreter } rest
+    engineFlags opts ("--vm-trace" : rest) =
+      engineFlags opts { cliVmTrace = True } rest
+    engineFlags opts rest = (opts, rest)
 
     check opts rest = do
       (target, rest') <- targetArg rest
@@ -150,6 +178,15 @@ parseCliOptions = go (CliOptions Nothing Nothing CommandSuite)
       CommandSuite -> Right opts { cliCommand = command }
       _ -> Left "only one command may be given"
 
+-- | @--help@ or @-h@ before the @--@ separator asks for the usage.  A
+--   @--help@ after it belongs to the program and must reach it unchanged.
+helpRequested :: [String] -> Bool
+helpRequested [] = False
+helpRequested ("--" : _) = False
+helpRequested (arg : rest)
+  | arg == "--help" || arg == "-h" = True
+  | otherwise = helpRequested rest
+
 readPhase :: String -> Maybe Phase
 readPhase name = case map toLower name of
   "lex" -> Just PhaseLex
@@ -175,10 +212,13 @@ testTarget cli target =
 usage :: String
 usage = unlines
   [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  [--interpreter] [--vm-trace]"
   , "                  run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  [--interpreter] [--vm-trace]"
   , "                  --run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  [--interpreter] [--vm-trace]"
   , "                  test [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  check [FILE]"
@@ -188,6 +228,7 @@ usage = unlines
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
   , "       marran-exe dump bamse [--check] [FILE|DIR]"
   , "       marran-exe lsp"
+  , "       marran-exe --help | -h"
   , "       marran-exe --version | -V"
   , "       marran-exe bench [CRITERION_ARGS...]"
   , "       marran-exe --bench [CRITERION_ARGS...]"

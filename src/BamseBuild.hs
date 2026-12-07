@@ -1,14 +1,13 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | @build@ for the alpha series, and the check of a built tree.
+-- | @build@ for the beta series, and the check of a built tree.
 --
---   Alpha @.1@ is tooling-only (schema §9): a unit carries the canonical
---   tables, the embedded sources and the symbol table, but no code.  Every
---   export is marked "not compiled", so a later loader binds the qualified
---   name to the interpreter's declaration through the AB8 adapter.  The
---   opcode stream and the global cells arrive with the code generator in
---   @.2@, when execution can exercise them.
+--   A unit carries the canonical tables, the embedded sources, the symbol
+--   table, and the code the subset of 'BamseGen' compiles.  A declaration
+--   outside that subset is exported with the "not compiled" flag, so the
+--   loader binds it to the interpreter's declaration through the AB8 adapter.
+--   Globals and the remaining opcodes arrive with the stages that need them.
 module BamseBuild
   ( BuildPlan(..)
   , BuiltUnit(..)
@@ -31,7 +30,7 @@ import Data.ByteString (ByteString)
 import Data.List (sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -45,6 +44,8 @@ import Bamse
   ( Archive(..), BamseError(..), Export(..), FileEntry(..), Import(..)
   , Meta(..), noEntry, parseArchive, renderArchive
   )
+import BamseGen
+  ( AssembledUnit(..), GenUnit(..), assembleUnit, genUnit )
 import BamseIndex (Index(..), IndexUnit(..), parseIndex, renderIndexBytes)
 import Ilyn
   ( ModuleIface(..), Pub(..), UnitIface(..), decodeHash, defaultCompilerVersion
@@ -56,6 +57,7 @@ import Module
   , Program(..), Unit(..), prettyDeclKind, tableEntries
   )
 import qualified Types
+import qualified TypedIR
 
 -- | The version of the builtin (native) table (BS11).  The table has not
 --   changed since the archive format was fixed.
@@ -69,9 +71,14 @@ data BuiltUnit = BuiltUnit
   , builtUnitSourceHash    :: Text
   , builtUnitInterfaceHash :: Text
   , builtUnitPayload       :: ByteString
+    -- | The archive the payload encodes.  A run reads it directly instead of
+    --   parsing back what the writer has just produced.
+  , builtUnitArchive       :: Archive
     -- | The declarations this unit did not compile, as @(kind, name)@ in
-    --   archive order (AO1).  In the current alpha every export is here.
+    --   archive order (AO1).
   , builtUnitNotice        :: [(Text, Text)]
+    -- | How many declarations this unit compiled.
+  , builtUnitCompiled      :: Int
   } deriving (Eq, Show)
 
 data BuildPlan = BuildPlan
@@ -103,17 +110,21 @@ planBuild ::
   -> Word32
      -- ^ The @builtinVersion@.
   -> Program Types.TopLevelStat
+  -> Program TypedIR.TopLevelStat
   -> Either BamseError BuildPlan
-planBuild root compilerVersion builtinVer program = do
+planBuild root compilerVersion builtinVer program typedProgram = do
   let units = progUnits program
+      typedUnits = progUnits typedProgram
       ifaces = interfaceUnits root program
       unitKeys = Map.fromList
         [ (p, uiKey iface)
         | (unit, iface) <- zip units ifaces
         , p <- unitPaths unit
         ]
+  unless (length units == length typedUnits) $
+    Left (BamseError Nothing "the typed program has a different number of units")
   built <- mapM (buildUnit compilerVersion builtinVer program unitKeys)
-                (zip units ifaces)
+                (zip3 units typedUnits ifaces)
   pure BuildPlan
     { planCompilerVersion = compilerVersion
     , planBuiltinVersion = builtinVer
@@ -125,9 +136,9 @@ buildUnit ::
   -> Word32
   -> Program Types.TopLevelStat
   -> Map FilePath Text
-  -> (Unit Types.TopLevelStat, UnitIface)
+  -> (Unit Types.TopLevelStat, Unit TypedIR.TopLevelStat, UnitIface)
   -> Either BamseError BuiltUnit
-buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
+buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) = do
   interfaceRaw <- case decodeHash (uiUnitHash iface) of
     Just raw -> Right raw
     Nothing -> Left (BamseError Nothing
@@ -167,15 +178,34 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
         , Just code <- [importKindOf (imKind imp)]
         ])
 
+      -- The code generator plans the unit before the string table exists; its
+      -- names and string constants are interned together with the ones the
+      -- symbol table needs.
+      generated = genUnit [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
+
       strings = dedupOn id (sortOn TE.encodeUtf8
         ( [ pathKey | (pathKey, _, _, _) <- placed ]
           <> [ name | (_, _, name) <- pubEntries ]
           <> concat [ [targetKey, name] | (targetKey, _, name) <- importEntries ]
+          <> guStrings generated
         ))
 
       stringIndex = Map.fromList
         [ (s, fromIntegral i) | (i, s) <- zip [0 :: Int ..] strings ]
       strIndex s = fromIntegral (Map.findWithDefault 0 s stringIndex)
+
+      assembled = assembleUnit strIndex generated
+      blockOf = auBlockOf assembled
+
+      -- A function of this unit, by the name the interface exports it under.
+      compiledTarget name = listToMaybe
+        [ fromIntegral i
+        | (path, _) <- unitModules typedUnit
+        , Just i <- [Map.lookup (T.pack path, name) blockOf]
+        ]
+
+      isEntry = progEntry program `elem` unitPaths unit
+      entryBlock = if isEntry then compiledTarget "main" else Nothing
 
       files =
         [ FileEntry
@@ -197,20 +227,22 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
         ]))
 
       exports =
-        [ Export code (strIndex name) noEntry notCompiled
+        [ case (code, compiledTarget name) of
+            (1, Just target) -> Export 1 (strIndex name) target 0
+            _ -> Export code (strIndex name) noEntry notCompiled
         | (code, _, name) <- pubEntries
         ]
 
-      imports =
+      imported =
         [ Import (strIndex targetKey) code (strIndex name)
         | (targetKey, code, name) <- importEntries
         ]
 
       archive = Archive
         { arcMeta = Meta
-            { metaFlags = 0
+            { metaFlags = if isEntry && entryBlock /= Nothing then 2 else 0
             , metaBuiltinVersion = builtinVer
-            , metaEntryBlock = noEntry
+            , metaEntryBlock = fromMaybe noEntry entryBlock
             , metaFileCount = fromIntegral (length files)
             , metaInterfaceHash = interfaceRaw
             , metaCompilerVersion = compilerVersion
@@ -218,21 +250,21 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
             }
         , arcFiles = files
         , arcStrings = strings
-        , arcConstants = []
+        , arcConstants = auConstants assembled
         , arcTypes = []
         , arcEnums = []
         , arcArgTuples = []
         , arcPatterns = []
         , arcHandlers = []
-        , arcBlocks = []
-        , arcInstructions = []
+        , arcBlocks = auBlocks assembled
+        , arcInstructions = auInstructions assembled
         , arcExports = exports
-        , arcImports = imports
+        , arcImports = imported
         , arcGlobals = []
-        , arcEffects = []
-        , arcNatives = []
-        , arcSpans = []
-        , arcNames = []
+        , arcEffects = auEffects assembled
+        , arcNatives = auNatives assembled
+        , arcSpans = auSpans assembled
+        , arcNames = auNames assembled
         , arcSource = sourceBlob
         , arcDebug = Nothing
         }
@@ -244,7 +276,15 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, iface) = do
     , builtUnitSourceHash = unitSourceHash
     , builtUnitInterfaceHash = uiUnitHash iface
     , builtUnitPayload = payload
-    , builtUnitNotice = [ (kind, name) | (_, kind, name) <- pubEntries ]
+    , builtUnitArchive = archive
+    , builtUnitNotice =
+        [ (kind, name)
+        | (code, kind, name) <- pubEntries
+        , case (code, compiledTarget name) of
+            (1, Just _) -> False
+            _ -> True
+        ]
+    , builtUnitCompiled = length (auBlocks assembled)
     }
 
 -- | A file name mirrors @ilyn@: @Base.bamse@ for one module,
@@ -293,17 +333,19 @@ importKindOf = \case
   KindRow -> Just 8
 
 -- | The AO1 notice: one line per declaration the archive did not compile,
---   then the count.  The list is in archive order, so two builds print the
+--   then the counts.  The list is in archive order, so two builds print the
 --   same lines.
 buildNotice :: BuildPlan -> [Text]
 buildNotice plan =
   [ "interpreted " <> builtUnitKey u <> " " <> kind <> " " <> name
   | u <- planUnits plan
   , (kind, name) <- builtUnitNotice u
-  ] <> [ T.pack (show total)
-         <> " declarations are interpreted; this alpha generates no code" ]
+  ] <> [ "declarations: " <> T.pack (show total) <> " interpreted, "
+         <> T.pack (show compiled) <> " compiled"
+       ]
   where
     total = sum [ length (builtUnitNotice u) | u <- planUnits plan ]
+    compiled = sum [ builtUnitCompiled u | u <- planUnits plan ]
 
 -- ---------------------------------------------------------------------------
 -- Writing

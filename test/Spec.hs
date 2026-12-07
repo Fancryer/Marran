@@ -22,8 +22,10 @@ import AvSpec (avSpec)
 import ConfigSpec (configSpec)
 import IlynSpec (ilynSpec)
 import BamseBuildSpec (bamseBuildSpec)
+import BamseGenSpec (bamseGenSpec)
 import BamseLoadSpec (bamseLoadSpec)
 import BamseSpec (bamseSpec)
+import TrollSpec (trollSpec)
 import CliSpec (cliSpec)
 import PhaseSpec (phaseSpec)
 import StdlibSpec (stdlibSpec)
@@ -54,7 +56,9 @@ main = hspec $ do
   describe "ilyn" ilynSpec
   describe "bamse" bamseSpec
   describe "bamse build" bamseBuildSpec
+  describe "bamse code generation" bamseGenSpec
   describe "bamse load" bamseLoadSpec
+  describe "troll" trollSpec
   describe "phases" phaseSpec
   describe "standard library" stdlibSpec
   describe "lsp positions" lspPositionSpec

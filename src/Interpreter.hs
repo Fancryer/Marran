@@ -9,7 +9,20 @@
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
-module Interpreter (interpret, interpretProgram, prepareSnapshotBenchmark, InterpError(..), errorCodeOf, heapError) where
+module Interpreter
+  ( interpret, interpretProgram, prepareSnapshotBenchmark, InterpError(..), errorCodeOf, heapError
+  -- | The shared run-time API.
+  --
+  --   TROLL is a second evaluator over the same store, environment and
+  --   scheduler (AB1).  It needs the cells, the environment, the application
+  --   rule and the top-level harness, not a second copy of any of them, so the
+  --   pieces it shares are exported here rather than duplicated in a module
+  --   that would then drift from the interpreter.
+  , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId
+  , useUtf8Streams, runTop, programMainSpan
+  , alloc, applyValue, readCell, forceValue, whnfAddr, rtError
+  , currentEnv, getEnv
+  ) where
 
 import qualified TypedIR as IR
 import Types (
@@ -683,14 +696,38 @@ runInterp action = runStateT (runExceptT (runContT action pure))
 --   position of @main@ and a code, like every other failure.  Without the catch
 --   the RTS prints a message with no position and exits.
 interpret :: IR.Chunk -> [String] -> IO (Either InterpError Value)
-interpret chunk cmdArgs = do
+interpret chunk cmdArgs =
+  runTop (mainSpan chunk) cmdArgs (\_ -> evalChunk chunk)
+
+-- | Set the process streams to UTF-8.
+--
+--   Text files, the standard streams and process output are all UTF-8, not
+--   the host locale: the language's strings are Unicode and its source is
+--   read as UTF-8, so `chr 233` must print and round-trip under `LC_ALL=C`.
+useUtf8Streams :: IO ()
+useUtf8Streams = do
+  SIO.hSetEncoding SIO.stdin SIO.utf8
+  SIO.hSetEncoding SIO.stdout SIO.utf8
+  SIO.hSetEncoding SIO.stderr SIO.utf8
+
+-- | Run an action as the whole program of a fresh interpreter.
+--
+--   This is the harness every evaluator shares: a root environment, the
+--   builtin bindings, the command line, out-of-memory reported as a
+--   diagnostic at the program's span, and the network handles closed when the
+--   run ends.  The action receives the root and starts with it as the current
+--   scope; an evaluator that installs module scopes (the interpreter) does so
+--   itself, and one that needs no modules (TROLL in beta) reads the natives
+--   straight from the root.
+runTop :: Span -> [String] -> (EnvId -> Interp Value) -> IO (Either InterpError Value)
+runTop sp cmdArgs action = do
   rootRef <- newIORef (Env Map.empty Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
   state <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
   outcome <- try $ runInterp (do
     setCurrentEnv root
     _ <- buildInitialEnv cmdArgs
-    evalChunk chunk
+    action root
     ) state
 
   case outcome of
@@ -699,7 +736,7 @@ interpret chunk cmdArgs = do
       pure result
     Left e -> case fromException e of
       Just async | async == HeapOverflow || async == StackOverflow ->
-        pure (Left (heapError (mainSpan chunk) async))
+        pure (Left (heapError sp async))
       _ -> throwIO e
 
 -- | Run a whole program.
@@ -717,18 +754,8 @@ interpret chunk cmdArgs = do
 --   is not what a reader asked for.
 interpretProgram :: Program IR.TopLevelStat -> [String] -> IO (Either InterpError Value)
 interpretProgram prog cmdArgs = do
-  -- Text files, the standard streams and process output are all UTF-8, not
-  -- the host locale: the language's strings are Unicode and its source is
-  -- read as UTF-8, so `chr 233` must print and round-trip under `LC_ALL=C`.
-  SIO.hSetEncoding SIO.stdin SIO.utf8
-  SIO.hSetEncoding SIO.stdout SIO.utf8
-  SIO.hSetEncoding SIO.stderr SIO.utf8
-  rootRef <- newIORef (Env Map.empty Nothing)
-  let root = EnvId {envId = 0, envCell = rootRef}
-  state <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
-  outcome <- try $ runInterp (do
-    setCurrentEnv root
-    _ <- buildInitialEnv cmdArgs
+  useUtf8Streams
+  runTop (programMainSpan prog) cmdArgs $ \root -> do
     envs <- evalProgram prog root
     case Map.lookup (progEntry prog) envs of
       Nothing -> rtError $ T.concat [
@@ -738,16 +765,6 @@ interpretProgram prog cmdArgs = do
       Just eid -> do
         setCurrentEnv eid
         runEntry (findMainOf prog) eid
-    ) state
-
-  case outcome of
-    Right (result, finalState) -> do
-      closeAllNetHandles finalState
-      pure result
-    Left e -> case fromException e of
-      Just async | async == HeapOverflow || async == StackOverflow ->
-        pure (Left (heapError (programMainSpan prog) async))
-      _ -> throwIO e
 
 -- | The body of @main@ in the entry module, as the position of a failure that
 --   is not tied to a particular node.

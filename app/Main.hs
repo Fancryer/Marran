@@ -27,8 +27,9 @@ import qualified Ilyn
 import Lsp.Server (runLanguageServer)
 import Module (Program)
 import Release (releaseBanner)
-import Suite (Failure(..), checkProgram, dumpProgram, prepareInterfaces,
-              programPath, runProgramStreaming, runSuite)
+import Suite (Failure(..), Backend(..), checkProgram, dumpProgram, frontendSource,
+              Frontend(..), FrontendFailure(..), prepareInterfaces,
+              programPath, runProgramStreamingOn, runSuite)
 import qualified Types
 
 main :: IO ()
@@ -63,25 +64,36 @@ dispatch cli = case cliCommand cli of
   CommandLsp ->
     runLanguageServer >>= \code ->
       exitWith (if code == 0 then ExitSuccess else ExitFailure code)
+  CommandHelp ->
+    putStr usage
   CommandVersion ->
     putStrLn ("marran-exe " ++ releaseBanner)
 
 runCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
 runCommand cli target args = withConfig cli $ \cfg ->
-  runResolved cfg (fromMaybe (cfgInputFile cfg) target) args
+  runResolved (backendOf cli) cfg (fromMaybe (cfgInputFile cfg) target) args
 
 -- | @test@ is @run@ with a different default file.  The configured
 --   @inputFile@ names the program, not the tests, so an explicit target or
 --   @--input-file@ is the only thing that can replace @tests.marr@.
 testCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
 testCommand cli target args = withConfig cli $ \cfg ->
-  runResolved cfg (testTarget cli target) args
+  runResolved (backendOf cli) cfg (testTarget cli target) args
 
-runResolved :: Config -> FilePath -> [String] -> IO ()
-runResolved cfg name args = do
+-- | The evaluator @run@ uses: TROLL unless @--interpreter@ was given, with
+--   @--vm-trace@ selecting the traced form of a TROLL run.
+backendOf :: CliOptions -> Backend
+backendOf cli = case cliEngine cli of
+  EngineInterpreter -> ViaInterpreter
+  EngineTroll
+    | cliVmTrace cli -> ViaTrollTraced
+    | otherwise -> ViaTroll
+
+runResolved :: Backend -> Config -> FilePath -> [String] -> IO ()
+runResolved backend cfg name args = do
   applyLogLevel cfg
   let programArgs = if null args then map T.unpack (cfgArgs cfg) else args
-  runProgramStreaming name "" programArgs >>= \case
+  runProgramStreamingOn backend name "" programArgs >>= \case
     Left failure -> failFailure failure
     Right _ -> do
       putStrLn "(done)"
@@ -112,12 +124,15 @@ buildCommand cli target = withConfig cli $ \cfg -> do
     Nothing -> failFailure (Failure 2 ("program not found: " ++ name))
     Just path -> do
       src <- TIO.readFile path
-      prepareInterfaces path src >>= \case
-        Left failure -> failFailure failure
-        Right program -> do
+      frontendSource path src >>= \case
+        Left failure -> failFailure
+          (Failure (frontFailureCode failure) (frontFailureText failure))
+        Right front -> do
+          let program = frontElaborated front
+              typed = frontTyped front
           writeIlynFor program
           root <- makeAbsolute "."
-          case planBuild root Ilyn.defaultCompilerVersion builtinVersion program of
+          case planBuild root Ilyn.defaultCompilerVersion builtinVersion program typed of
             Left err ->
               failFailure (Failure 1 (T.unpack (renderBamseError path err)))
             Right plan -> do
