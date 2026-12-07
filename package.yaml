@@ -112,6 +112,7 @@ tests:
       ConfigSpec
       IlynSpec
       BamseBuildSpec
+      BamseLoadSpec
       BamseSpec
       LspPositionSpec
       LspAnalysisSpec
