@@ -612,6 +612,17 @@ ordered, and each is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 | epsilon | whole stdlib + whole suite + differential runner; `imm` fallback | 793/0 on TROLL where supported, diff runner green |
 | zeta | performance pass and report | final `0.2.9.0` |
 
+**Deferred applications (gamma).**  The beta generator refuses a declaration
+that would consume a deferred value in a position it evaluates eagerly, because
+the only delayed form it emits is a call to an imported declaration.  Gamma
+lifts that refusal by deferring the application itself: an operand that may hold
+a deferred cell makes the enclosing native application or local call carry the
+`delayed` flag, so the cell holds the application and the evaluator performs it
+when the value is forced.  Both forms already exist in the VM -- `NATIVE` and
+`PERFORM` with the flag allocate a `VDefer` of the application, and `CALL` with
+the flag defers a compiled block through `runBlock` -- so the change is in the
+generator's analysis and in the flags it emits, not in the instruction set.
+
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
 - (b) numeric alphas `0.2.9.0.1`, `0.2.9.0.2`, … — Cabal-valid and correctly ordered among themselves; Cabal orders them *after* the final `0.2.9.0`, so they must never be published, and the name is not literally `-alpha`.
