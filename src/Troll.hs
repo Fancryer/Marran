@@ -51,8 +51,9 @@ import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findStackOperation
   , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
-  , currentEnv, newEnv, readCell, rtError, vArrayValue, whnfAddr
+  , currentEnv, setCurrentEnv, newEnv, readCell, rtError, vArrayValue, whnfAddr
   , HandlerFrame(..), getHandlerStack, setHandlerStack
+  , makeResumeCont, finishResume
   )
 import TypeText (decodeTypeText)
 import Types (ECons(..), Mutability(..))
@@ -385,24 +386,43 @@ exec rt (fr : rest) = do
                     addr <- runBlockWith rt thenBlk [value] cs
                     addr' <- whnfAddr addr
                     finish addr'
-                  runClause arity blk args _k = do
+                  runClause arity blk resumes args k = do
                     unless (length args == arity) $
                       vmError
                         "a handler clause does not match the operation's arity"
-                    addr <- runBlockWith rt blk args cs
+                    -- A clause that mentions `resume` takes the continuation
+                    -- as its last parameter; the value is the shared one-shot
+                    -- continuation, so both engines check the same set.
+                    env <- currentEnv
+                    (contId, extra) <- if resumes
+                      then do
+                        (cid, addr) <- makeResumeCont handlerId env env k
+                        pure (Just cid, [addr])
+                      else pure (Nothing, [])
+                    addr <- runBlockWith rt blk (args <> extra) cs
                     addr' <- whnfAddr addr
-                    -- A compiled clause has no `resume`, so reaching its end
-                    -- ends the handled block: the value runs `then` and the
-                    -- body is never continued.
-                    finishWithThen addr'
+                    -- A clause returns into the environment of the operation
+                    -- call site, as `makeClause` does before it finishes.
+                    setCurrentEnv env
+                    case contId of
+                      -- The clause did not take its `resume` branch, so its
+                      -- return is the one resumption with the clause's value.
+                      -- The handled computation continues in the environment
+                      -- of the operation call site, where the procedure that
+                      -- contained the call was running.
+                      Just cid -> finishResume cid env addr' k
+                      -- Without `resume`, reaching the end aborts the handled
+                      -- block: the value runs `then` and the body is never
+                      -- continued.
+                      Nothing -> finishWithThen addr'
                   handler = HandlerFrame
                     { hId = handlerId
                     , hEffect = eff
                     , hClauses = Map.fromList
-                        [ (name, runClause arity blk)
-                        | (name, arity, blk) <- clauseDefs ]
+                        [ (name, runClause arity blk resumes)
+                        | (name, arity, blk, resumes) <- clauseDefs ]
                     , hArities = Map.fromList
-                        [ (name, arity) | (name, arity, _) <- clauseDefs ]
+                        [ (name, arity) | (name, arity, _, _) <- clauseDefs ]
                     , hThen = finishWithThen
                     }
               setHandlerStack (handler : kstack0)
@@ -860,11 +880,16 @@ captureOf fr (HandlerCapture depth index)
       Just a -> pure a
       Nothing -> vmError "a handler capture names a slot that has no value"
 
--- | The operation name, arity and block of one handler clause.
-clauseOf :: Runtime -> EffectEntry -> HandlerClause -> Interp (Text, Int, Int)
+-- | The operation name, arity, block and resumption of one handler clause.
+--   The flag says the clause mentions @resume@, so its block takes the
+--   continuation as one more argument and returning is a resumption.
+clauseOf :: Runtime -> EffectEntry -> HandlerClause -> Interp (Text, Int, Int, Bool)
 clauseOf rt effect c = do
   name <- clauseOperationName rt effect (clauseOperation c)
-  pure (name, fromIntegral (clauseArity c), fromIntegral (clauseBlock c))
+  pure ( name
+       , fromIntegral (clauseArity c)
+       , fromIntegral (clauseBlock c)
+       , clauseFlags c .&. 1 /= 0 )
 
 rootBinding :: Runtime -> Text -> Interp Address
 rootBinding rt name = do

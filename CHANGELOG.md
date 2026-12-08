@@ -12,8 +12,8 @@ The fourth stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
 and no effect row; a compiled program still prints the same bytes, reports the
 same errors and exits the same way (Q24 a).  The version banner and the
 `compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0-delta`.  This
-stage is not finished: `resume`, `Error`/`try`, `with` and the remaining
-natives belong to the same stage and are still interpreted.
+stage is not finished: `Error`/`try`, `with` and the remaining natives belong
+to the same stage and are still interpreted.
 
 - An operation of a declared effect compiles.  The unit collects the
   operations of its own effects, and a call to one becomes `PERFORM` with the
@@ -49,9 +49,26 @@ natives belong to the same stage and are still interpreted.
   the value of the whole `under` expression, the rest of the body never runs,
   and the handler is popped before its result is used.  `then` is applied to
   that result exactly as it is to a normal return, which is the interpreter's
-  rule.  A clause that mentions `resume` keeps the whole declaration with the
-  interpreter until the next part of the stage, as does a `then` whose shape
-  the generator cannot express.
+  rule.
+- A clause that mentions `resume` compiles.  The operation's continuation is
+  the clause block's hidden last parameter, and `HAND` flag bit 0 tells the
+  loader and the machine that the block takes it.  Both engines build the
+  continuation with the same code, so the checks agree in order and in
+  wording: the owning handler must still be installed, the continuation is
+  one-shot, and the resumption continues in the environment of the operation
+  call site.  Returning from a resuming clause without having resumed is the
+  one resumption, as in the interpreter.
+- A resuming clause is compiled only when `resume` is its own tail, where the
+  interpreter evaluates it at once.  Under an `if` branch, in an argument or
+  behind a call the interpreter returns a lazy value first, spends the
+  continuation on the clause's return and reports the one-shot error when the
+  branch is forced; compiled code has no such boundary, so the declaration
+  stays with the interpreter and the error is the same.
+- Inside a handled body or a clause, a clause's operation shadows a function,
+  an import or a native of the same name, because the interpreter binds it in
+  a fresh environment there.  A compiled body now does the same, including a
+  native such as `min`, while the same name outside the handler is still the
+  native.  `then` runs in the handler's own environment and is unaffected.
 - The body is forced to weak head normal form while the handler is still
   installed, so a thunk that escapes it cannot perform its effects after the
   handler is gone.  Chains of nested handlers unwind correctly: an aborting

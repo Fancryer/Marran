@@ -58,7 +58,7 @@ module BamseGen
   , assembleUnit
   ) where
 
-import Control.Monad (foldM, forM, unless)
+import Control.Monad (foldM, forM, unless, when)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (nub, nubBy, sortOn)
@@ -384,6 +384,9 @@ data PlanHandler = PlanHandler
 data PlanClause = PlanClause
   { pcOperation :: Text
   , pcArity     :: Word32
+  -- | Whether the clause mentions @resume@.  Its block then takes the
+  --   operation's continuation as one more parameter, after the arguments.
+  , pcResume    :: Bool
   , pcBlock     :: PlanLambda
   }
 
@@ -431,6 +434,13 @@ data Ana = Ana
     --   writes: the effect that provides it and its arity.  A name declared
     --   by more than one effect stays a list and is refused at a call.
   , anOps      :: Map Text [(Text, Int)]
+    -- | The operations an enclosing handler body or clause binds, by the name
+    --   a call writes.  The interpreter enters a fresh environment there and
+    --   binds each clause's operation in it, so inside a body or a clause an
+    --   operation shadows a function, an import or a native of the same name.
+    --   The @then@ block runs in the handler's own environment and is not
+    --   affected.
+  , anShadow   :: Map Text (Text, Int)
     -- | The constructors of the enumerations this unit declares, by the name
     --   a case is written with.  A nullary constructor is a value and a case
     --   with fields is a function; both are planned into the one constructor
@@ -493,6 +503,7 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
       , anDeferred = Set.empty
       , anPure = pureFuns
       , anOps = unitOps
+      , anShadow = Map.empty
       , anCtors = ctors
       , anEnums = enumModules
       }
@@ -625,6 +636,15 @@ analyzeExpr ana ctx = \case
       | Map.member n (anImports ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
   IR.TEXLambda lam -> analyzeLambda ana lam
+  -- `resume` is the clause's hidden last parameter, so applying it is an
+  -- ordinary application of a local value.  The interpreter evaluates the
+  -- argument before it calls the continuation, and the continuation may hand
+  -- the argument on without forcing it, so the argument has to be free of
+  -- effects but need not be a value: it is analysed in a strict position.
+  IR.TEResume e _ -> do
+    arg <- analyzeExpr ana Strict e
+    pure (PEApply (PELocal "resume") [arg] ctx
+      (case ctx of Forced -> Now; _ -> Later))
   IR.TEHandle handler _ -> analyzeHandler ana ctx handler
   e@IR.TEApply {} -> analyzeCall ana ctx e
   IR.TEIfElse c t f -> PEIf
@@ -843,8 +863,10 @@ analyzeLambda ana lam
 --   for one of them is available to all of them.  The machine builds that one
 --   vector at @HANDLE@ and passes it to each block.
 --
---   `resume` is not compiled yet: a clause that mentions it leaves the whole
---   declaration to the interpreter, exactly as an unsupported construct does.
+--   A clause that mentions @resume@ takes the operation's continuation as one
+--   more parameter, and the machine passes the same one-shot continuation the
+--   interpreter binds.  Returning from such a clause without having resumed
+--   is itself the one resumption, exactly as in the interpreter.
 analyzeHandler :: Ana -> Forcedness -> IR.Handler -> Either Text PlanExpr
 analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
   -- A strict position evaluates a value the interpreter has not asked for
@@ -854,8 +876,26 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
   -- thunk would run.  A forced position installs it where it stands.
   if ctx == Strict then Left "a handler in a strict position" else pure ()
   let outer = anLocals ana
-  (bodyBlock, bodyCaps) <- planHandlerBlock ana outer [] body
-  clausePlans <- mapM (planClause outer) clauses
+      -- The interpreter binds every clause's operation in a fresh environment
+      -- around the handled body and the clauses, so within them those names
+      -- shadow anything the enclosing scope provides.  An inner handler's
+      -- names win over an outer one's.  `then` is evaluated in the handler's
+      -- own environment and sees no such binding.
+      shadowed = Map.fromList
+        [ (name, (effectLabel fx, fromIntegral arity))
+        | (name, _, _, arity) <- clauses ]
+      -- A binding of the same name outside the handler is shadowed too: the
+      -- operation environment is inserted between the body and the namespace
+      -- it was written in.  A binding introduced inside the body or a clause
+      -- still wins, because it is added to the local set as the block is
+      -- walked.
+      outer' = outer `Set.difference` Map.keysSet shadowed
+      inner = ana
+        { anShadow = Map.union shadowed (anShadow ana)
+        , anLocals = outer'
+        }
+  (bodyBlock, bodyCaps) <- planHandlerBlock inner outer' [] body
+  clausePlans <- mapM (planClause inner outer') clauses
   (thenBlock, thenCaps) <- planThen outer thenLam
   let caps = Set.toList (Set.unions
         (bodyCaps : thenCaps : [ c | (_, c) <- clausePlans ]))
@@ -872,19 +912,39 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
   where
     effectLabel (Types.ECons name _) = name
 
-    planClause outer (name, lam, resume, arity) = do
-      case resume of
-        NoResume -> pure ()
-        _ -> Left "a handler clause that resumes"
+    planClause inner outer (name, lam, resume, arity) = do
       (args, body) <- flattenLambda lam
       unless (length args == fromIntegral arity) $
         Left "a handler clause does not match the operation's arity"
-      (block, caps) <- planHandlerBlock ana outer args body
+      -- The continuation is not a source parameter: the VM passes it after the
+      -- operation's arguments, and only to a clause that mentions `resume`.
+      let resumes = case resume of
+            NoResume -> False
+            _ -> True
+          params = if resumes then args <> ["resume"] else args
+      -- The interpreter evaluates a `resume` in the clause's tail at once and
+      -- escapes; under an `if` branch or behind a call it hands the caller a
+      -- lazy value, so the continuation is used after the clause returned and
+      -- the one-shot check fails.  Compiled code has no such boundary, so a
+      -- clause that resumes anywhere but its own tail would answer where the
+      -- interpreter reports an error.  Such a clause stays interpreted.
+      when (resumes && not (tailResume (snd body))) $
+        Left "a clause that resumes outside its tail"
+      (block, caps) <- planHandlerBlock inner outer params body
       pure ( PlanClause
         { pcOperation = name
         , pcArity = fromIntegral (length args)
+        , pcResume = resumes
         , pcBlock = block
         }, caps)
+
+    -- The tail positions the interpreter evaluates itself rather than wrapping
+    -- in a thunk.
+    tailResume = \case
+      IR.TEResume _ _ -> True
+      IR.TEAnnot e _ -> tailResume e
+      IR.TEWith e _ passed -> not passed && tailResume e
+      _ -> False
 
     planThen outer lam = do
       (args, body) <- flattenLambda lam
@@ -1158,6 +1218,12 @@ unfoldApply = go []
 resolveCall :: Ana -> Text -> Types.Typ -> Either Text (CallTarget, Int)
 resolveCall ana name typ
   | Set.member name (anLocals ana) = Left "a call through a local value"
+  -- A body or a clause of a handler runs with the clause's operations bound
+  -- around the enclosing environment, so an operation wins over a function, an
+  -- import or a native of the same name -- even though outside the handler
+  -- the same name is that other value.
+  | Just (eff, arity) <- Map.lookup name (anShadow ana) =
+      pure (TNative (eff, name) (NOperation eff) (fromIntegral arity), arity)
   | Just fd <- Map.lookup name (anOwnFuns ana) =
       pure (TLocal (anModKey ana, name), length (IR.fArgs fd))
   | Just imp <- Map.lookup name (anImports ana) = case M.imOrigin imp of
@@ -1704,7 +1770,7 @@ genExpr = \case
                   { ghcOperation = pcOperation c
                   , ghcArity = pcArity c
                   , ghcBlock = plKey (pcBlock c)
-                  , ghcFlags = 0
+                  , ghcFlags = if pcResume c then 1 else 0
                   }
               | c <- phClauses h ]
           }

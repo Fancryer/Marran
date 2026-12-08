@@ -26,7 +26,7 @@ module Interpreter
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
-  , currentEnv, getEnv, newEnv
+  , currentEnv, setCurrentEnv, getEnv, newEnv
   , evalProgram, findBindingEnvMaybe
   -- The dispatcher TROLL shares with the interpreter: an operation performed
   -- by compiled code searches the same handler stack and builds the same
@@ -40,6 +40,10 @@ module Interpreter
   --   'HandlerFrame' the interpreter does, and an aborting clause unwinds to
   --   the stack as it was when that handler was installed.
   , HandlerFrame(..), getHandlerStack, setHandlerStack
+  -- | The @resume@ a clause binds.  Both engines build the same one-shot
+  --   continuation from the operation's continuation, so the liveness check,
+  --   the one-shot set and the environment it restores are shared.
+  , makeResumeCont, finishResume
   ) where
 
 import qualified TypedIR as IR
@@ -3845,6 +3849,57 @@ makeEffectClosure ::
 makeEffectClosure env arity eff op =
   alloc $ VPartial env op [] arity $ \args -> callEffect eff op args
 
+-- | The @resume@ value a clause binds.  It continues the handled computation
+--   at the operation call site, and both engines have to agree on every check:
+--   the handler that owns it must still be installed, and it may be used once.
+--   A continuation is one-shot because resuming it again would replay the rest
+--   of the handled computation against the current heap and duplicate
+--   mutations; it dies with its handler because a continuation invoked after
+--   the handler returned would re-enter the handled code with the wrong stack.
+makeResumeCont ::
+  Int                             -- ^ the handler that owns the clause
+  -> EnvId                        -- ^ the closure's environment
+  -> EnvId                        -- ^ the environment of the operation call site
+  -> (Address -> Interp Address)  -- ^ the operation's continuation
+  -> Interp (Int, Address)        -- ^ the one-shot id and the value to bind
+makeResumeCont handlerId closEnv callEnv k = do
+  contId <- nextFrom =<< gets sNextCont
+  resumeAddr <- alloc $ VClosure closEnv (Just IM.empty) Nothing $ \tAddr -> do
+    alive <- gets (any ((== handlerId) . hId) . sKstack)
+    unless alive $
+      rtError "`resume` was called after its handler returned; the continuation is no longer installed"
+    used <- gets sUsedConts
+    when (IS.member contId used) $
+      rtError "`resume` was called more than once; a handler continuation is one-shot"
+    modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
+    -- The clause runs in its own environment, but the handled computation
+    -- must continue in the environment of the operation call site.  The
+    -- handler stack is deliberately left alone: a `store` clause resumes
+    -- under the fresh handler it just installed.
+    setCurrentEnv callEnv
+    k tAddr
+  modify $ \s -> s {sContAddrs = IS.insert (addrToInt resumeAddr) s.sContAddrs}
+  pure (contId, resumeAddr)
+
+-- | The path a clause takes when it returns instead of resuming: the return is
+--   the one resumption.  The handled computation continues in the environment
+--   of the operation call site, exactly as the binding of @resume@ does.
+--   Reaching it after the continuation was already used is an interpreter bug,
+--   not a program one.
+finishResume ::
+  Int                             -- ^ the one-shot id
+  -> EnvId                        -- ^ the environment of the operation call site
+  -> Address                      -- ^ the clause's value
+  -> (Address -> Interp Address)  -- ^ the operation's continuation
+  -> Interp Address
+finishResume contId callEnv value k = do
+  used <- gets sUsedConts
+  when (IS.member contId used) $
+    rtError "internal error: a handler clause returned after resuming its continuation"
+  modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
+  setCurrentEnv callEnv
+  k value
+
 makeClause ::
   Int                             -- the handler that owns the clauses
   -> (Address -> Interp Address)  -- finishWithThen
@@ -3858,26 +3913,7 @@ makeClause handlerId finishWithThen handlerEnv
     runClause args k = do
       traceEval $ "makeClause: " <> show name <> " called with args " <> show args
       cur <- currentEnv
-      -- A continuation is one-shot: resuming it twice would replay the rest of
-      -- the handled computation with the current heap, duplicating mutations.
-      -- It also dies with its handler: a continuation invoked after the
-      -- handler returned would re-enter the handled code with the wrong stack.
-      contId <- nextFrom =<< gets sNextCont
-      resumeAddr <- alloc $ VClosure handlerEnv (Just IM.empty) Nothing $ \tAddr -> do
-        alive <- gets (any ((== handlerId) . hId) . sKstack)
-        unless alive $
-          rtError "`resume` was called after its handler returned; the continuation is no longer installed"
-        used <- gets sUsedConts
-        when (IS.member contId used) $
-          rtError "`resume` was called more than once; a handler continuation is one-shot"
-        modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
-        -- The clause runs in its own environment, but the handled computation
-        -- must continue in the environment of the operation call site.  The
-        -- handler stack is deliberately left alone: a `store` clause resumes
-        -- under the fresh handler it just installed.
-        setCurrentEnv cur
-        k tAddr
-      modify $ \s -> s {sContAddrs = IS.insert (addrToInt resumeAddr) s.sContAddrs}
+      (contId, resumeAddr) <- makeResumeCont handlerId handlerEnv cur k
 
       -- resume живёт в собственном окружении клаузы
       eid <- newEnv Env {
@@ -3891,14 +3927,9 @@ makeClause handlerId finishWithThen handlerEnv
 
       case hasResume of
         NoResume -> finishWithThen result
-        _ -> do
-          -- Returning from a clause that contains `resume` is the one
-          -- resumption when the clause did not take the `resume` branch.
-          used <- gets sUsedConts
-          when (IS.member contId used) $
-            rtError "internal error: a handler clause returned after resuming its continuation"
-          modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
-          k result
+        -- Returning from a clause that contains `resume` is the one
+        -- resumption when the clause did not take the `resume` branch.
+        _ -> finishResume contId cur result k
 
 applyMany :: (Address -> Interp Address) -> EnvId -> IntMap Address -> [Address] -> Interp Address
 applyMany clos eid cache args = do

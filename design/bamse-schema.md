@@ -260,7 +260,8 @@ requires (AB5).  A handler with no captures has `captureCount = 0`.  `opIndex`
 is the operation's index inside the effect entry; `thenBlock` is a block of
 arity 1 applied to the body's WHNF result after the pop.  `flags` bit 0 marks a
 clause that mentions `resume`; the dispatcher uses it for the one-shot rule of
-AB5/AB6.
+AB5/AB6.  Such a clause block takes `arity + 1` parameters: the operation's
+arguments, then the continuation.  A clause without the flag takes `arity`.
 
 `HANDLE` carries the instruction `delayed` flag: with it clear the handler is
 installed where the instruction stands, and with it set the instruction

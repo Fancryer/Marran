@@ -806,9 +806,36 @@ machine restores the handler stack as it was at installation and escapes the
 body's `callCC`, so the rest of the body and the handlers installed inside it
 are dropped.  `then` is applied to the clause's value exactly as it is to a
 normal return.  The body is forced to weak head normal form while the handler
-is still installed.  A clause that mentions `resume` keeps the declaration
-with the interpreter for now; that, `Error`/`try`, `with` and the remaining
-natives are the rest of the delta stage.
+is still installed.
+
+A clause that mentions `resume` takes the operation's continuation as a hidden
+last parameter, and `HAND` flag bit 0 records that.  The machine passes the
+same one-shot continuation the interpreter binds: `makeResumeCont` is shared,
+so the liveness check, the id in `sUsedConts`, the restored call-site
+environment and the final jump to `k` are one implementation for both engines.
+Returning from such a clause without having resumed is itself the one
+resumption, exactly as in `makeClause`.
+
+The compiler accepts a resuming clause only when the `resume` is the clause's
+own tail, which is the position the interpreter evaluates at once.  Under an
+`if` branch, in an argument, or behind a call the interpreter hands the caller
+a lazy value: the clause returns first, its return spends the continuation,
+and the later forcing of the branch reports "called more than once".  Compiled
+code has no such boundary, so it would answer where the interpreter reports an
+error; such a clause keeps its declaration with the interpreter.  The
+continuation's argument is analysed in a strict position: the interpreter
+evaluates it before the jump, and its effect must not move to the continuation.
+
+Inside a handled body or a clause the interpreter binds the clause's operations
+in a fresh environment around the handler's, so an operation shadows a
+function, an import or a native of the same name; `then` runs in the handler's
+own environment and sees no such binding.  The generator keeps that map while
+it plans those blocks, so `under E to min 1 2 handle | min a b => resume …`
+performs the operation even though `min` is a native, while the same call
+outside the handler stays the native.
+
+`Error`/`try`, `with` and the remaining natives are the rest of the delta
+stage.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

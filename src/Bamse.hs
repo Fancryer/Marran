@@ -805,8 +805,10 @@ validateForWrite arc = do
   forM_ (arcHandlers arc) $ \h -> do
     check (fromIntegral (handlerEffect h) < length (arcEffects arc)) "handler effect is outside EFF"
     check (fromIntegral (handlerThen h) < length (arcBlocks arc)) "handler then block is outside CODE"
-    forM_ (handlerClauses h) $ \c ->
+    forM_ (handlerClauses h) $ \c -> do
       check (fromIntegral (clauseBlock c) < length (arcBlocks arc)) "handler clause block is outside CODE"
+      check (clauseFlags c .&. 0xfffffffe == 0)
+        ("handler clause has unknown flags " <> tshow (clauseFlags c))
   forM_ (arcExports arc) $ \e -> do
     check (fromIntegral (exportName e) < length (arcStrings arc)) "export name is outside STR"
     when (exportFlags e .&. 1 == 0) $

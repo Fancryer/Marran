@@ -792,6 +792,84 @@ programs =
       , "  sayn y;"
       , "  ()"
       ])
+  -- A resuming clause continues the handled computation with the value the
+  -- clause supplies; the continuation is one-shot, and `then` still runs on
+  -- the value of the whole body.  The inner handler's continuation resumes the
+  -- operation the outer handler never sees.
+  , ("handler-resume", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Ask"
+      , "  ask : String -> Int;"
+      , "  stop : Int -> Int"
+      , "end"
+      , ""
+      , "funct twice (label String) : {Ask} Int ="
+      , "  + (ask label) (ask label)"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (under Ask to twice 'ab'"
+      , "    handle"
+      , "    | ask label => resume (slen label)"
+      , "    | stop n => n);"
+      , "  sayn (under Ask to (ask 'abcd')"
+      , "    handle"
+      , "    | ask label => resume (+ (slen label) 1)"
+      , "    | stop n => n"
+      , "    | then x => * x 10);"
+      , "  sayn (under Ask to (under Ask to ask 'q'"
+      , "      handle"
+      , "      | ask label => resume 3)"
+      , "    handle"
+      , "    | ask label => resume 4)"
+      ])
+  -- Inside a handled body the clause's operations are bound around the
+  -- handler's environment, so an operation shadows a native or a local
+  -- binding of the same name; outside the handler the name is what it was.
+  , ("handler-shadow", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Pick"
+      , "  min : Int -> Int -> Int"
+      , "end"
+      , ""
+      , "funct nativeMin () : Int = min 3 2"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val min = {(a Int) (b Int) = 999};"
+      , "  sayn (under Pick to (min 1 2)"
+      , "    handle"
+      , "    | min a b => resume (+ (* a 10) b));"
+      , "  sayn (min 3 2);"
+      , "  sayn (nativeMin ());"
+      , "  sayn (under Pick to (min 7 2)"
+      , "    handle"
+      , "    | min a b => resume (+ (* a 10) b)"
+      , "    | then x => min x 3);"
+      , "  ()"
+      ])
+  -- The interpreter evaluates `resume` in a clause's tail at once, but hands
+  -- the caller a lazy value when it sits under an `if` branch.  The clause
+  -- returned first, so the continuation is already spent and using it is the
+  -- one-shot error.  The generator leaves such a clause to the interpreter,
+  -- and both engines have to agree on the error.
+  , ("handler-resume-branch", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Ask"
+      , "  ask : Int -> Int"
+      , "end"
+      , ""
+      , "funct body () : {Ask} Int = ask 1"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (under Ask to body ()"
+      , "    handle"
+      , "    | ask n => if ieq n 0 then 42 else resume n)"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of

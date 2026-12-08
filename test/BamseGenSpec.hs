@@ -369,6 +369,9 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         map clauseOperation (handlerClauses entry) `shouldBe` [1, 0]
         map (fromIntegral . clauseArity) (handlerClauses entry)
           `shouldBe` [1, 1]
+        -- Neither clause mentions `resume`, so neither is passed the
+        -- operation's continuation.
+        map clauseFlags (handlerClauses entry) `shouldBe` [0, 0]
         -- HANDLE names the handler entry and its body block.
         let blockIndexOf key = head
               [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
@@ -392,6 +395,23 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     let asm = assembleUnit (const 0) Map.empty gen
         handles = [ i | i <- auInstructions asm, instrOpcode i == OpHandle ]
     map instrFlags handles `shouldBe` [0]
+
+  -- A clause that mentions `resume` takes the operation's continuation as a
+  -- hidden last parameter, and the clause's flag says so.
+  it "passes the continuation to a clause that resumes" $ do
+    gen <- generated handlerResume
+    case guHandlers gen of
+      [h] -> case ghClauses h of
+        [c] -> do
+          ghcFlags c `shouldBe` 1
+          let block =
+                head [ b | b <- guBlocks gen, gbKey b == ghcBlock c ]
+          -- The operation argument and the continuation.
+          gbArity block `shouldBe` 2
+        other -> expectationFailure
+          ("expected one clause, got " <> show (length other))
+      other -> expectationFailure
+        ("expected one handler, got " <> show (length other))
 
 -- ---------------------------------------------------------------------------
 -- Sources
@@ -687,6 +707,24 @@ handler = T.unlines
   , "    | ask label => 7"
   , "    | abort n => n"
   , "    | then x => * x 100)"
+  ]
+
+-- | A handler whose clause resumes the handled computation.
+handlerResume :: T.Text
+handlerResume = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "effect Ask"
+  , "  ask : String -> Int"
+  , "end"
+  , ""
+  , "funct body () : {Ask} Int = ask 'q'"
+  , ""
+  , "funct main () : {Ask} Int ="
+  , "  under Ask to body ()"
+  , "    handle"
+  , "    | ask label => resume (slen label)"
   ]
 
 -- | The same handler as the result of the function, where it is evaluated at
