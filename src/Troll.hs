@@ -401,6 +401,60 @@ exec rt (fr : rest) = do
             [] -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
 
+    -- Forcing the top is what a `match` does to its subject before it looks
+    -- at any clause: the interpreter normalises the subject where the match
+    -- stands, so the cell is forced once even when the accepting clause is a
+    -- wildcard that inspects nothing.
+    OpForce -> do
+      (a, fr') <- popValue rt fr
+      a' <- whnfAddr a
+      advance (push (IValue a') fr')
+
+    -- The pattern id of the clause whose tests follow.  The checker proves a
+    -- match total, so the machine has no failure path for the id to describe;
+    -- it is carried so the disassembler can name the clause beside its tests.
+    OpMatch -> advance fr
+
+    -- A clause's tests jump to its failure label instead of allocating a
+    -- Boolean, so a subject is compared where it stands.  CASE fixes both the
+    -- constructor and its arity, exactly as the interpreter's pattern does;
+    -- TESTCONST compares a literal by the constant's own kind.
+    OpCase -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      name <- caseNameAt rt (op 0)
+      case v of
+        VEnum n fs
+          | n == name && length fs == fromIntegral (op 1) -> advance fr'
+        _ -> advanceTo (op 2) fr'
+
+    OpTestConst -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      wanted <- constantOf rt (op 0)
+      fits <- literalFits rt wanted v
+      if fits then advance fr' else advanceTo (op 1) fr'
+
+    -- A field of a case and a component of a pair are cells: the nested
+    -- pattern tests the cell itself, so the receiver is forced and the cell
+    -- handed on unforced, as FIELDGET does for a record.
+    OpCaseField -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      case v of
+        VEnum _ fs -> case drop (fromIntegral (op 0)) fs of
+          ((_, a) : _) -> advance (push (IValue a) fr')
+          [] -> vmError "CASEFIELD read a field the case does not have"
+        _ -> vmError "CASEFIELD read a field of a value that is not an enum"
+
+    OpPairGet -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      case v of
+        VPair l r ->
+          advance (push (IValue (if op 0 == 0 then l else r)) fr')
+        _ -> vmError "PAIRGET read a component of a value that is not a pair"
+
     other -> vmError ("the compiled subset does not run " <> opcodeName other)
 
 -- | A call in a delayed position.  The callee and its arguments are already
@@ -756,6 +810,55 @@ opcodeName = \case
   OpNative -> "NATIVE"
   OpForce -> "FORCE"
   OpTypeApp -> "TYPEAPP"
+  OpArray -> "ARRAY"
+  OpPair -> "PAIR"
+  OpCase -> "CASE"
+  OpTestConst -> "TESTCONST"
+  OpCaseField -> "CASEFIELD"
+  OpPairGet -> "PAIRGET"
+
+-- | The case name a @CASE@ test compares against.  The operand is a constant
+--   whose string is the name the source wrote.
+caseNameAt :: Runtime -> Word32 -> Interp Text
+caseNameAt rt i = do
+  c <- constantOf rt i
+  case c of
+    CString s -> stringAt rt s
+    other -> vmError ("a case test names the constant "
+                        <> T.pack (show other) <> ", not a name")
+
+-- | The constant a test names, with the index checked the way @CONST@ checks
+--   it.
+constantOf :: Runtime -> Word32 -> Interp Constant
+constantOf rt i
+  | fromIntegral i >= V.length (rtConsts rt) =
+      vmError "a constant index is out of range"
+  | otherwise = pure (rtConsts rt V.! fromIntegral i)
+
+-- | Whether a value is the literal a constant holds.  The comparison is the
+--   interpreter's pattern rule: an integer, a string, a Boolean and the unit
+--   compare by equality, and a float only matches a finite float, so a NaN
+--   pattern matches nothing, not even itself.
+literalFits :: Runtime -> Constant -> Value -> Interp Bool
+literalFits rt c v = case c of
+  CInt i -> pure $ case v of
+    VInt i' -> i == i'
+    _ -> False
+  CFloat f -> pure $ case (floatOf f, v) of
+    (Finite f', VFloat (Finite g)) -> f' == g
+    _ -> False
+  CString s -> do
+    text <- stringAt rt s
+    pure $ case v of
+      VString t -> t == text
+      _ -> False
+  CBoolean b -> pure $ case v of
+    VBoolean b' -> b == b'
+    _ -> False
+  CNil -> pure $ case v of
+    VNil -> True
+    _ -> False
+  _ -> vmError ("a match test names the constant " <> T.pack (show c))
 
 vmError :: Text -> Interp a
 vmError message = rtError ("internal error in the BAMSE run: " <> message)

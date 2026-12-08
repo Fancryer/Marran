@@ -69,13 +69,14 @@ import qualified Builtins
 import Bamse
   ( Block(..), Constant(..), EffectEntry(..), EffectOp(..), EnumCase(..)
   , EnumEntry(..), EnumField(..), FloatConst(..)
-  , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), SpanEntry(..)
-  , TypeEntry(..), noEntry
+  , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), PatternEntry(..)
+  , PatternKind(..), SpanEntry(..), TypeEntry(..), noEntry
   )
 import qualified Module as M
 import qualified TypedIR as IR
 import qualified Types
 import Ilyn (enumNamesOf)
+import Utils (pretty)
 import TypeText (encodeTypeText, encodeTypeTextIn, encodeTypeTextInWith)
 
 -- ---------------------------------------------------------------------------
@@ -149,6 +150,9 @@ data GOperand
   | ONative (Text, Text)         -- ^ module and name
   | OEffect (Text, Text)         -- ^ effect and operation
   | OConst GConst
+  -- | A pattern of the unit's @PAT@ table, keyed by the kind and the
+  --   canonical text the shared pretty-printer writes.
+  | OPattern (PatternKind, Text)
   deriving (Eq, Show)
 
 data GBlock = GBlock
@@ -177,6 +181,10 @@ data GenUnit = GenUnit
     -- | The module id of each enumeration of this unit, for the canonical
     --   type texts of the @ENUM@ table.
   , guEnumModules :: Map Text Text
+    -- | The patterns the compiled clauses name, each with the kind the
+    --   disassembler prints.  They fill the @PAT@ table and the operand of
+    --   @MATCH@; an archive without a compiled match keeps the table empty.
+  , guPatterns :: [(PatternKind, Text)]
   } deriving (Eq, Show)
 
 data AssembledUnit = AssembledUnit
@@ -190,6 +198,7 @@ data AssembledUnit = AssembledUnit
     --   @typeIndex@ points here.
   , auTypes        :: [TypeEntry]
   , auEnums        :: [EnumEntry]
+  , auPatterns     :: [PatternEntry]
   , auNatives      :: [NativeEntry]
   , auEffects      :: [EffectEntry]
   , auBlockOf      :: Map (Text, Text) Int
@@ -267,6 +276,42 @@ data PlanExpr
   -- | A field read.  The operand is the field's index in the canonical sorted
   --   order of the receiver's record type, as @FIELDGET@ expects.
   | PEFieldGet Int PlanExpr
+  -- | A @match@: the subject, and the clauses in the order the checker saw
+  --   them.  The subject is forced where the match stands, and a clause's
+  --   bindings are cells of the frame, so the body reads them as locals.
+  | PEMatch PlanExpr [PlanMatchClause]
+
+-- | One clause of a @match@.  The written patterns of a clause are
+--   alternatives of the same value and bind the same names, so they share the
+--   clause's slots; a guard runs after a pattern accepted the subject.
+data PlanMatchClause = PlanMatchClause
+  { pmcAlternatives :: [PlanAlternative]
+  , pmcGuard        :: Maybe PlanExpr
+  , pmcBody         :: PlanBlock
+  }
+
+-- | One written pattern, with the kind and canonical text the @PAT@ entry
+--   needs.  Both come from the checker's pattern, not from the plan, so the
+--   table says what the source wrote.
+data PlanAlternative = PlanAlternative
+  { paPattern :: PlanPattern
+  , paKind    :: PatternKind
+  , paText    :: Text
+  } deriving (Eq, Show)
+
+-- | What a compiled pattern tests.
+--
+--   A constructor carries its arity, because the interpreter's pattern only
+--   accepts a case with the same number of fields.  A pair pattern is the
+--   only tuple shape the language has.
+data PlanPattern
+  = PPWild
+  | PPName Text
+  | PPConst GConst
+  | PPCon Text Int [PlanPattern]
+  | PPTuple PlanPattern PlanPattern
+  | PPAs PlanPattern Text
+  deriving (Eq, Show)
 
 -- | A lambda the generator turns into a block of its own.  'plCaps' lists the
 --   cells the closure captures, in the order the creation site pushes them;
@@ -547,6 +592,14 @@ analyzeExpr ana ctx = \case
             | otherwise -> Left "a field that is not a value"
           [] -> Left ("a field the record type does not have: " <> field)
       _ -> Left "a field read of a value that is not a record"
+  -- A `match` forces the subject where it stands, so the subject is planned
+  -- strictly: in a delayed position compiled code would otherwise run an
+  -- effect the interpreter has not asked for yet.  A clause's bindings are
+  -- cells of the frame, and a guard runs only after a pattern accepted the
+  -- subject, so both see the clause's names as locals.
+  IR.TEMatch subject _ clauses -> do
+    subjectPlan <- analyzeExpr ana (strictCtx ctx) subject
+    PEMatch subjectPlan <$> mapM (analyzeMatchClause ana ctx) clauses
   _ -> Left "an expression the compiled subset does not compile"
 
 -- | Plan a record literal.  The type of the literal is interned as the
@@ -619,6 +672,78 @@ mutabilityByte = \case
   Types.Var -> 1
   Types.Imm -> 2
 
+-- | One clause of a @match@.  The written patterns of a clause are
+--   alternatives of the same value, so all of them bind the same names and
+--   one set of slots serves the clause.  A guard is evaluated in the
+--   interpreter's clause environment, after a pattern has bound the fields.
+analyzeMatchClause ::
+     Ana -> Forcedness -> IR.TMatchClause -> Either Text PlanMatchClause
+analyzeMatchClause ana ctx (IR.TMatchClause patterns guard block) = do
+  alternatives <- mapM alternative patterns
+  let binds = Set.fromList (concatMap (patternNames . paPattern) alternatives)
+      inner = ana { anLocals = Set.union binds ana.anLocals }
+  guardPlan <- traverse (analyzeExpr inner (strictCtx ctx)) guard
+  bodyPlan <- analyzeBlock inner ctx block
+  pure (PlanMatchClause alternatives guardPlan bodyPlan)
+  where
+    alternative p = do
+      plan <- planPattern p
+      pure (PlanAlternative plan (patternKindOf p) (pretty p))
+
+-- | A pattern the machine can test and bind.  The forms the interpreter
+--   matches by evaluating an expression or by slicing an array stay with the
+--   interpreter, so a declaration that writes one is not compiled: a `val`
+--   pattern compares with @==@, and an array pattern with a tail shares the
+--   subject's buffer.
+planPattern :: IR.TPattern -> Either Text PlanPattern
+planPattern (IR.MkTPattern _ node) = case node of
+  IR.TPWildcard -> pure PPWild
+  IR.TPName n _ -> pure (PPName n)
+  IR.TPInt i -> pure (PPConst (GInt i))
+  IR.TPFloat f -> pure (PPConst (GFloat (floatConst f)))
+  IR.TPString s -> pure (PPConst (GString s))
+  IR.TPBoolean b -> pure (PPConst (GBoolean b))
+  IR.TPNil -> pure (PPConst GNil)
+  IR.TPCon n ps -> PPCon n (length ps) <$> mapM planPattern ps
+  IR.TPTuple [l, r] -> PPTuple <$> planPattern l <*> planPattern r
+  IR.TPAs p n _ -> PPAs <$> planPattern p <*> pure n
+  IR.TPTuple _ -> Left "a tuple pattern that is not a pair"
+  IR.TPValue _ -> Left "a value pattern"
+  IR.TPArray {} -> Left "an array pattern"
+  IR.TPCast {} -> Left "a cast pattern"
+  IR.TPStarts {} -> Left "a starts pattern"
+  IR.TPEnds {} -> Left "an ends pattern"
+
+-- | The name a pattern binds, in the order the source writes them.
+patternNames :: PlanPattern -> [Text]
+patternNames = \case
+  PPWild -> []
+  PPName n -> [n]
+  PPConst _ -> []
+  PPCon _ _ ps -> concatMap patternNames ps
+  PPTuple l r -> patternNames l <> patternNames r
+  PPAs p n -> n : patternNames p
+
+-- | The kind the @PAT@ entry carries: the disassembler's label for the
+--   pattern, taken from the checker's shape rather than from the plan.
+patternKindOf :: IR.TPattern -> PatternKind
+patternKindOf (IR.MkTPattern _ node) = case node of
+  IR.TPInt _ -> PatternLiteral
+  IR.TPFloat _ -> PatternLiteral
+  IR.TPString _ -> PatternLiteral
+  IR.TPBoolean _ -> PatternLiteral
+  IR.TPNil -> PatternLiteral
+  IR.TPName _ _ -> PatternBind
+  IR.TPWildcard -> PatternWildcard
+  IR.TPAs {} -> PatternAs
+  IR.TPCast {} -> PatternCast
+  IR.TPArray {} -> PatternArray
+  IR.TPTuple {} -> PatternTuple
+  IR.TPCon {} -> PatternConstructor
+  IR.TPValue {} -> PatternVal
+  IR.TPStarts {} -> PatternStarts
+  IR.TPEnds {} -> PatternEnds
+
 -- | A lambda becomes a block with one parameter and the free cells of its
 --   body as captures.  The body runs in a forced position, as a function body
 --   does, so an operation or a call there is emitted the way it is in any
@@ -669,6 +794,18 @@ freePlanExpr = \case
   PEPair l r -> Set.union (freePlanExpr l) (freePlanExpr r)
   PEConstruct _ es -> Set.unions (map freePlanExpr es)
   PEFieldGet _ e -> freePlanExpr e
+  -- A clause's pattern bindings are its own: the body reads them as locals,
+  -- so they are not free, while everything else the guard and the body name
+  -- comes from outside.
+  PEMatch subject clauses ->
+    let clauseFree :: PlanMatchClause -> Set Text
+        clauseFree c =
+          Set.difference
+            (maybe Set.empty freePlanExpr c.pmcGuard
+               <> freePlanBlock c.pmcBody)
+            (Set.fromList
+               (concatMap (patternNames . paPattern) c.pmcAlternatives))
+    in Set.unions (freePlanExpr subject : map clauseFree clauses)
 
 -- | Flatten the curried application spine, resolve its head and analyse every
 --   argument.
@@ -818,6 +955,10 @@ mayDefer ana = \case
   PEPair l r -> mayDefer ana l || mayDefer ana r
   PEConstruct _ es -> any (mayDefer ana) es
   PEFieldGet _ e -> mayDefer ana e
+  -- The value of a match is the value of the clause that accepted the
+  -- subject, and a guard is a pure condition, so only the bodies can hand on
+  -- an unevaluated computation.
+  PEMatch _ clauses -> any (mayDeferBlock ana . pmcBody) clauses
 
 -- | The same question for a block, with the books 'analyzeBlock' keeps for the
 --   bindings it walks past.
@@ -950,6 +1091,14 @@ exprCall = \case
   PEPair l r -> exprCall l || exprCall r
   PEConstruct _ es -> any exprCall es
   PEFieldGet _ e -> exprCall e
+  PEMatch subject clauses ->
+    let blockCalls :: PlanBlock -> Bool
+        blockCalls (PlanBlock stats final) =
+          any (\case PlanBind _ e -> exprCall e; PlanExprStat e -> exprCall e) stats
+            || exprCall final
+        clauseCalls :: PlanMatchClause -> Bool
+        clauseCalls c = any exprCall c.pmcGuard || blockCalls c.pmcBody
+    in exprCall subject || any clauseCalls clauses
 
 targetsIn :: PlanBlock -> [CallTarget]
 targetsIn (PlanBlock stats final) =
@@ -973,6 +1122,10 @@ exprTargets = \case
   PEPair l r -> exprTargets l <> exprTargets r
   PEConstruct _ es -> concatMap exprTargets es
   PEFieldGet _ e -> exprTargets e
+  PEMatch subject clauses ->
+    exprTargets subject
+      <> concatMap (\c -> maybe [] exprTargets c.pmcGuard <> targetsIn c.pmcBody)
+                   clauses
 
 -- ---------------------------------------------------------------------------
 -- Which functions can be compiled
@@ -1053,6 +1206,10 @@ exprEdges = \case
   PEPair l r -> exprEdges l <> exprEdges r
   PEConstruct _ es -> concatMap exprEdges es
   PEFieldGet _ e -> exprEdges e
+  PEMatch subject clauses ->
+    exprEdges subject
+      <> concatMap (\c -> maybe [] exprEdges c.pmcGuard
+                            <> targetsWithPos c.pmcBody) clauses
 
 cyclicKeys :: Map (Text, Text) PlanFun -> [(Text, Text)] -> Set (Text, Text)
 cyclicKeys byKey keys = Set.fromList
@@ -1189,6 +1346,17 @@ numberExpr modKey n = \case
   PEFieldGet i e ->
     let (e', lams, n') = numberExpr modKey n e
     in (PEFieldGet i e', lams, n')
+  PEMatch subject clauses ->
+    let (subject', lams0, n0) = numberExpr modKey n subject
+        step (cs, ls, k) c =
+          let (guard', ls1, k1) = case c.pmcGuard of
+                Nothing -> (Nothing, ls, k)
+                Just g -> let (g', l', k') = numberExpr modKey k g
+                          in (Just g', l', k')
+              (body', ls2, k2) = numberBlock modKey k1 c.pmcBody
+          in (cs <> [c { pmcGuard = guard', pmcBody = body' }], ls1 <> ls2, k2)
+        (clauses', lams, n') = foldl step ([], lams0, n0) clauses
+    in (PEMatch subject' clauses', lams, n')
 
 numberExprs :: Text -> Int -> [PlanExpr] -> ([PlanExpr], [PlanLambda], Int)
 numberExprs modKey n0 = foldl step ([], [], n0)
@@ -1297,6 +1465,116 @@ genExpr = \case
   PEFieldGet i e -> \cg0 -> do
     cg1 <- genExpr e cg0
     pure (emitOp OpFieldGet [OWord (fromIntegral i)] cg1)
+  PEMatch subject clauses -> genMatch subject clauses
+
+-- | A slot that holds a pattern's intermediate value.  It has no name: the
+--   only reader is the test of the nested pattern, which is generated right
+--   after the cell is stored.
+freshSlot :: CG -> (Int, CG)
+freshSlot cg = (cg.cgNext, cg { cgNext = cg.cgNext + 1 })
+
+-- | Compile a @match@ into tests and jumps.
+--
+--   The subject is stored once, in a slot of its own, and every test reloads
+--   it, so the operand stack stays empty between a test and the branch it
+--   guards.  Each clause's bindings are slots allocated before any of its
+--   alternatives is generated: the alternatives of one clause bind the same
+--   names, so whichever accepts the subject fills the slots the body reads.
+--   A test jumps to the clause's failure label instead of allocating a
+--   Boolean, and a failing clause falls through to the next one.
+--
+--   The checker proves the clause set total, so the fall-through of the last
+--   clause is unreachable; it ends at the match's own label, which is where
+--   the accepted clause's value is left on the stack.
+genMatch :: PlanExpr -> [PlanMatchClause] -> CG -> Either Text CG
+genMatch subject clauses cg0 = do
+  let saved = cg0.cgSlots
+  cg1 <- genExpr subject cg0
+  let (subjectSlot, cg2) = freshSlot cg1
+      cg3 = emitOp OpStoreLocal [OWord (fromIntegral subjectSlot)]
+              (emitOp OpForce [] cg2)
+      (endL, cg4) = newLabel cg3
+  cg5 <- foldM (genMatchClause subjectSlot endL) cg4 clauses
+  pure ((emit (GLabel endL) cg5) { cgSlots = saved })
+
+genMatchClause :: Int -> Int -> CG -> PlanMatchClause -> Either Text CG
+genMatchClause subjectSlot endL cg0 clause = do
+  let names = nub (concatMap (patternNames . paPattern) clause.pmcAlternatives)
+      cg1 = foldl (\cg n -> snd (bindSlot n cg)) cg0 names
+      (bodyL, cg2) = newLabel cg1
+      (nextL, cg3) = newLabel cg2
+  -- The clause's body is emitted in the middle of the alternative chain, so
+  -- every alternative jumps over it to @bodyL@ and a failure falls into the
+  -- next alternative or, at the end, into the next clause.
+  cg4 <- genAlternatives subjectSlot bodyL nextL clause.pmcAlternatives cg3
+  let cg5 = emit (GLabel bodyL) cg4
+  cg6 <- case clause.pmcGuard of
+    Nothing -> pure cg5
+    Just guard -> do
+      cgG <- genExpr guard cg5
+      pure (emitOp OpJumpIfNot [OLabel nextL] cgG)
+  cg7 <- genExpr (PEBlock clause.pmcBody) cg6
+  pure (emit (GLabel nextL) (emitOp OpJump [OLabel endL] cg7))
+
+-- | The written patterns of one clause, in order.  Every alternative but the
+--   last has a failure label of its own, placed after the jump into the body;
+--   the last one jumps straight to the clause's failure label.
+genAlternatives ::
+     Int -> Int -> Int -> [PlanAlternative] -> CG -> Either Text CG
+genAlternatives subjectSlot bodyL nextL = go
+  where
+    go [] cg = pure cg
+    go [alt] cg = genAlternative subjectSlot bodyL nextL alt cg
+    go (alt : rest) cg = do
+      let (failL, cg1) = newLabel cg
+      cg2 <- genAlternative subjectSlot bodyL failL alt cg1
+      go rest (emit (GLabel failL) cg2)
+
+genAlternative :: Int -> Int -> Int -> PlanAlternative -> CG -> Either Text CG
+genAlternative subjectSlot bodyL failL alt cg0 = do
+  let cg1 = emitOp OpMatch [OPattern (paKind alt, paText alt)] cg0
+  cg2 <- genPattern cg1 subjectSlot (paPattern alt) failL
+  pure (emitOp OpJump [OLabel bodyL] cg2)
+
+-- | The tests of one pattern.  A test reads the cell the enclosing position
+--   left in @slot@ and jumps to the failure label when the subject does not
+--   fit; a binding stores the cell itself, so the body reads the same value
+--   the interpreter's clause environment holds.
+genPattern :: CG -> Int -> PlanPattern -> Int -> Either Text CG
+genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
+  where
+    -- @slot@ is where the enclosing position left the cell this pattern
+    -- tests.  A nested pattern is handed the fresh slot its parent stored the
+    -- field or component in, so the tests descend the value, not the clause's
+    -- subject.
+    go cg slot pat = case pat of
+      PPWild -> pure cg
+      PPName n -> store cg slot n
+      PPAs p n -> store cg slot n >>= \cg' -> go cg' slot p
+      PPConst k -> pure (emitOp OpTestConst [OConst k, OLabel failL]
+                           (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
+      PPCon name arity ps -> do
+        let c1 = emitOp OpCase
+                   [ OConst (GString name)
+                   , OWord (fromIntegral arity)
+                   , OLabel failL ]
+                   (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
+        foldM (\c (i, p) -> descend c slot OpCaseField i p) c1 (zip [0 ..] ps)
+      PPTuple l r -> do
+        c1 <- descend cg slot OpPairGet 0 l
+        descend c1 slot OpPairGet 1 r
+
+    store cg slot n = case Map.lookup n cg.cgSlots of
+      Nothing -> Left ("no slot for the pattern binding " <> n)
+      Just i -> pure (emitOp OpStoreLocal [OWord (fromIntegral i)]
+                        (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
+
+    descend cg slot op i pat = do
+      let (tmp, c1) = freshSlot cg
+          c2 = emitOp OpStoreLocal [OWord (fromIntegral tmp)]
+                 (emitOp op [OWord (fromIntegral i)]
+                   (emitOp OpLoadLocal [OWord (fromIntegral slot)] c1))
+      go c2 tmp pat
 
 -- | Load a name from the block being generated: a local slot shadows a
 --   capture of the same name, which is how a parameter or a binding inside a
@@ -1423,6 +1701,9 @@ genUnit unitOf ownKey modules =
       -- them also collects them: a lambda nested in another has to be
       -- generated too, and its key is what the enclosing block refers to.
       (_, numbered, lambdas) = foldl numberOne (0 :: Int, [], []) compiled
+      -- The patterns the compiled clauses write, deduplicated and ordered, so
+      -- two builds of the same unit write the same @PAT@ table.
+      patterns = patternRefs (map pfBody numbered <> map plBody lambdas)
       blocks = [ b | p <- numbered, Right b <- [genFun compiledKeys p] ]
             <> [ b | pl <- lambdas, Right b <- [genLambda compiledKeys pl] ]
       targets = concatMap (targetsIn . pfBody) compiled
@@ -1481,6 +1762,7 @@ genUnit unitOf ownKey modules =
       , guStrings = strings
       , guEnums = enums
       , guEnumModules = enumModules
+      , guPatterns = patterns
       }
   where
     effectTable entries =
@@ -1503,6 +1785,14 @@ constsOf = concatMap (constsBlock . pfBody)
     statConsts = \case
       PlanBind _ e -> constsExpr e
       PlanExprStat e -> constsExpr e
+    patternConsts = \case
+      PPConst (GString s) -> [GString s]
+      PPConst _ -> []
+      PPCon name _ ps -> GString name : concatMap patternConsts ps
+      PPTuple l r -> patternConsts l <> patternConsts r
+      PPAs p _ -> patternConsts p
+      PPWild -> []
+      PPName _ -> []
     constsExpr = \case
       PEConst (GString s) -> [GString s]
       PEConst _ -> []
@@ -1517,6 +1807,45 @@ constsOf = concatMap (constsBlock . pfBody)
       PEPair l r -> constsExpr l <> constsExpr r
       PEConstruct ctor es -> ctor : concatMap constsExpr es
       PEFieldGet _ e -> constsExpr e
+      -- A test names the case it accepts as a string constant, and a literal
+      -- pattern is a constant of its own kind; both have to reach the string
+      -- and constant tables even though no expression writes them.
+      PEMatch subject clauses ->
+        constsExpr subject <> concatMap clauseConsts clauses
+    clauseConsts c =
+      concatMap (patternConsts . paPattern) c.pmcAlternatives
+        <> maybe [] constsExpr c.pmcGuard
+        <> constsBlock c.pmcBody
+
+-- | The patterns the compiled code names, each with the kind the @PAT@ entry
+--   carries.  The order is the kind and then the text, so the table does not
+--   depend on the order in which the clauses were generated.
+patternRefs :: [PlanBlock] -> [(PatternKind, Text)]
+patternRefs = nub . sortOn id . concatMap blockRefs
+  where
+    blockRefs (PlanBlock stats final) =
+      concatMap statRefs stats <> exprRefs final
+    statRefs = \case
+      PlanBind _ e -> exprRefs e
+      PlanExprStat e -> exprRefs e
+    exprRefs = \case
+      PEConst _ -> []
+      PELocal _ -> []
+      PECall _ args _ _ -> concatMap exprRefs args
+      PEApply headExpr args _ _ -> concatMap exprRefs (headExpr : args)
+      PELambda pl -> blockRefs pl.plBody
+      PEIf c t f -> concatMap exprRefs [c, t, f]
+      PEBlock block -> blockRefs block
+      PEArray es -> concatMap exprRefs es
+      PEPair l r -> exprRefs l <> exprRefs r
+      PEConstruct _ es -> concatMap exprRefs es
+      PEFieldGet _ e -> exprRefs e
+      PEMatch subject clauses ->
+        exprRefs subject <> concatMap clauseRefs clauses
+    clauseRefs c =
+      [ (paKind a, paText a) | a <- c.pmcAlternatives ]
+        <> maybe [] exprRefs c.pmcGuard
+        <> blockRefs c.pmcBody
 
 -- ---------------------------------------------------------------------------
 -- Assembling
@@ -1568,6 +1897,9 @@ assembleUnit strIndex importOf gen =
       typeOf = Map.fromList
         [ (typeText t, fromIntegral i)
         | (i, t) <- zip [0 :: Int ..] types ]
+      patternOf = Map.fromList
+        [ (k, fromIntegral i) | (i, k) <- zip [0 :: Int ..] (guPatterns gen) ]
+      patterns = [ PatternEntry k t | (k, t) <- guPatterns gen ]
       constants = map (toConstant strIndex typeOf) consts
       enums =
         [ EnumEntry
@@ -1588,7 +1920,7 @@ assembleUnit strIndex importOf gen =
       typeIndexOf t = Map.findWithDefault 0 t typeOf
       (blocks, instructions, spans, names) =
         emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf
-                   (guBlocks gen)
+                   patternOf (guBlocks gen)
   in AssembledUnit
       { auBlocks = blocks
       , auInstructions = instructions
@@ -1597,6 +1929,7 @@ assembleUnit strIndex importOf gen =
       , auConstants = constants
       , auTypes = types
       , auEnums = enums
+      , auPatterns = patterns
       , auNatives = natives
       , auEffects = effects
       , auBlockOf = blockOf
@@ -1650,9 +1983,11 @@ emitBlocks ::
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
+  -> Map (PatternKind, Text) Word32
   -> [GBlock]
   -> ([Block], [Instruction], [SpanEntry], [NameEntry])
-emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf gbs =
+emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf patternOf
+           gbs =
   let outputs = go 0 gbs
       blocks = [ b | (b, _, _) <- outputs ]
       instructions = concat [ is | (_, is, _) <- outputs ]
@@ -1677,7 +2012,7 @@ emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf gbs =
             }
           patched =
             [ patch offset labels (offset + i) blockOf constOf nativeIndex
-                    flatOps importOf insn
+                    flatOps importOf patternOf insn
             | (i, insn) <- zip [0 :: Int ..] localInsns
             ]
       in (block, patched, labels) : go (offset + len) rest
@@ -1699,11 +2034,12 @@ patch ::
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
+  -> Map (PatternKind, Text) Word32
   -> GItem
   -> Instruction
-patch _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
+patch _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
 patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
-      (GOp flags op ops) =
+      patternOf (GOp flags op ops) =
   Instruction op flags (map resolve ops)
   where
     resolve = \case
@@ -1715,6 +2051,7 @@ patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
       ONative key -> Map.findWithDefault 0 key nativeIndex
       OEffect key -> Map.findWithDefault 0 key flatOps
       OConst c -> fromIntegral (maybe 0 id (lookup c constOf))
+      OPattern k -> Map.findWithDefault 0 k patternOf
 
 -- | The @ref32@ spelling of an import: the high bit says "namespace", the low
 --   bits are the index of the @SYM @ import entry.

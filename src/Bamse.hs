@@ -272,6 +272,14 @@ data Opcode
   --   would have stored, and the two engines hold the same graph.
   | OpArray
   | OpPair
+  -- | The match tests.  A test names the label it jumps to when the subject
+  --   does not fit, so a clause is a chain of tests and no Boolean value is
+  --   allocated on the way.  @CASE@ also fixes the constructor's arity, and
+  --   @CASEFIELD@ and @PAIRGET@ hand on the cell a nested pattern tests next.
+  | OpCase
+  | OpTestConst
+  | OpCaseField
+  | OpPairGet
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -279,7 +287,7 @@ opcodeCode = fromIntegral . fromEnum
 
 opcodeOfCode :: Word8 -> Maybe Opcode
 opcodeOfCode c
-  | c > opcodeCode OpPair = Nothing
+  | c > opcodeCode OpPairGet = Nothing
   | otherwise = Just (toEnum (fromIntegral c))
 
 opcodeName :: Opcode -> Text
@@ -314,6 +322,10 @@ opcodeName = \case
   OpTypeApp -> "TYPEAPP"
   OpArray -> "ARRAY"
   OpPair -> "PAIR"
+  OpCase -> "CASE"
+  OpTestConst -> "TESTCONST"
+  OpCaseField -> "CASEFIELD"
+  OpPairGet -> "PAIRGET"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -347,6 +359,10 @@ opcodeOperands = \case
   OpTypeApp -> 1
   OpArray -> 1
   OpPair -> 0
+  OpCase -> 3
+  OpTestConst -> 2
+  OpCaseField -> 1
+  OpPairGet -> 1
 
 data Export = Export
   { exportKind   :: Word8
@@ -986,6 +1002,12 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpNative -> ["native #" <> tshow (ops !! 0), tshow (ops !! 1) <> " args"]
             OpTypeApp -> ["tuple #" <> tshow (ops !! 0)]
             OpArray -> [tshow (ops !! 0) <> " elements"]
+            OpCase -> [ constRef (ops !! 0)
+                      , tshow (ops !! 1) <> " fields"
+                      , "@" <> tshow (ops !! 2) ]
+            OpTestConst -> [constRef (ops !! 0), "@" <> tshow (ops !! 1)]
+            OpCaseField -> ["field " <> tshow (ops !! 0)]
+            OpPairGet -> ["component " <> tshow (ops !! 0)]
             _ -> []
       in if null parts then "" else " " <> T.intercalate ", " parts
 
@@ -1651,7 +1673,7 @@ validateArchive arc = do
       ("instruction " <> tshow i <> " has the wrong operand count")
     validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
       nativeIndex (length (arcImports arc)) (length instructions)
-      (length (arcArgTuples arc)) insn
+      (length (arcArgTuples arc)) (length (arcPatterns arc)) insn
   forM_ (arcExports arc) $ \e -> do
     stringIndex (exportName e)
     when (exportFlags e .&. 1 == 0) $ case exportKind e of
@@ -1694,7 +1716,7 @@ validateArchive arc = do
       check (nameMutability b <= mutImm) "name mutability is invalid"
   where
     validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
-      nativeIndex importCount count tupleCount insn =
+      nativeIndex importCount count tupleCount patternCount insn =
       let op = instrOpcode insn
           ops = instrOperands insn
           at i = ops !! i
@@ -1724,7 +1746,16 @@ validateArchive arc = do
               then pure ()
               else checkTarget cont
           OpConstruct -> constantIndex (at 0)
-          OpMatch -> pure ()
+          OpMatch -> unless (fromIntegral (at 0) < patternCount) $
+            Left (BamseError Nothing "pattern index is outside PAT")
+          OpCase -> do
+            constantIndex (at 0)
+            checkTarget (at 2)
+          OpTestConst -> do
+            constantIndex (at 0)
+            checkTarget (at 1)
+          OpCaseField -> pure ()
+          OpPairGet -> pure ()
           OpPerform -> operationIndex (at 0)
           OpHandle -> do
             _ <- handlerIndex (at 0)

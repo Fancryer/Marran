@@ -230,8 +230,8 @@ entry { u8 kind; u32 length; u8[length] canonicalPattern }
 
 The pattern table is for diagnostics and for the pattern id of Q15 (c).  The
 decision tree is compiled into the code (tests and jumps); a `MATCH`
-instruction names the pattern so a failed match can print the interpreter's
-wording and span.  `canonicalPattern` is the pattern as the shared
+instruction names the pattern of the alternative whose tests follow, so the
+disassembler and a failure report can describe the clause.  `canonicalPattern` is the pattern as the shared
 pretty-printer writes it, in UTF-8; `kind` labels the entry for the
 disassembler: literal (int, float, string, unit or Boolean), bind, as, cast,
 wildcard, array, tuple, constructor, `val`, starts or ends.  A pattern may be
@@ -357,6 +357,10 @@ when the declaration stays interpreted.
 | `1b` | `TYPEAPP` | tuple | apply a type-argument tuple (`with`) |
 | `1c` | `ARRAY` | n | pop n cells, push an array of them |
 | `1d` | `PAIR` | — | pop two cells, push the pair |
+| `1e` | `CASE` | ctor const, n, fail | pop the subject, jump unless it is that case with n fields |
+| `1f` | `TESTCONST` | const, fail | pop the subject, jump unless it is that literal |
+| `20` | `CASEFIELD` | field | pop a case, push the cell of one field |
+| `21` | `PAIRGET` | component | pop a pair, push the cell of one component |
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The
@@ -374,9 +378,17 @@ the remaining arguments to the value the block returns.  `field` is a zero-based
 the case's field list for an enum.  `FIELDSET` expects `record, value` on the
 stack and pops the value first.
 
+The four match tests jump to a label instead of pushing a Boolean, so the
+operand stack is empty between a test and the branch it guards.  `CASE`
+compares the case name and the arity the constant names, `TESTCONST` compares
+an integer, float, string, Boolean or unit literal by the constant's own kind,
+and `CASEFIELD`/`PAIRGET` hand on the cell the nested pattern tests, unforced,
+as `FIELDGET` does.  A compiled match forces its subject with `FORCE` where the
+match stands, which is where the interpreter normalises it.
+
 The set covers constants, locals and globals, closures, calls, constructors,
-field access, effects, handlers, natives, forcing, `with`, arrays, pairs and
-records.  `ARRAY` and `PAIR` store the cells the stack carried, exactly as the
+field access, effects, handlers, natives, forcing, `with`, arrays, pairs,
+records and the match tests.  `ARRAY` and `PAIR` store the cells the stack carried, exactly as the
 interpreter's literal stores the thunks it allocated for each element and each
 component: the two engines hold the same graph, so `alen` on a cell built by
 either one reads the same value, and a deferred element stays deferred until

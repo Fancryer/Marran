@@ -114,7 +114,31 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   compiled caller through the boundary: the imported declaration is a value
   when the case is nullary and a function otherwise, so the caller calls the
   import with the fields -- or with none -- and keeps the interpreter's
-  call-by-need order.  `match` stays with the interpreter for now.
+  call-by-need order.
+- `match` compiles as a chain of tests and jumps.  The subject is forced once
+  where the match stands -- `FORCE`, the same normalisation the interpreter
+  performs before it looks at a clause -- and parked in a slot; a clause is a
+  sequence of tests that jump to its failure label instead of allocating a
+  Boolean, and the accepted clause leaves its value where the match's end
+  label is.  `CASE` compares the case name and its arity and `CASEFIELD` hands
+  on the cell of one field, `TESTCONST` compares an integer, float, string,
+  Boolean or unit literal by the constant's own kind, `PAIRGET` hands on a
+  component of a pair, and a name binds the cell itself, as the interpreter's
+  clause environment does.  A guard runs after the pattern, `as` binds the
+  whole value, the alternatives of one clause share the slots its bindings
+  name, and a nested `match` is an ordinary expression of its clause.  The
+  checker proves the clause set total, so compiled code has no failure path.
+- A pattern that the machine cannot test stays with the interpreter:
+  `val e` compares with `==`, an array pattern slices a shared buffer, a cast
+  pattern is a type-directed step, and `|->`/`<-|` take a subject apart by
+  structure.  The refusal is per declaration, so a function that writes one of
+  them keeps its own body while the rest of the unit compiles.
+- Each written pattern fills the `PAT` table: the builder interns the kind and
+  the canonical text the shared pretty-printer writes, deduplicates and sorts
+  them so two builds agree, and every `MATCH` operand indexes the entry of the
+  alternative it precedes.  The linker concatenates the tables of the units
+  and rewrites the operands, and the disassembler prints the pattern of each
+  clause beside its tests.
 - Forcing an aggregate that is already a value now descends into it.  The
   interpreter's `forceValue` returned a cell that already held an array or a
   pair without forcing what it contained, so `sayn (alen xs)` followed by
@@ -153,6 +177,14 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   generator tests check the constructors' arities against their constants and
   the `ENUM` entry's cases, field names, mutabilities and canonical field
   types.
+- The differential suite gains `match`: a constructor match, a literal match
+  with alternatives and a binding, a guard, `as`, a tuple with a constructor
+  in it, a nested `match`, the scalar literals, a subject forced by a wildcard
+  clause (the effect happens where the match stands in both engines), and a
+  program where both units compile a match over their own enumeration.  The
+  generator tests check the forced subject, the case and literal tests, the
+  field descent, the guard's jump and the `PAT` table with the index each
+  `MATCH` names.
 
 ## 0.2.9.0-beta - 2026-12-07
 

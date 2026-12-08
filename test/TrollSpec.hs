@@ -520,6 +520,110 @@ programs =
       , "  sayn (Node (node Leaf 2) (Node Leaf Leaf 3) 4);"
       , "  ()"
       ])
+  -- A `match` is a chain of tests: a literal and a constructor compare
+  -- against a constant, a name binds the subject's cell, `as` binds the whole
+  -- value, a tuple descends into both components, a guard runs after the
+  -- pattern, and a nested `match` is a value of the outer clause.  The
+  -- checker proves the clauses total, so no compiled code has to fail.
+  , ("match", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "enum Shape"
+      , "  | Dot"
+      , "  | Circle (val r Int) (val tag String)"
+      , "  | Rect (val w Int) (val h Int)"
+      , ""
+      , "funct area (s Shape) : Int ="
+      , "  match (s) to"
+      , "  | #Circle r tag => * r r"
+      , "  | #Rect w h => * w h"
+      , "  | #Dot => 0"
+      , ""
+      , "funct classify (s Shape) : String ="
+      , "  match (s) to"
+      , "  | #Circle 0 tag => tag"
+      , "  | #Circle r tag as whole => tag"
+      , "  | #Rect w h if < w h => 'tall'"
+      , "  | #Rect w h => 'wide'"
+      , "  | #Dot => 'dot'"
+      , ""
+      , "funct describe (n Int) : String ="
+      , "  match (n) to"
+      , "  | 0 => 'zero'"
+      , "  | 1 2 3 as small => 'small'"
+      , "  | m if < m 0 => 'negative'"
+      , "  | _ => 'big'"
+      , ""
+      , "funct pair_kind (p (Int, Shape)) : String ="
+      , "  match (p) to"
+      , "  | (0, #Dot) => 'origin'"
+      , "  | (n, #Circle r tag) if > r 3 => tag"
+      , "  | (n, _) => 'other'"
+      , ""
+      , "funct nested (n Int) (s Shape) : String ="
+      , "  match (n) to"
+      , "  | 0 => (match (s) to"
+      , "          | #Dot => 'zero-dot'"
+      , "          | _ => 'zero-other')"
+      , "  | _ => 'other'"
+      , ""
+      , "funct scalar (b Boolean) (f Float) (u ()) : String ="
+      , "  match (b) to"
+      , "  | true => (match (f) to"
+      , "             | 1.5 => 'true-half'"
+      , "             | _ => 'true-other')"
+      , "  | false => (match (u) to"
+      , "              | () => 'false-unit')"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (area (Circle 3 'c'));"
+      , "  sayn (area (Rect 4 5));"
+      , "  sayn (area Dot);"
+      , "  sayn (classify (Circle 0 'tagged'));"
+      , "  sayn (classify (Circle 9 'round'));"
+      , "  sayn (classify (Rect 2 7));"
+      , "  sayn (classify (Rect 8 3));"
+      , "  sayn (classify Dot);"
+      , "  sayn (describe 0);"
+      , "  sayn (describe 2);"
+      , "  sayn (describe (- 0 5));"
+      , "  sayn (describe 99);"
+      , "  sayn (pair_kind (0, Dot));"
+      , "  sayn (pair_kind (1, Circle 5 'big'));"
+      , "  sayn (pair_kind (1, Dot));"
+      , "  sayn (nested 0 Dot);"
+      , "  sayn (nested 1 Dot);"
+      , "  sayn (scalar true 1.5 ());"
+      , "  sayn (scalar true 2.5 ());"
+      , "  sayn (scalar false 0.0 ());"
+      , "  ()"
+      ])
+  -- The subject is forced where the match stands, even when the accepting
+  -- clause is a wildcard, so a delayed call runs at the same point in both
+  -- engines.  A pattern binding is the cells' value, not a copy: the bound
+  -- name is a thunk exactly as the interpreter's clause environment has it.
+  , ("match-effects", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (x Int) : {Output} Int ="
+      , "  sayn 'forced';"
+      , "  x"
+      , ""
+      , "funct ignore (x Int) : {Output} Int ="
+      , "  match (x) to"
+      , "  | _ => 7"
+      , ""
+      , "funct keep (x Int) : Int ="
+      , "  match (x) to"
+      , "  | n => n"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (ignore (noisy 3));"
+      , "  sayn (keep (noisy 4));"
+      , "  ()"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of
@@ -550,6 +654,10 @@ modules =
   -- the @ENUM@ tables as well, and a constructor of the imported declaration
   -- reaches the compiled caller through the AB8 boundary.
   , ("enum-import", twoModules enumShapes enumMain)
+  -- Both units compile a `match`, so the linker has to concatenate the two
+  -- @PAT@ tables and rewrite every @MATCH@ operand to its entry in the merged
+  -- one; each unit also has its own enumeration for the merged @ENUM@ table.
+  , ("match-import", twoModules matchNumbers matchMain)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -1020,5 +1128,45 @@ enumMain = T.unlines
   , "  sayn Red;"
   , "  sayn (Green 3);"
   , "  sayn (paint (Green 4));"
+  , "  ()"
+  ]
+
+-- | An enumeration and a compiled `match` over it.  @score@ is compiled in
+--   this unit, so the caller reaches it as a block of the linked image.
+matchNumbers :: T.Text
+matchNumbers = T.unlines
+  [ "module Numbers [Option None Some score]"
+  , "import @native"
+  , ""
+  , "enum Option[a]"
+  , "  | None"
+  , "  | Some (val value a)"
+  , ""
+  , "funct score (o Option#[Int]) : Int ="
+  , "  match (o) to"
+  , "  | #Some n if > n 10 => 100"
+  , "  | #Some n => n"
+  , "  | #None => 0"
+  ]
+
+-- | The caller has a compiled `match` of its own and also matches over the
+--   imported declaration, so both @PAT@ tables end up in one archive.
+matchMain :: T.Text
+matchMain = T.unlines
+  [ "module Main"
+  , "import Numbers [Option None Some score]"
+  , "import @native"
+  , ""
+  , "funct label (o Option#[Int]) : String ="
+  , "  match (o) to"
+  , "  | #Some n => 'some'"
+  , "  | #None => 'none'"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (score (Some 5));"
+  , "  sayn (score (Some 50));"
+  , "  sayn (score None);"
+  , "  sayn (label (Some 1));"
+  , "  sayn (label None);"
   , "  ()"
   ]

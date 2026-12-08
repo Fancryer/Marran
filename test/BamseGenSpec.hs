@@ -9,7 +9,7 @@ import Test.Hspec
 
 import Bamse (Block(..), Constant(..), EnumCase(..), EnumEntry(..),
              EnumField(..), Instruction(..), NameEntry(..), Opcode(..),
-             TypeEntry(..), typeText)
+             PatternEntry(..), PatternKind(..), TypeEntry(..), typeText)
 import BamseGen
   ( AssembledUnit(..), GBlock(..), GEffect(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit
@@ -34,9 +34,66 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated recursion
     map gbName (guBlocks gen) `shouldBe` []
 
-  it "compiles a record function and refuses a match" $ do
+  it "compiles a record function and refuses a value pattern" $ do
     gen <- generated unsupported
     map gbName (guBlocks gen) `shouldBe` ["origin"]
+
+  -- A `match` is a chain of tests, one @MATCH@ per written pattern, and the
+  -- @PAT@ table says what each entry matches.  The subject is forced before
+  -- the first test, a literal and a constructor are compared against a
+  -- constant, and a bound field is a cell of the frame.
+  it "compiles a match into tests and fills the pattern table" $ do
+    gen <- generated matches
+    map gbName (guBlocks gen) `shouldBe` ["radius", "kind", "main"]
+    guPatterns gen `shouldBe`
+      [ (PatternLiteral, "0")
+      , (PatternBind, "m")
+      , (PatternWildcard, "_")
+      , (PatternConstructor, "#Circle r")
+      , (PatternConstructor, "#Dot")
+      ]
+    let strings = guStrings gen
+        strIndex s = fromIntegral
+          (maybe 0 id (lookup s (zip strings [0 :: Int ..])))
+        asm = assembleUnit strIndex Map.empty gen
+        radiusInsns = blockInstructions asm 0
+        kindInsns = blockInstructions asm 1
+        patIndex kind text = fromIntegral
+          (maybe 0 id (lookup (kind, text)
+            [ ((k, t), i)
+            | (i, PatternEntry k t) <- zip [0 :: Int ..] (auPatterns asm) ]))
+    -- The subject is forced once, where the match stands.
+    take 3 (map instrOpcode radiusInsns)
+      `shouldBe` [OpLoadLocal, OpForce, OpStoreLocal]
+    -- A constructor test names the case constant and its arity and jumps out
+    -- on a mismatch; the field is then read from the cell the test accepted.
+    let caseIndex = head
+          [ i | (i, insn) <- zip [0 :: Int ..] radiusInsns
+          , instrOpcode insn == OpCase ]
+        [caseConst, arity, failAt] = instrOperands (radiusInsns !! caseIndex)
+    arity `shouldBe` 1
+    case auConstants asm !! fromIntegral caseConst of
+      CString s -> strings !! fromIntegral s `shouldBe` "Circle"
+      other -> expectationFailure ("a case test names " <> show other)
+    instrOpcode (radiusInsns !! fromIntegral failAt) `shouldBe` OpMatch
+    [ instrOperands i | i <- radiusInsns, instrOpcode i == OpCaseField ]
+      `shouldBe` [[0]]
+    -- One @MATCH@ precedes each written pattern, in source order, and the
+    -- operand is the entry's index.
+    [ instrOperands i | i <- radiusInsns, instrOpcode i == OpMatch ]
+      `shouldBe` [[patIndex PatternConstructor "#Circle r"],
+                  [patIndex PatternConstructor "#Dot"]]
+    [ instrOperands i | i <- kindInsns, instrOpcode i == OpMatch ]
+      `shouldBe` [[patIndex PatternLiteral "0"],
+                  [patIndex PatternBind "m"],
+                  [patIndex PatternWildcard "_"]]
+    -- A literal is compared by a constant; a name binds the subject cell.
+    length [ i | i <- kindInsns, instrOpcode i == OpTestConst ]
+      `shouldBe` 1
+    -- A guard is a condition after the pattern: failing it skips the clause
+    -- instead of leaving the match.
+    length [ i | i <- kindInsns, instrOpcode i == OpJumpIfNot ]
+      `shouldBe` 1
 
   -- A binding is a thunk in the interpreter, so a native application in its
   -- right-hand side may not run at binding time.  The generator keeps that
@@ -294,8 +351,9 @@ recursion = T.unlines
   , "  sayn (fact 5)"
   ]
 
--- | A record is inside the subset; a @match@ still is not, so the function
---   that inspects its subject stays with the interpreter.
+-- | A record and a literal match are inside the subset; a @val@ pattern
+--   compares with @==@ and stays with the interpreter, so @label@ and its
+--   caller do too.
 unsupported :: T.Text
 unsupported = T.unlines
   [ "module Main"
@@ -305,14 +363,45 @@ unsupported = T.unlines
   , ""
   , "funct origin () : Point = #{val x = 0; val y = 0}"
   , ""
-  , "funct label (n Int) : String ="
+  , "funct label (expected Int) (n Int) : String ="
   , "  match (n) to"
-  , "  | 0 => 'zero'"
+  , "  | val expected => 'same'"
   , "  | _ => 'other'"
   , ""
   , "funct main () : {Output} () ="
   , "  sayn origin;"
-  , "  sayn (label 0)"
+  , "  sayn (label 0 0)"
+  ]
+
+-- | A constructor match, a literal match with alternatives, a binding and a
+--   guard.  The pattern table is the part of the archive a reader needs to
+--   describe the tests, and the operand of each @MATCH@ indexes it.
+matches :: T.Text
+matches = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Shape"
+  , "  | Dot"
+  , "  | Circle (val r Int)"
+  , ""
+  , "funct radius (s Shape) : Int ="
+  , "  match (s) to"
+  , "  | #Circle r => r"
+  , "  | #Dot => 0"
+  , ""
+  , "funct kind (n Int) : String ="
+  , "  match (n) to"
+  , "  | 0 => 'zero'"
+  , "  | m if < m 0 => 'negative'"
+  , "  | _ => 'positive'"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (radius (Circle 3));"
+  , "  sayn (radius Dot);"
+  , "  sayn (kind 0);"
+  , "  sayn (kind (- 0 5));"
+  , "  sayn (kind 7)"
   ]
 
 -- | A record literal, a record parameter and a record result.  The literal

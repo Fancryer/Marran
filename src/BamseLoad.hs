@@ -47,7 +47,8 @@ import Bamse
   ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
   , Import(..), Instruction(..), Meta(..)
-  , NativeEntry(..), Opcode(..), TypeEntry(..), noEntry, parseArchive
+  , NativeEntry(..), Opcode(..), PatternEntry(..), TypeEntry(..), noEntry
+  , parseArchive
   )
 import BamseBuild
   ( bamseDirectory, readIndexAt, verifyUnitsAt )
@@ -215,10 +216,11 @@ data Offsets = Offsets
   , oEffect :: Word32
   , oNative :: Word32
   , oImport :: Word32
+  , oPattern :: Word32
   } deriving (Eq, Show)
 
 noOffsets :: Offsets
-noOffsets = Offsets 0 0 0 0 0 0 0
+noOffsets = Offsets 0 0 0 0 0 0 0 0
 
 offsetsOf :: Map Text Archive -> [Text] -> Map Text Offsets
 offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
@@ -233,6 +235,7 @@ offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
             , oEffect = oEffect off + count (concatMap effectOps (arcEffects arc))
             , oNative = oNative off + count (arcNatives arc)
             , oImport = oImport off + count (arcImports arc)
+            , oPattern = oPattern off + count (arcPatterns arc)
             }
       in (next, Map.insert key off acc)
     count = fromIntegral . length
@@ -259,6 +262,7 @@ mergeUnits table ordered offs = do
       effects = concatMap pEffects parts
       natives = concatMap pNatives parts
       enums = concatMap pEnums parts
+      patterns = concatMap pPatterns parts
       entry = firstEntry
   pure Archive
     { arcMeta = Meta
@@ -280,7 +284,7 @@ mergeUnits table ordered offs = do
     , arcTypes = globalTypes
     , arcEnums = enums
     , arcArgTuples = []
-    , arcPatterns = []
+    , arcPatterns = patterns
     , arcHandlers = []
     , arcBlocks = blocks
     , arcInstructions = instructions
@@ -344,6 +348,7 @@ mergeUnits table ordered offs = do
         , pEffects = map (rebaseEffect off) (arcEffects arc)
         , pNatives = map (rebaseNative off) (arcNatives arc)
         , pEnums = map (rebaseEnum off (typeMapOf key)) (arcEnums arc)
+        , pPatterns = arcPatterns arc
         }
 
 -- | Resolve the unit's import references.  The symbol pass has already
@@ -437,6 +442,7 @@ data Part = Part
   , pEffects      :: [EffectEntry]
   , pNatives      :: [NativeEntry]
   , pEnums        :: [EnumEntry]
+  , pPatterns     :: [PatternEntry]
   }
 
 -- | Rebase one instruction's operands.  The high bits of a continuation and
@@ -459,6 +465,15 @@ rebaseInstruction off resolutions insn =
       OpClosure -> if i == 0 then closureRef w else w
       OpCall -> if i == 1 then continuation w else w
       OpConstruct -> if i == 0 then w + oConst off else w
+      OpMatch -> w + oPattern off
+      OpCase -> case i of
+        0 -> w + oConst off
+        2 -> w + oInsn off
+        _ -> w
+      OpTestConst -> case i of
+        0 -> w + oConst off
+        1 -> w + oInsn off
+        _ -> w
       OpPerform -> if i == 0 then w + oEffect off else w
       OpHandle -> case i of
         1 -> w + oBlock off

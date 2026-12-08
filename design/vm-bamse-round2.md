@@ -677,14 +677,14 @@ and rewrites every constructor's index, and the loader decodes an entry once
 into the existing `IR.TypeRep` instead of a second type grammar.  A record
 update is the same constructor: the checker expands it to the base's full field
 list, with each inherited field a read through the base.  Records with a `var`
-or `imm` field and the match tests stay with the interpreter for now.
+or `imm` field stay with the interpreter for now.
 
 A bare top-level function used as a value stays refused for now: the
 interpreter binds it once while the machine would allocate a new closure at
 each mention, and `===` is physical equality, so a program that compares two
 mentions would see a difference.  Lambdas, local closures, calls through a
 value and partial applications of local, imported and native functions are
-compiled; recursion, `match` and handlers remain the next gamma increments.
+compiled; recursion and handlers remain the next gamma increments.
 
 **Enums (gamma).**  A constructor is the machine's one `CONSTRUCT`.  Its
 `CCtor` constant names the case and the mutability of each field, and the
@@ -713,8 +713,40 @@ constant here, so it stays an import and the caller reaches it through the AB8
 boundary.  The interpreter's declaration is the value itself when the case is
 nullary and a function otherwise, so `Some 5` calls the import with its field
 and a bare `None` calls it with none.  The call keeps the interpreter's
-call-by-need order like any other imported call.  `match` remains the next
-gamma increment.
+call-by-need order like any other imported call.
+
+**`match` (gamma).**  A match is a chain of tests and jumps; the decision tree
+is in the code, not in the archive (Q15 c).  The subject is evaluated once,
+forced with `FORCE` where the match stands -- the same normalisation the
+interpreter does before it looks at a clause -- and parked in a slot of the
+frame, so every test reloads it and the operand stack is empty between a test
+and the branch it guards.  A clause's written alternatives bind the same names,
+so the clause allocates one slot per name before any of them is generated; each
+alternative is a sequence of tests that jump to a failure label, the accepted
+one jumps into the clause body, and a failing clause falls through to the next
+one.  The checker proves the clause set total, so the fall-through of the last
+clause is unreachable and compiled code has no "no clause matched" path.
+
+Four instructions cover the supported patterns: `CASE` compares the case name
+and the arity, `CASEFIELD` hands on the cell of one field, `TESTCONST` compares
+an integer, float, string, Boolean or unit literal by the constant's own kind,
+and `PAIRGET` hands on a component of a pair.  A name binds the cell itself, so
+the body reads what the interpreter's clause environment holds, and a field is
+a cell a nested pattern descends into without forcing it.  A guard is an
+ordinary condition after the pattern, so `JUMPIFNOT` to the clause's failure
+label is enough; `as` binds the whole value before the tests of the pattern it
+wraps; a nested `match` is an ordinary expression of its clause.
+
+A pattern the machine cannot test stays with the interpreter: `val e` compares
+with `==`, an array pattern slices the subject's buffer, a cast pattern is a
+type-directed step, and `|->`/`<-|` take a subject apart by structure.  The
+refusal is per declaration, so the rest of the unit still compiles.
+
+The `PAT` table is filled in the same increment.  Each entry carries the kind
+and the canonical text the shared pretty-printer writes; the builder
+deduplicates and sorts them so two builds of a unit agree, the linker
+concatenates the tables of the linked units and rewrites every `MATCH` operand,
+and the operand of a `MATCH` indexes the alternative whose tests follow it.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
