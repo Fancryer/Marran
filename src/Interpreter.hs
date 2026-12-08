@@ -23,6 +23,9 @@ module Interpreter
   , useUtf8Streams, runTop, programMainSpan
   , alloc, applyValue, readCell, forceValue, whnfAddr, rtError
   , deferApply, freezeCell
+  -- The aggregate constructor the machine shares with the interpreter, so an
+  -- array built by either engine is the same value and not a second shape.
+  , vArrayValue
   , currentEnv, getEnv
   , evalProgram, findBindingEnvMaybe
   ) where
@@ -3736,10 +3739,24 @@ forceValue addr = withForcing addr $ do
     VTailCall _ _ -> forceChased
     VIndirect _ -> forceChased
     VDefer _ -> forceChased
+    -- A cell may already hold an aggregate whose components are still thunks:
+    -- `alen` and `at` read an array without forcing what it contains, and a
+    -- record field read leaves its siblings alone.  The contract above is
+    -- about the value, not about how it was reached, so the walk descends in
+    -- this case too.  Scalar cells return as they are: they have nothing
+    -- underneath, and this is the hot path.
+    VArray _ -> deepen
+    VPair _ _ -> deepen
+    VRecord _ -> deepen
+    VEnum _ _ -> deepen
     _ -> do
       traceEval $ "forceValue | No need to force " <> T.unpack (pretty addr)
       pure v0
   where
+    deepen = do
+      traceEval $ "forceValue | Deep-forcing " <> T.unpack (pretty addr)
+      forceDeep addr
+      readCell addr
     -- Forcing a thunk may run a tail-call loop, so the actual read happens
     -- after the chase has settled on a value.  'chaseValue' writes the value
     -- back into the cell that was named, and the components are forced too:

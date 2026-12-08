@@ -49,7 +49,7 @@ import Bamse
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, forceValue, freezeCell, getEnv
-  , readCell, rtError, whnfAddr
+  , readCell, rtError, vArrayValue, whnfAddr
   )
 
 -- ---------------------------------------------------------------------------
@@ -338,6 +338,20 @@ exec rt (fr : rest) = do
           fun <- operationAt rt (op 0)
           result <- foldM applyValue fun args
           exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+
+    OpArray -> do
+      let n = fromIntegral (op 0)
+      (elements, fr') <- popValues rt n fr
+      a <- alloc (vArrayValue elements)
+      advance (push (IValue a) fr')
+
+    -- The components are popped right then left, so the value pairs them in
+    -- the order the source wrote them.
+    OpPair -> do
+      (right, fr1) <- popValue rt fr
+      (left, fr2) <- popValue rt fr1
+      a <- alloc (VPair left right)
+      advance (push (IValue a) fr2)
 
     other -> vmError ("the beta subset does not run " <> opcodeName other)
 

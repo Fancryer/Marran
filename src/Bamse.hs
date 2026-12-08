@@ -267,6 +267,11 @@ data Opcode
   | OpNative
   | OpForce
   | OpTypeApp
+  -- | Gamma appends the aggregate forms.  The interpreter allocates a thunk
+  --   per element and per pair component, so the operand cells are what it
+  --   would have stored, and the two engines hold the same graph.
+  | OpArray
+  | OpPair
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -274,7 +279,7 @@ opcodeCode = fromIntegral . fromEnum
 
 opcodeOfCode :: Word8 -> Maybe Opcode
 opcodeOfCode c
-  | c > opcodeCode OpTypeApp = Nothing
+  | c > opcodeCode OpPair = Nothing
   | otherwise = Just (toEnum (fromIntegral c))
 
 opcodeName :: Opcode -> Text
@@ -307,6 +312,8 @@ opcodeName = \case
   OpNative -> "NATIVE"
   OpForce -> "FORCE"
   OpTypeApp -> "TYPEAPP"
+  OpArray -> "ARRAY"
+  OpPair -> "PAIR"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -338,6 +345,8 @@ opcodeOperands = \case
   OpNative -> 2
   OpForce -> 0
   OpTypeApp -> 1
+  OpArray -> 1
+  OpPair -> 0
 
 data Export = Export
   { exportKind   :: Word8
@@ -976,6 +985,7 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
                         , "cont " <> tshow (ops !! 2)]
             OpNative -> ["native #" <> tshow (ops !! 0), tshow (ops !! 1) <> " args"]
             OpTypeApp -> ["tuple #" <> tshow (ops !! 0)]
+            OpArray -> [tshow (ops !! 0) <> " elements"]
             _ -> []
       in if null parts then "" else " " <> T.intercalate ", " parts
 

@@ -343,6 +343,8 @@ when the declaration stays interpreted.
 | `19` | `NATIVE` | native ref32, n | call a native, or push a partial below its arity |
 | `1a` | `FORCE` | — | force the top to WHNF |
 | `1b` | `TYPEAPP` | tuple | apply a type-argument tuple (`with`) |
+| `1c` | `ARRAY` | n | pop n cells, push an array of them |
+| `1d` | `PAIR` | — | pop two cells, push the pair |
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The
@@ -361,11 +363,16 @@ the case's field list for an enum.  `FIELDSET` expects `record, value` on the
 stack and pops the value first.
 
 The set covers constants, locals and globals, closures, calls, constructors,
-field access, effects, handlers, natives, forcing and `with`.  Arrays, pairs,
-record extension and the match tests are not encoded yet: beta and gamma append
-their opcodes (the numbers are append-only), and until then a declaration that
-needs one is not compiled and is listed by `build` (AO1).  This is the same
-staging as the stage ladder in `design/vm-bamse-round2.md` §8.
+field access, effects, handlers, natives, forcing, `with`, arrays and pairs.
+`ARRAY` and `PAIR` store the cells the stack carried, exactly as the
+interpreter's literal stores the thunks it allocated for each element and each
+component: the two engines hold the same graph, so `alen` on a cell built by
+either one reads the same value, and a deferred element stays deferred until
+something forces the aggregate.  Record construction, record extension and the
+match tests are not encoded yet: beta and gamma append their opcodes (the
+numbers are append-only), and until then a declaration that needs one is not
+compiled and is listed by `build` (AO1).  This is the same staging as the stage
+ladder in `design/vm-bamse-round2.md` §8.
 
 The numbers are append-only: a later compiler may add an opcode, never renumber
 one.  The stack effects and control rules are the interpreter's and the ABI's;

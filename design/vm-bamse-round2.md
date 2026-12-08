@@ -645,13 +645,26 @@ running the same immutable block.  `CALL` and `TAILCALL` now accept fewer
 arguments (a partial), exactly the block's arity (a direct entry) and more (the
 block's result applied to the rest), and `freeVars` is no longer always zero.
 
+**Arrays and pairs (gamma).**  A literal builds the interpreter's aggregate,
+not a second shape: `ARRAY n` and `PAIR` store the cells the operand stack
+carried, exactly as the interpreter's literal stores the thunks it allocated
+for each element and each component.  Either engine therefore reads the other's
+aggregate with `alen`, `at`, `fst` and `snd`.  An element and the two
+components of a pair are thunks in the interpreter, so the generator plans them
+in a delayed position whatever position the literal stands in: a pure call
+stays eager, an impure one takes the deferred form and runs when something
+forces the aggregate -- `sayn` descends into it, `alen` does not.  A parameter
+or a result may be `[T]` or `(A, B)` as long as its components are supported
+types, because the machine keeps an aggregate as one address and never looks
+inside on its own.
+
 A bare top-level function used as a value stays refused for now: the
 interpreter binds it once while the machine would allocate a new closure at
 each mention, and `===` is physical equality, so a program that compares two
 mentions would see a difference.  Lambdas, local closures, calls through a
 value and partial applications of local, imported and native functions are
-compiled; recursion, collections, records, `match` and handlers remain the next
-gamma increments.
+compiled; recursion, records, enums, `match` and handlers remain the next gamma
+increments.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

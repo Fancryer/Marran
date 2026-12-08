@@ -130,7 +130,7 @@ opcodeArchive = Archive
       , OpJump, OpJumpIf, OpJumpIfNot, OpClosure, OpCall
       , OpTailCall, OpReturn, OpConstruct, OpFieldGet, OpFieldSet
       , OpMatch, OpRaise, OpPerform, OpHandle, OpResume
-      , OpNative, OpForce, OpTypeApp
+      , OpNative, OpForce, OpTypeApp, OpArray, OpPair
       ]
 
     insn :: Opcode -> [Word32] -> Instruction
@@ -166,6 +166,8 @@ opcodeArchive = Archive
       , [0, 0]
       , []
       , [0]
+      , [0]
+      , []
       ]
 
 bamseSpec :: Spec
@@ -182,7 +184,7 @@ bamseSpec = do
           , ("TAILCALL", 1), ("RETURN", 0), ("CONSTRUCT", 2)
           , ("FIELDGET", 1), ("FIELDSET", 1), ("MATCH", 1), ("RAISE", 0)
           , ("PERFORM", 2), ("HANDLE", 3), ("RESUME", 0), ("NATIVE", 2)
-          , ("FORCE", 0), ("TYPEAPP", 1)
+          , ("FORCE", 0), ("TYPEAPP", 1), ("ARRAY", 1), ("PAIR", 0)
           ]
 
     it "maps every opcode to its own byte and back" $ do

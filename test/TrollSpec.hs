@@ -231,9 +231,13 @@ programs =
       [ "module Main"
       , "import @native"
       , ""
+      , "funct label (n Int) : String ="
+      , "  match (n) to"
+      , "  | 0 => 'zero'"
+      , "  | _ => 'other'"
+      , ""
       , "funct main () : {Output} () ="
-      , "  val pair = (1, 2);"
-      , "  sayn pair;"
+      , "  sayn (label 0);"
       , "  ()"
       ])
   , ("closures", T.unlines
@@ -285,6 +289,78 @@ programs =
       , "  sayn (f 1);"
       , "  val print = {x = sayn x};"
       , "  print 7;"
+      , "  ()"
+      ])
+  , ("arrays", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct build (n Int) : [Int] = [n, + n 1, + n 2]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val xs = [1, 2, 3];"
+      , "  sayn xs;"
+      , "  sayn (alen xs);"
+      , "  sayn (build 5);"
+      , "  val none = [];"
+      , "  sayn (alen none);"
+      , "  ()"
+      ])
+  , ("pairs", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct swap (p (Int, String)) : (String, Int) = (snd p, fst p)"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val p = (1, 'one');"
+      , "  sayn (fst p);"
+      , "  sayn (snd p);"
+      , "  sayn p;"
+      , "  val q = swap p;"
+      , "  sayn q;"
+      , "  sayn (fst q);"
+      , "  ()"
+      ])
+  -- An element is a thunk in the interpreter, so its call waits for the
+  -- aggregate to be forced.  `alen` reads the array without descending, and
+  -- showing it afterwards must run both elements, in order.
+  , ("array-effects", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (x Int) : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  * x 2"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val xs = [noisy 1, noisy 2];"
+      , "  sayn 'before';"
+      , "  sayn (alen xs);"
+      , "  sayn 'length';"
+      , "  sayn xs;"
+      , "  ()"
+      ])
+  -- The same for the two components of a pair: `fst` runs only the first,
+  -- and showing the pair runs the second after it.
+  , ("pair-effects", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (x Int) : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  * x 2"
+      , ""
+      , "funct mark (s String) : {Output} String ="
+      , "  sayn 'mark';"
+      , "  s"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val p = (noisy 1, mark 'tail');"
+      , "  sayn 'before';"
+      , "  sayn (fst p);"
+      , "  sayn 'after';"
+      , "  sayn p;"
       , "  ()"
       ])
   ]

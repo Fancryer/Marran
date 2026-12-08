@@ -29,7 +29,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated recursion
     map gbName (guBlocks gen) `shouldBe` []
 
-  it "refuses pairs, records and matches" $ do
+  it "refuses records and matches" $ do
     gen <- generated unsupported
     map gbName (guBlocks gen) `shouldBe` []
 
@@ -100,6 +100,34 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     map (instrOpcode . (mainInsns !!)) [firstCall - 2, firstCall - 1]
       `shouldBe` [OpClosure, OpConst]
 
+  -- An element of an array and a component of a pair are thunks in the
+  -- interpreter, so an impure call there is planned as a delayed position:
+  -- the literal is built now, the call runs when the aggregate is forced.
+  it "compiles an array and a pair and delays an impure element" $ do
+    gen <- generated aggregates
+    map gbName (guBlocks gen) `shouldBe` ["noisy", "build", "main"]
+    let asm = assembleUnit (const 0) Map.empty gen
+        buildInsns = blockInstructions asm 1
+        mainInsns = blockInstructions asm 2
+    -- The pair is built after its two components, so the array comes first.
+    [ instrOpcode i
+      | i <- buildInsns
+      , instrOpcode i `elem` [OpArray, OpPair]
+      ] `shouldBe` [OpArray, OpPair]
+    [ instrOperands i | i <- buildInsns, instrOpcode i == OpArray ]
+      `shouldBe` [[2]]
+    -- The element that performs an output is a deferred call, and the array
+    -- it belongs to is two elements long.
+    [ instrFlags i
+      | i <- mainInsns
+      , instrOpcode i == OpCall
+      , instrFlags i /= 0
+      ] `shouldBe` [1]
+    [ instrOperands i | i <- mainInsns, instrOpcode i == OpArray ]
+      `shouldBe` [[2]]
+    length [ i | i <- mainInsns, instrOpcode i == OpPair ]
+      `shouldBe` 0
+
   it "emits a load, a constant, a native call and a return" $ do
     gen <- generated total
     let asm = assembleUnit (const 0) Map.empty gen
@@ -155,14 +183,14 @@ recursion = T.unlines
   , "  sayn (fact 5)"
   ]
 
+-- | Records and matches are still outside the subset, so both declarations
+--   and their caller stay with the interpreter.
 unsupported :: T.Text
 unsupported = T.unlines
   [ "module Main"
   , "import @native"
   , ""
   , "type Point = #{val x Int; val y Int}"
-  , ""
-  , "funct paired (x Int) : (Int, Int) = (x, x)"
   , ""
   , "funct origin () : Point = #{val x = 0; val y = 0}"
   , ""
@@ -172,9 +200,31 @@ unsupported = T.unlines
   , "  | _ => 'other'"
   , ""
   , "funct main () : {Output} () ="
-  , "  sayn (paired 1);"
   , "  sayn origin;"
   , "  sayn (label 0)"
+  ]
+
+-- | A function takes and returns aggregates, and a literal in @main@ has an
+--   element that performs an effect.  The parameter and the result are `[Int]`
+--   and a pair, which the machine holds as ordinary values.
+aggregates :: T.Text
+aggregates = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct noisy (x Int) : {Output} Int ="
+  , "  sayn 'noisy';"
+  , "  * x 2"
+  , ""
+  , "funct build (n Int) : ([Int], Int) = ([n, + n 1], n)"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val p = build 4;"
+  , "  sayn (fst p);"
+  , "  sayn (snd p);"
+  , "  val xs = [noisy 5, 6];"
+  , "  sayn (alen xs);"
+  , "  sayn xs"
   ]
 
 -- | @main@ binds a native application that forces an operation.  The

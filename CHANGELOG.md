@@ -65,6 +65,21 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   top-level function used as a value still stays with the interpreter, because
   the interpreter binds it once while the machine would allocate a closure at
   each mention and `===` is physical equality; the refusal is per declaration.
+- Array literals and pairs compile.  `ARRAY n` pops the element cells and
+  `PAIR` the two components; both build the same value the interpreter's
+  literal builds, so a cell made by either engine is read by `alen`, `at`,
+  `fst` and `snd` from the other.  An element or a component is a thunk in the
+  interpreter, so it is planned as a delayed position: a pure call there stays
+  eager, an impure one takes the deferred form, and the effect happens when
+  something forces the aggregate -- `sayn xs` prints the array after running
+  the deferred elements, `alen` does not run them at all.
+- Forcing an aggregate that is already a value now descends into it.  The
+  interpreter's `forceValue` returned a cell that already held an array or a
+  pair without forcing what it contained, so `sayn (alen xs)` followed by
+  `sayn xs` printed `!vthunk: 1!` where the guide shows `[1, 2, 3]`; the walk
+  now descends in that case too, as the function's contract already said, and
+  both engines print the elements.  Scalar cells are untouched and keep the
+  fast path.
 - The differential suite gains closures, nested functions, calls through a
   value, partial applications (local, imported and native), over-application,
   an effectful closure and a closure captured from a deferred cell, plus two
@@ -76,6 +91,11 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   unforced binding, an `imm` copy and a snapshot of a deferred cell, and the
   generator tests check the delayed flag on `CALL` and `NATIVE` and the
   remaining refusals.
+- The differential suite gains arrays and pairs: a literal, a function that
+  returns an array, `alen`, `fst`, `snd`, an empty array and a pair built
+  from impure components, where the effects happen when the aggregate is
+  forced.  The generator tests check `ARRAY`/`PAIR`, their operands and the
+  delayed flag on an element's call.
 
 ## 0.2.9.0-beta - 2026-12-07
 

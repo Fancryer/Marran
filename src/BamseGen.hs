@@ -220,6 +220,14 @@ data PlanExpr
   | PELambda PlanLambda
   | PEIf PlanExpr PlanExpr PlanExpr
   | PEBlock PlanBlock
+  -- | An array literal.  The interpreter allocates a thunk for each element,
+  --   so every element is planned in a delayed position whatever position the
+  --   literal stands in: the cells are the interpreter's, and a call inside
+  --   them keeps its own time.
+  | PEArray [PlanExpr]
+  -- | A pair.  Its two components are thunks in the interpreter, so they are
+  --   delayed positions for the same reason an array's elements are.
+  | PEPair PlanExpr PlanExpr
 
 -- | A lambda the generator turns into a block of its own.  'plCaps' lists the
 --   cells the closure captures, in the order the creation site pushes them;
@@ -331,6 +339,13 @@ supportedTyp = \case
   -- result may be a function as long as its argument and result types are
   -- themselves supported.
   Types.TFunct (Types.Funct arg ret _) -> supportedTyp arg && supportedTyp ret
+  -- An aggregate is a value: the machine keeps it as one address and never
+  -- looks inside unless a native or the program does.  Its components have to
+  -- be supported types for the same reason a function's argument and result
+  -- do, so `[[Int]]` and `(Int, String)` pass and a record inside an array
+  -- does not.
+  Types.TArray t _ -> supportedTyp t
+  Types.TPair l r _ -> supportedTyp l && supportedTyp r
   _ -> False
 
 analyzeBlock :: Ana -> Forcedness -> IR.Block -> Either Text PlanBlock
@@ -423,6 +438,14 @@ analyzeExpr ana ctx = \case
     <*> analyzeExpr ana ctx t
     <*> analyzeExpr ana ctx f
   IR.TEParen block -> PEBlock <$> analyzeBlock ana ctx block
+  -- `[e1 … en]` allocates a thunk per element in the interpreter, so the
+  -- elements are delayed positions even when the literal itself is built
+  -- eagerly: creating the cells has no observable effect, and an impure call
+  -- there takes the delayed form instead of running now.
+  IR.TEArray _ _ es -> PEArray <$> mapM (analyzeExpr ana Delayed) es
+  IR.TEPair _ l r -> PEPair
+    <$> analyzeExpr ana Delayed l
+    <*> analyzeExpr ana Delayed r
   _ -> Left "an expression the beta subset does not compile"
 
 -- | A lambda becomes a block with one parameter and the free cells of its
@@ -471,6 +494,8 @@ freePlanExpr = \case
   PELambda pl -> Set.fromList pl.plCaps
   PEIf c t f -> Set.unions (map freePlanExpr [c, t, f])
   PEBlock block -> freePlanBlock block
+  PEArray es -> Set.unions (map freePlanExpr es)
+  PEPair l r -> Set.union (freePlanExpr l) (freePlanExpr r)
 
 -- | Flatten the curried application spine, resolve its head and analyse every
 --   argument.
@@ -609,6 +634,11 @@ mayDefer ana = \case
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
   PEBlock block -> mayDeferBlock ana block
   PEConst _ -> False
+  -- An aggregate is not forced by the cell that holds it, but an element that
+  -- keeps an observable computation is still a deferred thing a later strict
+  -- position must not reach through the aggregate.
+  PEArray es -> any (mayDefer ana) es
+  PEPair l r -> mayDefer ana l || mayDefer ana r
 
 -- | The same question for a block, with the books 'analyzeBlock' keeps for the
 --   bindings it walks past.
@@ -688,6 +718,10 @@ pureNatives = Set.fromList
   , "ieq", "ineq", ">", "<", "<=", ">="
   , "not", "^", "nor", "nand"
   , "++", "slen", "is_empty", "starts_with", "ends_with", "contains"
+  -- The aggregate readers.  `alen` only reads the length and `fst`/`snd` take
+  -- a pair apart; none of them forces an element or a component, so an
+  -- aggregate whose parts are still deferred keeps them deferred.
+  , "alen", "fst", "snd"
   ]
 
 effectNatives :: Set Text
@@ -733,6 +767,8 @@ exprCall = \case
   PELambda pl -> hasValueCall pl.plBody
   PEIf c t f -> any exprCall [c, t, f]
   PEBlock block -> hasValueCall block
+  PEArray es -> any exprCall es
+  PEPair l r -> exprCall l || exprCall r
 
 targetsIn :: PlanBlock -> [CallTarget]
 targetsIn (PlanBlock stats final) =
@@ -752,6 +788,8 @@ exprTargets = \case
   PELambda pl -> targetsIn pl.plBody
   PEIf c t f -> concatMap exprTargets [c, t, f]
   PEBlock block -> targetsIn block
+  PEArray es -> concatMap exprTargets es
+  PEPair l r -> exprTargets l <> exprTargets r
 
 -- ---------------------------------------------------------------------------
 -- Which functions can be compiled
@@ -828,6 +866,8 @@ exprEdges = \case
   PELambda pl -> targetsWithPos pl.plBody
   PEIf c t f -> concatMap exprEdges [c, t, f]
   PEBlock block -> targetsWithPos block
+  PEArray es -> concatMap exprEdges es
+  PEPair l r -> exprEdges l <> exprEdges r
 
 cyclicKeys :: Map (Text, Text) PlanFun -> [(Text, Text)] -> Set (Text, Text)
 cyclicKeys byKey keys = Set.fromList
@@ -951,6 +991,13 @@ numberExpr modKey n = \case
   PEBlock block ->
     let (block', lams, n') = numberBlock modKey n block
     in (PEBlock block', lams, n')
+  PEArray es ->
+    let (es', lams, n') = numberExprs modKey n es
+    in (PEArray es', lams, n')
+  PEPair l r ->
+    let (l', lams1, n1) = numberExpr modKey n l
+        (r', lams2, n2) = numberExpr modKey n1 r
+    in (PEPair l' r', lams1 <> lams2, n2)
 
 numberExprs :: Text -> Int -> [PlanExpr] -> ([PlanExpr], [PlanLambda], Int)
 numberExprs modKey n0 = foldl step ([], [], n0)
@@ -1045,6 +1092,13 @@ genExpr = \case
     let saved = cg0.cgSlots
     cg1 <- genValueBlock block cg0
     pure cg1 { cgSlots = saved }
+  PEArray es -> \cg0 -> do
+    cg1 <- foldM (\cg e -> genExpr e cg) cg0 es
+    pure (emitOp OpArray [OWord (fromIntegral (length es))] cg1)
+  PEPair l r -> \cg0 -> do
+    cg1 <- genExpr l cg0
+    cg2 <- genExpr r cg1
+    pure (emitOp OpPair [] cg2)
 
 -- | Load a name from the block being generated: a local slot shadows a
 --   capture of the same name, which is how a parameter or a binding inside a
@@ -1217,6 +1271,8 @@ constsOf = concatMap (constsBlock . pfBody)
       PELambda pl -> constsBlock pl.plBody
       PEIf c t f -> concatMap constsExpr [c, t, f]
       PEBlock block -> constsBlock block
+      PEArray es -> concatMap constsExpr es
+      PEPair l r -> constsExpr l <> constsExpr r
 
 -- ---------------------------------------------------------------------------
 -- Assembling
