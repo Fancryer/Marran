@@ -607,7 +607,7 @@ ordered, and each is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 |---|---|---|
 | alpha | BAMSE schema, writer, reader, disassembler, symbol-only `build`; shared `Diagnostic` record refactor; no execution | deterministic bytes, malformed archive diagnostics |
 | beta | loader + core TROLL: constants, locals, calls, tail calls, arithmetic, `sayn`; shared scheduler and fallback for unsupported declarations | straight-line programs equal the interpreter |
-| gamma | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match` | the subset of the suite that uses no effects |
+| gamma | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match`, recursion | the subset of the suite that uses no effects |
 | delta | effects/handlers/`resume`, `Error`, `with`/type reps, natives | effect examples equal the interpreter |
 | epsilon | whole stdlib + whole suite + differential runner; `imm` fallback | 793/0 on TROLL where supported, diff runner green |
 | zeta | performance pass and report | final `0.2.9.0` |
@@ -770,11 +770,9 @@ expression, so a call there becomes `TAILCALL` and the callee takes the
 caller's return slot.  A loop of 300000 steps and mutual recursion keep the
 frame stack flat, as the interpreter's own tail calls do (Q7 c, Q53 i); a
 recursive call in any other position is an ordinary `CALL` and stacks a frame,
-which is what the interpreter's own continuation does.  The heap is the
-interpreter's in both engines, so the cells an iteration allocates are the same
-on either side of the boundary (Q10 a).  A match in tail position ends its
-unreachable clause fall-through in a `RETURN`, so a failure that the checker
-rules out cannot run into the next block.  Handlers and `resume` are the
+which is what the interpreter's own continuation does.  A match in tail
+position ends its unreachable clause fall-through in a `RETURN`, so a failure
+that the checker rules out cannot run into the next block.  Handlers and `resume` are the
 remaining syntactic tails of Q7 (c) and stay with the interpreter, where the
 whole handler increment is.
 

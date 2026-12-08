@@ -424,11 +424,12 @@ increment that needs it.
 
 A record with a `var` or `imm` field is not constructed yet: `CONSTRUCT` would
 have to log the interpreter's `EvCreate` and `EvRead` for a mutable field, and
-`FIELDSET` is not emitted at all.  That, `FIELDGET` on an enum and the match
-tests remain the next gamma increments: the numbers are append-only, and until
-then a declaration that needs one is not compiled and is listed by `build`
-(AO1).  This is the same staging as the stage ladder in
-`design/vm-bamse-round2.md` §8.
+`FIELDSET` is not emitted at all.  A match over an enumeration reaches a field
+through `CASEFIELD`, and `val` and cast patterns are not compiled, so such a
+declaration is not compiled and is listed by `build` (AO1).  The numbers are
+append-only.  This is the same staging as the stage ladder in
+`design/vm-bamse-round2.md` §8: effects, handlers and `resume` are the delta
+increment.
 
 The numbers are append-only: a later compiler may add an opcode, never renumber
 one.  The stack effects and control rules are the interpreter's and the ABI's;

@@ -169,7 +169,7 @@ def main() -> int:
         default=4096.0,
         help="kill a run whose resident set exceeds this many MiB (0 disables)",
     )
-    parser.add_argument("--label", default="0.2.9.0-beta")
+    parser.add_argument("--label", default="0.2.9.0-gamma")
     parser.add_argument("--json", help="write raw results to this path")
     parser.add_argument("--markdown", help="write a Markdown table to this path")
     args = parser.parse_args()

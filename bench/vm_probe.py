@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Measure TROLL against the interpreter on a program inside the beta subset.
+"""Measure TROLL against the interpreter on a program inside the compiled
+subset.
 
-The realistic suite under ``bench/programs`` uses records, arrays, ``match``
-and the standard library, so in the beta stage it falls back to the
-interpreter entirely.  This probe does the opposite: it generates a program
-made only of the constructs the beta generator compiles -- scalar locals,
-saturated calls to same-unit functions, ``if``, arithmetic and the whitelisted
-string natives -- and runs that same file through both engines.
+The realistic suite under ``bench/programs`` uses effects, handlers and the
+standard library, so it falls back to the interpreter entirely.  This probe
+does the opposite: it generates a program made only of the constructs the
+generator compiles and runs that same file through both engines.
+
+Two shapes are available.  ``chain`` is the beta program: scalar locals,
+saturated calls to same-unit functions, ``if``, arithmetic and the
+whitelisted string natives, with no recursion -- a chain of dependent
+bindings is the only way to make a large beta program.  ``loop`` is the gamma
+program: an enumeration built by direct recursion and folded by a tail
+``match``, plus a tail-recursive counter, so the measured loop exercises
+``TAILCALL``, ``MATCH`` and ``CASEFIELD`` in constant frame space.
 
 The measurement is end-to-end, like ``run.py``: process start-up, the shared
 front end and interface writing are all inside the sample.  TROLL also reads
@@ -44,9 +51,64 @@ sys.path.insert(0, BENCH)
 import run as harness  # noqa: E402  (bench/run.py)
 
 
-def program_text(steps: int) -> str:
+def program_text(steps: int, shape: str = "chain") -> str:
     if steps < 1:
         raise SystemExit("--steps must be at least 1")
+    if shape == "loop":
+        return loop_text(steps)
+    if shape == "tail":
+        return tail_text(steps)
+    return chain_text(steps)
+
+
+def tail_text(steps: int) -> str:
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "funct count (n Int) (acc Int) : Int =",
+        "  match (n) to",
+        "  | 0 => acc",
+        "  | m => count (pred m) (+ acc 1)",
+        "",
+        "funct main () : {Output} () =",
+        f"  sayn (count {steps} 0);",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def loop_text(steps: int) -> str:
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "enum List",
+        "  | Nil",
+        "  | Cons (val head Int) (val tail List)",
+        "",
+        "funct build (n Int) : List =",
+        "  if ieq n 0 then Nil else Cons n (build (pred n))",
+        "",
+        "funct total (xs List) (acc Int) : Int =",
+        "  match (xs) to",
+        "  | #Nil => acc",
+        "  | #Cons h t => total t (+ acc h)",
+        "",
+        "funct count (n Int) (acc Int) : Int =",
+        "  match (n) to",
+        "  | 0 => acc",
+        "  | m => count (pred m) (+ acc 1)",
+        "",
+        "funct main () : {Output} () =",
+        f"  sayn (count {steps} 0);",
+        f"  sayn (total (build {steps}) 0);",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def chain_text(steps: int) -> str:
     lines = [
         "module Main",
         "import @native",
@@ -154,12 +216,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--marran", help="path to marran-exe")
     parser.add_argument("--steps", type=int, default=5000,
-                        help="number of compiled bindings in the probe program")
+                        help="bindings (chain) or loop iterations (loop)")
+    parser.add_argument("--shape", choices=("chain", "loop", "tail"),
+                        default="chain",
+                        help="beta chain of bindings, gamma recursive loop, "
+                             "or a bare tail-recursive counter")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--mem-mib", type=float, default=4096.0)
-    parser.add_argument("--label", default="0.2.9.0-beta")
+    parser.add_argument("--label", default="0.2.9.0-gamma")
     parser.add_argument("--json", help="write raw results to this path")
     parser.add_argument("--markdown", help="write a Markdown table to this path")
     parser.add_argument("--keep-program", action="store_true",
@@ -175,11 +241,12 @@ def main() -> int:
         [marran, "--version"], capture_output=True, text=True, check=False
     ).stdout.strip()
     print(f"marran: {version or marran}")
-    print(f"steps: {args.steps}, runs: {args.runs}, warm-up: {args.warmup}")
+    print(f"steps: {args.steps}, shape: {args.shape}, runs: {args.runs}, "
+          f"warm-up: {args.warmup}")
 
     workdir = tempfile.mkdtemp(prefix="marran-vm-probe-")
     program = os.path.join(workdir, "probe.marr")
-    source = program_text(args.steps)
+    source = program_text(args.steps, args.shape)
     with open(program, "w", encoding="utf-8") as handle:
         handle.write(source)
 
@@ -228,6 +295,7 @@ def main() -> int:
         "host": os.uname().nodename,
         "platform": sys.platform,
         "steps": args.steps,
+        "shape": args.shape,
         "lines": source.count("\n"),
         "runs": args.runs,
         "warmup": args.warmup,

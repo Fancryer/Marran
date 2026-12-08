@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
-## 0.2.9.0-gamma - 2026-12-07
+## 0.2.9.0-gamma - 2026-12-08
 
 The third stage of the `0.2.9.0` series.  Like the stages before it, it adds no
 syntax, no typing rule and no effect row; a compiled program still prints the
