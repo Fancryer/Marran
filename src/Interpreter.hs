@@ -26,7 +26,7 @@ module Interpreter
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
-  , currentEnv, getEnv
+  , currentEnv, getEnv, newEnv
   , evalProgram, findBindingEnvMaybe
   ) where
 

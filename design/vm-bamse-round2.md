@@ -658,12 +658,33 @@ or a result may be `[T]` or `(A, B)` as long as its components are supported
 types, because the machine keeps an aggregate as one address and never looks
 inside on its own.
 
+**Records (gamma).**  A record is an environment of cells, which the machine
+already has.  `CONSTRUCT` opens the environment from the field cells the stack
+carries, with the names and mutabilities of the constant's `TYPE` entry, and
+`FIELDGET` forces the receiver and hands on one field's cell without forcing
+it.  The field order is the canonical sorted order in both engines -- the
+`TYPE` entry sorts the fields, the generator emits the pushes in that order,
+and the interpreter's `Env` is a `Map` keyed by the same names -- so a record
+built by either engine is read by the other.  A field is a thunk in the
+interpreter, so it is planned as a delayed position: a pure call stays eager,
+an impure one takes the deferred form and runs when the field is forced, and
+reading one field does not run another or force the record's other fields.
+
+The table the constructor needs is filled in the same increment.  A `CCtor`
+names the canonical `ilyn` text of its record type; the builder deduplicates
+the texts of a unit, the linker merges the units into one sorted `TYPE` table
+and rewrites every constructor's index, and the loader decodes an entry once
+into the existing `IR.TypeRep` instead of a second type grammar.  A record
+update is the same constructor: the checker expands it to the base's full field
+list, with each inherited field a read through the base.  Records with a `var`
+or `imm` field and the match tests stay with the interpreter for now.
+
 A bare top-level function used as a value stays refused for now: the
 interpreter binds it once while the machine would allocate a new closure at
 each mention, and `===` is physical equality, so a program that compares two
 mentions would see a difference.  Lambdas, local closures, calls through a
 value and partial applications of local, imported and native functions are
-compiled; recursion, records, enums, `match` and handlers remain the next gamma
+compiled; recursion, enums, `match` and handlers remain the next gamma
 increments.
 
 **Q1. How is the alpha series represented?**

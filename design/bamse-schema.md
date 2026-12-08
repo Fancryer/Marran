@@ -205,9 +205,13 @@ tuple { u32 arity; u32 typeIndex[arity] }
   array; a `with` instruction points at a `tuple`.
 
 The runtime never re-parses source to rebuild a type: the canonical text is
-parsed once at load and interned into the existing `IR.TypeRep`.  A `record`
-field's name order is the canonical sorted order, which is also the interpreter
-`Env` map order, so the typed layout of Q13 (b) is the same in both engines.
+parsed once at load and interned into the existing `IR.TypeRep`
+(`TypeText.decodeTypeText`).  A `record` field's name order is the canonical
+sorted order, which is also the interpreter `Env` map order, so the typed
+layout of Q13 (b) is the same in both engines.  A record type is written with
+a closed empty row: the row of a literal is a fresh variable at every
+occurrence and carries nothing the layout needs, and a closed row lets two
+literals with the same fields share one entry.
 
 ### 4.6 `PAT `
 
@@ -363,16 +367,38 @@ the case's field list for an enum.  `FIELDSET` expects `record, value` on the
 stack and pops the value first.
 
 The set covers constants, locals and globals, closures, calls, constructors,
-field access, effects, handlers, natives, forcing, `with`, arrays and pairs.
-`ARRAY` and `PAIR` store the cells the stack carried, exactly as the
+field access, effects, handlers, natives, forcing, `with`, arrays, pairs and
+records.  `ARRAY` and `PAIR` store the cells the stack carried, exactly as the
 interpreter's literal stores the thunks it allocated for each element and each
 component: the two engines hold the same graph, so `alen` on a cell built by
 either one reads the same value, and a deferred element stays deferred until
-something forces the aggregate.  Record construction, record extension and the
-match tests are not encoded yet: beta and gamma append their opcodes (the
-numbers are append-only), and until then a declaration that needs one is not
-compiled and is listed by `build` (AO1).  This is the same staging as the stage
-ladder in `design/vm-bamse-round2.md` §8.
+something forces the aggregate.
+
+`CONSTRUCT` opens the environment of a record literal from the field cells the
+stack carries.  The constant is a `CCtor` whose `typeIndex` names the record's
+`TYPE` entry, so the names and mutabilities of the fields come from the table
+and the fields are pushed in its canonical sorted order; the environment is the
+one a value of that type has, not a second layout, and a record built by either
+engine is read by the other.  `FIELDGET` forces the receiver to weak head
+normal form, as a field read does, and pushes the field's cell without forcing
+it.  The operand is the field's index in the canonical sorted order, which is
+also the interpreter's `Env` map order, so the read needs no name operand.  A
+literal field is a thunk in the interpreter, so the generator plans it in a
+delayed position: a pure call stays eager, an impure one takes the deferred
+form and runs when the field is forced, and reading one field does not run
+another.
+
+A record update is the same instruction: the checker gives it the base's full
+field list, and an inherited field is a read through the base, so the update is
+a literal with those field expressions.
+
+A record with a `var` or `imm` field is not constructed yet: `CONSTRUCT` would
+have to allocate the cells of a mutable field and log the interpreter's
+`EvCreate` and `EvRead`, and `FIELDSET` is not emitted at all.  That, and the
+match tests, remain the next gamma increments: the numbers are append-only, and
+until then a declaration that needs one is not compiled and is listed by
+`build` (AO1).  This is the same staging as the stage ladder in
+`design/vm-bamse-round2.md` §8.
 
 The numbers are append-only: a later compiler may add an opcode, never renumber
 one.  The stack effects and control rules are the interpreter's and the ABI's;

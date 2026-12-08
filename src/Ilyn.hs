@@ -21,6 +21,7 @@ module Ilyn
     -- * Writing
   , renderDocument
   , renderBytes
+  , renderTypeText
     -- * Hashing
   , sha256Hex
   , hashRaw
@@ -491,6 +492,47 @@ moduleRef r p name =
   obj [ ("module", text (Map.findWithDefault (T.pack (slash p)) p (rKeys r)))
       , ("name", text name)
       ]
+
+-- | The canonical text of one type, as a @TYPE@ entry carries it.
+--
+--   The encoder gives an enumeration's reference the module that declares it,
+--   and a bare 'Typ' names the enumeration without a module.  Such a type is
+--   refused here rather than written with an empty module, which would make
+--   the loader guess; the caller that knows the module can supply a resolver.
+renderTypeText :: Typ -> Either Text Text
+renderTypeText t
+  | Just name <- enumOfTyp t =
+      Left ("the type mentions the enumeration `" <> name
+            <> "`, and a bare type does not carry its module")
+  | otherwise =
+      Right (renderDocument (evalState (encTyp emptyResolver t) emptyBinders))
+  where
+    emptyResolver = Resolver "" "" Map.empty Map.empty Map.empty Set.empty Map.empty
+
+    enumOfTyp = \case
+      TEnum name _ -> Just name
+      TArray el _ -> enumOfTyp el
+      TPair a b _ -> enumOfTyp a `orElse` enumOfTyp b
+      TFunct (Funct i o _) -> enumOfTyp i `orElse` enumOfTyp o
+      TRecord props row ->
+        foldr (\(Types.TRecordProp _ _ ft) acc -> enumOfTyp ft `orElse` acc)
+              (enumOfRow row) props
+      TForall _ _ _ _ _ body -> enumOfTyp body
+      _ -> Nothing
+
+    enumOfRow = \case
+      RClosed cons -> enumOfConses cons
+      ROpen cons _ -> enumOfConses cons
+      RVar _ -> Nothing
+
+    enumOfConses = foldr (\c acc -> enumOfCons c `orElse` acc) Nothing
+
+    enumOfCons (EffCons (ECons _ args)) =
+      foldr (\a acc -> enumOfTyp (Types.typeArgToTyp a) `orElse` acc) Nothing args
+    enumOfCons (EVar _) = Nothing
+
+    orElse (Just x) _ = Just x
+    orElse Nothing y = y
 
 encTyp :: Resolver -> Typ -> State Binders Value
 encTyp r = \case

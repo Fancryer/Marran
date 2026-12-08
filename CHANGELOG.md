@@ -73,6 +73,27 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   eager, an impure one takes the deferred form, and the effect happens when
   something forces the aggregate -- `sayn xs` prints the array after running
   the deferred elements, `alen` does not run them at all.
+- Records compile.  `CONSTRUCT` opens the environment of a record literal
+  from its fields' cells and `FIELDGET` hands on the cell of one field, so the
+  two engines hold the same value: a record built by either one is read by the
+  other, prints the same way and can cross the function boundary.  A literal's
+  fields are thunks in the interpreter, so they are planned as delayed
+  positions, and a field read forces the receiver to weak head normal form
+  where the read stands.  The operand of `FIELDGET` is the field's index in the
+  canonical sorted order, which is also the interpreter's `Env` map order, and
+  the layout -- names, types and mutabilities -- travels in the `TYPE` table.
+- The `TYPE` table is filled in.  A constructor's `CCtor` constant names the
+  canonical `ilyn` text of its record type; the builder deduplicates the texts
+  per unit, the linker merges them into one sorted table and rewrites the
+  constants' indices, and the loader decodes an entry once into the existing
+  `IR.TypeRep`.  Record types in the table use a closed empty row, so two
+  literals with the same fields share one entry regardless of the row the
+  checker gave the literal.
+- A record update compiles as well: the checker gives it the base's full field
+  list, where an inherited field is a read through the base, so the machine
+  builds it with the same constructor as a literal.
+- A record with a `var` or `imm` field and a field read whose receiver would
+  have to force a deferred cell stay with the interpreter.
 - Forcing an aggregate that is already a value now descends into it.  The
   interpreter's `forceValue` returned a cell that already held an array or a
   pair without forcing what it contained, so `sayn (alen xs)` followed by
@@ -96,6 +117,13 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   from impure components, where the effects happen when the aggregate is
   forced.  The generator tests check `ARRAY`/`PAIR`, their operands and the
   delayed flag on an element's call.
+- The differential suite gains records: a literal read in source order, a
+  nested record, a record passed to and returned from a function, a literal
+  whose fields perform effects (reading one runs only that field, and showing
+  the record runs the rest in canonical order), and a record built by the
+  interpreter that a compiled reader takes apart.  The generator tests check
+  the constructor's layout constant, the sorted field order, the `FIELDGET`
+  indices and the canonical text of the `TYPE` entry.
 
 ## 0.2.9.0-beta - 2026-12-07
 

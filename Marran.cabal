@@ -103,6 +103,7 @@ library
       Troll
       TypedIR
       Types
+      TypeText
       Unify
       Utils
   other-modules:

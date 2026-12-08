@@ -7,13 +7,17 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import Test.Hspec
 
-import Bamse (Block(..), Instruction(..), NameEntry(..), Opcode(..))
+import Bamse (Block(..), Constant(..), Instruction(..), NameEntry(..),
+             Opcode(..), TypeEntry(..), typeText)
 import BamseGen
   ( AssembledUnit(..), GBlock(..), GEffect(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit
   )
 import Module (Program(..), Unit(..))
 import Suite (Failure(..), prepareTyped)
+import qualified Types
+import TypeText (decodeTypeText)
+import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
 
 -- | The generator's own contract: what the beta subset accepts, what it
 --   refuses, and the instruction shape it emits for a call.  The end-to-end
@@ -29,9 +33,9 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated recursion
     map gbName (guBlocks gen) `shouldBe` []
 
-  it "refuses records and matches" $ do
+  it "compiles a record function and refuses a match" $ do
     gen <- generated unsupported
-    map gbName (guBlocks gen) `shouldBe` []
+    map gbName (guBlocks gen) `shouldBe` ["origin"]
 
   -- A binding is a thunk in the interpreter, so a native application in its
   -- right-hand side may not run at binding time.  The generator keeps that
@@ -128,6 +132,66 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     length [ i | i <- mainInsns, instrOpcode i == OpPair ]
       `shouldBe` 0
 
+  -- A record literal is a constructor whose constant names the field layout.
+  -- The fields are pushed in canonical sorted order, so the index a read uses
+  -- is the position in the record's environment, and the type text is what a
+  -- later unit resolves the layout from.
+  it "compiles a record literal and a field read" $ do
+    gen <- generated records
+    map gbName (guBlocks gen) `shouldBe` ["point", "sum", "main"]
+    let asm = assembleUnit (const 0) Map.empty gen
+        pointInsns = blockInstructions asm 0
+        sumInsns = blockInstructions asm 1
+    let ctorIndex = head
+          [ i | (i, c) <- zip [0 :: Int ..] (auConstants asm)
+          , CCtor _ _ _ _ <- [c] ]
+    [ instrOperands i | i <- pointInsns, instrOpcode i == OpConstruct ]
+      `shouldBe` [[fromIntegral ctorIndex, 2]]
+    [ instrFlags i | i <- sumInsns, instrOpcode i == OpFieldGet ]
+      `shouldBe` [0, 0]
+    [ instrOperands i | i <- sumInsns, instrOpcode i == OpFieldGet ]
+      `shouldBe` [[0], [1]]
+    -- The entry decodes back to the layout the constructor needs: the same
+    -- field names, in the same order, with the mutability the constant holds.
+    case auTypes asm of
+      (entry : _) -> case decodeTypeText (typeText entry) of
+        Left reason -> expectationFailure (T.unpack reason)
+        Right rep -> case trShape rep of
+          ShapeRecord props -> do
+            map trpName props `shouldBe` ["x", "y"]
+            map trpMut props `shouldBe` [Types.Val, Types.Val]
+          other -> expectationFailure ("decoded to " <> show other)
+      [] -> expectationFailure "expected a type entry"
+    -- One layout is interned, its fields are in sorted order, and both the
+    -- read indices and the literal follow it.
+    map typeText (auTypes asm) `shouldBe`
+      [ T.unlines
+          [ "{"
+          , "  tag: \"record\""
+          , "  fields: ["
+          , "    {"
+          , "      mut: \"val\""
+          , "      name: \"x\""
+          , "      type: {"
+          , "        tag: \"int\""
+          , "      }"
+          , "    }"
+          , "    {"
+          , "      mut: \"val\""
+          , "      name: \"y\""
+          , "      type: {"
+          , "        tag: \"int\""
+          , "      }"
+          , "    }"
+          , "  ]"
+          , "  row: {"
+          , "    tag: \"closed\""
+          , "    effects: []"
+          , "  }"
+          , "}"
+          ]
+      ]
+
   it "emits a load, a constant, a native call and a return" $ do
     gen <- generated total
     let asm = assembleUnit (const 0) Map.empty gen
@@ -202,6 +266,24 @@ unsupported = T.unlines
   , "funct main () : {Output} () ="
   , "  sayn origin;"
   , "  sayn (label 0)"
+  ]
+
+-- | A record literal, a record parameter and a record result.  The literal
+--   writes its fields in source order, so the machine has to put them in the
+--   canonical order the layout and the reads use.
+records :: T.Text
+records = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct point (a Int) (b Int) : #{val x Int; val y Int} ="
+  , "  #{val y = b; val x = a}"
+  , ""
+  , "funct sum (r : #{val x Int; val y Int}) : Int ="
+  , "  + r@x r@y"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (sum (point 3 4))"
   ]
 
 -- | A function takes and returns aggregates, and a literal in @main@ has an

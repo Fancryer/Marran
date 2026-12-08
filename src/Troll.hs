@@ -44,13 +44,16 @@ import System.IO (hPutStrLn, stderr)
 import Bamse
   ( Archive(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
   , FloatConst(..), Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
-  , noEntry
+  , TypeEntry(..), noEntry
   )
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, forceValue, freezeCell, getEnv
-  , readCell, rtError, vArrayValue, whnfAddr
+  , newEnv, readCell, rtError, vArrayValue, whnfAddr
   )
+import TypeText (decodeTypeText)
+import Types (Mutability(..))
+import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
 
 -- ---------------------------------------------------------------------------
 -- The machine
@@ -96,6 +99,10 @@ data Runtime = Runtime
   , rtBlocks    :: V.Vector Block
   , rtStrings   :: V.Vector Text
   , rtConsts    :: V.Vector Constant
+    -- | The @TYPE@ table, decoded once at load.  A constructor names its
+    --   record layout by index; a decode that fails is reported when the
+    --   layout is first asked for, never as a Haskell exception.
+  , rtTypes     :: V.Vector (Either Text TypeRep)
   , rtNatives   :: V.Vector NativeEntry
   , rtEffects   :: V.Vector (EffectEntry, EffectOp)
     -- | One entry per @SYM @ import: the interpreter declaration the linker
@@ -145,6 +152,7 @@ runArchiveWith traced root fallbacks arc = do
       , rtBlocks = V.fromList (arcBlocks arc)
       , rtStrings = V.fromList (arcStrings arc)
       , rtConsts = V.fromList (arcConstants arc)
+      , rtTypes = V.fromList (map (decodeTypeText . typeText) (arcTypes arc))
       , rtNatives = V.fromList (arcNatives arc)
       , rtEffects = V.fromList
           [ (e, op) | e <- arcEffects arc, op <- effectOps e ]
@@ -353,6 +361,40 @@ exec rt (fr : rest) = do
       a <- alloc (VPair left right)
       advance (push (IValue a) fr2)
 
+    -- A record literal: the fields are already cells, so the instruction only
+    -- opens the environment the constructor's layout describes.  The names
+    -- and mutabilities come from the @TYPE@ entry, in canonical sorted order,
+    -- which is the order the fields were pushed in.
+    OpConstruct -> do
+      let fields = fromIntegral (op 1)
+      (values, fr') <- popValues rt fields fr
+      props <- layoutAt rt (op 0)
+      when (length props /= fields) $
+        vmError "a record literal does not match its layout"
+      eid <- newEnv Env
+        { bindings = Map.fromList
+            [ (trpName p, (trpMut p, a)) | (p, a) <- zip props values ]
+        , parent = Nothing
+        }
+      a <- alloc (VRecord eid)
+      advance (push (IValue a) fr')
+
+    -- A field read: the receiver is forced to weak head normal form, then the
+    -- field's cell is handed on unforced, exactly as the interpreter's
+    -- @PropAccess@ does.  The operand is the canonical sorted index, which is
+    -- also the order of the environment's map.
+    OpFieldGet -> do
+      let index = fromIntegral (op 0)
+      (receiver, fr') <- popValue rt fr
+      v <- whnfAddr receiver >>= readCell
+      case v of
+        VRecord eid -> do
+          env <- getEnv eid
+          case drop index (Map.elems env.bindings) of
+            ((_, a) : _) -> advance (push (IValue a) fr')
+            [] -> vmError "FIELDGET read a field the record does not have"
+        _ -> vmError "FIELDGET read a field of a value that is not a record"
+
     other -> vmError ("the beta subset does not run " <> opcodeName other)
 
 -- | A call in a delayed position.  The callee and its arguments are already
@@ -550,6 +592,37 @@ constantAt :: Runtime -> Word32 -> Interp Address
 constantAt rt i
   | fromIntegral i >= V.length (rtConsts rt) = vmError "a constant index is out of range"
   | otherwise = constantValue rt (rtConsts rt V.! fromIntegral i)
+
+-- | The field layout a constructor constant names.  The operand is the
+--   constant's index; the constant names an entry of the @TYPE@ table, which
+--   holds the record's type as canonical @ilyn@ text.  The decoded shape is
+--   the order and mutability of the cells the literal pushes.
+layoutAt :: Runtime -> Word32 -> Interp [TypeRepProp]
+layoutAt rt i
+  | fromIntegral i >= V.length (rtConsts rt) =
+      vmError "a constant index is out of range"
+  | otherwise = case rtConsts rt V.! fromIntegral i of
+      CCtor _ ty arity muts -> do
+        properties <- typeAt ty
+        when (fromIntegral arity /= length properties
+                || map trpMut properties /= map mutOf muts) $
+          vmError "a constructor constant does not match its type entry"
+        pure properties
+      other -> vmError ("a constructor instruction names the constant "
+                        <> T.pack (show other))
+  where
+    mutOf 0 = Val
+    mutOf 1 = Var
+    mutOf _ = Imm
+
+    typeAt ty
+      | fromIntegral ty >= V.length (rtTypes rt) =
+          vmError "a type index is out of range"
+      | otherwise = case rtTypes rt V.! fromIntegral ty of
+          Left reason -> vmError ("the type table entry cannot be read: " <> reason)
+          Right rep -> case trShape rep of
+            ShapeRecord props -> pure props
+            _ -> vmError "a constructor names a type that is not a record"
 
 constantValue :: Runtime -> Constant -> Interp Address
 constantValue rt = \case

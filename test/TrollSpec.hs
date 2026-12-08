@@ -343,6 +343,96 @@ programs =
       ])
   -- The same for the two components of a pair: `fst` runs only the first,
   -- and showing the pair runs the second after it.
+  -- A record is an environment of cells.  The literal writes its fields in a
+  -- different order than the canonical one, so the read indices and the
+  -- construction order have to agree, and a record crosses the function
+  -- boundary in both directions.
+  , ("records", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct point (a Int) (b Int) : #{val x Int; val y Int} ="
+      , "  #{val y = b; val x = a}"
+      , ""
+      , "funct sum (r : #{val x Int; val y Int}) : Int ="
+      , "  + r@x r@y"
+      , ""
+      , "funct label (r : #{val x Int; val inner #{val a Int; val b Int}; val c String}) : String ="
+      , "  r@c"
+      , ""
+      , "funct shift (r : #{val x Int; val y Int}) (dx Int) : #{val x Int; val y Int} ="
+      , "  #{r | val x = + r@x dx}"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val p = #{val x = 1; val y = 2};"
+      , "  sayn p@x;"
+      , "  sayn p@y;"
+      , "  sayn p;"
+      , "  sayn (sum p);"
+      , "  sayn (sum (point 3 4));"
+      , "  sayn (shift p 10);"
+      , "  sayn (sum (shift p 10));"
+      , "  sayn p;"
+      , "  val n = #{val inner = #{val b = 2; val a = 1}; val c = 'q'};"
+      , "  sayn (label n);"
+      , "  sayn n@inner@a;"
+      , "  sayn n@inner;"
+      , "  ()"
+      ])
+  -- A field is a thunk in the interpreter, so an effect inside a literal waits
+  -- for the field to be forced.  Reading one field must not run another, and
+  -- showing the record runs every field once, in canonical order.
+  , ("record-effects", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (s String) : {Output} String ="
+      , "  sayn s;"
+      , "  ++ s '!'"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val r = #{val b = noisy 'second'; val a = noisy 'first'};"
+      , "  sayn 'before';"
+      , "  sayn r@b;"
+      , "  sayn 'between';"
+      , "  sayn r@a;"
+      , "  sayn r;"
+      , "  ()"
+      ])
+  -- A statement forces only to weak head normal form, and a field read on its
+  -- own forces the field it names: building the record runs neither field.
+  , ("record-statements", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (s String) : {Output} String ="
+      , "  sayn s;"
+      , "  s"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  #{val a = noisy 'field'};"
+      , "  val r = #{val b = noisy 'read'; val a = noisy 'skip'};"
+      , "  r@b;"
+      , "  sayn 'end';"
+      , "  ()"
+      ])
+  -- `main` keeps a mutable field, so it stays with the interpreter, and the
+  -- record it builds crosses into a compiled reader.  The two engines have to
+  -- agree on the layout the interpreter's environment already has.
+  , ("record-boundary", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct sum (r : #{val x Int; val y Int}) : Int ="
+      , "  + r@x r@y"
+      , ""
+      , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+      , "  var c = #{var n = 0};"
+      , "  c@n := + c@n 1;"
+      , "  sayn c@n;"
+      , "  sayn (sum #{val x = 1; val y = 2});"
+      , "  sayn (sum #{val y = 9; val x = 4})"
+      ])
   , ("pair-effects", T.unlines
       [ "module Main"
       , "import @native"
@@ -386,6 +476,9 @@ modules =
   , ("closure-import", twoModules numbersClosure mainClosure)
   , ("closure-snapshot", twoModules numbersSnapshotClosure mainSnapshotClosure)
   , ("deferred-closure-snapshot", twoModules numbersDeferredClosure mainDeferredClosure)
+  -- Each unit has its own record types, so the linker has to merge the two
+  -- @TYPE@ tables into one sorted table and rewrite every constructor's index.
+  , ("record-import", twoModules recordNumbers recordMain)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -789,3 +882,31 @@ freshDirectory = do
   hClose handle
   removePathForcibly path
   pure path
+
+-- | A unit that builds and reads a record in its own layout.
+recordNumbers :: T.Text
+recordNumbers = T.unlines
+  [ "module Numbers"
+  , "import @native"
+  , ""
+  , "funct point (a Int) (b Int) : #{val x Int; val y Int} ="
+  , "  #{val x = a; val y = b}"
+  , ""
+  , "funct sum (r : #{val x Int; val y Int}) : Int ="
+  , "  + r@x r@y"
+  ]
+
+-- | A different record type of its own, next to the imported one.  The two
+--   entries do not share a sort position, so a constant that still pointed at
+--   its unit's index would read the wrong layout.
+recordMain :: T.Text
+recordMain = T.unlines
+  [ "module Main"
+  , "import Numbers (point, sum)"
+  , "import @native"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val only = #{val a = 5};"
+  , "  sayn only@a;"
+  , "  sayn (sum (point 2 3))"
+  ]

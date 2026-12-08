@@ -34,7 +34,7 @@ import Control.Monad (foldM, forM, forM_)
 import Data.Bits ((.&.), (.|.), shiftL)
 import qualified Data.ByteString as BS
 import Data.ByteString (ByteString)
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
 import qualified Data.Set as Set
@@ -46,7 +46,7 @@ import System.FilePath ((</>))
 import Bamse
   ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
   , EffectOp(..), Export(..), Import(..), Instruction(..), Meta(..)
-  , NativeEntry(..), Opcode(..), noEntry, parseArchive
+  , NativeEntry(..), Opcode(..), TypeEntry(..), noEntry, parseArchive
   )
 import BamseBuild
   ( bamseDirectory, readIndexAt, verifyUnitsAt )
@@ -275,7 +275,7 @@ mergeUnits table ordered offs = do
     , arcFiles = []
     , arcStrings = strings
     , arcConstants = constants
-    , arcTypes = []
+    , arcTypes = globalTypes
     , arcEnums = []
     , arcArgTuples = []
     , arcPatterns = []
@@ -295,6 +295,23 @@ mergeUnits table ordered offs = do
   where
     arcs = Map.fromList
       [ (key, linkedUnitArchive u) | (key, (u, _)) <- Map.toList table ]
+
+    -- The image has one type table, deduplicated and sorted by canonical
+    -- text.  A constant's type index is local to its unit, so it is rewritten
+    -- to the entry's index in the merged table.
+    globalTypes =
+      [ TypeEntry t
+      | t <- nub (sortOn id [ typeText e
+                            | arc <- Map.elems arcs
+                            , e <- arcTypes arc ])
+      ]
+    globalTypeIndex = Map.fromList
+      [ (typeText e, i) | (i, e) <- zip [0 :: Word32 ..] globalTypes ]
+    typeMapOf key =
+      let local = arcTypes (arcs Map.! key)
+      in Map.fromList
+           [ (i, Map.findWithDefault 0 (typeText e) globalTypeIndex)
+           | (i, e) <- zip [0 :: Word32 ..] local ]
 
     firstEntry = case
       [ arc
@@ -316,7 +333,8 @@ mergeUnits table ordered offs = do
       resolutions <- resolutionsFor table offs arc
       pure Part
         { pStrings = arcStrings arc
-        , pConstants = map (rebaseConstant off) (arcConstants arc)
+        , pConstants = map (rebaseConstant off (typeMapOf key))
+                           (arcConstants arc)
         , pBlocks = map (rebaseBlock off) (arcBlocks arc)
         , pInstructions = map (rebaseInstruction off resolutions)
                                (arcInstructions arc)
@@ -356,10 +374,11 @@ resolutionsFor table offs arc = fmap Map.fromList $ forM importsAt $ \(i, imp) -
       (u : _) -> linkedUnitKey u
       [] -> "a unit"
 
-rebaseConstant :: Offsets -> Constant -> Constant
-rebaseConstant off = \case
+rebaseConstant :: Offsets -> Map Word32 Word32 -> Constant -> Constant
+rebaseConstant off types = \case
   CString s -> CString (s + oStr off)
-  CCtor name ty arity muts -> CCtor (name + oStr off) ty arity muts
+  CCtor name ty arity muts ->
+    CCtor (name + oStr off) (Map.findWithDefault 0 ty types) arity muts
   c -> c
 
 rebaseBlock :: Offsets -> Block -> Block

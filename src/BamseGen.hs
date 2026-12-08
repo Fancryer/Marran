@@ -63,17 +63,18 @@ import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Word (Word32, Word16)
+import Data.Word (Word32, Word16, Word8)
 
 import qualified Builtins
 import Bamse
   ( Block(..), Constant(..), EffectEntry(..), EffectOp(..), FloatConst(..)
   , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), SpanEntry(..)
-  , noEntry
+  , TypeEntry(..), noEntry
   )
 import qualified Module as M
 import qualified TypedIR as IR
 import qualified Types
+import TypeText (encodeTypeText)
 
 -- ---------------------------------------------------------------------------
 -- The generated unit
@@ -86,6 +87,11 @@ data GConst
   | GString Text
   | GBoolean Bool
   | GNil
+  -- | A record layout: its name (empty for the structural records of the
+  --   language), the canonical text of its type, and the mutability of each
+  --   field in the canonical sorted order.  The type text is interned in the
+  --   @TYPE@ table and the constant refers to it by index.
+  | GCtor Text Text [Word8]
   deriving (Eq, Show)
 
 -- | A deterministic order for the constant table.  'FloatConst' has no 'Ord'
@@ -98,6 +104,7 @@ constKey = \case
   GString s -> (3, show s)
   GBoolean b -> (4, show b)
   GNil -> (5, "")
+  GCtor n t muts -> (6, show n <> " " <> T.unpack t <> " " <> show muts)
 
 data GNative = GNative
   { gnModule :: Text
@@ -160,6 +167,10 @@ data AssembledUnit = AssembledUnit
   , auSpans        :: [SpanEntry]
   , auNames        :: [NameEntry]
   , auConstants    :: [Constant]
+    -- | The unit's @TYPE@ table: the canonical text of every record type a
+    --   constructor names, deduplicated and sorted.  A constant's
+    --   @typeIndex@ points here.
+  , auTypes        :: [TypeEntry]
   , auNatives      :: [NativeEntry]
   , auEffects      :: [EffectEntry]
   , auBlockOf      :: Map (Text, Text) Int
@@ -228,6 +239,15 @@ data PlanExpr
   -- | A pair.  Its two components are thunks in the interpreter, so they are
   --   delayed positions for the same reason an array's elements are.
   | PEPair PlanExpr PlanExpr
+  -- | A record literal.  Its fields are thunks in the interpreter, so they
+  --   are delayed positions, and the constant is the layout the constructor
+  --   needs: the canonical text of the record's type and the mutability of
+  --   each field.  The fields are planned in canonical sorted order, which is
+  --   the order the machine builds the record's environment in.
+  | PERecord GConst [PlanExpr]
+  -- | A field read.  The operand is the field's index in the canonical sorted
+  --   order of the receiver's record type, as @FIELDGET@ expects.
+  | PEFieldGet Int PlanExpr
 
 -- | A lambda the generator turns into a block of its own.  'plCaps' lists the
 --   cells the closure captures, in the order the creation site pushes them;
@@ -346,6 +366,14 @@ supportedTyp = \case
   -- does not.
   Types.TArray t _ -> supportedTyp t
   Types.TPair l r _ -> supportedTyp l && supportedTyp r
+  -- A record is an environment of cells.  The machine builds one from the
+  -- values of a literal and reads a field by its canonical index, so a
+  -- @val@ field of a supported type is enough.  A @var@ or @imm@ field
+  -- carries state or a snapshot, which is a later stage, so a record that has
+  -- one stays with the interpreter.
+  Types.TRecord props _ ->
+    all (\(Types.TRecordProp mut _ t) -> mut == Types.Val && supportedTyp t)
+        props
   _ -> False
 
 analyzeBlock :: Ana -> Forcedness -> IR.Block -> Either Text PlanBlock
@@ -446,7 +474,65 @@ analyzeExpr ana ctx = \case
   IR.TEPair _ l r -> PEPair
     <$> analyzeExpr ana Delayed l
     <*> analyzeExpr ana Delayed r
+  -- A record literal, and a record update: the checker expands an update to
+  -- the base's full field list, where an inherited field is a read through
+  -- the base, so both are the same literal to the evaluator.  The fields are
+  -- thunks in the interpreter, so each is a delayed position; building the
+  -- record only allocates the environment.
+  e@(IR.TERecord _ props _) -> analyzeRecord ana e props
+  -- A field read forces the receiver to weak head normal form and then hands
+  -- on the field's cell.  The receiver is planned strictly even in a delayed
+  -- position: the machine forces it where the read stands, and a deferred
+  -- computation there would run before the interpreter would run it.
+  IR.TEPropAccess recv field -> do
+    typ <- IR.typeOfTypedExpr recv
+    case typ of
+      Types.TRecord props _ ->
+        case [ (i, p)
+             | (i, p) <- zip [0 ..] (sortOn Types.tName props)
+             , Types.tName p == field
+             ] of
+          (i, p) : _
+            | Types.tMut p == Types.Val ->
+                PEFieldGet i <$> analyzeExpr ana (strictCtx ctx) recv
+            | otherwise -> Left "a field that is not a value"
+          [] -> Left ("a field the record type does not have: " <> field)
+      _ -> Left "a field read of a value that is not a record"
   _ -> Left "an expression the beta subset does not compile"
+
+-- | Plan a record literal.  The type of the literal is interned as the
+--   @TYPE@ entry the constructor points at, and the fields are put in the
+--   canonical sorted order so their indices are the ones @FIELDGET@ uses.
+analyzeRecord ::
+     Ana -> IR.TypedExpr -> [IR.TERecordProp] -> Either Text PlanExpr
+analyzeRecord ana _expr props
+  | any ((/= Types.Val) . IR.terMut) props =
+      Left "a record with a mutable field"
+  | otherwise = do
+      -- The layout is the record's field list, not the literal's inferred row:
+      -- building the record allocates its cells and performs no effect, and
+      -- the row the checker gives a literal is a fresh variable on every
+      -- occurrence.  A closed row makes two literals with the same fields
+      -- share one entry.
+      let layout = Types.TRecord
+            [ Types.TRecordProp (IR.terMut p) (IR.terName p) (IR.terType p)
+            | p <- props ]
+            (Types.RClosed [])
+      text <- case encodeTypeText layout of
+        Left reason -> Left ("a record type that cannot be interned: " <> reason)
+        Right t -> Right t
+      let sorted = sortOn IR.terName props
+          muts = map (mutabilityByte . IR.terMut) sorted
+      fields <- mapM (analyzeExpr ana Delayed . IR.terExpr) sorted
+      pure (PERecord (GCtor "" text muts) fields)
+
+-- | The byte @CONSTRUCT@ stores for a field's mutability, as the schema's
+--   constant tag fixes it: 0 @val@, 1 @var@, 2 @imm@.
+mutabilityByte :: Types.Mutability -> Word8
+mutabilityByte = \case
+  Types.Val -> 0
+  Types.Var -> 1
+  Types.Imm -> 2
 
 -- | A lambda becomes a block with one parameter and the free cells of its
 --   body as captures.  The body runs in a forced position, as a function body
@@ -496,6 +582,8 @@ freePlanExpr = \case
   PEBlock block -> freePlanBlock block
   PEArray es -> Set.unions (map freePlanExpr es)
   PEPair l r -> Set.union (freePlanExpr l) (freePlanExpr r)
+  PERecord _ es -> Set.unions (map freePlanExpr es)
+  PEFieldGet _ e -> freePlanExpr e
 
 -- | Flatten the curried application spine, resolve its head and analyse every
 --   argument.
@@ -639,6 +727,8 @@ mayDefer ana = \case
   -- position must not reach through the aggregate.
   PEArray es -> any (mayDefer ana) es
   PEPair l r -> mayDefer ana l || mayDefer ana r
+  PERecord _ es -> any (mayDefer ana) es
+  PEFieldGet _ e -> mayDefer ana e
 
 -- | The same question for a block, with the books 'analyzeBlock' keeps for the
 --   bindings it walks past.
@@ -769,6 +859,8 @@ exprCall = \case
   PEBlock block -> hasValueCall block
   PEArray es -> any exprCall es
   PEPair l r -> exprCall l || exprCall r
+  PERecord _ es -> any exprCall es
+  PEFieldGet _ e -> exprCall e
 
 targetsIn :: PlanBlock -> [CallTarget]
 targetsIn (PlanBlock stats final) =
@@ -790,6 +882,8 @@ exprTargets = \case
   PEBlock block -> targetsIn block
   PEArray es -> concatMap exprTargets es
   PEPair l r -> exprTargets l <> exprTargets r
+  PERecord _ es -> concatMap exprTargets es
+  PEFieldGet _ e -> exprTargets e
 
 -- ---------------------------------------------------------------------------
 -- Which functions can be compiled
@@ -868,6 +962,8 @@ exprEdges = \case
   PEBlock block -> targetsWithPos block
   PEArray es -> concatMap exprEdges es
   PEPair l r -> exprEdges l <> exprEdges r
+  PERecord _ es -> concatMap exprEdges es
+  PEFieldGet _ e -> exprEdges e
 
 cyclicKeys :: Map (Text, Text) PlanFun -> [(Text, Text)] -> Set (Text, Text)
 cyclicKeys byKey keys = Set.fromList
@@ -998,6 +1094,12 @@ numberExpr modKey n = \case
     let (l', lams1, n1) = numberExpr modKey n l
         (r', lams2, n2) = numberExpr modKey n1 r
     in (PEPair l' r', lams1 <> lams2, n2)
+  PERecord ctor es ->
+    let (es', lams, n') = numberExprs modKey n es
+    in (PERecord ctor es', lams, n')
+  PEFieldGet i e ->
+    let (e', lams, n') = numberExpr modKey n e
+    in (PEFieldGet i e', lams, n')
 
 numberExprs :: Text -> Int -> [PlanExpr] -> ([PlanExpr], [PlanLambda], Int)
 numberExprs modKey n0 = foldl step ([], [], n0)
@@ -1099,6 +1201,13 @@ genExpr = \case
     cg1 <- genExpr l cg0
     cg2 <- genExpr r cg1
     pure (emitOp OpPair [] cg2)
+  PERecord ctor fields -> \cg0 -> do
+    cg1 <- foldM (\cg e -> genExpr e cg) cg0 fields
+    pure (emitOp OpConstruct
+      [OConst ctor, OWord (fromIntegral (length fields))] cg1)
+  PEFieldGet i e -> \cg0 -> do
+    cg1 <- genExpr e cg0
+    pure (emitOp OpFieldGet [OWord (fromIntegral i)] cg1)
 
 -- | Load a name from the block being generated: a local slot shadows a
 --   capture of the same name, which is how a parameter or a binding inside a
@@ -1227,6 +1336,7 @@ genUnit unitOf ownKey modules =
       imports = nub [ key | TImported key <- targets ]
       strings = nub
         ( [ s | GString s <- constsOf compiled ]
+          <> [ n | GCtor n _ _ <- constsOf compiled ]
           <> [ m | GNative m _ _ <- natives ]
           <> [ n | GNative _ n _ <- natives ]
           <> [ e | GEffect e _ <- effects ]
@@ -1273,6 +1383,8 @@ constsOf = concatMap (constsBlock . pfBody)
       PEBlock block -> constsBlock block
       PEArray es -> concatMap constsExpr es
       PEPair l r -> constsExpr l <> constsExpr r
+      PERecord ctor es -> ctor : concatMap constsExpr es
+      PEFieldGet _ e -> constsExpr e
 
 -- ---------------------------------------------------------------------------
 -- Assembling
@@ -1304,9 +1416,14 @@ assembleUnit strIndex importOf gen =
       blockOf = Map.fromList
         [ (gb.gbKey, i) | (i, gb) <- zip [0 :: Int ..] (guBlocks gen) ]
       consts = nubBy (==) (sortOn constKey
-        [ c | gb <- guBlocks gen, GOp _ OpConst [OConst c] <- gb.gbItems ])
+        [ c | gb <- guBlocks gen, GOp _ _ ops <- gb.gbItems, OConst c <- ops ])
       constOf = zip consts [0 :: Int ..]
-      constants = map (toConstant strIndex) consts
+      types = nubBy (==) (sortOn typeText
+        [ TypeEntry t | GCtor _ t _ <- consts ])
+      typeOf = Map.fromList
+        [ (typeText t, fromIntegral i)
+        | (i, t) <- zip [0 :: Int ..] types ]
+      constants = map (toConstant strIndex typeOf) consts
       (blocks, instructions, spans, names) =
         emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf
                    (guBlocks gen)
@@ -1316,18 +1433,24 @@ assembleUnit strIndex importOf gen =
       , auSpans = spans
       , auNames = names
       , auConstants = constants
+      , auTypes = types
       , auNatives = natives
       , auEffects = effects
       , auBlockOf = blockOf
       }
 
-toConstant :: (Text -> Word32) -> GConst -> Constant
-toConstant strIndex = \case
+toConstant :: (Text -> Word32) -> Map Text Word32 -> GConst -> Constant
+toConstant strIndex typeOf = \case
   GInt i -> CInt i
   GFloat f -> CFloat f
   GString s -> CString (strIndex s)
   GBoolean b -> CBoolean b
   GNil -> CNil
+  GCtor name t muts -> CCtor
+    (strIndex name)
+    (Map.findWithDefault 0 t typeOf)
+    (fromIntegral (length muts))
+    muts
 
 emitBlocks ::
      (Text -> Word32)
