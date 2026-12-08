@@ -684,8 +684,37 @@ interpreter binds it once while the machine would allocate a new closure at
 each mention, and `===` is physical equality, so a program that compares two
 mentions would see a difference.  Lambdas, local closures, calls through a
 value and partial applications of local, imported and native functions are
-compiled; recursion, enums, `match` and handlers remain the next gamma
-increments.
+compiled; recursion, `match` and handlers remain the next gamma increments.
+
+**Enums (gamma).**  A constructor is the machine's one `CONSTRUCT`.  Its
+`CCtor` constant names the case and the mutability of each field, and the
+instruction builds exactly the interpreter's `VEnum` -- the case name and one
+cell per field -- so a value built by either engine prints, compares and
+crosses the boundary the same way.  A nullary constructor is a value in the
+interpreter, so a bare `None` becomes a `CONSTRUCT` with no fields; a case with
+fields is a function, so `Some 5` becomes a `CONSTRUCT` with the fields on the
+stack.  A field is a thunk in the interpreter and is planned as a delayed
+position, so an impure field runs when the value is shown, not when it is
+built, and a `var` or `imm` field allocates the cell the interpreter would.
+
+The `ENUM` table is filled in the same increment.  Each unit publishes the
+declarations its compiled constructors name.  A field type is rendered on its
+own, so the declaration's parameters are seeded first: otherwise every field
+would number its variables from `a0` and two parameters would collapse into
+one name.  The builder interns each rendered field type in the unit's `TYPE`
+table, the linker rebases the entry's string and type indices beside the
+constants, and the merged archive carries one entry per declaration it
+compiles.  A type that names an enumeration is now supported in a signature as
+well: the machine keeps one address and never looks inside, so `Maybe#[Int]`
+passes a parameter and a result as any other value does.
+
+A constructor of an enumeration declared in another unit has no compiled
+constant here, so it stays an import and the caller reaches it through the AB8
+boundary.  The interpreter's declaration is the value itself when the case is
+nullary and a function otherwise, so `Some 5` calls the import with its field
+and a bare `None` calls it with none.  The call keeps the interpreter's
+call-by-need order like any other imported call.  `match` remains the next
+gamma increment.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

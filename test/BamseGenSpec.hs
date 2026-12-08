@@ -7,8 +7,9 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import Test.Hspec
 
-import Bamse (Block(..), Constant(..), Instruction(..), NameEntry(..),
-             Opcode(..), TypeEntry(..), typeText)
+import Bamse (Block(..), Constant(..), EnumCase(..), EnumEntry(..),
+             EnumField(..), Instruction(..), NameEntry(..), Opcode(..),
+             TypeEntry(..), typeText)
 import BamseGen
   ( AssembledUnit(..), GBlock(..), GEffect(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit
@@ -192,6 +193,52 @@ bamseGenSpec = describe "BAMSE code generation" $ do
           ]
       ]
 
+  -- A constructor is one @CONSTRUCT@: the constant names the case and the
+  -- mutability of each field, and the field types are in the @TYPE@ table.  The
+  -- declaration also fills the @ENUM@ table, which is where a match will read
+  -- the cases from.
+  it "compiles enum constructors and fills the enum table" $ do
+    gen <- generated enums
+    map gbName (guBlocks gen) `shouldBe` ["wrap", "none", "main"]
+    let strings = guStrings gen
+        strIndex s = fromIntegral
+          (maybe 0 id (lookup s (zip strings [0 :: Int ..])))
+        asm = assembleUnit strIndex Map.empty gen
+    -- Every constructor instruction pushes as many fields as its constant
+    -- declares.
+    mapM_
+      (\(i, pushed) -> case auConstants asm !! fromIntegral i of
+         CCtor _ _ arity muts -> do
+           fromIntegral pushed `shouldBe` arity
+           fromIntegral pushed `shouldBe` length muts
+         other -> expectationFailure ("a constructor names " <> show other))
+      [ (i, pushed)
+      | insn <- auInstructions asm
+      , instrOpcode insn == OpConstruct
+      , [i, pushed] <- [instrOperands insn] ]
+    case auEnums asm of
+      [entry] -> do
+        map (strings !!)
+            (map (fromIntegral . caseName) (enumCases entry))
+          `shouldBe` ["None", "Some", "Both"]
+        map (map fieldMutability . caseFields) (enumCases entry)
+          `shouldBe` [[], [0], [0, 0]]
+        [ [ strings !! fromIntegral (fieldName f)
+          | f <- caseFields c ]
+          | c <- enumCases entry ]
+          `shouldBe` [[], ["value"], ["first", "second"]]
+        -- A field is rendered on its own with the declaration's parameters
+        -- seeded, so both fields of @Both@ name the same parameter.
+        [ [ case decodeTypeText (typeText (auTypes asm !! fromIntegral (fieldType f))) of
+              Left reason -> Left reason
+              Right rep -> Right (trShape rep)
+            | f <- caseFields c ]
+          | c <- enumCases entry ]
+          `shouldBe` [ [], [Right (ShapeVar "a0")]
+                     , [Right (ShapeVar "a0"), Right (ShapeVar "a0")] ]
+      other -> expectationFailure
+        ("expected one enum entry, got " <> show (length other))
+
   it "emits a load, a constant, a native call and a return" $ do
     gen <- generated total
     let asm = assembleUnit (const 0) Map.empty gen
@@ -247,8 +294,8 @@ recursion = T.unlines
   , "  sayn (fact 5)"
   ]
 
--- | Records and matches are still outside the subset, so both declarations
---   and their caller stay with the interpreter.
+-- | A record is inside the subset; a @match@ still is not, so the function
+--   that inspects its subject stays with the interpreter.
 unsupported :: T.Text
 unsupported = T.unlines
   [ "module Main"
@@ -284,6 +331,32 @@ records = T.unlines
   , ""
   , "funct main () : {Output} () ="
   , "  sayn (sum (point 3 4))"
+  ]
+
+-- | A nullary constructor, a case with one field and a case with two, and the
+--   enumeration as a parameter and a result.  The generator has to publish the
+--   declaration in the @ENUM@ table and each constructor as its own constant.
+enums :: T.Text
+enums = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Maybe[a]"
+  , "  | None"
+  , "  | Some (val value a)"
+  , "  | Both (val first a) (val second a)"
+  , ""
+  , "funct wrap (x Int) : Maybe#[Int] = Some x"
+  , ""
+  , "funct none () : Maybe#[Int] = None"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (wrap 4);"
+  , "  sayn (none ());"
+  , "  sayn (Some 5);"
+  , "  sayn None;"
+  , "  sayn (Both 1 2);"
+  , "  ()"
   ]
 
 -- | A function takes and returns aggregates, and a literal in @main@ has an

@@ -12,6 +12,8 @@
 --   reader over the type grammar of @docs\/ilyn-schema.md@ §4.
 module TypeText
   ( encodeTypeText
+  , encodeTypeTextIn
+  , encodeTypeTextInWith
   , decodeTypeText
   ) where
 
@@ -34,11 +36,23 @@ import TypedIR (TypeRep, typeRepWithEnums)
 encodeTypeText :: Types.Typ -> Either Text Text
 encodeTypeText = Ilyn.renderTypeText
 
+-- | The same text for a type that names enumerations, with the module of each
+--   declaration supplied by the caller.
+encodeTypeTextIn :: Text -> Map.Map Text Text -> Types.Typ -> Either Text Text
+encodeTypeTextIn = Ilyn.renderTypeTextIn
+
+-- | The same with the declaration's type parameters seeded, for a field type
+--   of an enumeration.
+encodeTypeTextInWith ::
+     Text -> Map.Map Text Text -> [Taste] -> Types.Typ -> Either Text Text
+encodeTypeTextInWith = Ilyn.renderTypeTextInWith
+
 -- | Read a @TYPE@ entry back into the runtime representation of its type.
 --
---   A unit's table carries no enumeration declarations of its own, so an
+--   The entry names an enumeration but does not repeat its cases, so an
 --   enumeration appears in a shape by name; a value that needs the
---   declaration gets it from the @ENUM@ table when that table exists.
+--   declaration gets it from the @ENUM@ table when that table is handed in.
+--   Nothing reads that table yet, so a decoded shape carries no declarations.
 decodeTypeText :: Text -> Either Text TypeRep
 decodeTypeText src = do
   value <- case Av.parseInterface "TYPE" src of

@@ -194,15 +194,23 @@ tuple { u32 arity; u32 typeIndex[arity] }
   sorted by field name, refs are `{module, name}` or `{native, name}`.  It is
   the same text `ilyn` writes.  `forall` is a normal tag here even though the
   runtime erases it: the entry has to round-trip.
-- An `enum` entry carries the reachable `EnumDef` of `TypedIR` (name,
-  parameters, cases and field mutabilities).  A type entry names an enum by
-  its `ref`; the loader resolves it against this table.  The support closure of
-  `ilyn` §8 decides which enums are present, so a recursive enum is finite.
+- An `enum` entry carries the `EnumDef` a compiled type names: the declaration
+  of the constructor that named it, and any declaration of the same unit that a
+  published type text mentions -- an enumeration applied as a type argument, as
+  `Outer#[Inner]` does, or a recursive field that names its own declaration.  A
+  constructor whose type would have to name an enumeration of another unit is
+  not compiled, so no text here refers to a declaration the archive does not
+  hold.  A type entry names an enum by its `ref`; the loader resolves it against
+  this table.  A recursive declaration is one entry, not an expansion, so a
+  finite table describes a value of any depth.  A field's type is rendered on
+  its own with the declaration's parameters seeded first, so two fields that
+  name the second parameter both say `a1` instead of each numbering from `a0`.
 - A `tuple` is the argument list of `with`: `TYPEAPP` references one, and the
   list is a value of the type table, not a run of consecutive indices.
-- Types, enums and tuples are deduplicated and sorted by their canonical
-  bytes.  A `typeIndex` in an enum field or a tuple points into the `type`
-  array; a `with` instruction points at a `tuple`.
+- Types and tuples are deduplicated and sorted by their canonical bytes; enums
+  are ordered by name, so two builds of the same unit write the same table.  A
+  `typeIndex` in an enum field or a tuple points into the `type` array; a
+  `with` instruction points at a `tuple`.
 
 The runtime never re-parses source to rebuild a type: the canonical text is
 parsed once at load and interned into the existing `IR.TypeRep`
@@ -392,12 +400,22 @@ A record update is the same instruction: the checker gives it the base's full
 field list, and an inherited field is a read through the base, so the update is
 a literal with those field expressions.
 
+An enumeration case is the same instruction with a `CCtor` whose `nameString` is
+the case and whose `typeIndex` names the enumeration's `TYPE` entry; the arity
+and the mutabilities are the case's fields.  The value is the interpreter's
+`VEnum`, the case name and one cell per field, so both engines hold the same
+shape.  A nullary case is pushed with no fields, which is the value itself.  A
+field's mutability allocates the cell the interpreter would and logs no event,
+because the interpreter's constructor logs none either.  `FIELDGET` on an enum
+is not emitted yet: a field is only reached through a pattern, so `match` is the
+increment that needs it.
+
 A record with a `var` or `imm` field is not constructed yet: `CONSTRUCT` would
-have to allocate the cells of a mutable field and log the interpreter's
-`EvCreate` and `EvRead`, and `FIELDSET` is not emitted at all.  That, and the
-match tests, remain the next gamma increments: the numbers are append-only, and
-until then a declaration that needs one is not compiled and is listed by
-`build` (AO1).  This is the same staging as the stage ladder in
+have to log the interpreter's `EvCreate` and `EvRead` for a mutable field, and
+`FIELDSET` is not emitted at all.  That, `FIELDGET` on an enum and the match
+tests remain the next gamma increments: the numbers are append-only, and until
+then a declaration that needs one is not compiled and is listed by `build`
+(AO1).  This is the same staging as the stage ladder in
 `design/vm-bamse-round2.md` §8.
 
 The numbers are append-only: a later compiler may add an opcode, never renumber

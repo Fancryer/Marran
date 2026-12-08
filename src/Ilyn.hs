@@ -22,6 +22,9 @@ module Ilyn
   , renderDocument
   , renderBytes
   , renderTypeText
+  , renderTypeTextIn
+  , renderTypeTextInWith
+  , enumNamesOf
     -- * Hashing
   , sha256Hex
   , hashRaw
@@ -44,7 +47,7 @@ module Ilyn
   ) where
 
 import Control.Monad (forM, forM_, unless, when)
-import Control.Monad.State.Strict (State, evalState, get, modify')
+import Control.Monad.State.Strict (State, evalState, execState, get, modify')
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as BL
@@ -498,10 +501,11 @@ moduleRef r p name =
 --   The encoder gives an enumeration's reference the module that declares it,
 --   and a bare 'Typ' names the enumeration without a module.  Such a type is
 --   refused here rather than written with an empty module, which would make
---   the loader guess; the caller that knows the module can supply a resolver.
+--   the loader guess; 'renderTypeTextIn' is the form for a caller that knows
+--   the module.
 renderTypeText :: Typ -> Either Text Text
 renderTypeText t
-  | Just name <- enumOfTyp t =
+  | name : _ <- enumNamesOf t =
       Left ("the type mentions the enumeration `" <> name
             <> "`, and a bare type does not carry its module")
   | otherwise =
@@ -509,30 +513,69 @@ renderTypeText t
   where
     emptyResolver = Resolver "" "" Map.empty Map.empty Map.empty Set.empty Map.empty
 
-    enumOfTyp = \case
-      TEnum name _ -> Just name
-      TArray el _ -> enumOfTyp el
-      TPair a b _ -> enumOfTyp a `orElse` enumOfTyp b
-      TFunct (Funct i o _) -> enumOfTyp i `orElse` enumOfTyp o
-      TRecord props row ->
-        foldr (\(Types.TRecordProp _ _ ft) acc -> enumOfTyp ft `orElse` acc)
-              (enumOfRow row) props
-      TForall _ _ _ _ _ body -> enumOfTyp body
-      _ -> Nothing
+-- | The canonical text of a type whose enumerations are declared in modules
+--   the caller knows.
+--
+--   @renderTypeTextIn own enums@ writes the reference of every enumeration in
+--   @t@ as the module @enums@ gives it, and refuses a type that names an
+--   enumeration the map does not hold: writing the default module instead
+--   would make the loader resolve the wrong declaration.
+renderTypeTextIn :: Text -> Map Text Text -> Typ -> Either Text Text
+renderTypeTextIn own enums = renderTypeTextInWith own enums []
 
-    enumOfRow = \case
-      RClosed cons -> enumOfConses cons
-      ROpen cons _ -> enumOfConses cons
-      RVar _ -> Nothing
+-- | 'renderTypeTextIn' with the binders a declaration's parameter list
+--   contributes.  A field type of an enumeration is rendered on its own, so
+--   the parameters have to be seeded first: otherwise each field would number
+--   its variables from @a0@ and two parameters would collapse into one name.
+renderTypeTextInWith :: Text -> Map Text Text -> [Taste] -> Typ -> Either Text Text
+renderTypeTextInWith own enums params t
+  | name : _ <- [ n | n <- enumNamesOf t, not (Map.member n enums) ] =
+      Left ("the type mentions the enumeration `" <> name
+            <> "`, whose module is not known here")
+  | otherwise =
+      Right (renderDocument (evalState (encTyp resolver t) seeded))
+  where
+    resolver = Resolver
+      { rKey = ""
+      , rPath = T.unpack own
+      , rOwn = Map.empty
+      , rResolved = Map.empty
+      , rGlobal = Map.fromList
+          [ ((n, KindEnum), T.unpack p) | (n, p) <- Map.toList enums ]
+      , rNativeEff = Set.empty
+      , rKeys = Map.empty
+      }
+    seeded = execState (mapM_ (addParam SortType) params) emptyBinders
 
-    enumOfConses = foldr (\c acc -> enumOfCons c `orElse` acc) Nothing
-
-    enumOfCons (EffCons (ECons _ args)) =
-      foldr (\a acc -> enumOfTyp (Types.typeArgToTyp a) `orElse` acc) Nothing args
-    enumOfCons (EVar _) = Nothing
-
-    orElse (Just x) _ = Just x
-    orElse Nothing y = y
+-- | Every enumeration a type names, in the order the encoder meets it.
+enumNamesOf :: Typ -> [Text]
+enumNamesOf = \case
+  TEnum name args -> name : concatMap argNames args
+  TArray el _ -> enumNamesOf el
+  TPair a b _ -> enumNamesOf a <> enumNamesOf b
+  TFunct (Funct i o _) -> enumNamesOf i <> enumNamesOf o
+  TRecord props row ->
+    concatMap (\(Types.TRecordProp _ _ ft) -> enumNamesOf ft) props
+      <> concatMap consNames rowConses
+    where
+      rowConses = case row of
+        RClosed cons -> cons
+        ROpen cons _ -> cons
+        RVar _ -> []
+      consNames (EffCons (ECons _ as)) =
+        concatMap (enumNamesOf . Types.typeArgToTyp) as
+      consNames (EVar _) = []
+  TForall _ _ _ _ _ body -> enumNamesOf body
+  _ -> []
+  where
+    argNames = \case
+      TAEnum n as -> n : concatMap argNames as
+      TAArray a -> argNames a
+      TAPair a b -> argNames a <> argNames b
+      TAFunct a b -> argNames a <> argNames b
+      TARecord props ->
+        concatMap (\(Types.TARecordProp _ _ a) -> argNames a) props
+      _ -> []
 
 encTyp :: Resolver -> Typ -> State Binders Value
 encTyp r = \case

@@ -453,6 +453,73 @@ programs =
       , "  sayn p;"
       , "  ()"
       ])
+  -- A constructor is a value with its case and one cell per field.  A nullary
+  -- constructor is the value itself, a case with fields is a function, and an
+  -- enumeration crosses the function boundary in both directions.
+  , ("enums", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "enum Maybe[a]"
+      , "  | None"
+      , "  | Some (val value a)"
+      , "  | Both (val first a) (val second a)"
+      , ""
+      , "funct wrap (x Int) : Maybe#[Int] = Some x"
+      , ""
+      , "funct none () : Maybe#[Int] = None"
+      , ""
+      , "funct keep (m Maybe#[Int]) : Maybe#[Int] = m"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (wrap 4);"
+      , "  sayn (none ());"
+      , "  sayn (Some 5);"
+      , "  sayn None;"
+      , "  sayn (Both 1 2);"
+      , "  sayn (keep (Both 3 4));"
+      , "  ()"
+      ])
+  -- A field of a case is a thunk in the interpreter, so an effect inside the
+  -- constructor waits until the field is forced.  Showing the value runs every
+  -- field once, in the order the case declares.
+  , ("enum-effects", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "enum Pair"
+      , "  | Pair (val left String) (val right String)"
+      , ""
+      , "funct noisy (s String) : {Output} String ="
+      , "  sayn s;"
+      , "  s"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val p = Pair (noisy 'left') (noisy 'right');"
+      , "  sayn 'before';"
+      , "  sayn p;"
+      , "  ()"
+      ])
+  -- A case may mention the enumeration itself, so a value of finite depth is
+  -- built and printed without the layout expanding.
+  , ("enum-recursive", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "enum Tree"
+      , "  | Leaf"
+      , "  | Node (val left Tree) (val right Tree) (val tag Int)"
+      , ""
+      , "funct leaf () : Tree = Leaf"
+      , ""
+      , "funct node (t Tree) (n Int) : Tree = Node t Leaf n"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (leaf ());"
+      , "  sayn (node (leaf ()) 1);"
+      , "  sayn (Node (node Leaf 2) (Node Leaf Leaf 3) 4);"
+      , "  ()"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of
@@ -479,6 +546,10 @@ modules =
   -- Each unit has its own record types, so the linker has to merge the two
   -- @TYPE@ tables into one sorted table and rewrite every constructor's index.
   , ("record-import", twoModules recordNumbers recordMain)
+  -- Each unit declares an enumeration of its own, so the linker has to merge
+  -- the @ENUM@ tables as well, and a constructor of the imported declaration
+  -- reaches the compiled caller through the AB8 boundary.
+  , ("enum-import", twoModules enumShapes enumMain)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -902,11 +973,52 @@ recordNumbers = T.unlines
 recordMain :: T.Text
 recordMain = T.unlines
   [ "module Main"
-  , "import Numbers (point, sum)"
+  , "import Numbers [point sum]"
   , "import @native"
   , ""
   , "funct main () : {Output} () ="
   , "  val only = #{val a = 5};"
   , "  sayn only@a;"
   , "  sayn (sum (point 2 3))"
+  ]
+
+-- | A unit that declares its own enumeration and builds it.
+enumShapes :: T.Text
+enumShapes = T.unlines
+  [ "module Shapes [Maybe None Some wrap none]"
+  , "import @native"
+  , ""
+  , "enum Maybe[a]"
+  , "  | None"
+  , "  | Some (val value a)"
+  , ""
+  , "funct wrap (x Int) : Maybe#[Int] = Some x"
+  , ""
+  , "funct none () : Maybe#[Int] = None"
+  ]
+
+-- | A second declaration of its own next to the imported one.  Both units fill
+--   an @ENUM@ table, so the linker has to merge them; the imported constructor
+--   reaches this unit through the AB8 boundary.
+enumMain :: T.Text
+enumMain = T.unlines
+  [ "module Main"
+  , "import Shapes [Maybe None Some wrap none]"
+  , "import @native"
+  , ""
+  , "enum Colour"
+  , "  | Red"
+  , "  | Green (val level Int)"
+  , ""
+  , "funct paint (c Colour) : Colour = c"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (Some 5);"
+  , "  sayn None;"
+  , "  sayn (wrap 2);"
+  , "  sayn (none ());"
+  , "  sayn Red;"
+  , "  sayn (Green 3);"
+  , "  sayn (paint (Green 4));"
+  , "  ()"
   ]

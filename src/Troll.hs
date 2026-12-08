@@ -360,23 +360,30 @@ exec rt (fr : rest) = do
       a <- alloc (VPair left right)
       advance (push (IValue a) fr2)
 
-    -- A record literal: the fields are already cells, so the instruction only
-    -- opens the environment the constructor's layout describes.  The names
-    -- and mutabilities come from the @TYPE@ entry, in canonical sorted order,
-    -- which is the order the fields were pushed in.
+    -- A record literal or an enum case: the fields are already cells, so the
+    -- instruction only builds the value the constructor constant describes.
+    -- A record opens the environment its @TYPE@ entry lays out, with the
+    -- names and mutabilities in the canonical sorted order the fields were
+    -- pushed in; an enum carries its case name and the mutability of each
+    -- field, exactly as the interpreter's constructor value does.
     OpConstruct -> do
       let fields = fromIntegral (op 1)
       (values, fr') <- popValues rt fields fr
-      props <- layoutAt rt (op 0)
-      when (length props /= fields) $
-        vmError "a record literal does not match its layout"
-      eid <- newEnv Env
-        { bindings = Map.fromList
-            [ (trpName p, (trpMut p, a)) | (p, a) <- zip props values ]
-        , parent = Nothing
-        }
-      a <- alloc (VRecord eid)
-      advance (push (IValue a) fr')
+      layout <- layoutAt rt (op 0)
+      case layout of
+        CtorRecord props -> do
+          eid <- newEnv Env
+            { bindings = Map.fromList
+                [ (trpName p, (trpMut p, a)) | (p, a) <- zip props values ]
+            , parent = Nothing
+            }
+          a <- alloc (VRecord eid)
+          advance (push (IValue a) fr')
+        CtorEnum name muts -> do
+          when (length muts /= fields) $
+            vmError "an enum case does not match its layout"
+          a <- alloc (VEnum name (zip muts values))
+          advance (push (IValue a) fr')
 
     -- A field read: the receiver is forced to weak head normal form, then the
     -- field's cell is handed on unforced, exactly as the interpreter's
@@ -592,21 +599,37 @@ constantAt rt i
   | fromIntegral i >= V.length (rtConsts rt) = vmError "a constant index is out of range"
   | otherwise = constantValue rt (rtConsts rt V.! fromIntegral i)
 
--- | The field layout a constructor constant names.  The operand is the
---   constant's index; the constant names an entry of the @TYPE@ table, which
---   holds the record's type as canonical @ilyn@ text.  The decoded shape is
---   the order and mutability of the cells the literal pushes.
-layoutAt :: Runtime -> Word32 -> Interp [TypeRepProp]
+-- | The shape a constructor constant describes.
+data CtorLayout
+  = CtorRecord [TypeRepProp]
+  | CtorEnum Text [Mutability]
+
+-- | The layout a constructor constant names.  The operand is the constant's
+--   index; the constant names an entry of the @TYPE@ table, which holds the
+--   type as canonical @ilyn@ text.  A record's decoded shape is the order and
+--   mutability of the cells the literal pushes; an enum case carries its name
+--   and field mutabilities in the constant itself.
+layoutAt :: Runtime -> Word32 -> Interp CtorLayout
 layoutAt rt i
   | fromIntegral i >= V.length (rtConsts rt) =
       vmError "a constant index is out of range"
   | otherwise = case rtConsts rt V.! fromIntegral i of
-      CCtor _ ty arity muts -> do
-        properties <- typeAt ty
-        when (fromIntegral arity /= length properties
-                || map trpMut properties /= map mutOf muts) $
-          vmError "a constructor constant does not match its type entry"
-        pure properties
+      CCtor nameIndex ty arity muts -> do
+        let mutabilities = map mutOf muts
+        when (fromIntegral arity /= length muts) $
+          vmError "a constructor constant does not match its arity"
+        rep <- typeAt ty
+        case trShape rep of
+          ShapeRecord props
+            | fromIntegral arity == length props
+            , map trpMut props == mutabilities ->
+                pure (CtorRecord props)
+            | otherwise ->
+                vmError "a record constructor does not match its type entry"
+          ShapeEnum _ _ -> do
+            name <- stringAt rt nameIndex
+            pure (CtorEnum name mutabilities)
+          _ -> vmError "a constructor names a type that is not an aggregate"
       other -> vmError ("a constructor instruction names the constant "
                         <> T.pack (show other))
   where
@@ -614,14 +637,14 @@ layoutAt rt i
     mutOf 1 = Var
     mutOf _ = Imm
 
+    -- The constant distinguishes a record from an enum only by the shape the
+    -- @TYPE@ entry decodes to, so the lookup itself reports a bad index.
     typeAt ty
       | fromIntegral ty >= V.length (rtTypes rt) =
           vmError "a type index is out of range"
       | otherwise = case rtTypes rt V.! fromIntegral ty of
           Left reason -> vmError ("the type table entry cannot be read: " <> reason)
-          Right rep -> case trShape rep of
-            ShapeRecord props -> pure props
-            _ -> vmError "a constructor names a type that is not a record"
+          Right rep -> pure rep
 
 constantValue :: Runtime -> Constant -> Interp Address
 constantValue rt = \case

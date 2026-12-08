@@ -45,7 +45,8 @@ import System.FilePath ((</>))
 
 import Bamse
   ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
-  , EffectOp(..), Export(..), Import(..), Instruction(..), Meta(..)
+  , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
+  , Import(..), Instruction(..), Meta(..)
   , NativeEntry(..), Opcode(..), TypeEntry(..), noEntry, parseArchive
   )
 import BamseBuild
@@ -257,6 +258,7 @@ mergeUnits table ordered offs = do
       imports = concatMap pImports parts
       effects = concatMap pEffects parts
       natives = concatMap pNatives parts
+      enums = concatMap pEnums parts
       entry = firstEntry
   pure Archive
     { arcMeta = Meta
@@ -276,7 +278,7 @@ mergeUnits table ordered offs = do
     , arcStrings = strings
     , arcConstants = constants
     , arcTypes = globalTypes
-    , arcEnums = []
+    , arcEnums = enums
     , arcArgTuples = []
     , arcPatterns = []
     , arcHandlers = []
@@ -341,6 +343,7 @@ mergeUnits table ordered offs = do
         , pImports = map (rebaseImport off) (arcImports arc)
         , pEffects = map (rebaseEffect off) (arcEffects arc)
         , pNatives = map (rebaseNative off) (arcNatives arc)
+        , pEnums = map (rebaseEnum off (typeMapOf key)) (arcEnums arc)
         }
 
 -- | Resolve the unit's import references.  The symbol pass has already
@@ -381,6 +384,24 @@ rebaseConstant off types = \case
     CCtor (name + oStr off) (Map.findWithDefault 0 ty types) arity muts
   c -> c
 
+-- | An enumeration entry names its own strings and its field types, so the
+--   string indices move by the unit's offset and the type indices through the
+--   merged type table, exactly as a constructor constant's do.
+rebaseEnum :: Offsets -> Map Word32 Word32 -> EnumEntry -> EnumEntry
+rebaseEnum off types e = e
+  { enumName = enumName e + oStr off
+  , enumParams = [ p + oStr off | p <- enumParams e ]
+  , enumCases =
+      [ c { caseName = caseName c + oStr off
+          , caseFields =
+              [ f { fieldName = fieldName f + oStr off
+                  , fieldType =
+                      Map.findWithDefault 0 (fieldType f) types }
+              | f <- caseFields c ]
+          }
+      | c <- enumCases e ]
+  }
+
 rebaseBlock :: Offsets -> Block -> Block
 rebaseBlock off b = b
   { blockName = blockName b + oStr off
@@ -415,6 +436,7 @@ data Part = Part
   , pImports      :: [Import]
   , pEffects      :: [EffectEntry]
   , pNatives      :: [NativeEntry]
+  , pEnums        :: [EnumEntry]
   }
 
 -- | Rebase one instruction's operands.  The high bits of a continuation and

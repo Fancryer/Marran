@@ -52,7 +52,7 @@ module BamseGen
   , assembleUnit
   ) where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, forM)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (nub, nubBy, sortOn)
@@ -67,14 +67,16 @@ import Data.Word (Word32, Word16, Word8)
 
 import qualified Builtins
 import Bamse
-  ( Block(..), Constant(..), EffectEntry(..), EffectOp(..), FloatConst(..)
+  ( Block(..), Constant(..), EffectEntry(..), EffectOp(..), EnumCase(..)
+  , EnumEntry(..), EnumField(..), FloatConst(..)
   , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), SpanEntry(..)
   , TypeEntry(..), noEntry
   )
 import qualified Module as M
 import qualified TypedIR as IR
 import qualified Types
-import TypeText (encodeTypeText)
+import Ilyn (enumNamesOf)
+import TypeText (encodeTypeText, encodeTypeTextIn, encodeTypeTextInWith)
 
 -- ---------------------------------------------------------------------------
 -- The generated unit
@@ -92,6 +94,13 @@ data GConst
   --   field in the canonical sorted order.  The type text is interned in the
   --   @TYPE@ table and the constant refers to it by index.
   | GCtor Text Text [Word8]
+  -- | An enumeration case: the case name, the declaration it belongs to, the
+  --   canonical text of its type, the mutability of each field, and the
+  --   enumerations that text mentions.  The declaration is what fills the
+  --   @ENUM@ table, and the mentioned names let a type that applies it to
+  --   another enumeration of this unit reach the table too; the case name and
+  --   the field mutabilities are what the machine builds the value from.
+  | GEnumCase Text IR.EnumDef Text [Word8] [Text]
   deriving (Eq, Show)
 
 -- | A deterministic order for the constant table.  'FloatConst' has no 'Ord'
@@ -105,6 +114,9 @@ constKey = \case
   GBoolean b -> (4, show b)
   GNil -> (5, "")
   GCtor n t muts -> (6, show n <> " " <> T.unpack t <> " " <> show muts)
+  GEnumCase n d t muts names ->
+    (7, show n <> " " <> T.unpack (Types.enumName d) <> " " <> T.unpack t
+        <> " " <> show muts <> " " <> T.unpack (T.intercalate "," names))
 
 data GNative = GNative
   { gnModule :: Text
@@ -159,6 +171,12 @@ data GenUnit = GenUnit
     --   table; the builder checks that before it assembles.
   , guImports :: [(Text, Text)]
   , guStrings :: [Text]
+    -- | The enumerations the compiled constructors name, which is what the
+    --   archive's @ENUM@ table carries.
+  , guEnums   :: [IR.EnumDef]
+    -- | The module id of each enumeration of this unit, for the canonical
+    --   type texts of the @ENUM@ table.
+  , guEnumModules :: Map Text Text
   } deriving (Eq, Show)
 
 data AssembledUnit = AssembledUnit
@@ -171,6 +189,7 @@ data AssembledUnit = AssembledUnit
     --   constructor names, deduplicated and sorted.  A constant's
     --   @typeIndex@ points here.
   , auTypes        :: [TypeEntry]
+  , auEnums        :: [EnumEntry]
   , auNatives      :: [NativeEntry]
   , auEffects      :: [EffectEntry]
   , auBlockOf      :: Map (Text, Text) Int
@@ -244,7 +263,7 @@ data PlanExpr
   --   needs: the canonical text of the record's type and the mutability of
   --   each field.  The fields are planned in canonical sorted order, which is
   --   the order the machine builds the record's environment in.
-  | PERecord GConst [PlanExpr]
+  | PEConstruct GConst [PlanExpr]
   -- | A field read.  The operand is the field's index in the canonical sorted
   --   order of the receiver's record type, as @FIELDGET@ expects.
   | PEFieldGet Int PlanExpr
@@ -299,6 +318,14 @@ data Ana = Ana
   , anLocals   :: Set Text
   , anDeferred :: Set Text
   , anPure     :: Set (Text, Text)
+    -- | The constructors of the enumerations this unit declares, by the name
+    --   a case is written with.  A nullary constructor is a value and a case
+    --   with fields is a function; both are planned into the one constructor
+    --   instruction the machine has.
+  , anCtors    :: Map Text IR.EnumDef
+    -- | The module that declares each enumeration of this unit, which is
+    --   what the canonical type text of an enum has to name.
+  , anEnums    :: Map Text Text
   }
 
 analyzeFun ::
@@ -310,12 +337,17 @@ analyzeFun ::
      -- ^ Module path to unit key, for the whole program.
   -> Map (Text, Text) IR.FunctDecl
      -- ^ Every function of this unit.
+  -> Map Text IR.EnumDef
+     -- ^ The constructors this unit declares, by case name.
+  -> Map Text Text
+     -- ^ Each enumeration of this unit and the module that declares it.
   -> Text
      -- ^ The module's path.
   -> M.Module IR.TopLevelStat
   -> IR.FunctDecl
   -> Either Text PlanFun
-analyzeFun pureFuns ownKey unitOf unitFuns modKey (M.Module header decls) fd
+analyzeFun pureFuns ownKey unitOf unitFuns ctors enumModules modKey
+           (M.Module header decls) fd
   | not (null (IR.fHiddenTypes fd)) = Left "a type-directed function"
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
   | not (supportedTyp (snd (IR.fRet fd))) = Left "a non-scalar result"
@@ -345,6 +377,8 @@ analyzeFun pureFuns ownKey unitOf unitFuns modKey (M.Module header decls) fd
       , anLocals = Set.fromList (map fst (IR.fArgs fd))
       , anDeferred = Set.empty
       , anPure = pureFuns
+      , anCtors = ctors
+      , anEnums = enumModules
       }
 
 supportedTyp :: Types.Typ -> Bool
@@ -374,6 +408,10 @@ supportedTyp = \case
   Types.TRecord props _ ->
     all (\(Types.TRecordProp mut _ t) -> mut == Types.Val && supportedTyp t)
         props
+  -- An enumeration is one address carrying its constructor and the cells of
+  -- its fields; the machine builds and passes it without looking inside, so
+  -- any enumeration a declaration mentions is supported.
+  Types.TEnum _ _ -> True
   _ -> False
 
 analyzeBlock :: Ana -> Forcedness -> IR.Block -> Either Text PlanBlock
@@ -450,12 +488,23 @@ analyzeExpr ana ctx = \case
   IR.TEWith e _ passed
     | passed -> Left "a type-directed call"
     | otherwise -> analyzeExpr ana ctx e
-  IR.TEXVar n _ -> case () of
+  e@(IR.TEXVar n typ) -> case () of
     _
       | Set.member n (anLocals ana) ->
           if Set.member n (anDeferred ana) && ctx == Strict
             then Left "a deferred call used before its time"
             else pure (PELocal n)
+      | Just def <- Map.lookup n (anCtors ana) ->
+          if null (caseFieldsOf def n)
+            then analyzeConstructor ana e def n []
+            else Left "a constructor used as a value"
+      | Just _ <- Map.lookup n (anImports ana), Just 0 <- arityOf typ -> do
+          -- A nullary constructor of an enumeration of another unit is a
+          -- plain value there, exported like a declaration.  Calling the
+          -- import with no arguments returns it, exactly as the adapter
+          -- returns any other interpreted value.
+          (target, _) <- resolveCall ana n typ
+          analyzeSaturated ana ctx target []
       | Map.member n (anOwnFuns ana) -> Left "a function used as a value"
       | Map.member n (anImports ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
@@ -524,7 +573,43 @@ analyzeRecord ana _expr props
       let sorted = sortOn IR.terName props
           muts = map (mutabilityByte . IR.terMut) sorted
       fields <- mapM (analyzeExpr ana Delayed . IR.terExpr) sorted
-      pure (PERecord (GCtor "" text muts) fields)
+      pure (PEConstruct (GCtor "" text muts) fields)
+
+-- | The fields of the case a constructor name stands for.
+caseFieldsOf :: IR.EnumDef -> Text -> [(Types.Mutability, Text, Types.Typ)]
+caseFieldsOf def name =
+  case [ Types.enumCaseFields c
+       | c <- Types.enumCases def, Types.enumCaseName c == name ] of
+    fields : _ -> fields
+    [] -> []
+
+-- | A constructor is the machine's one constructor instruction: the constant
+--   names the case and the mutability of each field, and the fields are the
+--   cells the stack carries.  It allocates, so it can be planned in any
+--   position; the fields themselves are thunks in the interpreter and stay
+--   delayed.
+--
+--   The canonical text of the case's type has to name the declaration, so the
+--   unit has to know the module of every enumeration the type mentions.  A
+--   type that mentions an enumeration of another unit is refused: writing the
+--   wrong module would make the loader resolve a different declaration.
+analyzeConstructor ::
+     Ana -> IR.TypedExpr -> IR.EnumDef -> Text -> [IR.TypedExpr]
+  -> Either Text PlanExpr
+analyzeConstructor ana expr def name args = do
+  typ <- IR.typeOfTypedExpr expr
+  text <- case typ of
+    Types.TEnum ename eargs -> case Map.lookup ename (anEnums ana) of
+      Nothing -> Left ("an enumeration of another unit: " <> ename)
+      Just own -> case encodeTypeTextIn own (anEnums ana)
+                                     (Types.TEnum ename eargs) of
+        Left reason -> Left ("an enum type that cannot be interned: " <> reason)
+        Right t -> Right t
+    _ -> Left "a constructor whose value is not an enumeration"
+  let fields = caseFieldsOf def name
+      muts = [ mutabilityByte m | (m, _, _) <- fields ]
+  plans <- mapM (analyzeExpr ana Delayed) args
+  pure (PEConstruct (GEnumCase name def text muts (enumNamesOf typ)) plans)
 
 -- | The byte @CONSTRUCT@ stores for a field's mutability, as the schema's
 --   constant tag fixes it: 0 @val@, 1 @var@, 2 @imm@.
@@ -582,7 +667,7 @@ freePlanExpr = \case
   PEBlock block -> freePlanBlock block
   PEArray es -> Set.unions (map freePlanExpr es)
   PEPair l r -> Set.union (freePlanExpr l) (freePlanExpr r)
-  PERecord _ es -> Set.unions (map freePlanExpr es)
+  PEConstruct _ es -> Set.unions (map freePlanExpr es)
   PEFieldGet _ e -> freePlanExpr e
 
 -- | Flatten the curried application spine, resolve its head and analyse every
@@ -611,6 +696,10 @@ analyzeCall ana ctx expr =
     (IR.TEXVar n typ, args)
       | Set.member n (anLocals ana) ->
           analyzeValueCall ana ctx (PELocal n) args
+      | Just def <- Map.lookup n (anCtors ana) ->
+          if length args == length (caseFieldsOf def n)
+            then analyzeConstructor ana expr def n args
+            else Left "a constructor applied to the wrong number of fields"
       | otherwise -> do
           (target, arity) <- resolveCall ana n typ
           let argc = length args
@@ -727,7 +816,7 @@ mayDefer ana = \case
   -- position must not reach through the aggregate.
   PEArray es -> any (mayDefer ana) es
   PEPair l r -> mayDefer ana l || mayDefer ana r
-  PERecord _ es -> any (mayDefer ana) es
+  PEConstruct _ es -> any (mayDefer ana) es
   PEFieldGet _ e -> mayDefer ana e
 
 -- | The same question for a block, with the books 'analyzeBlock' keeps for the
@@ -859,7 +948,7 @@ exprCall = \case
   PEBlock block -> hasValueCall block
   PEArray es -> any exprCall es
   PEPair l r -> exprCall l || exprCall r
-  PERecord _ es -> any exprCall es
+  PEConstruct _ es -> any exprCall es
   PEFieldGet _ e -> exprCall e
 
 targetsIn :: PlanBlock -> [CallTarget]
@@ -882,7 +971,7 @@ exprTargets = \case
   PEBlock block -> targetsIn block
   PEArray es -> concatMap exprTargets es
   PEPair l r -> exprTargets l <> exprTargets r
-  PERecord _ es -> concatMap exprTargets es
+  PEConstruct _ es -> concatMap exprTargets es
   PEFieldGet _ e -> exprTargets e
 
 -- ---------------------------------------------------------------------------
@@ -962,7 +1051,7 @@ exprEdges = \case
   PEBlock block -> targetsWithPos block
   PEArray es -> concatMap exprEdges es
   PEPair l r -> exprEdges l <> exprEdges r
-  PERecord _ es -> concatMap exprEdges es
+  PEConstruct _ es -> concatMap exprEdges es
   PEFieldGet _ e -> exprEdges e
 
 cyclicKeys :: Map (Text, Text) PlanFun -> [(Text, Text)] -> Set (Text, Text)
@@ -1094,9 +1183,9 @@ numberExpr modKey n = \case
     let (l', lams1, n1) = numberExpr modKey n l
         (r', lams2, n2) = numberExpr modKey n1 r
     in (PEPair l' r', lams1 <> lams2, n2)
-  PERecord ctor es ->
+  PEConstruct ctor es ->
     let (es', lams, n') = numberExprs modKey n es
-    in (PERecord ctor es', lams, n')
+    in (PEConstruct ctor es', lams, n')
   PEFieldGet i e ->
     let (e', lams, n') = numberExpr modKey n e
     in (PEFieldGet i e', lams, n')
@@ -1201,7 +1290,7 @@ genExpr = \case
     cg1 <- genExpr l cg0
     cg2 <- genExpr r cg1
     pure (emitOp OpPair [] cg2)
-  PERecord ctor fields -> \cg0 -> do
+  PEConstruct ctor fields -> \cg0 -> do
     cg1 <- foldM (\cg e -> genExpr e cg) cg0 fields
     pure (emitOp OpConstruct
       [OConst ctor, OWord (fromIntegral (length fields))] cg1)
@@ -1307,11 +1396,23 @@ genUnit unitOf ownKey modules =
       -- effects, not the emission form.  The second pass uses that set to
       -- decide between the eager and the delayed form, and to refuse a call
       -- in a strict position only when its callee really has an effect.
+      unitEnums =
+        [ (modKey, def)
+        | (modKey, M.Module _ decls) <- modules
+        , IR.SEnumDef def <- decls
+        ]
+      ctors = Map.fromList
+        [ (Types.enumCaseName c, def)
+        | (_, def) <- unitEnums, c <- Types.enumCases def
+        ]
+      enumModules = Map.fromList
+        [ (Types.enumName def, ownKey) | (_, def) <- unitEnums ]
       analyze pureFuns =
         [ p
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
-        , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns modKey m fd]
+        , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns ctors
+                                 enumModules modKey m fd]
         ]
       pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
       plans = analyze pureFuns
@@ -1334,14 +1435,43 @@ genUnit unitOf ownKey modules =
         | TNative (eff, n) (NOperation _) a <- targets
         ]
       imports = nub [ key | TImported key <- targets ]
+      consts = constsOf compiled
+      -- The table has to describe every enumeration a published type names,
+      -- so an enumeration whose field type mentions another one of this unit
+      -- joins the table as well.  The order is the order of the declarations,
+      -- which keeps the archive deterministic.
+      enums = sortOn Types.enumName
+        [ def
+        | (_, def) <- unitEnums
+        , Types.enumName def `Set.member` namedEnums ]
+      namedEnums = closeEnumNames
+        (Set.fromList (concat [ ns | GEnumCase _ _ _ _ ns <- consts ]))
+      closeEnumNames names =
+        let next = Set.union names (Set.fromList
+              [ Types.enumName def
+              | (_, def) <- unitEnums
+              , Types.enumName def `Set.member` names
+              , n <- concatMap fieldEnumNames (Types.enumCases def) ])
+        in if next == names then names else closeEnumNames next
+      fieldEnumNames c =
+        concatMap (enumNamesOf . \(_, _, t) -> t) (Types.enumCaseFields c)
       strings = nub
-        ( [ s | GString s <- constsOf compiled ]
-          <> [ n | GCtor n _ _ <- constsOf compiled ]
+        ( [ s | GString s <- consts ]
+          <> [ n | GCtor n _ _ <- consts ]
+          <> [ n | GEnumCase n _ _ _ _ <- consts ]
           <> [ m | GNative m _ _ <- natives ]
           <> [ n | GNative _ n _ <- natives ]
           <> [ e | GEffect e _ <- effects ]
           <> [ o | GEffect _ ops <- effects, (o, _) <- ops ]
           <> [ gbName b | b <- blocks ]
+          <> [ Types.enumName def | def <- enums ]
+          <> [ "a" <> T.pack (show i)
+             | def <- enums
+             , i <- [0 .. length (Types.enumParams def) - 1] ]
+          <> [ Types.enumCaseName c | def <- enums, c <- Types.enumCases def ]
+          <> [ fn
+             | def <- enums, c <- Types.enumCases def
+             , (_, fn, _) <- Types.enumCaseFields c ]
         )
   in GenUnit
       { guBlocks = blocks
@@ -1349,6 +1479,8 @@ genUnit unitOf ownKey modules =
       , guEffects = effects
       , guImports = imports
       , guStrings = strings
+      , guEnums = enums
+      , guEnumModules = enumModules
       }
   where
     effectTable entries =
@@ -1383,7 +1515,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PEBlock block -> constsBlock block
       PEArray es -> concatMap constsExpr es
       PEPair l r -> constsExpr l <> constsExpr r
-      PERecord ctor es -> ctor : concatMap constsExpr es
+      PEConstruct ctor es -> ctor : concatMap constsExpr es
       PEFieldGet _ e -> constsExpr e
 
 -- ---------------------------------------------------------------------------
@@ -1418,12 +1550,42 @@ assembleUnit strIndex importOf gen =
       consts = nubBy (==) (sortOn constKey
         [ c | gb <- guBlocks gen, GOp _ _ ops <- gb.gbItems, OConst c <- ops ])
       constOf = zip consts [0 :: Int ..]
+      -- An enumeration's fields are rendered on their own with the
+      -- declaration's parameters seeded, so a field that names the second
+      -- parameter keeps it.  An enum whose fields cannot be interned -- one
+      -- that mentions an enum of another unit, which this unit cannot name --
+      -- is left out of the table; its constructors still name the case.
+      enumInfo =
+        [ (def, cases)
+        | def <- guEnums gen
+        , Right cases <- [enumFieldTexts (guEnumModules gen) def]
+        ]
+      enumTypeTexts =
+        [ t | (_, cases) <- enumInfo, (_, fields) <- cases, (_, _, t) <- fields ]
       types = nubBy (==) (sortOn typeText
-        [ TypeEntry t | GCtor _ t _ <- consts ])
+        ( [ TypeEntry t | c <- consts, t <- ctorTypeTexts c ]
+          <> [ TypeEntry t | t <- enumTypeTexts ] ))
       typeOf = Map.fromList
         [ (typeText t, fromIntegral i)
         | (i, t) <- zip [0 :: Int ..] types ]
       constants = map (toConstant strIndex typeOf) consts
+      enums =
+        [ EnumEntry
+            { enumName = strIndex (Types.enumName def)
+            , enumParams =
+                [ strIndex ("a" <> T.pack (show i))
+                | i <- [0 .. length (Types.enumParams def) - 1] ]
+            , enumCases =
+                [ EnumCase
+                    { caseName = strIndex cname
+                    , caseFields =
+                        [ EnumField m (strIndex fn) (typeIndexOf t)
+                        | (m, fn, t) <- fields ]
+                    }
+                | (cname, fields) <- cases ]
+            }
+        | (def, cases) <- enumInfo ]
+      typeIndexOf t = Map.findWithDefault 0 t typeOf
       (blocks, instructions, spans, names) =
         emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf
                    (guBlocks gen)
@@ -1434,6 +1596,7 @@ assembleUnit strIndex importOf gen =
       , auNames = names
       , auConstants = constants
       , auTypes = types
+      , auEnums = enums
       , auNatives = natives
       , auEffects = effects
       , auBlockOf = blockOf
@@ -1451,6 +1614,34 @@ toConstant strIndex typeOf = \case
     (Map.findWithDefault 0 t typeOf)
     (fromIntegral (length muts))
     muts
+  GEnumCase name _ t muts _ -> CCtor
+    (strIndex name)
+    (Map.findWithDefault 0 t typeOf)
+    (fromIntegral (length muts))
+    muts
+
+-- | The type texts a constructor constant names.  A record has one; an enum
+--   case has one too, the type of the enumeration the case belongs to.
+ctorTypeTexts :: GConst -> [Text]
+ctorTypeTexts = \case
+  GCtor _ t _ -> [t]
+  GEnumCase _ _ t _ _ -> [t]
+  _ -> []
+
+-- | The cases of an enumeration with each field's canonical type text, the
+--   declaration's parameters seeded so a field keeps the parameter it names.
+enumFieldTexts ::
+     Map Text Text -> IR.EnumDef -> Either Text [(Text, [(Word8, Text, Text)])]
+enumFieldTexts modules def =
+  forM (Types.enumCases def) $ \c -> do
+    fields <- forM (Types.enumCaseFields c) $ \(m, fn, ft) -> do
+      t <- encodeTypeTextInWith (Map.findWithDefault "" (Types.enumName def)
+                                                    modules)
+                                modules
+                                (Types.enumParams def)
+                                ft
+      pure (mutabilityByte m, fn, t)
+    pure (Types.enumCaseName c, fields)
 
 emitBlocks ::
      (Text -> Word32)

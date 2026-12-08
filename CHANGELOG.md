@@ -94,6 +94,27 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   builds it with the same constructor as a literal.
 - A record with a `var` or `imm` field and a field read whose receiver would
   have to force a deferred cell stay with the interpreter.
+- Enumerations compile.  A constructor is the machine's one `CONSTRUCT`, whose
+  `CCtor` constant names the case and the mutability of each field: a nullary
+  constructor is the value itself and a case with fields is a function of them,
+  which is exactly the `VPartial` the interpreter builds.  The instruction
+  builds the interpreter's value -- the case name and one cell per field -- so
+  `sayn`, `==` and a compiled value crossing the boundary agree without a
+  second shape.  A field is a thunk in the interpreter and is planned as a
+  delayed position, and the mutabilities travel in the constant, so a `var` or
+  `imm` field allocates the cell the interpreter would.
+- A constructor also fills the `ENUM` table.  Each unit publishes the
+  declarations its compiled constructors name; the builder renders every field
+  type with the declaration's parameters seeded, interns the canonical text in
+  the `TYPE` table and writes the entry; the linker rebases the entry's string
+  and type indices beside the constants.  An enumeration is also supported as a
+  parameter or a result, because the machine keeps one address and never looks
+  inside.
+- A constructor of an enumeration declared in another unit still reaches the
+  compiled caller through the boundary: the imported declaration is a value
+  when the case is nullary and a function otherwise, so the caller calls the
+  import with the fields -- or with none -- and keeps the interpreter's
+  call-by-need order.  `match` stays with the interpreter for now.
 - Forcing an aggregate that is already a value now descends into it.  The
   interpreter's `forceValue` returned a cell that already held an array or a
   pair without forcing what it contained, so `sayn (alen xs)` followed by
@@ -124,6 +145,14 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   interpreter that a compiled reader takes apart.  The generator tests check
   the constructor's layout constant, the sorted field order, the `FIELDGET`
   indices and the canonical text of the `TYPE` entry.
+- The differential suite gains enumerations: a nullary constructor, a case with
+  one field and a case with two, an enumeration passed to and returned from a
+  function, a case whose fields perform effects (they run when the value is
+  shown, not when it is built), a recursive declaration and a program that
+  builds an imported constructor, where both units fill an `ENUM` table.  The
+  generator tests check the constructors' arities against their constants and
+  the `ENUM` entry's cases, field names, mutabilities and canonical field
+  types.
 
 ## 0.2.9.0-beta - 2026-12-07
 
