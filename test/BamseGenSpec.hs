@@ -19,7 +19,7 @@ import qualified Types
 import TypeText (decodeTypeText)
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
 
--- | The generator's own contract: what the beta subset accepts, what it
+-- | The generator's own contract: what the compiled subset accepts, what it
 --   refuses, and the instruction shape it emits for a call.  The end-to-end
 --   agreement with the interpreter lives in @TrollSpec@.
 bamseGenSpec :: Spec

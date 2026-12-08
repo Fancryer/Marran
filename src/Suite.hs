@@ -283,7 +283,7 @@ runSourceOnWithArgs backend path input args src = do
 -- | Which evaluator runs a program.
 --
 --   'ViaTroll' still falls back to the interpreter when the entry unit has no
---   compiled @main@: the beta subset is a subset, and a program outside it is
+--   compiled @main@: the compiled subset is a subset, and a program outside it is
 --   interpreted exactly as before (AO1).  'ViaTrollTraced' adds the
 --   @--vm-trace@ report on standard error, which is why it is a separate
 --   constructor: a run without the flag must keep the interpreter's bytes.
@@ -409,7 +409,7 @@ runSourceWithCaptureOn backend capture path input args src =
             Left err -> pure (Left (interpFailure sources err))
             Right _ -> pure (Right "")
 
--- | The executable image of the entry unit, when the beta subset compiled
+-- | The executable image of the entry unit, when the compiled subset compiled
 --   @main@.  The plan's units are linked exactly as the CLI links the tree on
 --   disk, so the in-memory path exercises the same linker.
 --

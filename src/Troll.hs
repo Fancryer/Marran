@@ -17,12 +17,11 @@
 --   re-implemented either: they are the bindings 'buildInitialEnv' put in the
 --   root environment, looked up by name.
 --
---   The beta subset has no first-class functions, so the only callable a
---   block can see is the one @CLOSURE@ pushes immediately before @CALL@.  It
---   lives on the operand stack as a block reference and never reaches the
---   heap; an imported or interpreted callee is an @Address@ the linker bound
---   through AB8, and a call in a delayed position becomes a 'VDefer' cell so
---   the boundary keeps the interpreter's call-by-need rule.
+--   A callable is whatever the block pushed: a block reference or a closure
+--   with its captures, a value applying itself to the rest of its arguments,
+--   or an imported or interpreted callee as an @Address@ the linker bound
+--   through AB8.  A call in a delayed position becomes a 'VDefer' cell, so the
+--   boundary keeps the interpreter's call-by-need rule.
 module Troll
   ( runArchive
   , runArchiveWith
@@ -212,7 +211,7 @@ exec rt (fr : rest) = do
       let depth = op 0
           index = op 1
       if depth /= 0
-        then vmError "a capture depth above zero is outside the beta subset"
+        then vmError "a capture depth above zero is outside the compiled subset"
         else do
           block <- blockAt rt (frBlock fr)
           let slot = fromIntegral (blockArity block) + fromIntegral index
@@ -286,7 +285,7 @@ exec rt (fr : rest) = do
       let argc = fromIntegral (op 0)
           cont = fromIntegral (clearBits (op 1))
       when (op 1 .&. 0x40000000 /= 0) $
-        vmError "a computed continuation is outside the beta subset"
+        vmError "a computed continuation is outside the compiled subset"
       (args, fr1) <- popValues rt argc fr
       (callee, fr2) <- popItem fr1
       if delayed
@@ -395,7 +394,7 @@ exec rt (fr : rest) = do
             [] -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
 
-    other -> vmError ("the beta subset does not run " <> opcodeName other)
+    other -> vmError ("the compiled subset does not run " <> opcodeName other)
 
 -- | A call in a delayed position.  The callee and its arguments are already
 --   on hand; the cell runs the call when something forces it, and memoises
@@ -631,7 +630,7 @@ constantValue rt = \case
   CString s -> stringAt rt s >>= alloc . VString
   CBoolean b -> alloc (VBoolean b)
   CNil -> alloc VNil
-  other -> vmError ("the beta subset does not run the constant " <> T.pack (show other))
+  other -> vmError ("the compiled subset does not run the constant " <> T.pack (show other))
 
 floatOf :: FloatConst -> FloatValue
 floatOf = \case

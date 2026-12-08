@@ -498,7 +498,7 @@ analyzeExpr ana ctx = \case
             | otherwise -> Left "a field that is not a value"
           [] -> Left ("a field the record type does not have: " <> field)
       _ -> Left "a field read of a value that is not a record"
-  _ -> Left "an expression the beta subset does not compile"
+  _ -> Left "an expression the compiled subset does not compile"
 
 -- | Plan a record literal.  The type of the literal is interned as the
 --   @TYPE@ entry the constructor points at, and the fields are put in the
@@ -788,7 +788,7 @@ resolveCall ana name typ
         Builtins.Op eff
           | Set.member n effectNatives ->
               nativeOf (eff, Builtins.bName b) (NOperation eff) t
-        _ -> Left "a native outside the beta subset"
+        _ -> Left "a native outside the compiled subset"
       Nothing -> Left ("an unknown function " <> n)
     nativeOf key kind t = case arityOf t of
       Just n -> pure (TNative key kind (fromIntegral n), n)
