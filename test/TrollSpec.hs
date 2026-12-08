@@ -61,6 +61,17 @@ trollSpec = describe "TROLL" $ do
       pure (i, c)
     compiled `shouldBe` interpreted
 
+  -- The delayed flag on HANDLE has to survive the archive: the built tree
+  -- must install the handler when the cell is forced, not when the unit
+  -- loads.
+  it "runs a handler from the tree build wrote" $ do
+    let files = lookupModule "handler-import" modules
+    (interpreted, compiled) <- withoutEventCheck $ do
+      i <- runModules False files
+      c <- runBuilt files
+      pure (i, c)
+    compiled `shouldBe` interpreted
+
   it "asks for build when the tree is missing" $ do
     let files = lookupModule "delayed-import" modules
     result <- withModules files $ \_ ->
@@ -686,6 +697,101 @@ programs =
       , "  sayn 'lazy';"
       , "  ()"
       ])
+  -- A clause without `resume` aborts the handled block: its result is the
+  -- value of the whole `under`, and the rest of the body never runs.  `then`
+  -- is applied to that result, exactly as it is to a normal return.  The body
+  -- of the first handler forces a delayed operation, so the name has to reach
+  -- the installed handler when the cell is forced, not when it was built.
+  , ("handler-abort", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Ask"
+      , "  ask : String -> Int;"
+      , "  abort : Int -> Int"
+      , "end"
+      , ""
+      , "funct guarded () : {Ask} Int ="
+      , "  val n = ask 'only';"
+      , "  val never = abort 0;"
+      , "  + n never"
+      , ""
+      , "funct lazyBody () : {Ask} Int ="
+      , "  val d = ask 'lazy';"
+      , "  + d 1"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (under Ask to guarded ()"
+      , "    handle"
+      , "    | ask label => 7"
+      , "    | abort n => n);"
+      , "  sayn (under Ask to guarded ()"
+      , "    handle"
+      , "    | ask label => 7"
+      , "    | abort n => n"
+      , "    | then x => * x 100);"
+      , "  val k = 5;"
+      , "  sayn (under Ask to guarded ()"
+      , "    handle"
+      , "    | ask label => k"
+      , "    | abort n => n);"
+      , "  sayn (under Ask to lazyBody ()"
+      , "    handle"
+      , "    | ask label => 40"
+      , "    | abort n => n"
+      , "    | then x => * x 2)"
+      ])
+  -- An aborting clause unwinds through the handlers installed inside its
+  -- body: the outer `ask` stops the whole block, so the inner handler never
+  -- contributes anything.
+  , ("handler-nested", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Ask"
+      , "  ask : String -> Int"
+      , "end"
+      , ""
+      , "effect Ask2"
+      , "  ask2 : String -> Int"
+      , "end"
+      , ""
+      , "funct body () : {Ask; Ask2} Int ="
+      , "  + (ask 'a') (ask2 'b')"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (under Ask to (under Ask2 to body ()"
+      , "    handle"
+      , "    | ask2 s => 5)"
+      , "    handle"
+      , "    | ask s => 100)"
+      ])
+  -- A handler bound to a `val` is a delayed computation: the body performs
+  -- nothing until the binding is forced, and forcing it later installs the
+  -- handler under whatever stack is there at that moment.
+  , ("handler-deferred", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Ask"
+      , "  ask : String -> Int;"
+      , "  stop : Int -> Int"
+      , "end"
+      , ""
+      , "funct noisy () : {Output; Ask} Int ="
+      , "  sayn 'body';"
+      , "  ask 'q'"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val y = (under Ask to noisy ()"
+      , "    handle"
+      , "    | ask label => 1"
+      , "    | stop n => n"
+      , "    | then x => * x 2);"
+      , "  sayn 'after';"
+      , "  sayn y;"
+      , "  ()"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of
@@ -722,6 +828,13 @@ modules =
   -- @PAT@ tables and rewrite every @MATCH@ operand to its entry in the merged
   -- one; each unit also has its own enumeration for the merged @ENUM@ table.
   , ("match-import", twoModules matchNumbers matchMain)
+  -- The effect is declared in one unit, performed by an interpreted function
+  -- in another, and handled by compiled code in the entry unit.  The handler's
+  -- unit never performs one of its operations itself, so the effect has to
+  -- reach its @EFF@ table from the handler's clauses.
+  , ("handler-import", [ ("Effects.marr", effectsAsk)
+                       , ("Helper.marr", helperInterpreted)
+                       , ("Main.marr", mainHandlerImport) ])
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -1233,4 +1346,47 @@ matchMain = T.unlines
   , "  sayn (label (Some 1));"
   , "  sayn (label None);"
   , "  ()"
+  ]
+
+-- | A declared effect, shared by the two units that follow.
+effectsAsk :: T.Text
+effectsAsk = T.unlines
+  [ "module Effects"
+  , "import @native"
+  , ""
+  , "effect Ask"
+  , "  ask : String -> Int;"
+  , "  abort : Int -> Int"
+  , "end"
+  ]
+
+-- | The mutation keeps this declaration with the interpreter.  Its operation
+--   therefore reaches the handler through the interpreter's own name lookup.
+helperInterpreted :: T.Text
+helperInterpreted = T.unlines
+  [ "module Helper [helper]"
+  , "import @native"
+  , "import Effects"
+  , ""
+  , "funct helper () : {Ask; Read; Rebind; Var} Int ="
+  , "  var n = 0;"
+  , "  n := ask 'x';"
+  , "  + n 1"
+  ]
+
+-- | The entry unit compiles and installs the handler; the operation is
+--   performed by the interpreted unit it calls.
+mainHandlerImport :: T.Text
+mainHandlerImport = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Helper [helper]"
+  , "import Effects"
+  , ""
+  , "funct main () : {Output; Read; Rebind; Var} () ="
+  , "  sayn (under Ask to helper ()"
+  , "    handle"
+  , "    | ask label => 41"
+  , "    | abort n => n"
+  , "    | then x => * x 2)"
   ]

@@ -6,6 +6,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.0-delta - 2026-12-08
+
+The fourth stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
+and no effect row; a compiled program still prints the same bytes, reports the
+same errors and exits the same way (Q24 a).  The version banner and the
+`compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0-delta`.  This
+stage is not finished: `resume`, `Error`/`try`, `with` and the remaining
+natives belong to the same stage and are still interpreted.
+
+- An operation of a declared effect compiles.  The unit collects the
+  operations of its own effects, and a call to one becomes `PERFORM` with the
+  operation's position in the flattened operation table and its declared
+  arity.  An operation name declared by more than one effect is refused, which
+  is the same ambiguity the interpreter reports when two handlers on the stack
+  provide the name.
+- `PERFORM` no longer reads only the root binding.  The machine resolves the
+  name through the same handler stack the interpreter uses, innermost handler
+  first, and builds the same curried operation closure, so an operation
+  performed deep in compiled code reaches the handler installed around it.  The
+  delayed form resolves the closure before it defers the application, because
+  the interpreter's closure searches the stack when it is applied.
+- `under … handle` compiles to one `HANDLE`.  The body, every clause and the
+  `then` block are blocks of the unit with one shared capture vector; `HANDLE`
+  builds that vector from the cells of the installing frame, so a handler can
+  name the function's parameters and the values around it.
+- A handler in a position the interpreter delays -- the argument of a call, the
+  right-hand side of a `val` -- becomes a cell instead of being installed where
+  it stands.  Nothing in its body runs until something forces the cell, and the
+  handler installs over the stack as it is at that moment, exactly as the
+  interpreter's thunk does.  `val y = under … handle …` therefore prints
+  nothing until `y` is read.  A handler in a position compiled code evaluates
+  early is refused, so that declaration stays with the interpreter.
+- The `HAND` table is written and linked.  Each entry names the effect, the
+  two component blocks and the operation's position inside the effect.  The
+  loader merges the units' handlers and rebases the effect, block and handler
+  indices they hold.  A handler's clauses also fill the unit's effect table,
+  so a handler still names its effect when the unit never performs one of its
+  operations itself -- the call may reach an interpreted callee or another
+  unit.
+- A clause without `resume` aborts the handled block: the clause's value is
+  the value of the whole `under` expression, the rest of the body never runs,
+  and the handler is popped before its result is used.  `then` is applied to
+  that result exactly as it is to a normal return, which is the interpreter's
+  rule.  A clause that mentions `resume` keeps the whole declaration with the
+  interpreter until the next part of the stage, as does a `then` whose shape
+  the generator cannot express.
+- The body is forced to weak head normal form while the handler is still
+  installed, so a thunk that escapes it cannot perform its effects after the
+  handler is gone.  Chains of nested handlers unwind correctly: an aborting
+  clause restores the stack as it was when its handler was installed, dropping
+  the handlers installed inside the body.
+
 ## 0.2.9.0-gamma - 2026-12-08
 
 The third stage of the `0.2.9.0` series.  Like the stages before it, it adds no

@@ -28,6 +28,7 @@ module Troll
   ) where
 
 import Control.Monad (foldM, unless, when)
+import Control.Monad.Cont (callCC)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits ((.&.))
 import qualified Data.IntMap.Strict as IntMap
@@ -42,16 +43,19 @@ import System.IO (hPutStrLn, stderr)
 
 import Bamse
   ( Archive(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
-  , FloatConst(..), Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
+  , FloatConst(..), HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
+  , Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
   , TypeEntry(..), noEntry
   )
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
-  , Value(..), alloc, applyValue, deferApply, forceValue, freezeCell, getEnv
-  , newEnv, readCell, rtError, vArrayValue, whnfAddr
+  , Value(..), alloc, applyValue, deferApply, findStackOperation
+  , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
+  , currentEnv, newEnv, readCell, rtError, vArrayValue, whnfAddr
+  , HandlerFrame(..), getHandlerStack, setHandlerStack
   )
 import TypeText (decodeTypeText)
-import Types (Mutability(..))
+import Types (ECons(..), Mutability(..))
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
 
 -- ---------------------------------------------------------------------------
@@ -104,6 +108,12 @@ data Runtime = Runtime
   , rtTypes     :: V.Vector (Either Text TypeRep)
   , rtNatives   :: V.Vector NativeEntry
   , rtEffects   :: V.Vector (EffectEntry, EffectOp)
+    -- | The @EFF@ table as entries, because a handler names an effect, and
+    --   the operation table, because a handler clause names one operation
+    --   inside its effect.
+  , rtEffectEntries :: V.Vector EffectEntry
+    -- | The @HAND@ table: one entry per handler the compiled code installs.
+  , rtHandlers  :: V.Vector HandlerEntry
     -- | One entry per @SYM @ import: the interpreter declaration the linker
     --   bound to it, or 'Nothing' when the import names a type or an effect.
   , rtFallbacks :: V.Vector (Maybe Address)
@@ -155,6 +165,8 @@ runArchiveWith traced root fallbacks arc = do
       , rtNatives = V.fromList (arcNatives arc)
       , rtEffects = V.fromList
           [ (e, op) | e <- arcEffects arc, op <- effectOps e ]
+      , rtEffectEntries = V.fromList (arcEffects arc)
+      , rtHandlers = V.fromList (arcHandlers arc)
       , rtFallbacks = fallbacks
       }
 
@@ -345,6 +357,66 @@ exec rt (fr : rest) = do
           fun <- operationAt rt (op 0)
           result <- foldM applyValue fun args
           exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+
+    OpHandle -> do
+      let bodyBlk = fromIntegral (op 1)
+          cont = fromIntegral (op 2)
+      h <- handlerAt rt (op 0)
+      effect <- effectEntryAt rt (handlerEffect h)
+      effName <- effectNameAt rt effect
+      -- The captures are cells of the frame that installs the handler, in the
+      -- same order for the body, every clause and the then block.  The
+      -- schema's address of a frame slot is the slot index at depth zero.
+      caps <- mapM (captureOf fr) (handlerCaptures h)
+      clauseDefs <- mapM (clauseOf rt effect) (handlerClauses h)
+      let thenBlk = fromIntegral (handlerThen h)
+          -- The frame the handler is installed over: an aborting clause
+          -- restores exactly this stack, dropping the handler and anything
+          -- installed inside its body.  It is read when the handler runs,
+          -- because a deferred handler installs over the stack it is forced
+          -- under, exactly as the interpreter's thunk does.
+          eff = ECons effName []
+          runHandler cs = do
+            kstack0 <- getHandlerStack
+            handlerId <- freshHandlerId
+            callCC $ \finish -> do
+              let finishWithThen value = do
+                    setHandlerStack kstack0
+                    addr <- runBlockWith rt thenBlk [value] cs
+                    addr' <- whnfAddr addr
+                    finish addr'
+                  runClause arity blk args _k = do
+                    unless (length args == arity) $
+                      vmError
+                        "a handler clause does not match the operation's arity"
+                    addr <- runBlockWith rt blk args cs
+                    addr' <- whnfAddr addr
+                    -- A compiled clause has no `resume`, so reaching its end
+                    -- ends the handled block: the value runs `then` and the
+                    -- body is never continued.
+                    finishWithThen addr'
+                  handler = HandlerFrame
+                    { hId = handlerId
+                    , hEffect = eff
+                    , hClauses = Map.fromList
+                        [ (name, runClause arity blk)
+                        | (name, arity, blk) <- clauseDefs ]
+                    , hArities = Map.fromList
+                        [ (name, arity) | (name, arity, _) <- clauseDefs ]
+                    , hThen = finishWithThen
+                    }
+              setHandlerStack (handler : kstack0)
+              -- The body is forced while the handler is installed, so a thunk
+              -- that escapes it cannot perform its effects after the handler
+              -- is gone.
+              bodyAddr <- runBlockWith rt bodyBlk [] cs
+              bodyAddr' <- whnfAddr bodyAddr
+              finishWithThen bodyAddr'
+              pure bodyAddr'
+      result <- if delayed
+        then deferApply caps runHandler
+        else runHandler caps
+      exec rt (push (IValue result) fr { frPc = cont } : rest)
 
     OpArray -> do
       let n = fromIntegral (op 0)
@@ -732,9 +804,67 @@ operationAt rt i
   | fromIntegral i >= V.length (rtEffects rt) =
       vmError "an effect operation index is out of range"
   | otherwise = do
-      let (_, entry) = rtEffects rt V.! fromIntegral i
-      name <- stringAt rt (effectOpName entry)
-      rootBinding rt name
+      let (entry, op) = rtEffects rt V.! fromIntegral i
+      name <- stringAt rt (effectOpName op)
+      -- An operation is not a lexical value of compiled code: the name
+      -- reaches the closest installed handler, exactly as the interpreter's
+      -- own lookup of an operation that no binding names.  The closure
+      -- searches the stack again when it is applied, so a delayed perform
+      -- keeps the interpreter's call-by-need time.
+      findStackOperation name >>= \case
+        Just (eff, arity) -> do
+          env <- currentEnv
+          makeEffectClosure env arity eff name
+        Nothing -> do
+          effect <- effectNameAt rt entry
+          rtError $ T.concat [
+              "there is no handler for the effect `", effect, "` in scope"
+            ]
+
+-- | The @HAND@ entry a @HANDLE@ names.
+handlerAt :: Runtime -> Word32 -> Interp HandlerEntry
+handlerAt rt i
+  | fromIntegral i >= V.length (rtHandlers rt) =
+      vmError "a handler index is out of range"
+  | otherwise = pure (rtHandlers rt V.! fromIntegral i)
+
+-- | An @EFF@ entry by its index.
+effectEntryAt :: Runtime -> Word32 -> Interp EffectEntry
+effectEntryAt rt i
+  | fromIntegral i >= V.length (rtEffectEntries rt) =
+      vmError "an effect index is out of range"
+  | otherwise = pure (rtEffectEntries rt V.! fromIntegral i)
+
+-- | The effect name a handler entry names.
+effectNameAt :: Runtime -> EffectEntry -> Interp Text
+effectNameAt rt entry = stringAt rt (effectName entry)
+
+-- | The name of an operation inside its effect.  A handler clause names the
+--   operation by its position in the effect, not by its position in the
+--   flattened table @PERFORM@ uses.
+clauseOperationName :: Runtime -> EffectEntry -> Word32 -> Interp Text
+clauseOperationName rt entry i =
+  case drop (fromIntegral i) (effectOps entry) of
+    (o : _) -> stringAt rt (effectOpName o)
+    [] -> vmError "a handler clause names an operation outside its effect"
+
+-- | The cell a handler capture names.  The schema describes a capture as a
+--   depth and a slot: depth zero is a slot of the installing frame, which is
+--   the only depth the generator emits, because the shared capture vector
+--   carries every outer name to every component.
+captureOf :: Frame -> HandlerCapture -> Interp Address
+captureOf fr (HandlerCapture depth index)
+  | depth /= 0 =
+      vmError "a handler capture depth above zero is outside the compiled subset"
+  | otherwise = case IntMap.lookup (fromIntegral index) (frSlots fr) of
+      Just a -> pure a
+      Nothing -> vmError "a handler capture names a slot that has no value"
+
+-- | The operation name, arity and block of one handler clause.
+clauseOf :: Runtime -> EffectEntry -> HandlerClause -> Interp (Text, Int, Int)
+clauseOf rt effect c = do
+  name <- clauseOperationName rt effect (clauseOperation c)
+  pure (name, fromIntegral (clauseArity c), fromIntegral (clauseBlock c))
 
 rootBinding :: Runtime -> Text -> Interp Address
 rootBinding rt name = do

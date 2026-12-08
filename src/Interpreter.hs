@@ -28,6 +28,18 @@ module Interpreter
   , vArrayValue
   , currentEnv, getEnv, newEnv
   , evalProgram, findBindingEnvMaybe
+  -- The dispatcher TROLL shares with the interpreter: an operation performed
+  -- by compiled code searches the same handler stack and builds the same
+  -- closure the interpreter's own name lookup returns.
+  , findStackOperation, makeEffectClosure
+  -- | A fresh identity for a handler the machine installs, from the same
+  --   counter the interpreter uses, so a resumed continuation cannot mistake
+  --   one engine's handler for the other's.
+  , freshHandlerId
+  -- | The handler stack itself.  A compiled @HANDLE@ installs the same
+  --   'HandlerFrame' the interpreter does, and an aborting clause unwinds to
+  --   the stack as it was when that handler was installed.
+  , HandlerFrame(..), getHandlerStack, setHandlerStack
   ) where
 
 import qualified TypedIR as IR
@@ -522,6 +534,17 @@ nextFrom ref = do
   n <- liftIO $ readIORef ref
   liftIO $ writeIORef ref $! n + 1
   pure n
+
+-- | A fresh handler identity.  A handler runs its clauses under this id, and a
+--   captured continuation checks it is still on the stack.
+freshHandlerId :: Interp Int
+freshHandlerId = nextFrom =<< gets sNextHandler
+
+getHandlerStack :: Interp [HandlerFrame]
+getHandlerStack = gets sKstack
+
+setHandlerStack :: [HandlerFrame] -> Interp ()
+setHandlerStack stack = modify $ \s -> s { sKstack = stack }
 
 getCurrentEnv :: Interp Env
 getCurrentEnv = getEnv =<< currentEnv

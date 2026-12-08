@@ -46,6 +46,7 @@ import System.FilePath ((</>))
 import Bamse
   ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
+  , HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
   , Import(..), Instruction(..), Meta(..)
   , NativeEntry(..), Opcode(..), PatternEntry(..), TypeEntry(..), noEntry
   , parseArchive
@@ -207,20 +208,23 @@ resolveImport table u imp = do
 
 -- | The offset of each of a unit's tables in the merged archive.  @oEffect@
 --   counts operations, because @PERFORM@ names an operation in the flattened
---   table, not an effect.
+--   table, not an effect; @oEffectEntry@ counts effects, which is what a
+--   handler entry names.
 data Offsets = Offsets
   { oStr    :: Word32
   , oConst  :: Word32
   , oBlock  :: Word32
   , oInsn   :: Word32
   , oEffect :: Word32
+  , oEffectEntry :: Word32
   , oNative :: Word32
   , oImport :: Word32
   , oPattern :: Word32
+  , oHandler :: Word32
   } deriving (Eq, Show)
 
 noOffsets :: Offsets
-noOffsets = Offsets 0 0 0 0 0 0 0 0
+noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0
 
 offsetsOf :: Map Text Archive -> [Text] -> Map Text Offsets
 offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
@@ -233,9 +237,11 @@ offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
             , oBlock = oBlock off + count (arcBlocks arc)
             , oInsn = oInsn off + count (arcInstructions arc)
             , oEffect = oEffect off + count (concatMap effectOps (arcEffects arc))
+            , oEffectEntry = oEffectEntry off + count (arcEffects arc)
             , oNative = oNative off + count (arcNatives arc)
             , oImport = oImport off + count (arcImports arc)
             , oPattern = oPattern off + count (arcPatterns arc)
+            , oHandler = oHandler off + count (arcHandlers arc)
             }
       in (next, Map.insert key off acc)
     count = fromIntegral . length
@@ -263,6 +269,7 @@ mergeUnits table ordered offs = do
       natives = concatMap pNatives parts
       enums = concatMap pEnums parts
       patterns = concatMap pPatterns parts
+      handlers = concatMap pHandlers parts
       entry = firstEntry
   pure Archive
     { arcMeta = Meta
@@ -285,7 +292,7 @@ mergeUnits table ordered offs = do
     , arcEnums = enums
     , arcArgTuples = []
     , arcPatterns = patterns
-    , arcHandlers = []
+    , arcHandlers = handlers
     , arcBlocks = blocks
     , arcInstructions = instructions
     , arcExports = []
@@ -349,6 +356,7 @@ mergeUnits table ordered offs = do
         , pNatives = map (rebaseNative off) (arcNatives arc)
         , pEnums = map (rebaseEnum off (typeMapOf key)) (arcEnums arc)
         , pPatterns = arcPatterns arc
+        , pHandlers = map (rebaseHandler off) (arcHandlers arc)
         }
 
 -- | Resolve the unit's import references.  The symbol pass has already
@@ -432,6 +440,19 @@ rebaseImport off i = i
   , importName = importName i + oStr off
   }
 
+-- | A handler names tables of its own unit: the effect entry, the two
+--   component blocks and the operation inside the effect (an index local to
+--   that effect, so it does not move).  Captures are addresses in a frame, not
+--   archive indices, so they stay as they are.
+rebaseHandler :: Offsets -> HandlerEntry -> HandlerEntry
+rebaseHandler off h = h
+  { handlerEffect = handlerEffect h + oEffectEntry off
+  , handlerThen = handlerThen h + oBlock off
+  , handlerClauses =
+      [ c { clauseBlock = clauseBlock c + oBlock off }
+      | c <- handlerClauses h ]
+  }
+
 -- | One unit's rebased tables, ready to be concatenated.
 data Part = Part
   { pStrings      :: [Text]
@@ -443,6 +464,7 @@ data Part = Part
   , pNatives      :: [NativeEntry]
   , pEnums        :: [EnumEntry]
   , pPatterns     :: [PatternEntry]
+  , pHandlers     :: [HandlerEntry]
   }
 
 -- | Rebase one instruction's operands.  The high bits of a continuation and
@@ -476,6 +498,7 @@ rebaseInstruction off resolutions insn =
         _ -> w
       OpPerform -> if i == 0 then w + oEffect off else w
       OpHandle -> case i of
+        0 -> w + oHandler off
         1 -> w + oBlock off
         2 -> w + oInsn off
         _ -> w

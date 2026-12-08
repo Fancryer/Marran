@@ -1724,7 +1724,7 @@ validateArchive arc = do
         unless (instrFlags insn .&. 0xfffe == 0) $
           Left (BamseError Nothing
             ("instruction has unknown flags " <> tshow (instrFlags insn)))
-        unless (op `elem` [OpCall, OpTailCall, OpNative, OpPerform]) $
+        unless (op `elem` [OpCall, OpTailCall, OpNative, OpPerform, OpHandle]) $
           unless (instrFlags insn == 0) $
             Left (BamseError Nothing
               ("opcode " <> opcodeName op <> " does not take flags"))

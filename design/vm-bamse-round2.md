@@ -772,9 +772,43 @@ frame stack flat, as the interpreter's own tail calls do (Q7 c, Q53 i); a
 recursive call in any other position is an ordinary `CALL` and stacks a frame,
 which is what the interpreter's own continuation does.  A match in tail
 position ends its unreachable clause fall-through in a `RETURN`, so a failure
-that the checker rules out cannot run into the next block.  Handlers and `resume` are the
-remaining syntactic tails of Q7 (c) and stay with the interpreter, where the
-whole handler increment is.
+that the checker rules out cannot run into the next block.
+
+**Effects and handlers (delta, first part).**  An operation of a declared
+effect is compiled to `PERFORM`, carrying its position in the flattened
+operation table and its declared arity.  The machine does not resolve the
+name against the root environment, because a user operation is not a lexical
+binding; it asks the shared handler stack, innermost handler first, and builds
+the same curried closure `findBindingEnv` builds for an unbound operation.
+The delayed form resolves the closure before it defers the application,
+because the interpreter's closure searches the stack again when it is applied.
+A name declared by two effects is refused at the call site; the interpreter
+would report the same ambiguity.
+
+`under … handle` becomes one `HANDLE`.  The body has no parameters, a clause
+has the operation's, and `then` has one; all three are blocks of the unit, and
+they share one capture vector.  `HANDLE` builds that vector from the cells of
+the installing frame and records it in a `HAND` entry with the effect, the two
+component blocks and the operation's position inside the effect.  The loader
+concatenates the units' handler tables and rebases those indices.
+
+`HANDLE` carries the delayed flag.  In a position the interpreter evaluates at
+once it installs the handler where it stands; in a delayed position -- a call
+argument, the right-hand side of a `val` -- it allocates a `VDefer` cell whose
+run installs the handler, executes the body and applies `then` when the cell is
+forced, with the handler stack read at that moment.  A snapshot freezes the
+captures and gives the copy its own handler installation.  A strict position,
+which compiled code evaluates before the interpreter would, is refused: nothing
+observable may run there.
+
+A clause that aborts (no `resume`) is the whole result of the handler: the
+machine restores the handler stack as it was at installation and escapes the
+body's `callCC`, so the rest of the body and the handlers installed inside it
+are dropped.  `then` is applied to the clause's value exactly as it is to a
+normal return.  The body is forced to weak head normal form while the handler
+is still installed.  A clause that mentions `resume` keeps the declaration
+with the interpreter for now; that, `Error`/`try`, `with` and the remaining
+natives are the rest of the delta stage.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

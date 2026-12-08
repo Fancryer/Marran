@@ -8,10 +8,12 @@ import qualified Data.Text as T
 import Test.Hspec
 
 import Bamse (Block(..), Constant(..), EnumCase(..), EnumEntry(..),
-             EnumField(..), Instruction(..), NameEntry(..), Opcode(..),
+             EnumField(..), HandlerClause(..), HandlerEntry(..),
+             Instruction(..), NameEntry(..), Opcode(..),
              PatternEntry(..), PatternKind(..), TypeEntry(..), typeText)
 import BamseGen
-  ( AssembledUnit(..), GBlock(..), GEffect(..), GNative(..), GenUnit(..)
+  ( AssembledUnit(..), GBlock(..), GEffect(..), GHandler(..),
+    GHandlerClause(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit
   )
 import Module (Program(..), Unit(..))
@@ -338,6 +340,59 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     map nameBlock (auNames asm)
       `shouldBe` [0 .. fromIntegral (length (auBlocks asm)) - 1]
 
+  -- A handler is one HANDLE: the body, every clause and `then` are blocks of
+  -- the unit with one shared capture vector, and the HAND table names the
+  -- effect, the two component blocks and the operation inside the effect.
+  it "compiles a handler into one HANDLE and a HAND entry" $ do
+    gen <- generated handler
+    let asm = assembleUnit (const 0) Map.empty gen
+        handles = [ i | i <- auInstructions asm, instrOpcode i == OpHandle ]
+    length handles `shouldBe` 1
+    let blockBy key =
+          head [ b | b <- guBlocks gen, gbKey b == key ]
+    case (guHandlers gen, auHandlers asm) of
+      ([h], [entry]) -> do
+        ghEffect h `shouldBe` "Ask"
+        map ghcOperation (ghClauses h) `shouldBe` ["ask", "abort"]
+        -- One vector is built at installation and every component block
+        -- expects exactly it.
+        let comps = ghBodyKey h : ghThen h : map ghcBlock (ghClauses h)
+        map (gbFreeVars . blockBy) comps
+          `shouldBe` replicate (length comps) (length (ghCaptures h))
+        -- The entry names the effect's position and the operation's position
+        -- inside that effect, not its position in the flattened table.
+        let askIndex = head
+              [ fromIntegral i
+              | (i, GEffect e _) <- zip [0 :: Int ..] (guEffects gen)
+              , e == "Ask" ]
+        handlerEffect entry `shouldBe` askIndex
+        map clauseOperation (handlerClauses entry) `shouldBe` [1, 0]
+        map (fromIntegral . clauseArity) (handlerClauses entry)
+          `shouldBe` [1, 1]
+        -- HANDLE names the handler entry and its body block.
+        let blockIndexOf key = head
+              [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
+                  , gbKey b == key ]
+            [handlerAt', bodyAt, _contAt] = instrOperands (head handles)
+        handlerAt' `shouldBe` 0
+        bodyAt `shouldBe` fromIntegral (blockIndexOf (ghBodyKey h))
+        -- `then` is a block of its own, named by the entry.
+        handlerThen entry `shouldBe` fromIntegral (blockIndexOf (ghThen h))
+        -- The fixture passes the handler to `sayn`, which delays its
+        -- argument, so the instruction allocates a cell instead of
+        -- installing the handler where it stands.
+        instrFlags (head handles) `shouldBe` 1
+      other -> expectationFailure
+        ("expected one handler, got " <> show (length (fst other)))
+
+  -- The result of a function is a position the interpreter evaluates at
+  -- once, so the handler is installed by the instruction itself.
+  it "installs a handler in a forced position" $ do
+    gen <- generated handlerForced
+    let asm = assembleUnit (const 0) Map.empty gen
+        handles = [ i | i <- auInstructions asm, instrOpcode i == OpHandle ]
+    map instrFlags handles `shouldBe` [0]
+
 -- ---------------------------------------------------------------------------
 -- Sources
 -- ---------------------------------------------------------------------------
@@ -608,6 +663,55 @@ partial = T.unlines
   , "funct main () : {Output} () ="
   , "  val inc = add 1;"
   , "  sayn (inc 2)"
+  ]
+
+-- | A handler with an aborting clause and a @then@ block.
+handler :: T.Text
+handler = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "effect Ask"
+  , "  ask : String -> Int;"
+  , "  abort : Int -> Int"
+  , "end"
+  , ""
+  , "funct guarded () : {Ask} Int ="
+  , "  val n = ask 'only';"
+  , "  val never = abort 0;"
+  , "  + n never"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (under Ask to guarded ()"
+  , "    handle"
+  , "    | ask label => 7"
+  , "    | abort n => n"
+  , "    | then x => * x 100)"
+  ]
+
+-- | The same handler as the result of the function, where it is evaluated at
+--   once instead of being delayed by a call.
+handlerForced :: T.Text
+handlerForced = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "effect Ask"
+  , "  ask : String -> Int;"
+  , "  abort : Int -> Int"
+  , "end"
+  , ""
+  , "funct guarded () : {Ask} Int ="
+  , "  val n = ask 'only';"
+  , "  val never = abort 0;"
+  , "  + n never"
+  , ""
+  , "funct main () : {Ask} Int ="
+  , "  under Ask to guarded ()"
+  , "    handle"
+  , "    | ask label => 7"
+  , "    | abort n => n"
+  , "    | then x => * x 100"
   ]
 
 -- ---------------------------------------------------------------------------

@@ -51,12 +51,14 @@ module BamseGen
   , GConst(..)
   , GNative(..)
   , GEffect(..)
+  , GHandler(..)
+  , GHandlerClause(..)
   , genUnit
   , AssembledUnit(..)
   , assembleUnit
   ) where
 
-import Control.Monad (foldM, forM)
+import Control.Monad (foldM, forM, unless)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (nub, nubBy, sortOn)
@@ -73,6 +75,7 @@ import qualified Builtins
 import Bamse
   ( Block(..), Constant(..), EffectEntry(..), EffectOp(..), EnumCase(..)
   , EnumEntry(..), EnumField(..), FloatConst(..)
+  , HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
   , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), PatternEntry(..)
   , PatternKind(..), SpanEntry(..), TypeEntry(..), noEntry
   )
@@ -80,6 +83,7 @@ import qualified Module as M
 import qualified TypedIR as IR
 import qualified Types
 import Ilyn (enumNamesOf)
+import Resume (ResumeInfo(..))
 import Utils (pretty)
 import TypeText (encodeTypeText, encodeTypeTextIn, encodeTypeTextInWith)
 
@@ -134,15 +138,37 @@ data GEffect = GEffect
   , geOps  :: [(Text, Word32)]
   } deriving (Eq, Ord, Show)
 
+-- | A handler the unit installs.  The component blocks (body, clauses and
+--   @then@) are ordinary blocks of the unit; they share one capture vector,
+--   and 'ghCaptures' says which slot of the installing frame each captured
+--   cell lives in.  The key is the body block, which is unique within a unit
+--   and is what the @HANDLE@ operand names.
+data GHandler = GHandler
+  { ghBodyKey  :: (Text, Text)
+  , ghEffect   :: Text
+  , ghThen     :: (Text, Text)
+  , ghCaptures :: [Word32]
+  , ghClauses  :: [GHandlerClause]
+  } deriving (Eq, Show)
+
+data GHandlerClause = GHandlerClause
+  { ghcOperation :: Text
+  , ghcArity     :: Word32
+  , ghcBlock     :: (Text, Text)
+  , ghcFlags     :: Word32
+  } deriving (Eq, Show)
+
 -- | A block-local item.  'GLabel' is a position marker: it occupies no
 --   instruction and is removed by 'assembleUnit', which resolves every jump
---   target to an absolute instruction index.
+--   target to an absolute instruction index.  'GHandlerDef' is metadata in
+--   the same stream: it fills the @HAND@ table and takes no code slot.
 --
 --   The 'Word16' is the instruction's flag word.  Beta uses one bit: a call in
 --   a delayed position (@CALL.delayed@).
 data GItem
   = GOp Word16 Opcode [GOperand]
   | GLabel Int
+  | GHandlerDef GHandler
   deriving (Eq, Show)
 
 data GOperand
@@ -153,6 +179,7 @@ data GOperand
   | OCont                        -- ^ the instruction after this call
   | ONative (Text, Text)         -- ^ module and name
   | OEffect (Text, Text)         -- ^ effect and operation
+  | OHandler (Text, Text)        -- ^ the handler whose body block this key names
   | OConst GConst
   -- | A pattern of the unit's @PAT@ table, keyed by the kind and the
   --   canonical text the shared pretty-printer writes.
@@ -174,6 +201,9 @@ data GenUnit = GenUnit
   { guBlocks  :: [GBlock]
   , guNatives :: [GNative]
   , guEffects :: [GEffect]
+    -- | The handlers the compiled code installs, in emission order.  The
+    --   @HAND@ table is this list; @HANDLE@ names an entry by its body key.
+  , guHandlers :: [GHandler]
     -- | The imports the code actually calls, as @(target unit, declared
     --   name)@.  Every one of them is also in the archive's @SYM @ import
     --   table; the builder checks that before it assembles.
@@ -205,6 +235,7 @@ data AssembledUnit = AssembledUnit
   , auPatterns     :: [PatternEntry]
   , auNatives      :: [NativeEntry]
   , auEffects      :: [EffectEntry]
+  , auHandlers     :: [HandlerEntry]
   , auBlockOf      :: Map (Text, Text) Int
   } deriving (Eq, Show)
 
@@ -261,6 +292,9 @@ data PlanExpr
   | PECall CallTarget [PlanExpr] Forcedness Deferred
   | PEApply PlanExpr [PlanExpr] Forcedness Deferred
   | PELambda PlanLambda
+  -- | An @under … handle@ expression.  The body, the clauses and the
+  --   @then@ block are blocks of the unit with one shared capture vector.
+  | PEHandle PlanHandler
   | PEIf PlanExpr PlanExpr PlanExpr
   | PEBlock PlanBlock
   -- | An array literal.  The interpreter allocates a thunk for each element,
@@ -319,14 +353,38 @@ data PlanPattern
 
 -- | A lambda the generator turns into a block of its own.  'plCaps' lists the
 --   cells the closure captures, in the order the creation site pushes them;
---   the lambda's frame holds its parameter first, then those captures.
+--   the lambda's frame holds its parameters first, then those captures.  A
+--   handler body is the same shape with no parameters, and a handler clause
+--   is the shape with the operation's parameters.
 --
 --   'plKey' is filled in after planning, when the unit numbers its lambdas.
 data PlanLambda = PlanLambda
   { plKey  :: (Text, Text)
-  , plArg  :: Text
+  , plArgs :: [Text]
   , plBody :: PlanBlock
   , plCaps :: [Text]
+  }
+
+-- | A planned handler.  The body block has no parameters, a clause block has
+--   the operation's parameters and the @then@ block has one.  All three name
+--   the same capture list, so the frame the machine builds at @HANDLE@ is
+--   exactly the one every component expects.
+data PlanHandler = PlanHandler
+  { phEffect   :: Text
+  , phBody     :: PlanLambda
+  , phClauses  :: [PlanClause]
+  , phThen     :: PlanLambda
+  -- | Whether the whole handler is a delayed computation.  In a position the
+  --   interpreter does not evaluate until the value is forced, the machine
+  --   allocates a cell that installs the handler when something forces it, so
+  --   a handler bound to an unforced @val@ performs nothing.
+  , phDeferred :: Bool
+  }
+
+data PlanClause = PlanClause
+  { pcOperation :: Text
+  , pcArity     :: Word32
+  , pcBlock     :: PlanLambda
   }
 
 data CallTarget
@@ -369,6 +427,10 @@ data Ana = Ana
   , anLocals   :: Set Text
   , anDeferred :: Set Text
   , anPure     :: Set (Text, Text)
+    -- | Operations declared by the effects of this unit, by the name a use
+    --   writes: the effect that provides it and its arity.  A name declared
+    --   by more than one effect stays a list and is refused at a call.
+  , anOps      :: Map Text [(Text, Int)]
     -- | The constructors of the enumerations this unit declares, by the name
     --   a case is written with.  A nullary constructor is a value and a case
     --   with fields is a function; both are planned into the one constructor
@@ -388,6 +450,8 @@ analyzeFun ::
      -- ^ Module path to unit key, for the whole program.
   -> Map (Text, Text) IR.FunctDecl
      -- ^ Every function of this unit.
+  -> Map Text [(Text, Int)]
+     -- ^ Operations of the effects this unit declares.
   -> Map Text IR.EnumDef
      -- ^ The constructors this unit declares, by case name.
   -> Map Text Text
@@ -397,7 +461,7 @@ analyzeFun ::
   -> M.Module IR.TopLevelStat
   -> IR.FunctDecl
   -> Either Text PlanFun
-analyzeFun pureFuns ownKey unitOf unitFuns ctors enumModules modKey
+analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
            (M.Module header decls) fd
   | not (null (IR.fHiddenTypes fd)) = Left "a type-directed function"
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
@@ -428,6 +492,7 @@ analyzeFun pureFuns ownKey unitOf unitFuns ctors enumModules modKey
       , anLocals = Set.fromList (map fst (IR.fArgs fd))
       , anDeferred = Set.empty
       , anPure = pureFuns
+      , anOps = unitOps
       , anCtors = ctors
       , anEnums = enumModules
       }
@@ -560,6 +625,7 @@ analyzeExpr ana ctx = \case
       | Map.member n (anImports ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
   IR.TEXLambda lam -> analyzeLambda ana lam
+  IR.TEHandle handler _ -> analyzeHandler ana ctx handler
   e@IR.TEApply {} -> analyzeCall ana ctx e
   IR.TEIfElse c t f -> PEIf
     <$> analyzeExpr ana (strictCtx ctx) c
@@ -766,10 +832,95 @@ analyzeLambda ana lam
           caps = Set.toList (Set.intersection free outer)
       pure (PELambda (PlanLambda
         { plKey = (anModKey ana, "")
-        , plArg = lam.lArg
+        , plArgs = [lam.lArg]
         , plBody = body
         , plCaps = caps
         }))
+
+-- | An @under … handle@ expression.  Every component is a block of its own,
+--   and they share one capture vector: the body, the clauses and the @then@
+--   block all run in the handler's lexical environment, so a name captured
+--   for one of them is available to all of them.  The machine builds that one
+--   vector at @HANDLE@ and passes it to each block.
+--
+--   `resume` is not compiled yet: a clause that mentions it leaves the whole
+--   declaration to the interpreter, exactly as an unsupported construct does.
+analyzeHandler :: Ana -> Forcedness -> IR.Handler -> Either Text PlanExpr
+analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
+  -- A strict position evaluates a value the interpreter has not asked for
+  -- yet, so installing a handler there could run its body early.  A delayed
+  -- position is safe: the emitted @HANDLE@ allocates a cell and installs the
+  -- handler only when the cell is forced, which is where the interpreter's
+  -- thunk would run.  A forced position installs it where it stands.
+  if ctx == Strict then Left "a handler in a strict position" else pure ()
+  let outer = anLocals ana
+  (bodyBlock, bodyCaps) <- planHandlerBlock ana outer [] body
+  clausePlans <- mapM (planClause outer) clauses
+  (thenBlock, thenCaps) <- planThen outer thenLam
+  let caps = Set.toList (Set.unions
+        (bodyCaps : thenCaps : [ c | (_, c) <- clausePlans ]))
+      shareCaps pl = pl { plCaps = caps }
+      handler = PlanHandler
+        { phEffect = effectLabel fx
+        , phBody = shareCaps bodyBlock
+        , phClauses =
+            [ c { pcBlock = shareCaps (pcBlock c) } | (c, _) <- clausePlans ]
+        , phThen = shareCaps thenBlock
+        , phDeferred = ctx /= Forced
+        }
+  pure (PEHandle handler)
+  where
+    effectLabel (Types.ECons name _) = name
+
+    planClause outer (name, lam, resume, arity) = do
+      case resume of
+        NoResume -> pure ()
+        _ -> Left "a handler clause that resumes"
+      (args, body) <- flattenLambda lam
+      unless (length args == fromIntegral arity) $
+        Left "a handler clause does not match the operation's arity"
+      (block, caps) <- planHandlerBlock ana outer args body
+      pure ( PlanClause
+        { pcOperation = name
+        , pcArity = fromIntegral (length args)
+        , pcBlock = block
+        }, caps)
+
+    planThen outer lam = do
+      (args, body) <- flattenLambda lam
+      case args of
+        [_] -> pure ()
+        _ -> Left "a handler then clause does not take one argument"
+      (block, caps) <- planHandlerBlock ana outer args body
+      pure (block, caps)
+
+-- | A component of a handler: its parameters are locals of the block, and
+--   everything else it reads from outside is a capture.
+planHandlerBlock ::
+     Ana -> Set Text -> [Text] -> IR.Block
+  -> Either Text (PlanLambda, Set Text)
+planHandlerBlock ana outer args body = do
+  planned <- analyzeBlock ana { anLocals = Set.union (Set.fromList args) outer }
+                          Forced body
+  let free = Set.difference (freePlanBlock planned) (Set.fromList args)
+      caps = Set.intersection free outer
+  pure ( PlanLambda
+    { plKey = (anModKey ana, "")
+    , plArgs = args
+    , plBody = planned
+    , plCaps = []
+    }, caps)
+
+-- | Unroll the curried lambda of a clause or of @then@ into its parameter
+--   list and the innermost body.
+flattenLambda :: IR.Lambda -> Either Text ([Text], IR.Block)
+flattenLambda = go []
+  where
+    go acc lam
+      | lam.lTypeDirected || not (null lam.lTvars) = Left "a type-directed lambda"
+      | otherwise = case lam.lBlock of
+          ([], IR.TEXLambda inner) -> go (acc <> [lam.lArg]) inner
+          block -> Right (acc <> [lam.lArg], block)
 
 -- | The names a plan reads from outside the bindings it introduces itself.
 --   A lambda expression is closed by its captures: the creation site has to
@@ -794,6 +945,8 @@ freePlanExpr = \case
   PEApply headExpr args _ _ ->
     Set.unions (map freePlanExpr (headExpr : args))
   PELambda pl -> Set.fromList pl.plCaps
+  PEHandle h -> Set.fromList (concatMap plCaps
+    (phBody h : phThen h : map pcBlock (phClauses h)))
   PEIf c t f -> Set.unions (map freePlanExpr [c, t, f])
   PEBlock block -> freePlanBlock block
   PEArray es -> Set.unions (map freePlanExpr es)
@@ -957,6 +1110,7 @@ mayDefer ana = \case
   PEApply _ _ _ Later -> True
   PEApply _ _ _ Now -> False
   PELambda _ -> False
+  PEHandle h -> phDeferred h || mayDeferBlock ana (plBody (phThen h))
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
   PEBlock block -> mayDeferBlock ana block
   PEConst _ -> False
@@ -1020,6 +1174,10 @@ resolveCall ana name typ
             Nothing -> Left ("an import from a module that is not built")
       M.FromNative _ -> builtin name typ
   | findBuiltin name /= Nothing = builtin name typ
+  | Just entries <- Map.lookup name (anOps ana) = case nub entries of
+      [(eff, arity)] ->
+        pure (TNative (eff, name) (NOperation eff) (fromIntegral arity), arity)
+      _ -> Left ("an operation `" <> name <> "` declared by more than one effect")
   | otherwise = Left ("an unknown function " <> name)
   where
     builtin n t = case findBuiltin n of
@@ -1097,6 +1255,10 @@ exprCall = \case
   PECall _ args _ _ -> any exprCall args
   PEApply _ _ _ _ -> True
   PELambda pl -> hasValueCall pl.plBody
+  PEHandle h ->
+    hasValueCall (plBody (phBody h))
+      || hasValueCall (plBody (phThen h))
+      || any (hasValueCall . plBody . pcBlock) (phClauses h)
   PEIf c t f -> any exprCall [c, t, f]
   PEBlock block -> hasValueCall block
   PEArray es -> any exprCall es
@@ -1128,6 +1290,10 @@ exprTargets = \case
   PEApply headExpr args _ _ ->
     concatMap exprTargets (headExpr : args)
   PELambda pl -> targetsIn pl.plBody
+  PEHandle h ->
+    targetsIn (plBody (phBody h))
+      <> targetsIn (plBody (phThen h))
+      <> concatMap (targetsIn . plBody . pcBlock) (phClauses h)
   PEIf c t f -> concatMap exprTargets [c, t, f]
   PEBlock block -> targetsIn block
   PEArray es -> concatMap exprTargets es
@@ -1228,6 +1394,10 @@ exprEdges = \case
   PEApply headExpr args _ _ ->
     concatMap exprEdges (headExpr : args)
   PELambda pl -> targetsWithPos pl.plBody
+  PEHandle h ->
+    targetsWithPos (plBody (phBody h))
+      <> targetsWithPos (plBody (phThen h))
+      <> concatMap (targetsWithPos . plBody . pcBlock) (phClauses h)
   PEIf c t f -> concatMap exprEdges [c, t, f]
   PEBlock block -> targetsWithPos block
   PEArray es -> concatMap exprEdges es
@@ -1256,6 +1426,7 @@ data CG = CG
     -- | The captures of the block being generated, by their index.  A
     --   declared function has none; a lambda block reads them with @LOADCAP@.
   , cgCaps      :: Map Text Int
+  , cgArity     :: Int
   , cgNext      :: Int
   , cgNextLabel :: Int
   , cgItems     :: [GItem]     -- ^ reversed
@@ -1266,6 +1437,7 @@ emptyCG :: Set (Text, Text) -> Int -> CG
 emptyCG compiled arity = CG
   { cgSlots = Map.empty
   , cgCaps = Map.empty
+  , cgArity = arity
   , cgNext = arity
   , cgNextLabel = 0
   , cgItems = []
@@ -1288,6 +1460,15 @@ slotFor :: Text -> CG -> Either Text Int
 slotFor name cg = case Map.lookup name cg.cgSlots of
   Just i -> Right i
   Nothing -> Left ("no slot for " <> name)
+
+-- | The frame slot a captured cell already occupies: a local slot is itself,
+--   and a capture of the current block follows the block's parameters.
+captureSlot :: Text -> CG -> Either Text Word32
+captureSlot name cg = case Map.lookup name cg.cgSlots of
+  Just i -> Right (fromIntegral i)
+  Nothing -> case Map.lookup name cg.cgCaps of
+    Just i -> Right (fromIntegral (cg.cgArity + i))
+    Nothing -> Left ("no slot or capture for " <> name)
 
 bindSlot :: Text -> CG -> (Int, CG)
 bindSlot name cg =
@@ -1323,6 +1504,15 @@ numberOne (n, funs, lams) pf =
 lambdaBlockName :: Int -> Text
 lambdaBlockName n = "<lambda>" <> T.pack (show n)
 
+-- | Give one lambda-shaped block its key and number the lambdas inside it.
+numberLambda ::
+     Text -> Int -> PlanLambda
+  -> (PlanLambda, [PlanLambda], Int)
+numberLambda modKey n pl =
+  let key = (modKey, lambdaBlockName n)
+      (body', inner, n') = numberBlock modKey (n + 1) (plBody pl)
+  in (pl { plKey = key, plBody = body' }, pl { plKey = key, plBody = body' } : inner, n')
+
 numberBlock :: Text -> Int -> PlanBlock -> (PlanBlock, [PlanLambda], Int)
 numberBlock modKey n0 (PlanBlock stats final) =
   let (stats', lams, n1) = foldl step ([], [], n0) stats
@@ -1349,10 +1539,17 @@ numberExpr modKey n = \case
         (args', lams', n2) = numberExprs modKey n1 args
     in (PEApply head' args' ctx form, lams <> lams', n2)
   PELambda pl ->
-    let key = (modKey, lambdaBlockName n)
-        (body', inner, n') = numberBlock modKey (n + 1) (plBody pl)
-        pl' = pl { plKey = key, plBody = body' }
-    in (PELambda pl', pl' : inner, n')
+    let (pl', lams, n') = numberLambda modKey n pl
+    in (PELambda pl', lams, n')
+  PEHandle h ->
+    let (body', ls0, n0) = numberLambda modKey n (phBody h)
+        step (cs, ls, k) c =
+          let (b', ls', k') = numberLambda modKey k (pcBlock c)
+          in (cs <> [c { pcBlock = b' }], ls <> ls', k')
+        (clauses', ls1, n1) = foldl step ([], ls0, n0) (phClauses h)
+        (then', ls2, n2) = numberLambda modKey n1 (phThen h)
+    in (PEHandle h { phBody = body', phClauses = clauses', phThen = then' }
+       , ls1 <> ls2, n2)
   PEIf c t f ->
     let (c', l1, n1) = numberExpr modKey n c
         (t', l2, n2) = numberExpr modKey n1 t
@@ -1398,16 +1595,17 @@ numberExprs modKey n0 = foldl step ([], [], n0)
 --   operand; the captured names are bound in the block by 'cgCaps'.
 genLambda :: Set (Text, Text) -> PlanLambda -> Either Text GBlock
 genLambda compiled pl = do
-  let cg0 = (emptyCG compiled 1)
-        { cgSlots = Map.singleton pl.plArg 0
+  let arity = length pl.plArgs
+      cg0 = (emptyCG compiled arity)
+        { cgSlots = Map.fromList (zip pl.plArgs [0 ..])
         , cgCaps = Map.fromList (zip pl.plCaps [0 ..])
-        , cgNext = 1 + length pl.plCaps
+        , cgNext = arity + length pl.plCaps
         }
   cg <- genTail pl.plBody cg0
   pure GBlock
     { gbKey = pl.plKey
     , gbName = snd pl.plKey
-    , gbArity = 1
+    , gbArity = arity
     , gbFreeVars = length pl.plCaps
     , gbSlots = cg.cgNext
     , gbItems = reverse cg.cgItems
@@ -1490,6 +1688,34 @@ genExpr = \case
     cg1 <- foldM (\cg n -> loadVar n cg) cg0 pl.plCaps
     pure (emitOp OpClosure
       [OBlock pl.plKey, OWord (fromIntegral (length pl.plCaps))] cg1)
+  PEHandle h -> \cg0 -> do
+    -- All components name the same capture list, so one vector is built here
+    -- and stored in the handler entry.  A capture is a cell in a slot of the
+    -- installing frame or in its own capture vector; the entries are
+    -- @(0, slot)@, the schema's address of a frame slot.
+    slots <- mapM (`captureSlot` cg0) (plCaps (phBody h))
+    let handler = GHandler
+          { ghBodyKey = plKey (phBody h)
+          , ghEffect = phEffect h
+          , ghThen = plKey (phThen h)
+          , ghCaptures = slots
+          , ghClauses =
+              [ GHandlerClause
+                  { ghcOperation = pcOperation c
+                  , ghcArity = pcArity c
+                  , ghcBlock = plKey (pcBlock c)
+                  , ghcFlags = 0
+                  }
+              | c <- phClauses h ]
+          }
+    -- In a delayed position the instruction allocates a cell instead of
+    -- installing the handler: the body and its clauses then run when the
+    -- value is forced, as the interpreter's thunk does.
+    pure (emitOpF (if phDeferred h then 1 else 0) OpHandle
+      [ OHandler (plKey (phBody h))
+      , OBlock (plKey (phBody h))
+      , OCont
+      ] (emit (GHandlerDef handler) cg0))
   PEIf c t f -> \cg -> do
     cg1 <- genExpr c cg
     let (elseL, cg2) = newLabel cg1
@@ -1749,11 +1975,21 @@ genUnit unitOf ownKey modules =
         ]
       enumModules = Map.fromList
         [ (Types.enumName def, ownKey) | (_, def) <- unitEnums ]
+      -- The operations this unit's own effects declare.  A call to one is a
+      -- @PERFORM@; the handler search stays dynamic, so the table only has to
+      -- name the effect and the arity.
+      unitOps = Map.fromListWith (<>)
+        [ (opName, [(eff, opArity funct)])
+        | (_, M.Module _ decls) <- modules
+        , IR.SEffDef (Types.EffDef eff _ ops) <- decls
+        , (opName, funct) <- ops
+        ]
+      opArity (Types.Funct _ out _) = 1 + maybe 0 id (arityOf out)
       analyze pureFuns =
         [ p
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
-        , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns ctors
+        , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors
                                  enumModules modKey m fd]
         ]
       pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
@@ -1770,15 +2006,21 @@ genUnit unitOf ownKey modules =
       patterns = patternRefs (map pfBody numbered <> map plBody lambdas)
       blocks = [ b | p <- numbered, Right b <- [genFun compiledKeys p] ]
             <> [ b | pl <- lambdas, Right b <- [genLambda compiledKeys pl] ]
+      handlers = [ h | b <- blocks, GHandlerDef h <- b.gbItems ]
       targets = concatMap (targetsIn . pfBody) compiled
       natives = nub
         [ GNative m n a
         | TNative (m, n) NValue a <- targets
         ]
       effects = effectTable
-        [ (eff, n, a)
-        | TNative (eff, n) (NOperation _) a <- targets
-        ]
+        ([ (eff, n, a)
+         | TNative (eff, n) (NOperation _) a <- targets ]
+         -- A handler can name an effect whose operations this unit never
+         -- performs -- the body may hand them to an interpreted callee or to
+         -- another unit.  Its clauses still have to be in the table, because
+         -- a HAND entry indexes the operations of its own effect.
+         <> [ (ghEffect h, ghcOperation c, ghcArity c)
+            | h <- handlers, c <- ghClauses h ])
       imports = nub [ key | TImported key <- targets ]
       consts = constsOf compiled
       -- The table has to describe every enumeration a published type names,
@@ -1822,6 +2064,7 @@ genUnit unitOf ownKey modules =
       { guBlocks = blocks
       , guNatives = natives
       , guEffects = effects
+      , guHandlers = handlers
       , guImports = imports
       , guStrings = strings
       , guEnums = enums
@@ -1865,6 +2108,10 @@ constsOf = concatMap (constsBlock . pfBody)
       PEApply headExpr args _ _ ->
         concatMap constsExpr (headExpr : args)
       PELambda pl -> constsBlock pl.plBody
+      PEHandle h ->
+        constsBlock (plBody (phBody h))
+          <> constsBlock (plBody (phThen h))
+          <> concatMap (constsBlock . plBody . pcBlock) (phClauses h)
       PEIf c t f -> concatMap constsExpr [c, t, f]
       PEBlock block -> constsBlock block
       PEArray es -> concatMap constsExpr es
@@ -1898,6 +2145,10 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PECall _ args _ _ -> concatMap exprRefs args
       PEApply headExpr args _ _ -> concatMap exprRefs (headExpr : args)
       PELambda pl -> blockRefs pl.plBody
+      PEHandle h ->
+        blockRefs (plBody (phBody h))
+          <> blockRefs (plBody (phThen h))
+          <> concatMap (blockRefs . plBody . pcBlock) (phClauses h)
       PEIf c t f -> concatMap exprRefs [c, t, f]
       PEBlock block -> blockRefs block
       PEArray es -> concatMap exprRefs es
@@ -1940,6 +2191,33 @@ assembleUnit strIndex importOf gen =
         ]
       blockOf = Map.fromList
         [ (gb.gbKey, i) | (i, gb) <- zip [0 :: Int ..] (guBlocks gen) ]
+      effectOf = Map.fromList
+        [ (geName e, fromIntegral i)
+        | (i, e) <- zip [0 :: Int ..] (guEffects gen) ]
+      opOf = Map.fromList
+        [ ((geName e, op), fromIntegral i)
+        | e <- guEffects gen
+        , (i, (op, _)) <- zip [0 :: Int ..] (geOps e) ]
+      handlers =
+        [ HandlerEntry
+            { handlerEffect =
+                Map.findWithDefault 0 (ghEffect h) effectOf
+            , handlerThen =
+                fromIntegral (Map.findWithDefault 0 (ghThen h) blockOf)
+            , handlerCaptures = [ HandlerCapture 0 i | i <- ghCaptures h ]
+            , handlerClauses =
+                [ HandlerClause
+                    { clauseOperation =
+                        Map.findWithDefault 0 (ghEffect h, ghcOperation c) opOf
+                    , clauseArity = ghcArity c
+                    , clauseBlock =
+                        fromIntegral (Map.findWithDefault 0 (ghcBlock c) blockOf)
+                    , clauseFlags = ghcFlags c
+                    }
+                | c <- ghClauses h ]
+            }
+        | h <- guHandlers gen
+        ]
       consts = nubBy (==) (sortOn constKey
         [ c | gb <- guBlocks gen, GOp _ _ ops <- gb.gbItems, OConst c <- ops ])
       constOf = zip consts [0 :: Int ..]
@@ -1981,10 +2259,13 @@ assembleUnit strIndex importOf gen =
                 | (cname, fields) <- cases ]
             }
         | (def, cases) <- enumInfo ]
+      handlerOf = Map.fromList
+        [ (ghBodyKey h, fromIntegral i)
+        | (i, h) <- zip [0 :: Int ..] (guHandlers gen) ]
       typeIndexOf t = Map.findWithDefault 0 t typeOf
       (blocks, instructions, spans, names) =
         emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf
-                   patternOf (guBlocks gen)
+                   patternOf handlerOf (guBlocks gen)
   in AssembledUnit
       { auBlocks = blocks
       , auInstructions = instructions
@@ -1996,6 +2277,7 @@ assembleUnit strIndex importOf gen =
       , auPatterns = patterns
       , auNatives = natives
       , auEffects = effects
+      , auHandlers = handlers
       , auBlockOf = blockOf
       }
 
@@ -2048,10 +2330,11 @@ emitBlocks ::
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (PatternKind, Text) Word32
+  -> Map (Text, Text) Word32
   -> [GBlock]
   -> ([Block], [Instruction], [SpanEntry], [NameEntry])
 emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf patternOf
-           gbs =
+           handlerOf gbs =
   let outputs = go 0 gbs
       blocks = [ b | (b, _, _) <- outputs ]
       instructions = concat [ is | (_, is, _) <- outputs ]
@@ -2076,7 +2359,7 @@ emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf patternOf
             }
           patched =
             [ patch offset labels (offset + i) blockOf constOf nativeIndex
-                    flatOps importOf patternOf insn
+                    flatOps importOf patternOf handlerOf insn
             | (i, insn) <- zip [0 :: Int ..] localInsns
             ]
       in (block, patched, labels) : go (offset + len) rest
@@ -2086,6 +2369,7 @@ emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf patternOf
       let step (seen, revInsns, n) = \case
             GLabel l -> (Map.insert l n seen, revInsns, n)
             GOp flags op ops -> (seen, GOp flags op ops : revInsns, n + 1)
+            GHandlerDef _ -> (seen, revInsns, n)
           (seen, rev, _) = foldl step (Map.empty, [], 0) items
       in (seen, reverse rev)
 
@@ -2099,11 +2383,13 @@ patch ::
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (PatternKind, Text) Word32
+  -> Map (Text, Text) Word32
   -> GItem
   -> Instruction
-patch _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
+patch _ _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
+patch _ _ _ _ _ _ _ _ _ _ (GHandlerDef _) = Instruction OpNop 0 []
 patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
-      patternOf (GOp flags op ops) =
+      patternOf handlerOf (GOp flags op ops) =
   Instruction op flags (map resolve ops)
   where
     resolve = \case
@@ -2114,6 +2400,7 @@ patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
       OCont -> fromIntegral (absIndex + 1)
       ONative key -> Map.findWithDefault 0 key nativeIndex
       OEffect key -> Map.findWithDefault 0 key flatOps
+      OHandler key -> Map.findWithDefault 0 key handlerOf
       OConst c -> fromIntegral (maybe 0 id (lookup c constOf))
       OPattern k -> Map.findWithDefault 0 k patternOf
 

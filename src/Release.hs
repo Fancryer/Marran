@@ -21,9 +21,9 @@ import Paths_Marran (version)
 -- | The current stage of the @0.2.9.0@ series.  Change the letter when the
 --   next stage starts; the final release sets it to the empty string.
 releaseSuffix :: String
-releaseSuffix = "-gamma"
+releaseSuffix = "-delta"
 
--- | @0.2.9.0-gamma@, as printed by @marran-exe --version@.
+-- | @0.2.9.0-delta@, as printed by @marran-exe --version@.
 releaseBanner :: String
 releaseBanner = showVersion version <> releaseSuffix
 

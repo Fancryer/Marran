@@ -262,6 +262,15 @@ arity 1 applied to the body's WHNF result after the pop.  `flags` bit 0 marks a
 clause that mentions `resume`; the dispatcher uses it for the one-shot rule of
 AB5/AB6.
 
+`HANDLE` carries the instruction `delayed` flag: with it clear the handler is
+installed where the instruction stands, and with it set the instruction
+allocates a cell that installs the handler, runs the body and applies `then`
+when the cell is forced.  A handler in a position the interpreter delays is
+therefore a thunk whose body performs nothing until somebody reads it, which is
+the only way a `val` bound to a handler can stay unforced.  A snapshot copies
+the cell the way it copies a deferred call: the captures are frozen and the
+copy installs its own handler when it is forced.
+
 ### 4.8 `CODE`
 
 ```text
@@ -304,9 +313,9 @@ word0: bits 0..7   opcode
 operand: u32, little-endian, n of them
 ```
 
-Flag bit 0 is `delayed`: the call instruction is in a position the interpreter
+Flag bit 0 is `delayed`: the instruction is in a position the interpreter
 does not evaluate until the value is forced.  It is meaningful on `CALL`,
-`TAILCALL`, `NATIVE` and `PERFORM`.  The generator sets it for a call in a
+`TAILCALL`, `NATIVE`, `PERFORM` and `HANDLE`.  The generator sets it for a call in a
 delayed position whose eager form would be observable: an imported declaration
 (whose body it cannot see), an operation, a call to an impure function of the
 unit, or an application with an operand that may hold a deferred cell.  A pure
@@ -350,7 +359,7 @@ when the declaration stays interpreted.
 | `14` | `MATCH` | pattern | set the pattern id for diagnostics |
 | `15` | `RAISE` | — | pop the message and perform `Error.error` |
 | `16` | `PERFORM` | op ref32, n | perform an effect operation |
-| `17` | `HANDLE` | handler, body, cont | install a handler and run the body |
+| `17` | `HANDLE` | handler, body, cont | install a handler and run the body, or build a delayed cell |
 | `18` | `RESUME` | — | resume the current continuation |
 | `19` | `NATIVE` | native ref32, n | call a native, or push a partial below its arity |
 | `1a` | `FORCE` | — | force the top to WHNF |
@@ -587,7 +596,7 @@ but a normal run does not.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.2.9.0-gamma"
+  compilerVersion: "0.2.9.0-delta"
   builtinVersion: 1
   units: [
     {
