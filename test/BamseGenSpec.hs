@@ -30,9 +30,28 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated total
     map gbName (guBlocks gen) `shouldBe` ["inc", "twice", "pick", "main"]
 
-  it "leaves a recursive function and its caller to the interpreter" $ do
+  it "compiles a recursive function and its caller" $ do
     gen <- generated recursion
-    map gbName (guBlocks gen) `shouldBe` []
+    map gbName (guBlocks gen) `shouldBe` ["fact", "main"]
+    let asm = assembleUnit (const 0) Map.empty gen
+        factInsns = map instrOpcode (blockInstructions asm 0)
+        isCall op = op == OpCall || op == OpTailCall
+    -- The self call is an argument of `*`, not the function's own last act,
+    -- so it is an ordinary call that returns to the multiplication.
+    filter isCall factInsns `shouldBe` [OpCall]
+
+  -- Every syntactic tail position replaces the frame: the branches of an
+  -- `if`, a block and the accepting clause of a `match` all funnel into
+  -- `TAILCALL`, so a recursive loop keeps the frame stack flat.
+  it "calls in a tail position without growing the frame" $ do
+    gen <- generated tailCalls
+    map gbName (guBlocks gen) `shouldBe` ["sumto", "down", "main"]
+    let asm = assembleUnit (const 0) Map.empty gen
+        isCall op = op == OpCall || op == OpTailCall
+        calls idx = filter isCall
+          (map instrOpcode (blockInstructions asm idx))
+    calls 0 `shouldBe` [OpTailCall]
+    calls 1 `shouldBe` [OpTailCall]
 
   it "compiles a record function and refuses a value pattern" $ do
     gen <- generated unsupported
@@ -349,6 +368,26 @@ recursion = T.unlines
   , ""
   , "funct main () : {Output} () ="
   , "  sayn (fact 5)"
+  ]
+
+-- | The two shapes of a tail position: the branch of an @if@ and the clause
+--   of a @match@ that accepted the subject.
+tailCalls :: T.Text
+tailCalls = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct sumto (n Int) (acc Int) : Int ="
+  , "  if ieq n 0 then acc else sumto (pred n) (+ acc n)"
+  , ""
+  , "funct down (n Int) : Int ="
+  , "  match (n) to"
+  , "  | 0 => 0"
+  , "  | m => down (pred m)"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (sumto 10 0);"
+  , "  sayn (down 5)"
   ]
 
 -- | A record and a literal match are inside the subset; a @val@ pattern

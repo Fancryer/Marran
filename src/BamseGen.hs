@@ -2,8 +2,8 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The beta code generator: a function whose body stays inside the first
---   closed subset of the typed IR becomes a BAMSE block.
+-- | The BAMSE code generator: a function whose body stays inside the compiled
+--   subset of the typed IR becomes a BAMSE block.
 --
 --   The subset is deliberately small and total:
 --
@@ -14,7 +14,11 @@
 --     * lambdas, which become blocks of the unit, and applications through a
 --       value, which the machine performs one argument at a time;
 --     * saturated and partial calls to another function of the same unit and
---       to a whitelisted native.
+--       to a whitelisted native;
+--     * recursion, direct or mutual, within the unit.  A call in a syntactic
+--       tail position -- the result of a function, an @if@ branch, a block, the
+--       accepting clause of a @match@ -- replaces the frame, so a tail loop
+--       keeps the frame stack flat as the interpreter's own tail calls do.
 --
 --   A call to a declaration of another unit is not compiled here: the block is
 --   emitted with a @CLOSURE@ reference to the unit's symbol import, and the
@@ -23,8 +27,8 @@
 --   generator therefore does not need to know how the other unit was compiled,
 --   only its unit key and the name it exports.
 --
---   There is no recursion, no @var@, no collection, no handler and no effect
---   other than @sayn@/@say in a forced position.  A function outside the
+--   There is no @var@, no @let@, no collection, no handler and no effect other
+--   than @sayn@/@say in a forced position.  A function outside the
 --   subset is simply not compiled: the builder marks its export "not
 --   compiled" and @build@ lists it (AO1).  Compiled code may evaluate a delayed
 --   expression eagerly only when it is pure and total, and a call to an
@@ -349,9 +353,11 @@ data NativeKind = NValue | NOperation Text
 --   must not force it in a position the interpreter would postpone, because
 --   that would run the effect early.
 --
---   'anPure' is the set of this unit's functions with no observable effect.
---   It decides whether a call in a delayed position may be performed at binding
---   time: that is unobservable only for a pure callee, and a call to anything
+--   'anPure' is the set of this unit's functions the machine may run before
+--   the interpreter would run them: no observable effect, and no cycle in the
+--   call graph, because a recursive function may never produce a value.  It
+--   decides whether a call in a delayed position may be performed at binding
+--   time: that is unobservable only for such a callee, and a call to anything
 --   else takes the delayed form instead.
 data Ana = Ana
   { anOwnFuns  :: Map Text IR.FunctDecl
@@ -866,14 +872,20 @@ analyzeValueCall ana ctx headPlan args
 -- | A partial application only builds the closure: no body runs and no
 --   operation is performed, so it can be constructed in any position.  Its
 --   arguments are captured as cells, exactly as the interpreter delays them.
+--
+--   The plan records a forced position whatever position the partial stands
+--   in, because the value being built is the closure itself: nothing is
+--   postponed for a callee to run, so admission only has to know that the
+--   callee is a block the closure can name, not that it is pure.  A partial of
+--   a recursive -- hence never pure -- function compiles for the same reason.
 analyzePartial ::
      Ana -> Forcedness -> CallTarget -> [IR.TypedExpr]
   -> Either Text PlanExpr
-analyzePartial ana ctx target args = case target of
+analyzePartial ana _ctx target args = case target of
   TNative _ (NOperation _) _ -> Left "a partially applied operation"
   _ -> do
     plans <- mapM (analyzeExpr ana Delayed) args
-    pure (PECall target plans ctx Now)
+    pure (PECall target plans Forced Now)
 
 -- | A saturated application, planned by the position it stands in.
 analyzeSaturated ::
@@ -1034,7 +1046,7 @@ findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
 --   generator evaluates arguments eagerly, so @false && loop@ would diverge.
 pureNatives :: Set Text
 pureNatives = Set.fromList
-  [ "+", "-", "*", "neg", "abs", "max", "min"
+  [ "+", "-", "*", "pred", "neg", "abs", "max", "min"
   , "ieq", "ineq", ">", "<", "<=", ">="
   , "not", "^", "nor", "nand"
   , "++", "slen", "is_empty", "starts_with", "ends_with", "contains"
@@ -1136,11 +1148,28 @@ data Compilable = Compilable
   , cPure       :: Set (Text, Text)
   } deriving (Eq, Show)
 
+-- | The declarations of a unit that the machine can run, and the smaller set
+--   it may run before the interpreter would.
+--
+--   Both are fixed points of the same step, but from opposite ends.  A
+--   declaration is compilable together with its callees, so the iteration
+--   starts from every declaration and drops the ones whose callees are not
+--   admitted: a recursive group therefore keeps all its members, and a group
+--   that reaches an undeclarable call loses all of them.
+--
+--   Purity is the other question.  A function is pure when nothing it calls
+--   can be observed and when it is sure to produce a value, so a cyclic
+--   declaration is never pure: the interpreter postpones a call in a delayed
+--   position, and running a recursive body there could loop where the
+--   interpreter would not.  The purity set therefore does not start from the
+--   whole unit -- a cycle would keep itself in -- but excludes the cyclic
+--   declarations explicitly and cascades to their callers.
 compilableSet :: [PlanFun] -> Compilable
-compilableSet plans = loop (Compilable Set.empty Set.empty)
+compilableSet plans = loop (Compilable allKeys allKeys)
   where
     byKey = Map.fromList [ (pfKey p, p) | p <- plans ]
     keys = Map.keys byKey
+    allKeys = Set.fromList keys
     cyclic = cyclicKeys byKey keys
     loop old =
       let new = step old
@@ -1150,7 +1179,6 @@ compilableSet plans = loop (Compilable Set.empty Set.empty)
       { cCompilable = Set.fromList
           [ k
           | k <- keys
-          , not (Set.member k cyclic)
           , all (okEdge old) (localEdges (byKey Map.! k))
           ]
       , cPure = Set.fromList
@@ -1394,9 +1422,22 @@ genValueBlock (PlanBlock stats final) cg0 = do
 
 -- | Generate the body of a function: the final expression returns.
 genTail :: PlanBlock -> CG -> Either Text CG
-genTail (PlanBlock stats final) cg0 = do
+genTail = genTailBlock
+
+-- | A block that ends a function or a branch of one.  Its statements run in
+--   order, and its last expression is the tail position every syntactic tail
+--   of the language funnels into: a call there becomes @TAILCALL@, so the
+--   callee replaces the frame instead of growing the stack, as the
+--   interpreter's own tail calls do (Q7 c).
+genTailBlock :: PlanBlock -> CG -> Either Text CG
+genTailBlock (PlanBlock stats final) cg0 = do
+  let saved = cg0.cgSlots
   cg1 <- foldM genStat cg0 stats
-  genTailExpr final cg1
+  cg2 <- genTailExpr final cg1
+  -- The block's own bindings end with it, as they do for a block generated as
+  -- a value; the slots themselves stay counted, because the frame has to hold
+  -- them.
+  pure cg2 { cgSlots = saved }
 
 genStat :: CG -> PlanStat -> Either Text CG
 genStat cg = \case
@@ -1414,9 +1455,18 @@ genTailExpr expr cg = case expr of
     | callable t -> genCall True t args deferred cg
   PEApply headExpr args _ctx deferred ->
     genValueCall True headExpr args deferred cg
-  PEBlock (PlanBlock stats final) -> do
-    cg1 <- foldM genStat cg stats
-    genTailExpr final cg1
+  PEBlock block -> genTailBlock block cg
+  -- Both branches are tail positions of the @if@, so a call in either one is
+  -- the caller's last act and replaces its frame.  Nothing follows the
+  -- branches: each one returns.
+  PEIf c t f -> do
+    cg1 <- genExpr c cg
+    let (elseL, cg2) = newLabel cg1
+    cg3 <- genTailExpr t (emitOp OpJumpIfNot [OLabel elseL] cg2)
+    genTailExpr f (emit (GLabel elseL) cg3)
+  -- The accepted clause's body is the match's value, so in a tail position it
+  -- is a tail position of the function as well.
+  PEMatch subject clauses -> genMatch True subject clauses cg
   _ -> do
     cg' <- genExpr expr cg
     pure (emitOp OpReturn [] cg')
@@ -1465,7 +1515,7 @@ genExpr = \case
   PEFieldGet i e -> \cg0 -> do
     cg1 <- genExpr e cg0
     pure (emitOp OpFieldGet [OWord (fromIntegral i)] cg1)
-  PEMatch subject clauses -> genMatch subject clauses
+  PEMatch subject clauses -> genMatch False subject clauses
 
 -- | A slot that holds a pattern's intermediate value.  It has no name: the
 --   only reader is the test of the nested pattern, which is generated right
@@ -1486,19 +1536,30 @@ freshSlot cg = (cg.cgNext, cg { cgNext = cg.cgNext + 1 })
 --   The checker proves the clause set total, so the fall-through of the last
 --   clause is unreachable; it ends at the match's own label, which is where
 --   the accepted clause's value is left on the stack.
-genMatch :: PlanExpr -> [PlanMatchClause] -> CG -> Either Text CG
-genMatch subject clauses cg0 = do
+--
+--   'tailPos' says whether the match is the last thing its function does.  A
+--   clause body is then generated as a tail block, so a recursive call in the
+--   accepting clause -- the whole point of a recursive match -- replaces the
+--   frame instead of stacking one more, and the body returns for itself.
+genMatch :: Bool -> PlanExpr -> [PlanMatchClause] -> CG -> Either Text CG
+genMatch tailPos subject clauses cg0 = do
   let saved = cg0.cgSlots
   cg1 <- genExpr subject cg0
   let (subjectSlot, cg2) = freshSlot cg1
       cg3 = emitOp OpStoreLocal [OWord (fromIntegral subjectSlot)]
               (emitOp OpForce [] cg2)
       (endL, cg4) = newLabel cg3
-  cg5 <- foldM (genMatchClause subjectSlot endL) cg4 clauses
-  pure ((emit (GLabel endL) cg5) { cgSlots = saved })
+  cg5 <- foldM (genMatchClause tailPos subjectSlot endL) cg4 clauses
+  -- Nothing reaches the match's end: the checker proves the clause set total,
+  -- so the failure of the last clause is impossible.  A tail match still ends
+  -- in a RETURN, which fails on the empty stack such a path would leave; the
+  -- fall-through of the last clause must not run into the next block.
+  let cg6 | tailPos = emitOp OpReturn [] (emit (GLabel endL) cg5)
+          | otherwise = emit (GLabel endL) cg5
+  pure cg6 { cgSlots = saved }
 
-genMatchClause :: Int -> Int -> CG -> PlanMatchClause -> Either Text CG
-genMatchClause subjectSlot endL cg0 clause = do
+genMatchClause :: Bool -> Int -> Int -> CG -> PlanMatchClause -> Either Text CG
+genMatchClause tailPos subjectSlot endL cg0 clause = do
   let names = nub (concatMap (patternNames . paPattern) clause.pmcAlternatives)
       cg1 = foldl (\cg n -> snd (bindSlot n cg)) cg0 names
       (bodyL, cg2) = newLabel cg1
@@ -1513,8 +1574,11 @@ genMatchClause subjectSlot endL cg0 clause = do
     Just guard -> do
       cgG <- genExpr guard cg5
       pure (emitOp OpJumpIfNot [OLabel nextL] cgG)
-  cg7 <- genExpr (PEBlock clause.pmcBody) cg6
-  pure (emit (GLabel nextL) (emitOp OpJump [OLabel endL] cg7))
+  cg7 <- if tailPos
+    then genTailBlock clause.pmcBody cg6
+    else genExpr (PEBlock clause.pmcBody) cg6
+  pure $ emit (GLabel nextL)
+    (if tailPos then cg7 else emitOp OpJump [OLabel endL] cg7)
 
 -- | The written patterns of one clause, in order.  Every alternative but the
 --   last has a failure label of its own, placed after the jump into the body;

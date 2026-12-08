@@ -624,6 +624,68 @@ programs =
       , "  sayn (keep (noisy 4));"
       , "  ()"
       ])
+  -- Recursion, direct and mutual, tail and not.  A tail call replaces the
+  -- frame, and the accepting clause of a `match` is a tail position too, so
+  -- the 5000-step loops turn into `TAILCALL`; a guard that rejects a clause
+  -- falls through to the next one.  A partial application of a recursive
+  -- function builds a closure.  The last binding holds a call that never
+  -- returns; the interpreter never forces it and neither does the machine,
+  -- because a recursive callee is never run at binding time.
+  , ("recursion", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "enum List"
+      , "  | Nil"
+      , "  | Cons (val head Int) (val tail List)"
+      , ""
+      , "funct factorial (n Int) : Int ="
+      , "  if < n 1 then 1 else * n (factorial (- n 1))"
+      , ""
+      , "funct sumto (n Int) (acc Int) : Int ="
+      , "  if ieq n 0 then acc else sumto (pred n) (+ acc n)"
+      , ""
+      , "funct even (n Int) : Boolean ="
+      , "  if ieq n 0 then true else odd (pred n)"
+      , ""
+      , "funct odd (n Int) : Boolean ="
+      , "  if ieq n 0 then false else even (pred n)"
+      , ""
+      , "funct build (n Int) : List ="
+      , "  if ieq n 0 then Nil else Cons n (build (pred n))"
+      , ""
+      , "funct total (xs List) : Int ="
+      , "  match (xs) to"
+      , "  | #Nil => 0"
+      , "  | #Cons h t => + h (total t)"
+      , ""
+      , "funct count (xs List) (acc Int) : Int ="
+      , "  match (xs) to"
+      , "  | #Nil => acc"
+      , "  | #Cons h t => count t (+ acc h)"
+      , ""
+      , "funct find (n Int) (target Int) : Int ="
+      , "  match (n) to"
+      , "  | 0 => 0"
+      , "  | m if ieq m target => 100"
+      , "  | m => find (pred m) target"
+      , ""
+      , "funct spin (n Int) : Int = spin (+ n 1)"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (factorial 5);"
+      , "  sayn (sumto 5000 0);"
+      , "  sayn (even 5000);"
+      , "  sayn (odd 5000);"
+      , "  sayn (total (build 100));"
+      , "  sayn (count (build 2000) 0);"
+      , "  sayn (find 600 597);"
+      , "  val addFrom = sumto 100;"
+      , "  sayn (addFrom 0);"
+      , "  val never = spin 0;"
+      , "  sayn 'lazy';"
+      , "  ()"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of
@@ -637,7 +699,9 @@ modules =
   , ("delayed-import", twoModules numbersDelayed mainDelayed)
   , ("delayed-operation", twoModules numbersDelayed mainOperationArgument)
   , ("deferred-argument", twoModules numbersDelayed mainDeferredArgument)
-  , ("interpreted-callee", twoModules numbersRecursive mainRecursive)
+  -- The recursive callee is called through an import; its own self calls
+  -- stay inside its unit's image.
+  , ("recursive-import", twoModules numbersRecursive mainRecursive)
   , ("mutual-modules", mutualModules)
   , ("deferred-alias", twoModules numbersTaint mainTaintAlias)
   , ("deferred-value", twoModules numbersTaint mainTaintValue)

@@ -185,6 +185,37 @@ version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
   generator tests check the forced subject, the case and literal tests, the
   field descent, the guard's jump and the `PAT` table with the index each
   `MATCH` names.
+- Recursion compiles, direct and mutual.  A declaration is admitted together
+  with the declarations it calls: the candidate set starts at every
+  declaration and the pass drops the ones whose callees are not admitted, so a
+  recursive group keeps all its members and a group that reaches a call the
+  machine cannot run loses all of them.  Purity is computed the other way
+  round, because a function is only safe to run before the interpreter would
+  run it when it is sure to produce a value: a cyclic declaration is never
+  pure, and the exclusion cascades to its callers.  A call to a recursive
+  callee in a delayed position therefore takes the deferred form, and
+  `val never = spin 0; sayn 'lazy'` prints `lazy` in both engines.  A partial
+  application of a recursive function compiles as any other partial: it only
+  builds a closure, so the callee has to be a block the closure can name, not
+  a pure function.
+- A call in a syntactic tail position replaces the frame.  The positions are
+  the result of a function, an `if` branch, a block and the accepting clause
+  of a `match`; each is generated as a tail block, so its last expression is a
+  tail expression and a call there is a `TAILCALL`.  The callee takes the
+  caller's return slot, so a loop of 300000 steps and mutual recursion keep
+  the frame stack flat, exactly as the interpreter's own tail calls do (Q7 c,
+  Q53 i); a call anywhere else is an ordinary `CALL` and stacks a frame, which
+  is what the interpreter's continuation does.  A match in tail position ends
+  its unreachable clause fall-through in a `RETURN` on an empty stack instead
+  of running into the next block.
+- `pred` joins the whitelisted natives, so the guide's and `long_loop`'s loops
+  compile.
+- The differential suite gains `recursion`: a factorial whose recursive call
+  is an argument of `*` (an ordinary `CALL`), a 5000-step tail loop, mutual
+  recursion, enumeration recursion through a `match` on both sides of the tail
+  rule, and a recursive binding that is never forced.  The generator tests
+  check that the recursive declaration and its caller compile and that both
+  tail positions emit `TAILCALL` rather than `CALL`.
 
 ## 0.2.9.0-beta - 2026-12-07
 

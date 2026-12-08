@@ -684,7 +684,7 @@ interpreter binds it once while the machine would allocate a new closure at
 each mention, and `===` is physical equality, so a program that compares two
 mentions would see a difference.  Lambdas, local closures, calls through a
 value and partial applications of local, imported and native functions are
-compiled; recursion and handlers remain the next gamma increments.
+compiled; handlers remain the next gamma increment.
 
 **Enums (gamma).**  A constructor is the machine's one `CONSTRUCT`.  Its
 `CCtor` constant names the case and the mutability of each field, and the
@@ -747,6 +747,36 @@ and the canonical text the shared pretty-printer writes; the builder
 deduplicates and sorts them so two builds of a unit agree, the linker
 concatenates the tables of the linked units and rewrites every `MATCH` operand,
 and the operand of a `MATCH` indexes the alternative whose tests follow it.
+
+**Recursion (gamma).**  A declaration is admitted together with the
+declarations it calls, so admission is a fixed point taken from the top: every
+declaration is a candidate and the pass drops the ones whose callees are not
+admitted.  A recursive or mutually recursive group therefore keeps all its
+members, and a group that reaches a call the machine cannot run loses all of
+them.  Purity is the opposite question.  A function is pure when nothing it
+calls can be observed *and* when it is sure to produce a value, so a cyclic
+declaration is never pure and the exclusion cascades to everything that calls
+it.  That is what keeps call-by-need intact: `val never = spin 0` compiles, and
+`spin` runs only when the binding is forced, because a call to a cyclic callee
+in a delayed position takes the deferred form.  A partial application of a
+recursive function is the exception that proves the rule: it only builds a
+closure, so its plan records a forced position and the callee has to be a block
+the closure can name, not a pure function.
+
+A call in a syntactic tail position replaces the frame.  The positions are the
+result of a function, an `if` branch, a block and the accepting clause of a
+`match`; each is generated as a tail block whose last expression is a tail
+expression, so a call there becomes `TAILCALL` and the callee takes the
+caller's return slot.  A loop of 300000 steps and mutual recursion keep the
+frame stack flat, as the interpreter's own tail calls do (Q7 c, Q53 i); a
+recursive call in any other position is an ordinary `CALL` and stacks a frame,
+which is what the interpreter's own continuation does.  The heap is the
+interpreter's in both engines, so the cells an iteration allocates are the same
+on either side of the boundary (Q10 a).  A match in tail position ends its
+unreachable clause fall-through in a `RETURN`, so a failure that the checker
+rules out cannot run into the next block.  Handlers and `resume` are the
+remaining syntactic tails of Q7 (c) and stay with the interpreter, where the
+whole handler increment is.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
