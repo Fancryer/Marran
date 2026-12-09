@@ -464,6 +464,11 @@ data Ana = Ana
     -- | The module that declares each enumeration of this unit, which is
     --   what the canonical type text of an enum has to name.
   , anEnums    :: Map Text Text
+    -- | The qualified spellings of this module, keyed by the spelling a use
+    --   writes.  The checker and the interpreter resolve one to the local
+    --   binding it copies; the generator has to do the same before it can
+    --   plan the call.
+  , anQualified :: Map Text M.QualifiedAlias
   }
 
 analyzeFun ::
@@ -509,7 +514,9 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
       , anImports = Map.fromList
           [ (n, i)
           | (n, i) <- M.tableEntries (M.mhResolved header)
-          , M.imKind i == M.KindFunct
+          -- An operation of a native effect is imported with the effect
+          -- namespace, and an alias of one is still the call a use writes.
+          , M.imKind i == M.KindFunct || M.imKind i == M.KindEffect
           ]
       , anUnitOf = unitOf
       , anOwnKey = ownKey
@@ -527,6 +534,7 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
       , anShadow = Map.empty
       , anCtors = ctors
       , anEnums = enumModules
+      , anQualified = Map.fromList (M.qualifiedAliases header)
       }
 
 supportedTyp :: Types.Typ -> Bool
@@ -1332,8 +1340,13 @@ resolveCall ana name typ
               Just n -> pure (TImported (targetKey, M.imName imp), n)
               Nothing -> Left "an imported function of unknown arity"
             Nothing -> Left ("an import from a module that is not built")
-      M.FromNative _ -> builtin name typ
+      M.FromNative _ -> builtin (M.imName imp) typ
   | findBuiltin name /= Nothing = builtin name typ
+  | Just alias <- Map.lookup name (anQualified ana) =
+      -- A qualified spelling is a binding of its own, copied from the local
+      -- name the import or the module gave it.  Resolve that local name, the
+      -- way the checker and the interpreter already do.
+      resolveCall ana (M.qaLocal alias) typ
   | Just entries <- Map.lookup name (anOps ana) = case nub entries of
       [(eff, arity)] ->
         pure (TNative (eff, name) (NOperation eff) (fromIntegral arity), arity)
