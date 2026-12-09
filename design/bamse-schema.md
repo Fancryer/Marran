@@ -325,7 +325,12 @@ delayed position whose eager form would be observable: an imported declaration
 (whose body it cannot see), an operation, a call to an impure function of the
 unit, or an application with an operand that may hold a deferred cell.  A pure
 call with pure operands keeps the eager form.  A reader rejects any other flag
-bit, and a flag on any other opcode, with `E0024`.  The delayed form allocates
+bit, and a flag on any other opcode, with `E0024`.  `CLOSURE` owns bit 1,
+`value`: the closure names a declaration the interpreter bound once and pushes
+that binding instead of a block of the unit, so every mention of the name is
+the same address and `===` agrees with a fully interpreted run.  The linker
+keeps such an import an import even when the declaration was compiled.  The
+delayed form allocates
 a `VDefer` cell instead of performing the call, so a `val` bound to such a call
 keeps the interpreter's call-by-need order (AB8, §8 of the ABI).
 
@@ -378,6 +383,14 @@ when the declaration stays interpreted.
 | `22` | `ARRAYTEST` | n, tail, fail | pop the subject, jump unless it is an array of n elements (or at least n with a tail) |
 | `23` | `ARRAYFIELD` | index | pop an array, push the cell of one element |
 | `24` | `ARRAYREST` | n | pop an array, push the array of the elements after the first n |
+| `25` | `NATIVEVAL` | native ref32 | push the interpreter's binding of a native |
+| `26` | `FRESH` | — | pop a value, push a fresh cell forwarding to it |
+
+`FRESH` gives a `val` binding the cell the interpreter gives it: the
+interpreter allocates a thunk per binding, and `===` compares cells, so
+`val y = x` must not answer true for `=== x y`.  The new cell forwards to the
+popped value and is reduced to it on the first force, so the value inside is
+the interpreter's, while the cell identity is the binding's.
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The
@@ -388,7 +401,10 @@ popped before `then`, as in AB5.  `RAISE` is the encoding of a call to
 `Error.error`, not a second error channel: a user handler of `Error` sees it,
 and only an uncaught one reaches the bottom handler and `E0020` (AB7).
 `NATIVE` with `n` below the native's arity builds a `VPartial` (AB9), so a
-native used as a value and a saturated native call share one instruction.
+partial native call and a saturated one share one instruction.  A native
+mentioned as a value is `NATIVEVAL`: the machine pushes the root binding the
+interpreter made for the name, which is the one cell `===` can compare, and an
+application applies it like any other value.
 `CALL` and `TAILCALL` apply a callee with fewer, exactly or more arguments than
 its arity: fewer build a partial value, exactly enter the block, and more apply
 the remaining arguments to the value the block returns.  `field` is a zero-based index: the canonical sorted field order for a record,

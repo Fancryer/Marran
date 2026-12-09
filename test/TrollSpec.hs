@@ -1224,6 +1224,21 @@ programs =
       , "  sayn d;"
       , "  sayn 'after'"
       ])
+  -- A native named as a value is the binding the interpreter made once, so
+  -- two mentions are the same address and `===` says so, exactly as it does
+  -- in an interpreted run.  The value is also applicable.
+  , ("native-value", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val f = neg;"
+      , "  sayn (=== f neg);"
+      , "  sayn (f 7);"
+      , "  val p = fst;"
+      , "  sayn (=== p fst);"
+      , "  sayn (p (1, 'x'))"
+      ])
   -- The cell can also be forced by returning it: the tail expression is a
   -- local that holds the postponed call.
   , ("span-forced-tail", T.unlines
@@ -1303,6 +1318,10 @@ modules =
   -- @FILE@ entry: both the span's file index and the entry's path string are
   -- rebased when the image is linked.
   , ("span-import-entry", twoModules spanNumbers spanEntryMain)
+  -- An imported declaration named as a value is the boundary's own closure:
+  -- the linker keeps the import even when the callee was compiled, so both
+  -- mentions are the interpreter's single binding and `===` agrees with it.
+  , ("value-import", twoModules numbersForced mainValueImport)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -1328,6 +1347,24 @@ numbersForced = T.unlines
   , "funct one (x Int) : Int = + x 1"
   , ""
   , "funct twice (x Int) : Int = one (one x)"
+  ]
+
+mainValueImport :: T.Text
+mainValueImport = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [one twice]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val f = twice;"
+  , "  sayn (=== f twice);"
+  , "  sayn (f 20);"
+  , "  val g = one;"
+  , "  sayn (=== g one);"
+  , "  sayn (g 1);"
+  , "  val h = neg;"
+  , "  sayn (=== h neg);"
+  , "  sayn (h 3)"
   ]
 
 mainForced :: T.Text

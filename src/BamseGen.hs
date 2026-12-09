@@ -294,9 +294,30 @@ data Forcedness = Forced | Delayed | Strict
 data Deferred = Now | Later
   deriving (Eq, Show)
 
+-- | A declaration the interpreter already bound, mentioned as a value rather
+--   than called.  The machine pushes the very cell the interpreter holds, so
+--   `===` and a partial application see the same object a fully interpreted
+--   run sees.  Only an import and a native can be named this way: a function
+--   or constructor of this unit has no binding the compiled code can read.
+data ValueRef
+  = ValueImport (Text, Text)
+  | ValueNative (Text, Text) Word32
+  deriving (Eq, Show)
+
+-- | The @CLOSURE@ flag bit that keeps an imported declaration as the
+--   interpreter's binding.  The linker normally rewrites a compiled import to
+--   the callee's block; a value mention must keep the import so that the
+--   address the machine pushes is the one the interpreter bound.
+closureValueFlag :: Word16
+closureValueFlag = 2
+
 data PlanExpr
   = PEConst GConst
   | PELocal Text
+  -- | A declaration used as a value, not applied.  The interpreter binds an
+  --   imported declaration and a native once; the machine names that binding,
+  --   so every mention is the same address.
+  | PEValue ValueRef
   -- | The span is the application's: a diagnostic the callee raises names
   --   the call a reader can find, and the machine reports it as the span of
   --   the instruction the call became.
@@ -746,8 +767,18 @@ analyzeExprNow ana ctx = \case
           -- returns any other interpreted value.
           (target, _) <- resolveCall ana n typ
           analyzeSaturated ana (IR.teSpan e) ctx target []
+      | Just _ <- Map.lookup n (anImports ana) -> do
+          -- An imported declaration or a native used as a value.  Both live in
+          -- the interpreter's environment, so the machine can name the binding
+          -- itself instead of allocating a second function object here.
+          (target, _) <- resolveCall ana n typ
+          case target of
+            TImported key -> pure (PEValue (ValueImport key))
+            TNative (m, native) NValue arity ->
+              pure (PEValue (ValueNative (m, native) arity))
+            TLocal _ -> Left "a function used as a value"
+            TNative _ (NOperation _) _ -> Left "an operation used as a value"
       | Map.member n (anOwnFuns ana) -> Left "a function used as a value"
-      | Map.member n (anImports ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
   IR.TEXLambda lam -> analyzeLambda ana lam
   -- `resume` is the clause's hidden last parameter, so applying it is an
@@ -1136,6 +1167,7 @@ freePlanExpr :: PlanExpr -> Set Text
 freePlanExpr = \case
   PEConst _ -> Set.empty
   PELocal n -> Set.singleton n
+  PEValue _ -> Set.empty
   PECall _ _ args _ _ -> Set.unions (map freePlanExpr args)
   PEApply _ headExpr args _ _ ->
     Set.unions (map freePlanExpr (headExpr : args))
@@ -1322,6 +1354,7 @@ analyzeSaturated ana sp ctx target args = do
 mayDefer :: Ana -> PlanExpr -> Bool
 mayDefer ana = \case
   PELocal n -> Set.member n ana.anDeferred
+  PEValue _ -> False
   PECall _ _ _ _ Later -> True
   PECall _ _ _ _ Now -> False
   PEApply _ _ _ _ Later -> True
@@ -1626,6 +1659,7 @@ exprCall :: PlanExpr -> Bool
 exprCall = \case
   PEConst _ -> False
   PELocal _ -> False
+  PEValue _ -> False
   PECall _ _ args _ _ -> any exprCall args
   PEApply _ _ _ _ _ -> True
   PETypeApp _ e _ -> exprCall e
@@ -1657,10 +1691,46 @@ targetsIn (PlanBlock stats final) =
       PlanBind _ e -> exprTargets e
       PlanExprStat e -> exprTargets e
 
+-- | The declarations a block mentions as values.  They are not calls, so they
+--   do not make the block impure, but their @NAT @ and @SYM @ entries still
+--   have to reach the unit's tables.
+valueTargetsIn :: PlanBlock -> [CallTarget]
+valueTargetsIn (PlanBlock stats final) =
+  concatMap statTargets stats <> exprTargets final
+  where
+    statTargets = \case
+      PlanBind _ e -> exprTargets e
+      PlanExprStat e -> exprTargets e
+    exprTargets = \case
+      PEConst _ -> []
+      PELocal _ -> []
+      PEValue (ValueImport key) -> [TImported key]
+      PEValue (ValueNative key arity) -> [TNative key NValue arity]
+      PECall _ _ args _ _ -> concatMap exprTargets args
+      PEApply _ headExpr args _ _ ->
+        concatMap exprTargets (headExpr : args)
+      PETypeApp _ e _ -> exprTargets e
+      PELambda pl -> valueTargetsIn pl.plBody
+      PEHandle h ->
+        valueTargetsIn (plBody (phBody h))
+          <> valueTargetsIn (plBody (phThen h))
+          <> concatMap (valueTargetsIn . plBody . pcBlock) (phClauses h)
+      PEIf c t f -> concatMap exprTargets [c, t, f]
+      PEBlock block -> valueTargetsIn block
+      PEArray es -> concatMap exprTargets es
+      PEPair l r -> exprTargets l <> exprTargets r
+      PEConstruct _ es -> concatMap exprTargets es
+      PEFieldGet _ e -> exprTargets e
+      PEMatch subject clauses ->
+        exprTargets subject
+          <> concatMap (\c -> maybe [] exprTargets c.pmcGuard
+                               <> valueTargetsIn c.pmcBody) clauses
+
 exprTargets :: PlanExpr -> [CallTarget]
 exprTargets = \case
   PEConst _ -> []
   PELocal _ -> []
+  PEValue _ -> []
   PECall _ t args _ _ -> t : concatMap exprTargets args
   PEApply _ headExpr args _ _ ->
     concatMap exprTargets (headExpr : args)
@@ -1766,6 +1836,7 @@ exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
 exprEdges = \case
   PEConst _ -> []
   PELocal _ -> []
+  PEValue _ -> []
   PECall _ t args f d -> (t, f, d) : concatMap exprEdges args
   PEApply _ headExpr args _ _ ->
     concatMap exprEdges (headExpr : args)
@@ -1921,6 +1992,7 @@ numberExpr :: Text -> Int -> PlanExpr -> (PlanExpr, [PlanLambda], Int)
 numberExpr modKey n = \case
   PEConst c -> (PEConst c, [], n)
   PELocal name -> (PELocal name, [], n)
+  PEValue ref -> (PEValue ref, [], n)
   PECall sp target args ctx form ->
     let (args', lams, n') = numberExprs modKey n args
     in (PECall sp target args' ctx form, lams, n')
@@ -2035,7 +2107,11 @@ genStat cg = \case
   PlanBind name rhs -> do
     cg' <- genExpr rhs cg
     let (slot, cg'') = bindSlot name cg'
-    pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'')
+    -- The interpreter gives a @val@ a thunk cell of its own, and `===`
+    -- compares cells: a binding that stored the right-hand side's cell
+    -- directly would make `val y = x` answer true for `=== x y`.
+    pure (emitOp OpStoreLocal [OWord (fromIntegral slot)]
+            (emitOp OpFresh [] cg''))
   PlanExprStat e -> do
     cg' <- genExpr e cg
     pure (emitOp OpPop [] cg')
@@ -2073,6 +2149,10 @@ genExpr :: PlanExpr -> CG -> Either Text CG
 genExpr = \case
   PEConst c -> \cg -> pure (emitOp OpConst [OConst c] cg)
   PELocal n -> loadVar n
+  PEValue (ValueImport key) -> \cg ->
+    pure (emitOpF closureValueFlag OpClosure [OImport key, OWord 0] cg)
+  PEValue (ValueNative key _) -> \cg ->
+    pure (emitOp OpNativeValue [ONative key] cg)
   PECall sp t args _ctx deferred -> \cg ->
     withSpan sp (genCall False t args deferred) cg
   PEApply sp headExpr args _ctx deferred -> \cg ->
@@ -2417,6 +2497,7 @@ genUnit unitOf ownKey programEnums modules =
             <> [ b | pl <- lambdas, Right b <- [genLambda compiledKeys pl] ]
       handlers = [ h | b <- blocks, GHandlerDef h <- b.gbItems ]
       targets = concatMap (targetsIn . pfBody) compiled
+             <> concatMap (valueTargetsIn . pfBody) compiled
       natives = nub
         [ GNative m n a
         | TNative (m, n) NValue a <- targets
@@ -2501,6 +2582,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PEConst (GString s) -> [GString s]
       PEConst _ -> []
       PELocal _ -> []
+      PEValue _ -> []
       PECall _ _ args _ _ -> concatMap constsExpr args
       PEApply _ headExpr args _ _ ->
         concatMap constsExpr (headExpr : args)
@@ -2540,6 +2622,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
     exprRefs = \case
       PEConst _ -> []
       PELocal _ -> []
+      PEValue _ -> []
       PECall _ _ args _ _ -> concatMap exprRefs args
       PEApply _ headExpr args _ _ -> concatMap exprRefs (headExpr : args)
       PETypeApp _ e _ -> exprRefs e

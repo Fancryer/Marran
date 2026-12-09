@@ -287,6 +287,15 @@ data Opcode
   | OpArrayTest
   | OpArrayField
   | OpArrayRest
+  -- | Push the interpreter's binding of a native, without applying it.  A
+  --   native mentioned as a value is the cell the interpreter bound once, so
+  --   `===` and a partial application see the same object as a fully
+  --   interpreted run.
+  | OpNativeValue
+  -- | Pop a value and push a fresh cell that forwards to it.  The interpreter
+  --   gives every @val@ binding a cell of its own, and `===` compares cells,
+  --   so a binding must not reuse the cell of its right-hand side.
+  | OpFresh
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -294,7 +303,7 @@ opcodeCode = fromIntegral . fromEnum
 
 opcodeOfCode :: Word8 -> Maybe Opcode
 opcodeOfCode c
-  | c > opcodeCode OpArrayRest = Nothing
+  | c > opcodeCode OpFresh = Nothing
   | otherwise = Just (toEnum (fromIntegral c))
 
 opcodeName :: Opcode -> Text
@@ -336,6 +345,8 @@ opcodeName = \case
   OpArrayTest -> "ARRAYTEST"
   OpArrayField -> "ARRAYFIELD"
   OpArrayRest -> "ARRAYREST"
+  OpNativeValue -> "NATIVEVAL"
+  OpFresh -> "FRESH"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -376,6 +387,8 @@ opcodeOperands = \case
   OpArrayTest -> 3
   OpArrayField -> 1
   OpArrayRest -> 1
+  OpNativeValue -> 1
+  OpFresh -> 0
 
 data Export = Export
   { exportKind   :: Word8
@@ -987,9 +1000,12 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
       "    " <> pad 4 (tshow j) <> " " <> opcodeName (instrOpcode insn)
         <> flagSuffix insn <> operands insn <> spanComment j
 
-    flagSuffix insn
-      | instrFlags insn .&. 1 == 0 = ""
-      | otherwise = ".delayed"
+    flagSuffix insn = case instrOpcode insn of
+      OpClosure
+        | instrFlags insn .&. 2 /= 0 -> ".value"
+      _
+        | instrFlags insn .&. 1 /= 0 -> ".delayed"
+        | otherwise -> ""
 
     operands insn =
       let ops = instrOperands insn
@@ -1015,6 +1031,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
                         , "body #" <> tshow (ops !! 1)
                         , "cont " <> tshow (ops !! 2)]
             OpNative -> ["native #" <> tshow (ops !! 0), tshow (ops !! 1) <> " args"]
+            OpNativeValue -> ["native #" <> tshow (ops !! 0)]
+            OpFresh -> []
             OpTypeApp -> ["tuple #" <> tshow (ops !! 0)]
             OpArray -> [tshow (ops !! 0) <> " elements"]
             OpCase -> [ constRef (ops !! 0)
@@ -1741,13 +1759,21 @@ validateArchive arc = do
           ops = instrOperands insn
           at i = ops !! i
       in do
-        unless (instrFlags insn .&. 0xfffe == 0) $
-          Left (BamseError Nothing
-            ("instruction has unknown flags " <> tshow (instrFlags insn)))
-        unless (op `elem` [OpCall, OpTailCall, OpNative, OpPerform, OpHandle]) $
-          unless (instrFlags insn == 0) $
-            Left (BamseError Nothing
-              ("opcode " <> opcodeName op <> " does not take flags"))
+        -- Bit 1 is CLOSURE's `value` flag; bit 0 is the delayed flag of the
+        -- instructions that have a deferred form.
+        if op == OpClosure
+          then unless (instrFlags insn .&. 0xfffd == 0) $
+                 Left (BamseError Nothing
+                   ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else do
+            unless (instrFlags insn .&. 0xfffe == 0) $
+              Left (BamseError Nothing
+                ("instruction has unknown flags " <> tshow (instrFlags insn)))
+            unless (op `elem` [OpCall, OpTailCall, OpNative, OpPerform
+                              , OpHandle]) $
+              unless (instrFlags insn == 0) $
+                Left (BamseError Nothing
+                  ("opcode " <> opcodeName op <> " does not take flags"))
         case op of
           OpConst -> constantIndex (at 0)
           OpLoadGlobal -> pure ()
@@ -1785,6 +1811,8 @@ validateArchive arc = do
             blockIndex (at 1)
             checkTarget (at 2)
           OpNative -> nativeIndex (at 0)
+          OpNativeValue -> nativeIndex (at 0)
+          OpFresh -> pure ()
           OpTypeApp -> unless (fromIntegral (at 0) < tupleCount) $
             Left (BamseError Nothing "tuple index is outside TYPE")
           _ -> pure ()

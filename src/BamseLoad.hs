@@ -517,7 +517,13 @@ rebaseInstruction off resolutions insn =
       OpJump -> w + oInsn off
       OpJumpIf -> w + oInsn off
       OpJumpIfNot -> w + oInsn off
-      OpClosure -> if i == 0 then closureRef w else w
+      OpClosure
+        | instrFlags insn .&. 2 /= 0 ->
+            -- A value mention must stay the interpreter's binding even when
+            -- the declaration was compiled: that is the address the
+            -- interpreter made once, and `===` depends on it.
+            if i == 0 then importOnly w else w
+        | otherwise -> if i == 0 then closureRef w else w
       OpCall -> if i == 1 then continuation w else w
       OpConstruct -> if i == 0 then w + oConst off else w
       OpMatch -> w + oPattern off
@@ -537,6 +543,7 @@ rebaseInstruction off resolutions insn =
         2 -> w + oInsn off
         _ -> w
       OpNative -> if i == 0 then w + oNative off else w
+      OpNativeValue -> if i == 0 then w + oNative off else w
       OpTypeApp -> w + oTuple off
       _ -> w
 
@@ -551,6 +558,14 @@ rebaseInstruction off resolutions insn =
             Just (CompiledBlock b) -> b
             _ -> (oImport off + fromIntegral idx) .|. (1 `shiftL` 31)
       | otherwise = w + oBlock off
+
+    -- An import reference keeps its namespace bit and moves to the merged
+    -- import table.
+    importOnly w
+      | w .&. (1 `shiftL` 31) /= 0 =
+          (oImport off + (w .&. (2 ^ (31 :: Int) - 1)))
+            .|. (1 `shiftL` 31)
+      | otherwise = w
 
     -- A continuation is an absolute instruction index; bits 30 and 31 keep
     -- their meaning ("computed", "none").

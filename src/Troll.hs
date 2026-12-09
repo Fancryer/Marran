@@ -380,6 +380,20 @@ exec rt (fr : rest) = do
           result <- foldM applyValue fun args
           exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
 
+    OpFresh -> do
+      -- A fresh cell in front of the value: the interpreter makes one per
+      -- @val@ binding, and `===` sees the cell, not the value inside it.
+      (a, fr') <- popValue rt fr
+      cell <- alloc (VIndirect a)
+      advance (push (IValue cell) fr')
+
+    OpNativeValue -> do
+      -- A native used as a value is the root binding the interpreter made
+      -- for its name, so every mention is the same cell and `===` sees what
+      -- an interpreted run sees.  Nothing is applied here.
+      fun <- nativeAt rt (op 0)
+      advance (push (IValue fun) fr)
+
     OpTypeApp -> do
       reps <- tupleAt rt (op 0)
       (callee, fr') <- popValue rt fr
@@ -1125,6 +1139,8 @@ opcodeName = \case
   OpArrayTest -> "ARRAYTEST"
   OpArrayField -> "ARRAYFIELD"
   OpArrayRest -> "ARRAYREST"
+  OpNativeValue -> "NATIVEVAL"
+  OpFresh -> "FRESH"
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant
 --   whose string is the name the source wrote.

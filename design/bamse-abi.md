@@ -370,13 +370,28 @@ runs the same block on the copies.  The code image is immutable and is not
 copied.  A snapshot therefore keeps the interpreter's separate-effect rule for
 two readers of an `imm` without a second closure representation.
 
-A bare top-level function used as a value (not called and not partially applied)
-still stays with the interpreter in this increment.  The interpreter binds the
-declaration once in its root environment, while the machine would allocate a
-fresh closure at each mention; `===` is physical equality, so the two would
-differ on a program that compares two mentions.  Lambdas, locals that already
-hold a closure, calls through a value and partial applications are compiled,
-and the refusal is per declaration, so the run surface is unchanged.
+An imported declaration named as a value (not called and not partially
+applied) is the cell the interpreter bound for it, so every mention is that one
+address and `===` agrees with an interpreted run.  It stays an import even when
+the linker resolved its block: `CLOSURE` with the `value` flag pushes the
+boundary's own closure, which is what the interpreter's environment holds.
+A native named as a value is `NATIVEVAL`, which pushes the root binding the
+interpreter made for the name; a partial application of it is the same
+`VPartial`.
+
+A function or constructor *of the same unit* used as a value still stays with
+the interpreter in this increment.  The interpreter binds the declaration once
+in its environment, while the machine would allocate a fresh block closure at
+each mention; `===` is physical equality, so the two would differ on a program
+that compares two mentions.  Lambdas, locals that already hold a closure,
+calls through a value and partial applications are compiled, and the refusal
+is per declaration, so the run surface is unchanged.
+
+A `val` binding is the cell the interpreter gives it, not the cell of its
+right-hand side: `FRESH` allocates a forwarding cell in front of the planned
+expression, so `val y = x` answers `false` for `=== x y` exactly as the
+interpreter does, and a binding of a declaration value does not collapse into
+the declaration's own cell.
 
 ## 9. Natives and type representations (AB9)
 

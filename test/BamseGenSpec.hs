@@ -559,6 +559,51 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     [ instrOpcode i | i <- thunkInsns, instrOpcode i == OpNative ]
       `shouldBe` [OpNative]
 
+  -- A native named as a value is pushed as the root binding the interpreter
+  -- made, and the `val` holding it is still a cell of its own, which is what
+  -- keeps `===` on the binding false in both engines.
+  it "pushes a native used as a value" $ do
+    gen <- generated nativeValue
+    map gbName (guBlocks gen) `shouldBe` ["main"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        ops = map instrOpcode (blockInstructions asm 0)
+    ops `shouldContain` [OpNativeValue]
+    ops `shouldContain` [OpFresh]
+
+  -- A function of this unit has no binding the machine can name, so the
+  -- declaration that mentions one as a value stays with the interpreter.
+  it "leaves a local function used as a value to the interpreter" $ do
+    gen <- generated ownValue
+    map gbName (guBlocks gen) `shouldBe` ["inc"]
+
+-- | A native named as a value is the interpreter's own root binding, and a
+--   binding of it is still a cell of its own: `NATIVEVAL` pushes the binding
+--   the interpreter made, `FRESH` gives the `val` its separate identity.
+nativeValue :: T.Text
+nativeValue = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val f = neg;"
+  , "  sayn (=== f neg);"
+  , "  sayn (f 7)"
+  ]
+
+-- | A function of the same unit has no binding the machine can name, so a
+--   declaration that uses one as a value stays with the interpreter.
+ownValue :: T.Text
+ownValue = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct inc (x Int) : Int = + x 1"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val f = inc;"
+  , "  sayn (f 1)"
+  ]
+
 -- | A `with` on the type-directed native both at a scalar and at an array
 --   type: each is interned once and named by an argument tuple.
 typeDirected :: T.Text
