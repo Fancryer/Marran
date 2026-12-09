@@ -186,7 +186,7 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec
+      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N

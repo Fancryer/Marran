@@ -29,6 +29,7 @@ import TrollSpec (trollSpec)
 import CliSpec (cliSpec)
 import PhaseSpec (phaseSpec)
 import StdlibSpec (stdlibSpec)
+import StdlibVmSpec (stdlibVmSpec)
 import LspPositionSpec (lspPositionSpec)
 import LspAnalysisSpec (lspAnalysisSpec)
 import LspServerSpec (lspServerSpec)
@@ -61,6 +62,7 @@ main = hspec $ do
   describe "troll" trollSpec
   describe "phases" phaseSpec
   describe "standard library" stdlibSpec
+  stdlibVmSpec
   describe "lsp positions" lspPositionSpec
   describe "lsp analysis" lspAnalysisSpec
   describe "lsp server" lspServerSpec

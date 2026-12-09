@@ -121,6 +121,7 @@ tests:
       LspServerSpec
       PhaseSpec
       StdlibSpec
+      StdlibVmSpec
     ghc-options:
     - -threaded
     - -rtsopts
