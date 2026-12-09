@@ -16,7 +16,7 @@ import Bamse (ArgTuple(..), Block(..), Constant(..), EnumCase(..), EnumEntry(..)
 import BamseGen
   ( AssembledUnit(..), GBlock(..), GEffect(..), GHandler(..),
     GHandlerClause(..), GNative(..), GenUnit(..)
-  , assembleUnit, genUnit
+  , assembleUnit, genUnit, unclassifiedNatives
   )
 import Module (Program(..), Unit(..))
 import Suite (Failure(..), prepareTyped)
@@ -43,6 +43,12 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     -- The self call is an argument of `*`, not the function's own last act,
     -- so it is an ordinary call that returns to the multiplication.
     filter isCall factInsns `shouldBe` [OpCall]
+
+  -- A native outside the three groups compiles nowhere and silently stays
+  -- with the interpreter.  The groups are derived from `Builtins`, so this
+  -- check is what makes a new name a deliberate decision.
+  it "classifies every builtin native" $ do
+    unclassifiedNatives `shouldBe` []
 
   -- Every syntactic tail position replaces the frame: the branches of an
   -- `if`, a block and the accepting clause of a `match` all funnel into

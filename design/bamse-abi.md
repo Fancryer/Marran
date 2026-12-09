@@ -285,8 +285,8 @@ The delayed form is correct exactly where the interpreter itself would postpone
 the call: a binding's right-hand side, an argument of a call the interpreter
 performs, a branch of a delayed `if`.  Inside such a region compiled code still
 evaluates some sub-expressions eagerly -- the condition of a delayed `if`, a
-statement of a delayed block, the arguments of a call it performs now.  A call
-among those operands makes the enclosing application defer, so the whole
+statement of a delayed block, and the arguments a call it performs now reads.  A
+call among those operands makes the enclosing application defer, so the whole
 application runs at the force; a call in a condition or in a statement has no
 application to defer.  The generator therefore compiles `val a = + (noisy ()) 1`
 with `NATIVE.delayed` and lets `noisy` run when `a` is forced, while `val c =
@@ -294,6 +294,17 @@ noisyBool (); val d = if c then 1 else 2` keeps the caller with the interpreter,
 because the condition of a delayed `if` is evaluated when the binding is created
 and there is no delayed branch.  A statement of a delayed block is the other
 such position.
+
+The interpreter passes every argument as a thunk and the callee forces what it
+reads, so a call the compiled code performs now evaluates only the arguments its
+callee forces.  A native that may ignore an argument -- `id`, `const`, the
+second operand of `||`, `&&`, `and` -- receives the cell; `+` and `fst` force
+theirs at the call.  A parameter of a compiled block is a thunk for the same
+reason: the caller may hand it a deferred cell, so the body treats every
+parameter like a local bound to a delayed call -- a strict read is refused and a
+call over it takes the delayed form.  Without that rule a body such as
+`funct f (p (Int, Int)) = (fst p, 2)` would force a component of `f (noisy ())`
+at binding time, while the interpreter waits until the pair is forced.
 
 A call in a delayed position is emitted eagerly only when that is unobservable:
 the callee and every argument the compiled code evaluates for it are pure, so
@@ -312,9 +323,10 @@ whose right-hand side *consumes* `x` also compiles now: `val y = + x 1` emits
 `NATIVE.delayed`, so the sum runs when `y` is forced, exactly where the
 interpreter runs it.  What stays refused is a read from a position compiled
 code evaluates before the interpreter would -- the condition of a delayed `if`,
-or a statement of a delayed block.  The generator records which locals may
-hold a deferred cell -- a call in the delayed form, and any local that merely
-copies one through an alias, a branch of an `if` or the value of a block -- and
+or a statement of a delayed block.  The generator records which locals and
+parameters may hold a deferred cell -- a call in the delayed form, a parameter,
+and any local that merely copies one through an alias, a branch of an `if` or
+the value of a block -- and
 refuses a declaration that reads one in such a position.  The whole
 declaration then stays with the interpreter, exactly as it does for the calls
 above; `build` lists it and nothing about the run surface changes.
@@ -379,6 +391,13 @@ the operating system.  The table follows Q19 (d) and Q34 (iii):
   addresses, so `freeze` can copy them exactly as it does today;
 - after Q47 no native calls back into an evaluator.  The only native-to-V path
   is forcing a `VEngineRef`, which is a boundary force, not a callback.
+- every native the checker offers is in exactly one group: pure (its
+  evaluation cannot be observed, so compiled code may run it where it stands),
+  observable (a delayed position defers the whole application and a strict
+  position refuses it), or an operation of a built-in effect (`PERFORM`
+  through the handler stack).  A native that leaves an argument unevaluated
+  receives the cell; a call in a forced position reads the arguments its
+  callee forces.
 
 Type representations are interned in the archive (Q14 b).  A `with` carries the
 canonical `ilyn` text of each argument; the assembler interns the texts in

@@ -883,7 +883,40 @@ treating it as free.  The loader merges the units' tuples and rebases the type
 indices they hold, and the assembler's `TYPEAPP` operand names the merged
 tuple.
 
-The remaining natives are the rest of the delta stage.
+**Natives (delta).**  Every name the native modules offer belongs to the
+compiled subset, in one of three groups.  A *pure* native cannot be observed:
+it forces only flat data (a number, a string, a boolean, a byte string) or
+measures an array without looking inside, reports no `Error`, terminates,
+never applies a program function and never hands an unforced cell to its
+caller.  Such a call may run where the compiled code stands, because no effect
+happens and the value is the same either way.
+
+An *observable* native reaches further: it reports `Error` or a diagnostic
+(`/`, `%`, `quot`, `rem`, `to_int`, `floor`, `ceil`, `round`, `trunc`, `ord`,
+`chr`, `head`, `tail`, `at`, `bytes_at`, `bytes_of_array`, `parse`,
+`assert`), applies a function the program passed (`map`, `filter`, `any`,
+`all`, `foldl`, `foldr`, `apply`, `curry`, `uncurry`, `flip`, `compose`),
+forces a value it was given (`force`, `whnf`, `show`, `==`, `bytes_concat`,
+`join`), or hands on a cell it did not force (`fst`, `snd`, `take`, `drop`,
+`prepend`, `append`, `concat`, `zip`).  A delayed position defers the whole
+application and a strict position refuses it, so the observation happens when
+the interpreter makes it.
+
+An *operation* of a built-in effect compiles as `PERFORM` like one a unit
+declares: the machine asks the shared handler stack, whose bottom frames are
+the built-in effects, so `Output`, `Input`, `Random`, `Time`, `Env`, `File`,
+`Process`, `Net`, `System` and `Error` need no native table entry.
+`pureNatives`, `impureNatives` and `effectNatives` are derived from
+`Builtins`, and a test fails when a new name is in none of them.
+
+The argument rule follows the interpreter's thunks.  A call in a forced
+position reads exactly the arguments its callee forces at the point of the
+call; a native that may ignore an argument (`id`, `const`, the second operand
+of `||`, `&&`, `and`) receives a cell instead.  A parameter is a thunk like any
+local: the body records every parameter as possibly holding a deferred call,
+so reading one in a strict position is refused and a call over one takes the
+delayed form.  That is what keeps `funct f (p (Int, Int)) = (fst p, 2)` from
+forcing `f (noisy ())` before the interpreter does.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

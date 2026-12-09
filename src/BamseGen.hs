@@ -56,6 +56,7 @@ module BamseGen
   , genUnit
   , AssembledUnit(..)
   , assembleUnit
+  , unclassifiedNatives
   ) where
 
 import Control.Monad (foldM, forM, forM_, unless, when)
@@ -64,7 +65,7 @@ import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (nub, nubBy, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
-import Data.Scientific (Scientific, coefficient, base10Exponent)
+import Data.Scientific (Scientific, base10Exponent, coefficient, normalize)
 import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Text (Text)
@@ -1364,37 +1365,108 @@ findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
   (b : _) -> Just b
   [] -> Nothing
 
--- | The natives whose result depends only on their arguments and whose
---   evaluation always terminates.  This list is deliberately small: a native
---   belongs here only once the generator's argument rules are known to keep
---   its timing equal to the interpreter's.
+-- | The natives whose evaluation cannot be observed: they force only flat data
+--   (a number, a string, a boolean, a byte string) or measure an array without
+--   looking at its elements, never report a failure, always terminate, and
+--   never apply a function or hand an unevaluated cell to the caller.  Such a
+--   call may run where the interpreter would not have run it yet, because no
+--   effect happens and the value is the same either way.
+--
+--   A value that is a cell of an aggregate is not flat here: the cell may
+--   hold an observable computation.  The strict argument check refuses one
+--   through a local or a parameter, and every native that would reach into a
+--   cell is in 'impureNatives' below.
+--
+--   The short-circuit connectives belong here.  Their second argument is
+--   planned as a delayed position, and an argument that may hold an effectful
+--   cell makes the whole application take the delayed form, so the compiled
+--   call still does not force what the interpreter would not force.
 pureNatives :: Set Text
 pureNatives = Set.fromList
   [ "+", "-", "*", "pred", "neg", "abs", "max", "min"
   , "ieq", "ineq", ">", "<", "<=", ">="
-  , "not", "^", "nor", "nand"
-  , "++", "slen", "is_empty", "starts_with", "ends_with", "contains"
-  -- The aggregate readers.  `alen` only reads the length, so it forces the
-  -- array value and no element.  `fst` and `snd` are not here: they hand on a
-  -- component cell that the interpreter has not forced.
-  , "alen"
+  , "+.", "-.", "*.", "/.", "%.", "fneg", "fabs", "fmax", "fmin"
+  , "feq", "fneq", "<.", ">.", "<=.", ">=.", "compare_float_total"
+  , "to_float"
+  -- The floating-point library: the host functions are total over every
+  -- `Float`, including the infinities and NaN, and no result is an `Error`.
+  , "sqrt", "cbrt", "pow", "exp", "log", "log2", "log10"
+  , "sin", "cos", "tan", "asin", "acos", "atan", "atan2"
+  , "not", "||", "&&", "^", "nor", "nand", "and"
+  -- Strings are flat: a `String` holds no cells, so forcing one never runs a
+  -- program's computation.
+  , "++", "slen", "is_empty", "starts_with", "ends_with", "index_of"
+  , "sub", "split", "trim", "upper", "lower", "contains", "replace"
+  , "seq", "sneq", "compare", "chars"
+  -- Bytes are flat as well.  `bytes_split` and `bytes_to_array` build fresh
+  -- cells of their own, and `bytes_length`/`bytes_slice`/... only read the
+  -- buffer.
+  , "bytes_empty", "bytes_length", "bytes_slice", "bytes_repeat"
+  , "bytes_to_array", "bytes_compare", "bytes_append", "bytes_find"
+  , "bytes_split", "bytes_starts_with"
+  -- An array's length and emptiness do not depend on its elements; `empty`
+  -- and `alen` force the array value itself and nothing inside it.
+  , "alen", "empty"
   -- `id` and `const` return an argument untouched, so they never force one.
+  -- A call over a cell that may hold an effect takes the delayed form like any
+  -- other call over such an argument.
   , "id", "const"
   ]
 
 -- | The natives the generator may call even though evaluating them can be
---   observed.  They are not pure: `/` and `%` report a zero divisor through
---   the `Error` effect, `try` installs an `Error` handler and runs the body it
---   is given, `assert` reports a failed condition through the same effect,
---   `parse` reports a text that is not a value of the requested type, and
---   `fst`/`snd` return a component the interpreter has not forced.  A delayed
---   position therefore defers the whole application, and a strict position
+--   observed, because they reach further than a flat value:
+--
+--   - they report a failure: `/` and `%` and `assert` through the `Error`
+--     effect, `quot`, `rem`, `to_int`, `floor`, `ceil`, `round`, `trunc`,
+--     `ord`, `chr`, `head`, `tail`, `at`, `bytes_at` and `bytes_of_array`
+--     through the same effect or a diagnostic, and `parse` through both;
+--   - they hand an unevaluated cell on: `fst`, `snd`, `head`, `tail`, `at`,
+--     `take`, `drop`, `prepend`, `append`, `concat` and `zip`, so a component
+--     the interpreter still has not run would be forced early by whoever
+--     receives it;
+--   - they force a value they were given: `force`, `whnf`, `join`,
+--     `bytes_concat`, `show`, `==`, `!=`, `===`, `!==`, so a cell of an
+--     aggregate would run its computation early;
+--   - they apply a function the program passed: `map`, `filter`, `any`, `all`,
+--     `foldl`, `foldr`, `flip`, `compose`, `apply`, `curry`, `uncurry`, `try`.
+--
+--   A delayed position defers the whole application, and a strict position
 --   refuses it, so the observation happens when the interpreter would make it.
 impureNatives :: Set Text
-impureNatives = Set.fromList ["/", "%", "try", "assert", "parse", "fst", "snd"]
+impureNatives = Set.fromList
+  [ "/", "%", "quot", "rem", "to_int", "floor", "ceil", "round", "trunc"
+  , "ord", "chr", "head", "tail", "at", "bytes_at", "bytes_of_array"
+  , "parse", "try", "assert"
+  , "fst", "snd", "take", "drop", "prepend", "append", "concat", "zip"
+  , "force", "whnf", "join", "bytes_concat", "show", "==", "!=", "===", "!=="
+  , "map", "filter", "any", "all", "foldl", "foldr"
+  , "flip", "compose", "apply", "curry", "uncurry"
+  ]
 
+-- | The operations of the built-in effects.  They are compiled as `PERFORM`
+--   like an operation a unit declares: the machine asks the handler stack,
+--   whose bottom frames are the built-in effect handlers, so no native table
+--   entry is needed.  Deriving the set from 'Builtins' keeps a new operation
+--   from silently staying outside the compiled subset.
 effectNatives :: Set Text
-effectNatives = Set.fromList ["sayn", "say", "error"]
+effectNatives = Set.fromList
+  [ Builtins.bName b
+  | b <- Builtins.builtins
+  , Builtins.Op _ <- [Builtins.bKind b]
+  ]
+
+-- | The names the standard library offers that none of the three groups names.
+--   Every builtin is pure, observable, or an operation, so this list is empty;
+--   a test fails when a new name is added without a decision about how it
+--   compiles, instead of leaving it silently to the interpreter.
+unclassifiedNatives :: [Text]
+unclassifiedNatives =
+  [ Builtins.bName b
+  | b <- Builtins.builtins
+  , Builtins.bName b `Set.notMember` pureNatives
+  , Builtins.bName b `Set.notMember` impureNatives
+  , Builtins.bName b `Set.notMember` effectNatives
+  ]
 
 -- | The arguments a native leaves unevaluated.  A call in a forced position
 --   reads the arguments its callee forces at the point of the call, but one
@@ -1404,6 +1476,18 @@ lazyNativeArguments :: Map Text [Int]
 lazyNativeArguments = Map.fromList
   [ ("id", [0])
   , ("const", [0, 1])
+  -- A short-circuit connective forces the second argument only when the
+  -- first does not decide the result.
+  , ("||", [1]), ("&&", [1]), ("and", [1])
+  , ("bytes_empty", [0])
+  , ("apply", [1])
+  , ("flip", [1, 2])
+  , ("compose", [2])
+  , ("curry", [1, 2])
+  , ("foldl", [1]), ("foldr", [1])
+  , ("prepend", [0]), ("append", [0])
+  , ("try", [1])
+  , ("assert", [1])
   ]
 
 -- | Whether a native forces the argument at that position.  Every native not
@@ -1435,8 +1519,13 @@ arityOf = \case
 
 floatConst :: Scientific -> FloatConst
 floatConst f
-  | coefficient f == 0 = FloatFinite 0 0
-  | otherwise = FloatFinite (coefficient f) (base10Exponent f)
+  -- `Scientific` keeps the zeros a literal was written with: `1.0` is
+  -- coefficient 10 at exponent -1.  The constant table is canonical only when
+  -- the coefficient has no trailing zero, and the value is the same, so the
+  -- normal form is what the archive stores.
+  | coefficient g == 0 = FloatFinite 0 0
+  | otherwise = FloatFinite (coefficient g) (base10Exponent g)
+  where g = normalize f
 
 -- | A call whose callee this unit cannot inspect: an operation, a native whose
 --   evaluation can be observed, a declaration imported from another unit, or a

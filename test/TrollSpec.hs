@@ -300,6 +300,116 @@ programs =
       , "  sayn (const 1 (noisy ()));"
       , "  sayn 'after'"
       ])
+  -- The short-circuit connectives keep the interpreter's laziness even when
+  -- they are compiled: the second operand is a cell that only a deciding
+  -- first operand leaves unforced.
+  , ("short-circuit", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy () : {Output} Boolean ="
+      , "  sayn 'noisy';"
+      , "  true"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (false && noisy ());"
+      , "  sayn (true || noisy ());"
+      , "  sayn (and false (noisy ()));"
+      , "  sayn (true && noisy ());"
+      , "  val d = false && noisy ();"
+      , "  sayn 'before';"
+      , "  sayn d"
+      ])
+  -- `alen` and `empty` read the array value without forcing an element.
+  , ("array-measures", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy () : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  41"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (alen [noisy (), noisy ()]);"
+      , "  sayn (empty [noisy ()]);"
+      , "  sayn (id 5);"
+      , "  sayn (id (noisy ()));"
+      , "  sayn 'after'"
+      ])
+  -- The floating-point operations are total: a division by zero is an IEEE
+  -- infinity or NaN, not an `Error`, and a domain boundary is a NaN.
+  , ("natives-float", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (+. 1.5 2.5);"
+      , "  sayn (-. 1.0 0.5);"
+      , "  sayn (*. 2.0 3.5);"
+      , "  sayn (/. 1.0 0.0);"
+      , "  sayn (%. 1.0 0.0);"
+      , "  sayn (sqrt 2.0);"
+      , "  sayn (pow 2.0 10.0);"
+      , "  sayn (log 0.0);"
+      , "  sayn (fabs (fneg 2.5));"
+      , "  sayn (compare_float_total 1.0 2.0);"
+      , "  sayn (to_float 3)"
+      ])
+  -- The string operations are total: a slice past the end is clamped, an
+  -- empty needle is at zero, and `chars` builds fresh strings.
+  , ("natives-strings", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (sub 1 3 'abcdef');"
+      , "  sayn (sub 10 5 'abc');"
+      , "  sayn (split ',' 'a,b,c');"
+      , "  sayn (join '-' (split ',' 'a,b,c'));"
+      , "  sayn (trim '  hi  ');"
+      , "  sayn (upper 'aBc');"
+      , "  sayn (lower 'AbC');"
+      , "  sayn (replace 'a' 'x' 'banana');"
+      , "  sayn (chars 'abc');"
+      , "  sayn (index_of 'll' 'hello');"
+      , "  sayn (index_of '' 'abc');"
+      , "  sayn (seq 'a' 'a');"
+      , "  sayn (sneq 'a' 'b');"
+      , "  sayn (compare 'a' 'b');"
+      , "  sayn (ends_with 'lo' 'hello')"
+      ])
+  -- A byte string is a flat buffer: every operation but `bytes_of_array`
+  -- stays total, and `bytes_of_array` reports a byte outside 0..255.
+  , ("natives-bytes", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct bytes3 () : {Error} Bytes = bytes_of_array [65 66 67]"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  val b = bytes3 ();"
+      , "  sayn b;"
+      , "  sayn (bytes_length b);"
+      , "  sayn (bytes_empty ());"
+      , "  sayn (bytes_to_array b);"
+      , "  sayn (bytes_slice 1 1 b);"
+      , "  sayn (bytes_repeat 2 b);"
+      , "  sayn (bytes_append b b);"
+      , "  sayn (bytes_compare b b);"
+      , "  sayn (bytes_find (bytes_of_array [66]) b);"
+      , "  sayn (bytes_split (bytes_of_array [66]) b);"
+      , "  sayn (bytes_starts_with (bytes_of_array [65]) b)"
+      ])
+  -- A built-in effect that is not `Output`/`Error` reaches the interpreter's
+  -- global handler from compiled code too.
+  , ("natives-system", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output; System} () ="
+      , "  sayn (args ());"
+      , "  sayn (hostname ())"
+      ])
   , ("fallback", T.unlines
       [ "module Main"
       , "import @native"

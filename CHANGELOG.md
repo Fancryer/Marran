@@ -11,9 +11,8 @@ and this project adheres to the
 The fourth stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
 and no effect row; a compiled program still prints the same bytes, reports the
 same errors and exits the same way (Q24 a).  The version banner and the
-`compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0-delta`.  This
-stage is not finished: the natives outside the compiled subset still belong to
-it and are interpreted.
+`compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0-delta`.  Every
+native the standard library offers now belongs to the compiled subset.
 
 - An operation of a declared effect compiles.  The unit collects the
   operations of its own effects, and a call to one becomes `PERFORM` with the
@@ -122,6 +121,29 @@ it and are interpreted.
   declarations to every type it reads from `TYPE`.  A value built by `parse`
   therefore finds the cases of a nested enumeration without asking the
   checker again.
+- Every native the native modules offer compiles.  A value native is either
+  pure -- it forces only flat data or measures an array without looking
+  inside, reports no `Error`, terminates, never applies a program function and
+  never hands on an unforced cell -- or observable, which reaches further and
+  therefore defers as a whole in a delayed position and is refused in a strict
+  one.  An operation of a built-in effect compiles as `PERFORM` and reaches
+  the shared handler stack, whose bottom frames are the built-in effects;
+  `Input`, `Random`, `Time`, `Env`, `File`, `Process`, `Net`, `System` and
+  `Output` need no native table entry.  The three groups are derived from
+  `Builtins`, and a test fails when a new name is in none of them.
+- A call in a forced position reads exactly the arguments its callee forces at
+  the point of the call.  A native that may ignore an argument (`id`, `const`,
+  the second operand of `||`, `&&`, `and`) receives a cell instead, so
+  `const 1 (noisy ())` runs no `noisy`.  A parameter is a thunk like any
+  local, so every parameter is recorded as possibly holding a deferred call:
+  reading one in a strict position is refused and a call over one takes the
+  delayed form.  This is what keeps `funct f (p (Int, Int)) = (fst p, 2)` from
+  forcing `f (noisy ())` before the interpreter does.
+- A float constant is written to the archive in normal form.  `Scientific`
+  keeps the zeros a literal was written with, so `1.0` used to be coefficient
+  10 at exponent -1, which the canonical reader rejects; the assembler now
+  normalises the value, and the archive of a unit with a `Float` literal
+  passes `dump bamse --check`.
 
 ## 0.2.9.0-gamma - 2026-12-08
 
