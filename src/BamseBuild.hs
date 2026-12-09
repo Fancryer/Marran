@@ -122,9 +122,20 @@ planBuild root compilerVersion builtinVer program typedProgram = do
         | (unit, iface) <- zip units ifaces
         , p <- unitPaths unit
         ]
+      -- Every enumeration of the program and the module that declares it.
+      -- A type text may mention an enumeration of another unit, and the
+      -- canonical reference has to name it; the archive loader reads the name
+      -- and attaches the linked declaration, but the text still has to be the
+      -- one @ilyn@ would write for the same type.
+      enumModules = Map.fromList
+        [ (Types.enumName def, T.pack path)
+        | u <- units
+        , (path, Module _ decls) <- unitModules u
+        , Types.SEnumDef _ def <- decls
+        ]
   unless (length units == length typedUnits) $
     Left (BamseError Nothing "the typed program has a different number of units")
-  built <- mapM (buildUnit compilerVersion builtinVer program unitKeys)
+  built <- mapM (buildUnit compilerVersion builtinVer program unitKeys enumModules)
                 (zip3 units typedUnits ifaces)
   pure BuildPlan
     { planCompilerVersion = compilerVersion
@@ -137,9 +148,12 @@ buildUnit ::
   -> Word32
   -> Program Types.TopLevelStat
   -> Map FilePath Text
+  -> Map Text Text
+  -- ^ Every enumeration of the program and the module that declares it.
   -> (Unit Types.TopLevelStat, Unit TypedIR.TopLevelStat, UnitIface)
   -> Either BamseError BuiltUnit
-buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) = do
+buildUnit compilerVersion builtinVer program unitKeys enumModules
+          (unit, typedUnit, iface) = do
   interfaceRaw <- case decodeHash (uiUnitHash iface) of
     Just raw -> Right raw
     Nothing -> Left (BamseError Nothing
@@ -189,7 +203,7 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
       -- symbol table needs.  A call to a declaration of another unit is an
       -- import reference, so the generator is told which unit each module
       -- path belongs to.
-      generated = genUnit unitOf key
+      generated = genUnit unitOf key enumModules
         [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
 
       importIndex = Map.fromList

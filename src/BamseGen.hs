@@ -544,6 +544,16 @@ supportedTyp = \case
   Types.TBoolean -> True
   Types.TString -> True
   Types.TNil -> True
+  -- An opaque host value: a socket, a byte buffer, a process handle.  The
+  -- machine never looks inside; it passes the value to the native that made it
+  -- and back, exactly as the interpreter does.
+  Types.TBytes -> True
+  Types.TFlat _ -> True
+  Types.TNothing -> True
+  -- A type variable is erased at run time: the machine is dynamically typed, so
+  -- any value may stand behind it, and a native or a value call dispatches on
+  -- the value it actually receives.
+  Types.TVar _ -> True
   -- A function is a value like any other: the machine keeps it as a closure
   -- and applies it through the interpreter's application, so a parameter or a
   -- result may be a function as long as its argument and result types are
@@ -791,7 +801,7 @@ analyzeRecord ana _expr props
             [ Types.TRecordProp (IR.terMut p) (IR.terName p) (IR.terType p)
             | p <- props ]
             (Types.RClosed [])
-      text <- case encodeTypeText layout of
+      text <- case encodeTypeTextIn (anModKey ana) (anEnums ana) layout of
         Left reason -> Left ("a record type that cannot be interned: " <> reason)
         Right t -> Right t
       let sorted = sortOn IR.terName props
@@ -2290,9 +2300,11 @@ genUnit ::
      -- ^ Module path to unit key, for the whole program.
   -> Text
      -- ^ This unit's key.
+  -> Map Text Text
+     -- ^ Every enumeration of the program and the module that declares it.
   -> [(Text, M.Module IR.TopLevelStat)]
   -> GenUnit
-genUnit unitOf ownKey modules =
+genUnit unitOf ownKey programEnums modules =
   let unitFuns = Map.fromList
         [ ((modKey, IR.fName fd), fd)
         | (modKey, M.Module _ decls) <- modules
@@ -2313,8 +2325,6 @@ genUnit unitOf ownKey modules =
         [ (Types.enumCaseName c, def)
         | (_, def) <- unitEnums, c <- Types.enumCases def
         ]
-      enumModules = Map.fromList
-        [ (Types.enumName def, ownKey) | (_, def) <- unitEnums ]
       -- The operations this unit's own effects declare.  A call to one is a
       -- @PERFORM@; the handler search stays dynamic, so the table only has to
       -- name the effect and the arity.
@@ -2330,7 +2340,7 @@ genUnit unitOf ownKey modules =
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
         , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors
-                                 enumModules modKey m fd]
+                                 programEnums modKey m fd]
         ]
       pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
       plans = analyze pureFuns
@@ -2363,36 +2373,12 @@ genUnit unitOf ownKey modules =
             | h <- handlers, c <- ghClauses h ])
       imports = nub [ key | TImported key <- targets ]
       consts = constsOf compiled
-      -- The table has to describe every enumeration a published type names,
-      -- so an enumeration whose field type mentions another one of this unit
-      -- joins the table as well.  The order is the order of the declarations,
-      -- which keeps the archive deterministic.
-      enums = sortOn Types.enumName
-        [ def
-        | (_, def) <- unitEnums
-        , Types.enumName def `Set.member` namedEnums ]
-      -- A `with` argument names enumerations the code never constructs but
-      -- `parse` has to build, so their declarations join the table as well.
-      -- The names are read back from the canonical texts the code carries.
-      typeArgEnumNames = Set.fromList
-        [ n
-        | gb <- blocks
-        , GOp _ _ _ ops <- gb.gbItems
-        , OTypeArgs ts <- ops
-        , t <- ts
-        , n <- either (const []) enumNamesOf (decodeTypeTyp t) ]
-      namedEnums = closeEnumNames
-        (Set.union typeArgEnumNames
-          (Set.fromList (concat [ ns | GEnumCase _ _ _ _ ns <- consts ])))
-      closeEnumNames names =
-        let next = Set.union names (Set.fromList
-              [ Types.enumName def
-              | (_, def) <- unitEnums
-              , Types.enumName def `Set.member` names
-              , n <- concatMap fieldEnumNames (Types.enumCases def) ])
-        in if next == names then names else closeEnumNames next
-      fieldEnumNames c =
-        concatMap (enumNamesOf . \(_, _, t) -> t) (Types.enumCaseFields c)
+      -- Every enumeration this unit declares is published, not only the ones
+      -- its own code builds: another unit may name one in a type argument (a
+      -- `with`, or a record field), and the linked image has to carry the
+      -- declaration for the machine to build a value of it.  The order is the
+      -- order of the declarations, which keeps the archive deterministic.
+      enums = sortOn Types.enumName [ def | (_, def) <- unitEnums ]
       strings = nub
         ( [ s | GString s <- consts ]
           <> [ n | GCtor n _ _ <- consts ]
@@ -2419,7 +2405,7 @@ genUnit unitOf ownKey modules =
       , guImports = imports
       , guStrings = strings
       , guEnums = enums
-      , guEnumModules = enumModules
+      , guEnumModules = programEnums
       , guPatterns = patterns
       }
   where

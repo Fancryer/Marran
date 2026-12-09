@@ -18,10 +18,11 @@ import BamseGen
     GHandlerClause(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit, unclassifiedNatives
   )
-import Module (Program(..), Unit(..))
+import Module (Program(..), Unit(..), Module(..))
 import Suite (Failure(..), prepareTyped)
 import qualified Types
 import TypeText (decodeTypeText)
+import qualified TypedIR as IR
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
 
 -- | The generator's own contract: what the compiled subset accepts, what it
@@ -972,9 +973,13 @@ generated src =
   prepareTyped "src/Main.marr" src >>= \case
     Left (Failure _ message) ->
       expectationFailure ("the front end rejected the test program: " <> message)
-        >> pure (genUnit Map.empty "" [])
+        >> pure (genUnit Map.empty "" Map.empty [])
     Right typed ->
       let mods = [ (T.pack path, m)
                  | u <- progUnits typed, (path, m) <- unitModules u ]
+          enums = Map.fromList
+            [ (Types.enumName def, path)
+            | (path, Module _ decls) <- mods
+            , IR.SEnumDef def <- decls ]
       in pure (genUnit (Map.fromList [ (k, "Main.marr") | (k, _) <- mods ])
-                       "Main.marr" mods)
+                       "Main.marr" enums mods)
