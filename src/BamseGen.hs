@@ -58,7 +58,7 @@ module BamseGen
   , assembleUnit
   ) where
 
-import Control.Monad (foldM, forM, unless, when)
+import Control.Monad (foldM, forM, forM_, unless, when)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (nub, nubBy, sortOn)
@@ -73,8 +73,8 @@ import Data.Word (Word32, Word16, Word8)
 
 import qualified Builtins
 import Bamse
-  ( Block(..), Constant(..), EffectEntry(..), EffectOp(..), EnumCase(..)
-  , EnumEntry(..), EnumField(..), FloatConst(..)
+  ( ArgTuple(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
+  , EnumCase(..), EnumEntry(..), EnumField(..), FloatConst(..)
   , HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
   , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), PatternEntry(..)
   , PatternKind(..), SpanEntry(..), TypeEntry(..), noEntry
@@ -87,7 +87,8 @@ import Resume (ResumeInfo(..))
 import Span (Span, noSpan, isNoSpan)
 import qualified Span as S
 import Utils (pretty)
-import TypeText (encodeTypeText, encodeTypeTextIn, encodeTypeTextInWith)
+import TypeText (decodeTypeTyp, encodeTypeText, encodeTypeTextIn,
+                 encodeTypeTextInWith, encodeTypeRepText)
 
 -- ---------------------------------------------------------------------------
 -- The generated unit
@@ -186,6 +187,9 @@ data GOperand
   -- | A pattern of the unit's @PAT@ table, keyed by the kind and the
   --   canonical text the shared pretty-printer writes.
   | OPattern (PatternKind, Text)
+  -- | The type arguments of a @with@, as canonical texts of the unit's
+  --   @TYPE@ table.  The assembler interns them and names the tuple.
+  | OTypeArgs [Text]
   deriving (Eq, Show)
 
 data GBlock = GBlock
@@ -234,6 +238,7 @@ data AssembledUnit = AssembledUnit
     --   @typeIndex@ points here.
   , auTypes        :: [TypeEntry]
   , auEnums        :: [EnumEntry]
+  , auArgTuples    :: [ArgTuple]
   , auPatterns     :: [PatternEntry]
   , auNatives      :: [NativeEntry]
   , auEffects      :: [EffectEntry]
@@ -296,6 +301,10 @@ data PlanExpr
   --   the instruction the call became.
   | PECall Span CallTarget [PlanExpr] Forcedness Deferred
   | PEApply Span PlanExpr [PlanExpr] Forcedness Deferred
+  -- | A @with@ on a type-directed value: the value and the canonical type
+  --   texts of its arguments.  The machine builds a value waiting for those
+  --   types, and an application after it consumes one per type.
+  | PETypeApp Span PlanExpr [Text]
   | PELambda PlanLambda
   -- | An @under … handle@ expression.  The body, the clauses and the
   --   @then@ block are blocks of the unit with one shared capture vector.
@@ -609,6 +618,50 @@ strictCtx Forced = Forced
 strictCtx Delayed = Strict
 strictCtx Strict = Strict
 
+-- | The canonical text of one type argument of a @with@.
+--
+--   Every enumeration the type reaches has to be declared in this unit: the
+--   archive describes an enum by the fields of its declaration, and a
+--   declaration whose own fields name an enum of another unit is not written
+--   (the canonical text needs the other module).  A missing declaration would
+--   make the machine build a different value than the interpreter, so the
+--   declaration that needs it stays interpreted.
+typeArgText :: Ana -> IR.TypeRep -> Either Text Text
+typeArgText ana rep = do
+  forM_ (Map.elems (IR.trEnums rep)) $ \def -> do
+    unless (Map.member (Types.enumName def) (anEnums ana)) $
+      Left ("a type argument reaches the enumeration `"
+              <> Types.enumName def <> "`, which this unit does not declare")
+    -- The declaration's own fields have to be writable too: an enum whose
+    -- field names an enum of another unit has no @ENUM@ entry, so the
+    -- machine could not build any of its cases.
+    case enumFieldTexts (anEnums ana) def of
+      Left _ -> Left ("a type argument reaches the enumeration `"
+                        <> Types.enumName def
+                        <> "`, whose fields this unit cannot describe")
+      Right _ -> pure ()
+  encodeTypeRepText (anModKey ana) (anEnums ana) rep
+
+-- | The value a `with` applies its type arguments to, planned as a value
+--   rather than a call.  A native or an imported declaration is pushed as a
+--   partial with no arguments; a local cell is read as it is.  A function of
+--   this unit, or a constructor, cannot be a type-directed value the machine
+--   can name, so it stays with the interpreter.
+analyzeTypeValue ::
+     Ana -> Span -> Forcedness -> Text -> Types.Typ -> Either Text PlanExpr
+analyzeTypeValue ana sp ctx n typ
+  | Set.member n (anLocals ana) =
+      if Set.member n (anDeferred ana) && ctx == Strict
+        then Left "a deferred call used before its time"
+        else pure (PELocal n)
+  | Map.member n (anCtors ana) = Left "a constructor used as a value"
+  | otherwise = do
+      (target, _) <- resolveCall ana n typ
+      case target of
+        TNative {} -> pure (PECall sp target [] Forced Now)
+        TImported {} -> pure (PECall sp target [] Forced Now)
+        TLocal _ -> Left "a type-directed function of this unit"
+
 analyzeExpr :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeExpr ana ctx = \case
   IR.TEInt i -> pure (PEConst (GInt i))
@@ -617,9 +670,15 @@ analyzeExpr ana ctx = \case
   IR.TEString s -> pure (PEConst (GString s))
   IR.TENil -> pure (PEConst GNil)
   IR.TEAnnot e _ -> analyzeExpr ana ctx e
-  IR.TEWith e _ passed
-    | passed -> Left "a type-directed call"
-    | otherwise -> analyzeExpr ana ctx e
+  e@(IR.TEWith (IR.TEXVar n typ) reps True) -> do
+    body <- analyzeTypeValue ana (IR.teSpan e) ctx n typ
+    texts <- mapM (typeArgText ana) reps
+    pure (PETypeApp (IR.teSpan e) body texts)
+  -- `with` on a value that is not a name: an ordinary polymorphic expression
+  -- erases its arguments, and the only passing values are natives, imports
+  -- and local cells, which are names.
+  IR.TEWith _ _ True -> Left "a type-directed call through a value"
+  IR.TEWith e _ False -> analyzeExpr ana ctx e
   e@(IR.TEXVar n typ) -> case () of
     _
       | Set.member n (anLocals ana) ->
@@ -1009,6 +1068,7 @@ freePlanExpr = \case
   PECall _ _ args _ _ -> Set.unions (map freePlanExpr args)
   PEApply _ headExpr args _ _ ->
     Set.unions (map freePlanExpr (headExpr : args))
+  PETypeApp _ e _ -> freePlanExpr e
   PELambda pl -> Set.fromList pl.plCaps
   PEHandle h -> Set.fromList (concatMap plCaps
     (phBody h : phThen h : map pcBlock (phClauses h)))
@@ -1186,6 +1246,7 @@ mayDefer ana = \case
   PECall _ _ _ _ Now -> False
   PEApply _ _ _ _ Later -> True
   PEApply _ _ _ _ Now -> False
+  PETypeApp _ e _ -> mayDefer ana e
   PELambda _ -> False
   PEHandle h -> phDeferred h || mayDeferBlock ana (plBody (phThen h))
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
@@ -1268,6 +1329,12 @@ resolveCall ana name typ
         Builtins.Native
           | Set.member n pureNatives || Set.member n impureNatives ->
               nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
+        -- A type-directed native is a value that needs its type arguments
+        -- first.  It is treated like an observable native: a bad text
+        -- performs `Error`, so a strict position must not run it early.
+        Builtins.TypeDirected
+          | Set.member n impureNatives ->
+              nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
         Builtins.Op eff
           | Set.member n effectNatives ->
               nativeOf (eff, Builtins.bName b) (NOperation eff) t
@@ -1300,12 +1367,13 @@ pureNatives = Set.fromList
 -- | The natives the generator may call even though evaluating them can be
 --   observed.  They are not pure: `/` and `%` report a zero divisor through
 --   the `Error` effect, `try` installs an `Error` handler and runs the body it
---   is given, and `assert` reports a failed condition through the same effect.
---   A delayed position therefore defers the whole application, and a strict
+--   is given, `assert` reports a failed condition through the same effect, and
+--   `parse` reports a text that is not a value of the requested type.  A
+--   delayed position therefore defers the whole application, and a strict
 --   position refuses it, so the observation happens when the interpreter would
 --   make it.
 impureNatives :: Set Text
-impureNatives = Set.fromList ["/", "%", "try", "assert"]
+impureNatives = Set.fromList ["/", "%", "try", "assert", "parse"]
 
 effectNatives :: Set Text
 effectNatives = Set.fromList ["sayn", "say", "error"]
@@ -1349,6 +1417,7 @@ exprCall = \case
   PELocal _ -> False
   PECall _ _ args _ _ -> any exprCall args
   PEApply _ _ _ _ _ -> True
+  PETypeApp _ e _ -> exprCall e
   PELambda pl -> hasValueCall pl.plBody
   PEHandle h ->
     hasValueCall (plBody (phBody h))
@@ -1384,6 +1453,7 @@ exprTargets = \case
   PECall _ t args _ _ -> t : concatMap exprTargets args
   PEApply _ headExpr args _ _ ->
     concatMap exprTargets (headExpr : args)
+  PETypeApp _ e _ -> exprTargets e
   PELambda pl -> targetsIn pl.plBody
   PEHandle h ->
     targetsIn (plBody (phBody h))
@@ -1488,6 +1558,7 @@ exprEdges = \case
   PECall _ t args f d -> (t, f, d) : concatMap exprEdges args
   PEApply _ headExpr args _ _ ->
     concatMap exprEdges (headExpr : args)
+  PETypeApp _ e _ -> exprEdges e
   PELambda pl -> targetsWithPos pl.plBody
   PEHandle h ->
     targetsWithPos (plBody (phBody h))
@@ -1646,6 +1717,9 @@ numberExpr modKey n = \case
     let (head', lams, n1) = numberExpr modKey n headExpr
         (args', lams', n2) = numberExprs modKey n1 args
     in (PEApply sp head' args' ctx form, lams <> lams', n2)
+  PETypeApp sp e texts ->
+    let (e', lams, n') = numberExpr modKey n e
+    in (PETypeApp sp e' texts, lams, n')
   PELambda pl ->
     let (pl', lams, n') = numberLambda modKey n pl
     in (PELambda pl', lams, n')
@@ -1849,6 +1923,9 @@ genExpr = \case
   PEFieldGet i e -> \cg0 -> do
     cg1 <- genExpr e cg0
     pure (emitOp OpFieldGet [OWord (fromIntegral i)] cg1)
+  PETypeApp _ e texts -> \cg0 -> do
+    cg1 <- genExpr e cg0
+    pure (emitOp OpTypeApp [OTypeArgs texts] cg1)
   PEMatch subject clauses -> genMatch False subject clauses
 
 -- | A slot that holds a pattern's intermediate value.  It has no name: the
@@ -2139,8 +2216,19 @@ genUnit unitOf ownKey modules =
         [ def
         | (_, def) <- unitEnums
         , Types.enumName def `Set.member` namedEnums ]
+      -- A `with` argument names enumerations the code never constructs but
+      -- `parse` has to build, so their declarations join the table as well.
+      -- The names are read back from the canonical texts the code carries.
+      typeArgEnumNames = Set.fromList
+        [ n
+        | gb <- blocks
+        , GOp _ _ _ ops <- gb.gbItems
+        , OTypeArgs ts <- ops
+        , t <- ts
+        , n <- either (const []) enumNamesOf (decodeTypeTyp t) ]
       namedEnums = closeEnumNames
-        (Set.fromList (concat [ ns | GEnumCase _ _ _ _ ns <- consts ]))
+        (Set.union typeArgEnumNames
+          (Set.fromList (concat [ ns | GEnumCase _ _ _ _ ns <- consts ])))
       closeEnumNames names =
         let next = Set.union names (Set.fromList
               [ Types.enumName def
@@ -2215,6 +2303,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PECall _ _ args _ _ -> concatMap constsExpr args
       PEApply _ headExpr args _ _ ->
         concatMap constsExpr (headExpr : args)
+      PETypeApp _ e _ -> constsExpr e
       PELambda pl -> constsBlock pl.plBody
       PEHandle h ->
         constsBlock (plBody (phBody h))
@@ -2252,6 +2341,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PELocal _ -> []
       PECall _ _ args _ _ -> concatMap exprRefs args
       PEApply _ headExpr args _ _ -> concatMap exprRefs (headExpr : args)
+      PETypeApp _ e _ -> exprRefs e
       PELambda pl -> blockRefs pl.plBody
       PEHandle h ->
         blockRefs (plBody (phBody h))
@@ -2342,12 +2432,24 @@ assembleUnit strIndex fileOf importOf gen =
         ]
       enumTypeTexts =
         [ t | (_, cases) <- enumInfo, (_, fields) <- cases, (_, _, t) <- fields ]
+      -- The type arguments of every `with` the code performs, deduplicated
+      -- and sorted by their canonical bytes.  Each tuple names its types by
+      -- index, so the texts join the same table the constructors use.
+      typeArgTuples = nub (sortOn id
+        [ ts | gb <- guBlocks gen, GOp _ _ _ ops <- gb.gbItems
+             , OTypeArgs ts <- ops ])
       types = nubBy (==) (sortOn typeText
         ( [ TypeEntry t | c <- consts, t <- ctorTypeTexts c ]
-          <> [ TypeEntry t | t <- enumTypeTexts ] ))
+          <> [ TypeEntry t | t <- enumTypeTexts ]
+          <> [ TypeEntry t | ts <- typeArgTuples, t <- ts ] ))
       typeOf = Map.fromList
         [ (typeText t, fromIntegral i)
         | (i, t) <- zip [0 :: Int ..] types ]
+      typeIndexOf t = Map.findWithDefault 0 t typeOf
+      argTuples = [ ArgTuple [ typeIndexOf t | t <- ts ] | ts <- typeArgTuples ]
+      tupleOf = Map.fromList
+        [ (ts, fromIntegral i)
+        | (i, ts) <- zip [0 :: Int ..] typeArgTuples ]
       patternOf = Map.fromList
         [ (k, fromIntegral i) | (i, k) <- zip [0 :: Int ..] (guPatterns gen) ]
       patterns = [ PatternEntry k t | (k, t) <- guPatterns gen ]
@@ -2371,10 +2473,9 @@ assembleUnit strIndex fileOf importOf gen =
       handlerOf = Map.fromList
         [ (ghBodyKey h, fromIntegral i)
         | (i, h) <- zip [0 :: Int ..] (guHandlers gen) ]
-      typeIndexOf t = Map.findWithDefault 0 t typeOf
       (blocks, instructions, spans, names) =
         emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps
-                   importOf patternOf handlerOf (guBlocks gen)
+                   importOf patternOf handlerOf tupleOf (guBlocks gen)
   in AssembledUnit
       { auBlocks = blocks
       , auInstructions = instructions
@@ -2383,6 +2484,7 @@ assembleUnit strIndex fileOf importOf gen =
       , auConstants = constants
       , auTypes = types
       , auEnums = enums
+      , auArgTuples = argTuples
       , auPatterns = patterns
       , auNatives = natives
       , auEffects = effects
@@ -2441,10 +2543,11 @@ emitBlocks ::
   -> Map (Text, Text) Word32
   -> Map (PatternKind, Text) Word32
   -> Map (Text, Text) Word32
+  -> Map [Text] Word32
   -> [GBlock]
   -> ([Block], [Instruction], [SpanEntry], [NameEntry])
 emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps importOf
-           patternOf handlerOf gbs =
+           patternOf handlerOf tupleOf gbs =
   let outputs = go 0 gbs
       blocks = [ b | (b, _, _, _) <- outputs ]
       instructions = concat [ is | (_, is, _, _) <- outputs ]
@@ -2470,7 +2573,7 @@ emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps importOf
             }
           patched =
             [ patch offset labels (offset + i) blockOf constOf nativeIndex
-                    flatOps importOf patternOf handlerOf insn
+                    flatOps importOf patternOf handlerOf tupleOf insn
             | (i, insn) <- zip [0 :: Int ..] localInsns
             ]
           spans =
@@ -2509,12 +2612,13 @@ patch ::
   -> Map (Text, Text) Word32
   -> Map (PatternKind, Text) Word32
   -> Map (Text, Text) Word32
+  -> Map [Text] Word32
   -> GItem
   -> Instruction
-patch _ _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
-patch _ _ _ _ _ _ _ _ _ _ (GHandlerDef _) = Instruction OpNop 0 []
+patch _ _ _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
+patch _ _ _ _ _ _ _ _ _ _ _ (GHandlerDef _) = Instruction OpNop 0 []
 patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
-      patternOf handlerOf (GOp _ flags op ops) =
+      patternOf handlerOf tupleOf (GOp _ flags op ops) =
   Instruction op flags (map resolve ops)
   where
     resolve = \case
@@ -2528,6 +2632,7 @@ patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
       OHandler key -> Map.findWithDefault 0 key handlerOf
       OConst c -> fromIntegral (maybe 0 id (lookup c constOf))
       OPattern k -> Map.findWithDefault 0 k patternOf
+      OTypeArgs ts -> Map.findWithDefault 0 ts tupleOf
 
 -- | The @ref32@ spelling of an import: the high bit says "namespace", the low
 --   bits are the index of the @SYM @ import entry.

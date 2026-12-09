@@ -861,8 +861,29 @@ argument is evaluated under the application's.  The merged image keeps `FILE`
 and `SPAN` beside the code, with each span's file index rebased by the unit's
 file offset, because the machine cannot render a position without them.
 
-`with`, the type representations and the remaining natives are the rest of the
-delta stage.
+**Type arguments (delta).**  `with` on a type-directed native is compiled, and
+with it `parse`.  A type argument is already a `TypeRep` in the typed program;
+the assembler writes each one as its canonical `ilyn` text, interns the texts
+in the `TYPE` table and names an argument tuple for each `with`.  `TYPEAPP`
+takes a tuple index and builds the `VTypeApp` the interpreter builds, so the
+machine pushes the native, feeds it the type values and then the real argument
+through the same `applyValue` path.  `parse` is an impure native like `/` and
+`assert`: a delayed position defers the call, a strict position keeps the
+declaration with the interpreter, and a caught failure prints the message the
+interpreter prints.  The declarations a type argument names join `ENUM` even
+when the code never constructs a case, because `parse` builds the value from
+its text; a type argument that reaches an enumeration of another unit cannot be
+written into this unit's table, so the declaration stays interpreted.
+
+The loader decodes an `ENUM` entry with the declaration's parameters seeded as
+`a0`, `a1`, … and attaches the decoded declarations to every type it reads from
+`TYPE`.  A field type is a `Typ` with the parameter's own `Taste`, so the
+substitution a value construction performs finds the variable instead of
+treating it as free.  The loader merges the units' tuples and rebases the type
+indices they hold, and the assembler's `TYPEAPP` operand names the merged
+tuple.
+
+The remaining natives are the rest of the delta stage.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

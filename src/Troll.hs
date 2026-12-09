@@ -27,7 +27,7 @@ module Troll
   , runArchiveWith
   ) where
 
-import Control.Monad (foldM, unless, when)
+import Control.Monad (foldM, forM, unless, when)
 import Control.Monad.Cont (callCC)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits ((.&.))
@@ -38,11 +38,12 @@ import Data.Scientific (scientific)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Vector as V
-import Data.Word (Word32)
+import Data.Word (Word32, Word8)
 import System.IO (hPutStrLn, stderr)
 
 import Bamse
-  ( Archive(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
+  ( Archive(..), ArgTuple(..), Block(..), Constant(..), EffectEntry(..)
+  , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..)
   , FileEntry(..), FloatConst(..), HandlerCapture(..), HandlerClause(..)
   , HandlerEntry(..), Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
   , SpanEntry(..), TypeEntry(..), noEntry
@@ -58,8 +59,9 @@ import Interpreter
   )
 import Span (Span)
 import qualified Span as S
-import TypeText (decodeTypeText)
+import TypeText (decodeTypeText, decodeTypeTypWith)
 import Types (ECons(..), Mutability(..))
+import qualified Types as Ty
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
 
 -- ---------------------------------------------------------------------------
@@ -110,6 +112,9 @@ data Runtime = Runtime
     --   record layout by index; a decode that fails is reported when the
     --   layout is first asked for, never as a Haskell exception.
   , rtTypes     :: V.Vector (Either Text TypeRep)
+    -- | The @TYPE@ table's argument tuples (the arguments of @with@), each a
+    --   list of type indices into 'rtTypes'.
+  , rtTuples    :: V.Vector [Word32]
   , rtNatives   :: V.Vector NativeEntry
   , rtEffects   :: V.Vector (EffectEntry, EffectOp)
     -- | The @EFF@ table as entries, because a handler names an effect, and
@@ -148,6 +153,11 @@ runArchive root arc = runArchiveWith False root V.empty arc
 --   is off unless the flag was given, and an ordinary run stays silent.
 runArchiveWith :: Bool -> EnvId -> V.Vector (Maybe Address) -> Archive -> Interp Value
 runArchiveWith traced root fallbacks arc = do
+  enums <- case [ reason | Left reason <- map snd decodedEnums ] of
+    (reason : _) ->
+      vmError ("the enum table entry cannot be read: " <> reason)
+    [] -> pure (Map.fromList [ (n, d) | (n, Right d) <- decodedEnums ])
+  let rt = runtime enums
   entry <- case metaEntryBlock (arcMeta arc) of
     b | b == noEntry -> vmError "the archive has no entry block"
       | otherwise -> pure (fromIntegral b)
@@ -166,14 +176,22 @@ runArchiveWith traced root fallbacks arc = do
     ExecHost _ -> vmError "the entry block returned to a host that is not there"
   where
     strings = V.fromList (arcStrings arc)
-    rt = Runtime
+    typeTexts = V.fromList (map typeText (arcTypes arc))
+    decodedEnums =
+      [ ( entryName, enumTableEntry strings typeTexts e )
+      | e <- arcEnums arc
+      , Just entryName <- [strings V.!? fromIntegral (enumName e)] ]
+    runtime enums = Runtime
       { rtRoot = root
       , rtTrace = traced
       , rtCode = V.fromList (arcInstructions arc)
       , rtBlocks = V.fromList (arcBlocks arc)
       , rtStrings = strings
       , rtConsts = V.fromList (arcConstants arc)
-      , rtTypes = V.fromList (map (decodeTypeText . typeText) (arcTypes arc))
+      , rtTypes = V.fromList
+          [ fmap (attachEnums enums) (decodeTypeText (typeText t))
+          | t <- arcTypes arc ]
+      , rtTuples = V.fromList (map argTupleTypes (arcArgTuples arc))
       , rtNatives = V.fromList (arcNatives arc)
       , rtEffects = V.fromList
           [ (e, op) | e <- arcEffects arc, op <- effectOps e ]
@@ -361,6 +379,12 @@ exec rt (fr : rest) = do
           fun <- nativeAt rt (op 0)
           result <- foldM applyValue fun args
           exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+
+    OpTypeApp -> do
+      reps <- tupleAt rt (op 0)
+      (callee, fr') <- popValue rt fr
+      value <- alloc (VTypeApp callee reps)
+      exec rt (push (IValue value) fr' { frPc = frPc fr + 1 } : rest)
 
     OpPerform -> do
       let argc = fromIntegral (op 1)
@@ -766,6 +790,73 @@ constantAt rt i
   | fromIntegral i >= V.length (rtConsts rt) = vmError "a constant index is out of range"
   | otherwise = constantValue rt (rtConsts rt V.! fromIntegral i)
 
+-- | The type a @TYPE@ index names, decoded once at load.
+typeAt :: Runtime -> Word32 -> Interp TypeRep
+typeAt rt ty
+  | fromIntegral ty >= V.length (rtTypes rt) =
+      vmError "a type index is out of range"
+  | otherwise = case rtTypes rt V.! fromIntegral ty of
+      Left reason -> vmError ("the type table entry cannot be read: " <> reason)
+      Right rep -> pure rep
+
+-- | The types of one argument tuple of a @TYPEAPP@.  The tuple names its
+--   entries by index, so a broken archive is reported here rather than
+--   turning into a wrong value.
+tupleAt :: Runtime -> Word32 -> Interp [TypeRep]
+tupleAt rt i
+  | fromIntegral i >= V.length (rtTuples rt) =
+      vmError "a tuple index is out of range"
+  | otherwise = mapM (typeAt rt) (rtTuples rt V.! fromIntegral i)
+
+-- | Put the declarations a @TYPE@ entry only names by name into the
+--   representation.  A value built from an enum needs the fields of its
+--   declaration, and the declaration lives in the @ENUM@ table, not in the
+--   type text.  The table is the image's, so the walk only has to carry it
+--   into the nested shapes.
+attachEnums :: Map.Map Text Ty.EnumDef -> TypeRep -> TypeRep
+attachEnums enums (TypeRep shape _) = TypeRep (go shape) enums
+  where
+    go = \case
+      ShapeArray t -> ShapeArray (attachEnums enums t)
+      ShapePair a b -> ShapePair (attachEnums enums a) (attachEnums enums b)
+      ShapeRecord props ->
+        ShapeRecord [ p { trpTyp = attachEnums enums (trpTyp p) } | p <- props ]
+      other -> other
+
+-- | Decode one @ENUM@ entry into the declaration a type-directed native
+--   needs.  The field texts were written with the declaration's parameters
+--   seeded as @a0@, @a1@, …, so the same seeding recovers one variable for a
+--   parameter and its uses.
+enumTableEntry ::
+     V.Vector Text -> V.Vector Text -> EnumEntry
+  -> Either Text Ty.EnumDef
+enumTableEntry strings typeTexts e = do
+  name <- stringOf (enumName e)
+  paramNames <- mapM stringOf (enumParams e)
+  let params = zipWith (\i n -> Ty.Meta n (negate (i + 1)) 0)
+                       [0 :: Int ..] paramNames
+      seed = Map.fromList (zip paramNames params)
+  cases <- forM (enumCases e) $ \c -> do
+    cname <- stringOf (caseName c)
+    fields <- forM (caseFields c) $ \f -> do
+      fname <- stringOf (fieldName f)
+      text <- case typeTexts V.!? fromIntegral (fieldType f) of
+        Just t -> pure t
+        Nothing -> Left "an enum field names a type outside TYPE"
+      typ <- decodeTypeTypWith seed text
+      pure (mutabilityOf (fieldMutability f), fname, typ)
+    pure (Ty.EnumCase cname fields)
+  pure (Ty.EnumDef name params cases)
+  where
+    stringOf i = case strings V.!? fromIntegral i of
+      Just s -> pure s
+      Nothing -> Left "an enum name is outside STR "
+
+mutabilityOf :: Word8 -> Mutability
+mutabilityOf 0 = Val
+mutabilityOf 1 = Var
+mutabilityOf _ = Imm
+
 -- | The shape a constructor constant describes.
 data CtorLayout
   = CtorRecord [TypeRepProp]
@@ -785,7 +876,7 @@ layoutAt rt i
         let mutabilities = map mutOf muts
         when (fromIntegral arity /= length muts) $
           vmError "a constructor constant does not match its arity"
-        rep <- typeAt ty
+        rep <- typeAt rt ty
         case trShape rep of
           ShapeRecord props
             | fromIntegral arity == length props
@@ -800,18 +891,7 @@ layoutAt rt i
       other -> vmError ("a constructor instruction names the constant "
                         <> T.pack (show other))
   where
-    mutOf 0 = Val
-    mutOf 1 = Var
-    mutOf _ = Imm
-
-    -- The constant distinguishes a record from an enum only by the shape the
-    -- @TYPE@ entry decodes to, so the lookup itself reports a bad index.
-    typeAt ty
-      | fromIntegral ty >= V.length (rtTypes rt) =
-          vmError "a type index is out of range"
-      | otherwise = case rtTypes rt V.! fromIntegral ty of
-          Left reason -> vmError ("the type table entry cannot be read: " <> reason)
-          Right rep -> pure rep
+    mutOf = mutabilityOf
 
 constantValue :: Runtime -> Constant -> Interp Address
 constantValue rt = \case

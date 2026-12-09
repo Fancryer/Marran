@@ -12,8 +12,8 @@ The fourth stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
 and no effect row; a compiled program still prints the same bytes, reports the
 same errors and exits the same way (Q24 a).  The version banner and the
 `compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0-delta`.  This
-stage is not finished: `with`, the type representations and the remaining
-natives belong to the same stage and are still interpreted.
+stage is not finished: the natives outside the compiled subset still belong to
+it and are interpreted.
 
 - An operation of a declared effect compiles.  The unit collects the
   operations of its own effects, and a call to one becomes `PERFORM` with the
@@ -97,6 +97,31 @@ natives belong to the same stage and are still interpreted.
   position without them.  The `SPAN` table of a unit is filled by the
   generator; `dump bamse` prints the position of every instruction that has
   one.
+- `with` compiles when it applies type arguments to a type-directed native.
+  The arguments are the canonical `ilyn` texts of their types: the assembler
+  interns each one in the `TYPE` table, names an argument tuple for the list,
+  and `TYPEAPP` builds the value waiting for those types.  The machine pushes
+  the native, applies the tuple and only then the real argument, so
+  `parse with [Int] '42'` is the same call in both engines.
+- `parse` joins the compiled natives as an observable one: a text that is not
+  a value of the requested type reports `Error`, so a binding defers the call,
+  a `try` around it catches the same message, and a strict position keeps the
+  declaration with the interpreter.  An enumeration is reconstructed from its
+  declaration rather than from the text, so `parse with [Maybe#[Int]] 'Some
+  5'` works even when the program never builds `Maybe`.
+- The `TYPE`, `ENUM` and argument-tuple tables travel through the linker.  The
+  builder collects the type arguments every `with` performs, deduplicates and
+  sorts them, and adds the declarations they name to `ENUM`; the loader merges
+  the units' tuples and rebases the type indices a field or a tuple holds, and
+  every `TYPEAPP` operand is patched to the merged tuple.  A type argument
+  that names an enumeration of another unit cannot be written here, because
+  the declaration's fields are not this unit's to describe, so that
+  declaration stays with the interpreter and the run is the interpreter's.
+- The loader decodes each `ENUM` entry with its parameters seeded as `a0`,
+  `a1`, …, so a field keeps the parameter it names, and attaches the decoded
+  declarations to every type it reads from `TYPE`.  A value built by `parse`
+  therefore finds the cases of a nested enumeration without asking the
+  checker again.
 
 ## 0.2.9.0-gamma - 2026-12-08
 

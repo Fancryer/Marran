@@ -8,7 +8,7 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import Test.Hspec
 
-import Bamse (Block(..), Constant(..), EnumCase(..), EnumEntry(..),
+import Bamse (ArgTuple(..), Block(..), Constant(..), EnumCase(..), EnumEntry(..),
              EnumField(..), HandlerClause(..), HandlerEntry(..),
              Instruction(..), NameEntry(..), Opcode(..),
              PatternEntry(..), PatternKind(..), SpanEntry(..), TypeEntry(..),
@@ -439,10 +439,69 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       other -> expectationFailure
         ("expected one handler, got " <> show (length other))
 
-  -- `error` is a built-in operation, not a native: a compiled call is a
-  -- PERFORM whose flat index names the one operation of `Error`, and the
-  -- effect table carries the operation and its arity.  `try` is a native,
-  -- because it installs the handler itself and the body is a value.
+  -- A type-directed native is applied to a type value before the real
+  -- argument.  The machine cannot parse a type text at run time, so the
+  -- assembler interns each text in the @TYPE@ table and names a tuple; the
+  -- code pushes the native, applies the tuple and only then the text.
+  it "compiles a type-directed native into a TYPEAPP over the type table" $ do
+    gen <- generated typeDirected
+    map gbName (guBlocks gen) `shouldBe` ["main"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        insns = blockInstructions asm 0
+        shapeAt ty = case decodeTypeText (typeText (auTypes asm !! fromIntegral ty)) of
+          Left reason -> error (T.unpack reason)
+          Right rep -> trShape rep
+        tuples = [ map shapeAt (argTupleTypes t) | t <- auArgTuples asm ]
+    -- One @TYPEAPP@ per `with`, each applied to the value the instruction
+    -- before it pushed.
+    length [ () | i <- insns, instrOpcode i == OpTypeApp ] `shouldBe` 2
+    [ instrOpcode (insns !! (j - 1))
+      | (j, i) <- zip [0 :: Int ..] insns
+      , instrOpcode i == OpTypeApp
+      ] `shouldBe` [OpNative, OpNative]
+    -- The two type arguments are interned once each and named by a tuple.
+    tuples `shouldMatchList`
+      [[ShapeInt], [ShapeArray (TypeRep ShapeInt Map.empty)]]
+    -- Every @TYPEAPP@ operand is a tuple index, and the tuple holds the type
+    -- it names.
+    sort [ fromIntegral t | i <- insns, instrOpcode i == OpTypeApp
+                          , t <- instrOperands i ]
+      `shouldBe` [0 .. length (auArgTuples asm) - 1]
+    -- Two type arguments, so exactly two entries (deduplicated texts).
+    length (auTypes asm) `shouldBe` 2
+
+  -- The code never builds an enum case, but the type argument names the
+  -- declaration: the @ENUM@ table has to carry it so the machine can build
+  -- the value the text describes.
+  it "writes the declarations a type argument names into the enum table" $ do
+    gen <- generated typeDirectedEnum
+    let strings = guStrings gen
+        strIndex s = fromIntegral
+          (maybe 0 id (lookup s (zip strings [0 :: Int ..])))
+        asm = assembleUnit strIndex (const noEntry) Map.empty gen
+    case auEnums asm of
+      [entry] -> do
+        strings !! fromIntegral (enumName entry) `shouldBe` "Maybe"
+        [ [ strings !! fromIntegral (caseName c) | c <- enumCases entry ] ]
+          `shouldBe` [["None", "Some"]]
+        -- The field is the declaration's parameter, seeded as `a0`, not a
+        -- free variable of the entry.
+        [ trShape rep
+          | c <- enumCases entry
+          , f <- caseFields c
+          , Right rep <- [decodeTypeText
+              (typeText (auTypes asm !! fromIntegral (fieldType f)))] ]
+          `shouldBe` [ShapeVar "a0"]
+      other -> expectationFailure
+        ("expected one enum entry, got " <> show (length other))
+
+  -- The parse is observable through `Error`, so a strict position may not run
+  -- it early: the declaration stays with the interpreter.
+  it "leaves a parse in a strict position to the interpreter" $ do
+    gen <- generated strictParse
+    map gbName (guBlocks gen) `shouldBe` []
+
+
   it "compiles `error` as a perform and `try` as a native" $ do
     gen <- generated errorEffect
     map (\e -> (geName e, map fst (geOps e))) (guEffects gen)
@@ -475,6 +534,45 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "leaves a division in a strict position to the interpreter" $ do
     gen <- generated strictDivision
     map gbName (guBlocks gen) `shouldBe` []
+
+-- | A `with` on the type-directed native both at a scalar and at an array
+--   type: each is interned once and named by an argument tuple.
+typeDirected :: T.Text
+typeDirected = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (parse with [Int] '42');"
+  , "  sayn (parse with [[Int]] '[1, 2]')"
+  ]
+
+-- | The only mention of `Maybe` is the type argument, so the declaration
+--   reaches the archive from the `with`, not from a constructor.
+typeDirectedEnum :: T.Text
+typeDirectedEnum = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Maybe[a]"
+  , "  | None"
+  , "  | Some (val value a)"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (parse with [Maybe#[Int]] 'Some 5')"
+  ]
+
+-- | A parenthesised block is a strict position, where the interpreter has not
+--   asked for the value yet: the parse may not run there.
+strictParse :: T.Text
+strictParse = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  val x = (parse with [Int] '1'; 5);"
+  , "  sayn x"
+  ]
 
 total :: T.Text
 total = T.unlines

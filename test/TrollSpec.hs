@@ -531,6 +531,65 @@ programs =
       , "  sayn (Node (node Leaf 2) (Node Leaf Leaf 3) 4);"
       , "  ()"
       ])
+  -- `parse with [T]` is a type-directed native: the machine gets the type as
+  -- a value from the @TYPE@ table and applies the native to it before the
+  -- text.  Every shape a representation can take is exercised, so a wrong
+  -- table entry or a wrong type argument would show in the output.
+  , ("parse-scalars", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (parse with [Int] '42');"
+      , "  sayn (parse with [Float] '2.5');"
+      , "  sayn (parse with [String] '  hello  ');"
+      , "  sayn (parse with [Boolean] 'true');"
+      , "  sayn (parse with [Bytes] '[0x00, 0x0a, 0xff]')"
+      ])
+  -- An aggregate names its components, and an enumeration is described by
+  -- the @ENUM@ table: the code never builds `Maybe`, but the declaration the
+  -- type argument names still has to travel.
+  , ("parse-aggregates", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "type P = #{val x Int; val y String}"
+      , ""
+      , "enum Maybe[a]"
+      , "  | None"
+      , "  | Some (val value a)"
+      , ""
+      , "type R = #{val m Maybe#[Int]; val n Int}"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (parse with [[Int]] '[1, 2, 3]');"
+      , "  sayn (parse with [(Int, String)] '(1, \"one\")');"
+      , "  sayn (parse with [P] '#{x = 1; y = \"one\"}');"
+      , "  sayn (parse with [Maybe#[Int]] 'Some 5');"
+      , "  sayn (parse with [R] '#{m = Some 5; n = 2}');"
+      , "  sayn (parse with [[Maybe#[Int]]] '[Some 1, None]')"
+      ])
+  -- A binding postpones the parse, so a text that is not a value reports
+  -- `Error` only when the cell is forced; a cell that is never forced stays
+  -- silent.  A `try` around the parse sees the same message in both backends.
+  , ("parse-late", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "enum Maybe[a]"
+      , "  | None"
+      , "  | Some (val value a)"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  val x = parse with [Int] '41';"
+      , "  sayn (+ x 1);"
+      , "  val p = parse with [Int];"
+      , "  sayn (p '7');"
+      , "  sayn (try {u = parse with [Int] 'oops'} {e = slen e});"
+      , "  try {u = sayn (parse with [Maybe#[Int]] 'Nope')} {e = sayn e};"
+      , "  val bad = parse with [Int] 'still oops';"
+      , "  sayn 'before'"
+      ])
   -- A `match` is a chain of tests: a literal and a constructor compare
   -- against a constant, a name binds the subject's cell, `as` binds the whole
   -- value, a tuple descends into both components, a guard runs after the
@@ -1007,6 +1066,11 @@ modules =
   -- `PERFORM`.
   , ("error-import", [ ("Errors.marr", errorsPerforming)
                      , ("Main.marr", mainErrorImport) ])
+  -- The type argument names an enumeration another unit declares.  This unit
+  -- cannot write that declaration's fields into its own @ENUM@ table, so the
+  -- entry unit has to stay interpreted and the run falls back whole.
+  , ("parse-import", [ ("Shapes.marr", parseShapes)
+                     , ("Main.marr", parseImportMain) ])
   -- The failing division lives in another compiled unit.  The linked image
   -- has to carry the unit's @FILE@ and @SPAN@ tables, rebased to the merged
   -- instruction and file indices, or the machine reports the caller's call
@@ -1446,6 +1510,32 @@ recordMain = T.unlines
   , "  val only = #{val a = 5};"
   , "  sayn only@a;"
   , "  sayn (sum (point 2 3))"
+  ]
+
+-- | A unit that declares an enumeration another unit's type argument names.
+parseShapes :: T.Text
+parseShapes = T.unlines
+  [ "module Shapes [Maybe None Some]"
+  , "import @native"
+  , ""
+  , "enum Maybe[a]"
+  , "  | None"
+  , "  | Some (val value a)"
+  ]
+
+-- | The type argument reaches an enumeration this unit does not declare, so
+--   the declaration cannot be written here and the whole run stays
+--   interpreted.
+parseImportMain :: T.Text
+parseImportMain = T.unlines
+  [ "module Main"
+  , "import Shapes [Maybe None Some]"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (parse with [Maybe#[Int]] 'Some 5');"
+  , "  sayn (Some 6);"
+  , "  sayn None"
   ]
 
 -- | A unit that declares its own enumeration and builds it.

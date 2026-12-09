@@ -44,7 +44,8 @@ import Data.Word (Word32, Word8)
 import System.FilePath ((</>))
 
 import Bamse
-  ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
+  ( Archive(..), ArgTuple(..), BamseError(..), Block(..), Constant(..)
+  , EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
   , FileEntry(..), HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
   , Import(..), Instruction(..), Meta(..)
@@ -223,10 +224,11 @@ data Offsets = Offsets
   , oImport :: Word32
   , oPattern :: Word32
   , oHandler :: Word32
+  , oTuple :: Word32
   } deriving (Eq, Show)
 
 noOffsets :: Offsets
-noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0 0
+noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0 0 0
 
 offsetsOf :: Map Text Archive -> [Text] -> Map Text Offsets
 offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
@@ -245,6 +247,7 @@ offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
             , oImport = oImport off + count (arcImports arc)
             , oPattern = oPattern off + count (arcPatterns arc)
             , oHandler = oHandler off + count (arcHandlers arc)
+            , oTuple = oTuple off + count (arcArgTuples arc)
             }
       in (next, Map.insert key off acc)
     count = fromIntegral . length
@@ -275,6 +278,7 @@ mergeUnits table ordered offs = do
       patterns = concatMap pPatterns parts
       handlers = concatMap pHandlers parts
       spans = concatMap pSpans parts
+      tuples = concatMap pTuples parts
       entry = firstEntry
   pure Archive
     { arcMeta = Meta
@@ -295,7 +299,7 @@ mergeUnits table ordered offs = do
     , arcConstants = constants
     , arcTypes = globalTypes
     , arcEnums = enums
-    , arcArgTuples = []
+    , arcArgTuples = tuples
     , arcPatterns = patterns
     , arcHandlers = handlers
     , arcBlocks = blocks
@@ -364,6 +368,7 @@ mergeUnits table ordered offs = do
         , pPatterns = arcPatterns arc
         , pHandlers = map (rebaseHandler off) (arcHandlers arc)
         , pSpans = map (rebaseSpan off) (arcSpans arc)
+        , pTuples = map (rebaseTuple (typeMapOf key)) (arcArgTuples arc)
         }
 
 -- | Resolve the unit's import references.  The symbol pass has already
@@ -472,6 +477,12 @@ rebaseSpan off sp
   | spanFile sp == noEntry = sp
   | otherwise = sp { spanFile = spanFile sp + oFile off }
 
+-- | An argument tuple names types by their index in the unit's table, so a
+--   merged tuple points at the merged table.
+rebaseTuple :: Map Word32 Word32 -> ArgTuple -> ArgTuple
+rebaseTuple types t =
+  ArgTuple [ Map.findWithDefault 0 ty types | ty <- argTupleTypes t ]
+
 -- | One unit's rebased tables, ready to be concatenated.
 data Part = Part
   { pFiles        :: [FileEntry]
@@ -486,6 +497,7 @@ data Part = Part
   , pPatterns     :: [PatternEntry]
   , pHandlers     :: [HandlerEntry]
   , pSpans        :: [SpanEntry]
+  , pTuples       :: [ArgTuple]
   }
 
 -- | Rebase one instruction's operands.  The high bits of a continuation and
@@ -524,6 +536,7 @@ rebaseInstruction off resolutions insn =
         2 -> w + oInsn off
         _ -> w
       OpNative -> if i == 0 then w + oNative off else w
+      OpTypeApp -> w + oTuple off
       _ -> w
 
     -- A closure operand names either a block of its own unit or a symbol

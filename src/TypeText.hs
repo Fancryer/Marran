@@ -14,7 +14,10 @@ module TypeText
   ( encodeTypeText
   , encodeTypeTextIn
   , encodeTypeTextInWith
+  , encodeTypeRepText
   , decodeTypeText
+  , decodeTypeTyp
+  , decodeTypeTypWith
   ) where
 
 import Control.Monad.State.Strict (StateT(..), evalStateT, get, put)
@@ -25,8 +28,9 @@ import qualified Av
 import qualified Ilyn
 import qualified Types
 import Types (ECons(..), EffCons(..), EffRow(..), Funct(..), Mutability(..),
-               Taste(..), Typ(..), TypeArg(..), typToTypeArg)
-import TypedIR (TypeRep, typeRepWithEnums)
+               TRecordProp(..), Taste(..), Typ(..), TypeArg(..), typToTypeArg)
+import TypedIR
+  (TypeRep(..), TypeRepProp(..), TypeShape(..), typeRepWithEnums)
 
 -- | The canonical text of a type, as the @TYPE@ table carries it.
 --
@@ -47,19 +51,63 @@ encodeTypeTextInWith ::
      Text -> Map.Map Text Text -> [Taste] -> Types.Typ -> Either Text Text
 encodeTypeTextInWith = Ilyn.renderTypeTextInWith
 
+-- | The canonical text of a run-time type, as a @with@ argument carries it.
+--
+--   A representation is the value side of the same grammar, so writing it is
+--   the inverse of 'decodeTypeText': the shape becomes a 'Types.Typ' and the
+--   ordinary encoder writes it.  A shape that the encoder cannot spell -- an
+--   unresolved type variable, or a type the language does not build -- is
+--   refused, which leaves the declaration to the interpreter.
+encodeTypeRepText :: Text -> Map.Map Text Text -> TypeRep -> Either Text Text
+encodeTypeRepText own enums (TypeRep shape _) =
+  encodeTypeTextIn own enums =<< typOfShape shape
+  where
+    typOfShape = \case
+      ShapeInt -> pure TInt
+      ShapeFloat -> pure TFloat
+      ShapeBoolean -> pure TBoolean
+      ShapeString -> pure TString
+      ShapeBytes -> pure TBytes
+      ShapeNil -> pure TNil
+      ShapeArray t -> TArray <$> typOfShape (trShape t) <*> pure (RClosed [])
+      ShapePair a b -> TPair
+        <$> typOfShape (trShape a)
+        <*> typOfShape (trShape b)
+        <*> pure (RClosed [])
+      ShapeRecord props -> TRecord
+        <$> mapM prop props
+        <*> pure (RClosed [])
+      ShapeEnum n args -> pure (TEnum n args)
+      ShapeVar v -> Left ("the type argument is the unresolved variable `" <> v <> "`")
+      ShapeUnsupported what -> Left ("the type argument is " <> what)
+    prop (TypeRepProp m n t) = TRecordProp m n <$> typOfShape (trShape t)
+
 -- | Read a @TYPE@ entry back into the runtime representation of its type.
 --
 --   The entry names an enumeration but does not repeat its cases, so an
 --   enumeration appears in a shape by name; a value that needs the
 --   declaration gets it from the @ENUM@ table when that table is handed in.
---   Nothing reads that table yet, so a decoded shape carries no declarations.
+--   A decoded shape carries no declarations of its own.
 decodeTypeText :: Text -> Either Text TypeRep
-decodeTypeText src = do
+decodeTypeText src = typeRepWithEnums Map.empty <$> decodeTypeTyp src
+
+-- | Read a @TYPE@ entry as the checker's type, which is what an enumeration
+--   declaration is built from.
+decodeTypeTyp :: Text -> Either Text Types.Typ
+decodeTypeTyp = decodeTypeTypWith Map.empty
+
+-- | 'decodeTypeTyp' with the declaration's parameters bound already.
+--
+--   An enumeration field's text names the declaration's parameters as @a0@,
+--   @a1@, …; seeding those names with the parameter 'Taste's makes the field
+--   share them, which is what lets a later substitution recognize the
+--   variable.  A name the seed does not hold is a variable of its own.
+decodeTypeTypWith :: Map.Map Text Taste -> Text -> Either Text Types.Typ
+decodeTypeTypWith seed src = do
   value <- case Av.parseInterface "TYPE" src of
     Left err -> Left ("the entry is not an interface document: " <> Av.aeMessage err)
     Right v -> Right v
-  typ <- evalStateT (decodeTyp value) 0
-  pure (typeRepWithEnums Map.empty typ)
+  evalStateT (decodeTyp seed value) 0
 
 -- ---------------------------------------------------------------------------
 -- Reading
@@ -77,8 +125,8 @@ freshTaste name = do
   put (n + 1)
   pure (Meta name (negate (n + 1)) 0)
 
-decodeTyp :: Av.Value -> Reader Typ
-decodeTyp v = do
+decodeTyp :: Map.Map Text Taste -> Av.Value -> Reader Typ
+decodeTyp seed v = do
   m <- asMap "a type" v
   tag <- textField "tag" m
   case tag of
@@ -90,21 +138,25 @@ decodeTyp v = do
     "unit" -> pure TNil
     "nothing" -> pure TNothing
     "ref" -> flatOf m
-    "array" -> TArray <$> (field "elem" m >>= decodeTyp)
-                      <*> (field "row" m >>= decodeRow)
-    "pair" -> TPair <$> (field "first" m >>= decodeTyp)
-                    <*> (field "second" m >>= decodeTyp)
-                    <*> (field "row" m >>= decodeRow)
-    "funct" -> TFunct <$> (Funct <$> (field "arg" m >>= decodeTyp)
-                                  <*> (field "ret" m >>= decodeTyp)
-                                  <*> (field "row" m >>= decodeRow))
+    "array" -> TArray <$> (field "elem" m >>= decodeTyp seed)
+                      <*> (field "row" m >>= decodeRow seed)
+    "pair" -> TPair <$> (field "first" m >>= decodeTyp seed)
+                    <*> (field "second" m >>= decodeTyp seed)
+                    <*> (field "row" m >>= decodeRow seed)
+    "funct" -> TFunct <$> (Funct <$> (field "arg" m >>= decodeTyp seed)
+                                  <*> (field "ret" m >>= decodeTyp seed)
+                                  <*> (field "row" m >>= decodeRow seed))
     "record" -> TRecord
-      <$> (field "fields" m >>= listOf "a record field" decodeProp)
-      <*> (field "row" m >>= decodeRow)
+      <$> (field "fields" m >>= listOf "a record field" (decodeProp seed))
+      <*> (field "row" m >>= decodeRow seed)
     "enum" -> TEnum
       <$> (field "ref" m >>= refName)
-      <*> (field "types" m >>= listOf "a type argument" decodeTypeArg)
-    "var" -> TVar <$> (textField "name" m >>= freshTaste)
+      <*> (field "types" m >>= listOf "a type argument" (decodeTypeArg seed))
+    "var" -> do
+      name <- textField "name" m
+      case Map.lookup name seed of
+        Just taste -> pure (TVar taste)
+        Nothing -> TVar <$> freshTaste name
     "forall" -> notInterned
     other -> failWith ("the tag `" <> other <> "` is not a type")
 
@@ -119,13 +171,13 @@ flatOf m = do
     Just _ -> failWith "a native reference is a string"
     Nothing -> failWith "a standalone reference must name a native type"
 
-decodeProp :: Av.Value -> Reader Types.TRecordProp
-decodeProp v = do
+decodeProp :: Map.Map Text Taste -> Av.Value -> Reader Types.TRecordProp
+decodeProp seed v = do
   m <- asMap "a record field" v
   Types.TRecordProp
     <$> (textField "mut" m >>= decodeMut)
     <*> textField "name" m
-    <*> (field "type" m >>= decodeTyp)
+    <*> (field "type" m >>= decodeTyp seed)
 
 decodeMut :: Text -> Reader Mutability
 decodeMut = \case
@@ -134,14 +186,14 @@ decodeMut = \case
   "imm" -> pure Imm
   other -> failWith ("`" <> other <> "` is not a mutability")
 
-decodeRow :: Av.Value -> Reader EffRow
-decodeRow v = do
+decodeRow :: Map.Map Text Taste -> Av.Value -> Reader EffRow
+decodeRow seed v = do
   m <- asMap "a row" v
   tag <- textField "tag" m
   case tag of
-    "closed" -> RClosed <$> (field "effects" m >>= listOf "an effect" decodeEffect)
+    "closed" -> RClosed <$> (field "effects" m >>= listOf "an effect" (decodeEffect seed))
     "open" -> ROpen
-      <$> (field "effects" m >>= listOf "an effect" decodeEffect)
+      <$> (field "effects" m >>= listOf "an effect" (decodeEffect seed))
       <*> (textField "tail" m >>= freshTaste)
     "var" -> RVar <$> (textField "name" m >>= freshTaste)
     other -> failWith ("the row tag `" <> other <> "` is not a row")
@@ -149,20 +201,20 @@ decodeRow v = do
 -- | An effect in a row.  The declaration never travels with the entry; a row
 --   only needs the name and the arguments, which are the parts an encoding of
 --   a value's type uses.
-decodeEffect :: Av.Value -> Reader EffCons
-decodeEffect v = do
+decodeEffect :: Map.Map Text Taste -> Av.Value -> Reader EffCons
+decodeEffect seed v = do
   m <- asMap "an effect" v
   tag <- textField "tag" m
   case tag of
     "var" -> EVar <$> (textField "name" m >>= freshTaste)
     "effect" -> do
       name <- field "ref" m >>= refName
-      args <- field "types" m >>= listOf "a type argument" decodeTypeArg
+      args <- field "types" m >>= listOf "a type argument" (decodeTypeArg seed)
       pure (EffCons (ECons name args))
     other -> failWith ("the effect tag `" <> other <> "` is not an effect")
 
-decodeTypeArg :: Av.Value -> Reader TypeArg
-decodeTypeArg v = decodeTyp v >>= \case
+decodeTypeArg :: Map.Map Text Taste -> Av.Value -> Reader TypeArg
+decodeTypeArg seed v = decodeTyp seed v >>= \case
   typ | Just arg <- typToTypeArg typ -> pure arg
   _ -> failWith "a type argument must not be polymorphic"
 

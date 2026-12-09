@@ -380,9 +380,12 @@ the operating system.  The table follows Q19 (d) and Q34 (iii):
 - after Q47 no native calls back into an evaluator.  The only native-to-V path
   is forcing a `VEngineRef`, which is a boundary force, not a callback.
 
-Type representations are interned in the archive (Q14 b).  At the boundary they
-are the existing `IR.TypeRep`; conversion is a table lookup, not a re-parse, so
-`with`, `parse` and printing see the same representation in both engines.
+Type representations are interned in the archive (Q14 b).  A `with` carries the
+canonical `ilyn` text of each argument; the assembler interns the texts in
+`TYPE`, names an argument tuple for the list, and the loader decodes the text
+once against the merged `TYPE` and `ENUM` tables.  At the boundary they are the
+existing `IR.TypeRep`; conversion is a table lookup, not a re-parse, so `with`,
+`parse` and printing see the same representation in both engines.
 
 The structural operations are natives over the shared view (Q54 i):
 `show`, `==` and `parse` receive `Address`es, force through `forceValue` and walk

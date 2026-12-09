@@ -196,15 +196,19 @@ tuple { u32 arity; u32 typeIndex[arity] }
   runtime erases it: the entry has to round-trip.
 - An `enum` entry carries the `EnumDef` a compiled type names: the declaration
   of the constructor that named it, and any declaration of the same unit that a
-  published type text mentions -- an enumeration applied as a type argument, as
-  `Outer#[Inner]` does, or a recursive field that names its own declaration.  A
-  constructor whose type would have to name an enumeration of another unit is
-  not compiled, so no text here refers to a declaration the archive does not
-  hold.  A type entry names an enum by its `ref`; the loader resolves it against
-  this table.  A recursive declaration is one entry, not an expansion, so a
-  finite table describes a value of any depth.  A field's type is rendered on
-  its own with the declaration's parameters seeded first, so two fields that
-  name the second parameter both say `a1` instead of each numbering from `a0`.
+  type entry mentions -- a constructor's type, or a `with` argument -- even
+  when the code never builds a case, because `parse` has to construct the
+  value the text describes.  A published type text that mentions an
+  enumeration applied as a type argument, as `Outer#[Inner]` does, brings
+  `Inner` along, and so does a recursive field that names its own declaration.
+  A constructor, or a `with`, whose type would have to name an enumeration of
+  another unit is not compiled, so no text here refers to a declaration the
+  archive does not hold.  A type entry names an enum by its `ref`; the loader
+  resolves it against this table.  A recursive declaration is one entry, not
+  an expansion, so a finite table describes a value of any depth.  A field's
+  type is rendered on its own with the declaration's parameters seeded first,
+  so two fields that name the second parameter both say `a1` instead of each
+  numbering from `a0`.
 - A `tuple` is the argument list of `with`: `TYPEAPP` references one, and the
   list is a value of the type table, not a run of consecutive indices.
 - Types and tuples are deduplicated and sorted by their canonical bytes; enums
@@ -558,7 +562,9 @@ The loader reads the index, then each unit in dependency order:
 3. Verify `interfaceHash` against the current `ilyn` and each `sourceHash`
    against the embedded source; verify `payloadHash` from the index.
 4. Merge `STR `, `TYPE`, `EFF ` and `NAT ` into the process tables; assign
-   dense ids and patch `ref32` operands.
+   dense ids and patch `ref32` operands.  `TYPE` brings its enum declarations
+   and `with` argument tuples along: the loader concatenates them with the
+   units' own and rewrites every type index a field or a tuple holds.
 5. Create one shared `Address` per global `var` and resolve imports against the
    exporting unit's symbols.  An export with the "not compiled" flag is bound
    to the interpreter through the AB8 adapter instead of a code block.
@@ -568,11 +574,13 @@ The loader reads the index, then each unit in dependency order:
 
 The executable view is one image assembled from the ordered units.  The merged
 tables concatenate the units' tables in dependency order: strings, constants,
-blocks, instructions, imports, effects and natives, with effects flattened by
-operation.  Every operand that names a table moves by that unit's offset:
+types, type tuples, enums, patterns, handlers, blocks, instructions, imports,
+effects and natives, with effects flattened by operation.  Every operand that
+names a table moves by that unit's offset:
 `CONST`, `JUMP*`, `HANDLE`'s body and continuation, `NATIVE`, `PERFORM`,
-`CONSTRUCT`, and a `CLOSURE` that names a local block.  A `CALL` continuation
-keeps bits 30 and 31 (computed, none) and has only its index rebased.
+`MATCH`, `CONSTRUCT`, `TYPEAPP` and a `CLOSURE` that names a local block.  A
+`CALL` continuation keeps bits 30 and 31 (computed, none) and has only its
+index rebased.
 
 `CLOSURE`'s import reference is resolved through the target unit's `SYM `
 table.  When the declaration was compiled, the operand becomes the callee's
