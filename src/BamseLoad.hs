@@ -181,26 +181,33 @@ resolveImport ::
   -> Either BamseError ()
 resolveImport table u imp = do
   target <- textAt archive (importUnit imp)
-  name <- textAt archive (importName imp)
-  case Map.lookup target table of
-    Nothing -> Left (BamseError Nothing
-      (linkedUnitKey u <> " imports from " <> target
-        <> ", which is not in the index"))
-    Just (_, targetSymbols) ->
-      case Map.lookup (symbolKeyOf target (importKind imp) name) targetSymbols of
-        Just _ -> pure ()
-        Nothing ->
-          let matching = [ s | s <- Map.elems targetSymbols
-                              , symbolName s == name ]
-          in case matching of
-            [] -> Left (BamseError Nothing
-              (linkedUnitKey u <> " imports " <> name <> " from " <> target
-                <> ", which has no such export"))
-            _ -> Left (BamseError Nothing
-              (linkedUnitKey u <> " imports " <> name <> " from " <> target
-                <> " as kind " <> T.pack (show (importKind imp))
-                <> ", but it is exported as "
-                <> T.intercalate ", " (map (T.pack . show . symbolKind) matching)))
+  -- A unit may name a declaration of its own that the interface does not
+  -- publish: a declaration mentioned as a value is the one binding the
+  -- interpreter made, and the compiled code reaches it by name.  Its own
+  -- declarations are not symbols of the unit's export table.
+  if target == linkedUnitKey u
+    then pure ()
+    else do
+      name <- textAt archive (importName imp)
+      case Map.lookup target table of
+        Nothing -> Left (BamseError Nothing
+          (linkedUnitKey u <> " imports from " <> target
+            <> ", which is not in the index"))
+        Just (_, targetSymbols) ->
+          case Map.lookup (symbolKeyOf target (importKind imp) name) targetSymbols of
+            Just _ -> pure ()
+            Nothing ->
+              let matching = [ s | s <- Map.elems targetSymbols
+                                  , symbolName s == name ]
+              in case matching of
+                [] -> Left (BamseError Nothing
+                  (linkedUnitKey u <> " imports " <> name <> " from " <> target
+                    <> ", which has no such export"))
+                _ -> Left (BamseError Nothing
+                  (linkedUnitKey u <> " imports " <> name <> " from " <> target
+                    <> " as kind " <> T.pack (show (importKind imp))
+                    <> ", but it is exported as "
+                    <> T.intercalate ", " (map (T.pack . show . symbolKind) matching)))
   where
     archive = linkedUnitArchive u
 
@@ -383,9 +390,13 @@ resolutionsFor table offs arc = fmap Map.fromList $ forM importsAt $ \(i, imp) -
   target <- textAt arc (importUnit imp)
   name <- textAt arc (importName imp)
   case Map.lookup target table of
-    Nothing -> Left (missing target name)
+    Nothing
+      | target == ownKey -> pure (i, Boundary)
+      | otherwise -> Left (missing target name)
     Just (_, syms) -> case Map.lookup (symbolKeyOf target (importKind imp) name) syms of
-      Nothing -> Left (missing target name)
+      Nothing
+        | target == ownKey -> pure (i, Boundary)
+        | otherwise -> Left (missing target name)
       Just sym
         | importKind imp == 1 && symbolIsCompiled sym ->
             case Map.lookup target offs of
@@ -394,6 +405,7 @@ resolutionsFor table offs arc = fmap Map.fromList $ forM importsAt $ \(i, imp) -
         | otherwise -> pure (i, Boundary)
   where
     importsAt = zip [0 :: Int ..] (arcImports arc)
+    ownKey = metaUnitKey (arcMeta arc)
     missing target name = BamseError Nothing
       ("internal link error: " <> linkedKey <> " imports " <> name
         <> " from " <> target)

@@ -684,16 +684,16 @@ update is the same constructor: the checker expands it to the base's full field
 list, with each inherited field a read through the base.  Records with a `var`
 or `imm` field stay with the interpreter for now.
 
-A declaration *of the same unit* used as a value stays refused for now: the
-interpreter binds it once while the machine would allocate a new closure at
-each mention, and `===` is physical equality, so a program that compares two
-mentions would see a difference.  An imported declaration or a native named as
-a value is the binding the interpreter already made, so those mentions are the
-same address; the schema's `CLOSURE.value` and `NATIVEVAL` push exactly that
-cell.  A `val` binding is its own cell (`FRESH`), which keeps `===` on bindings
-faithful as well.  Lambdas, local closures, calls through a value and partial
-applications of local, imported and native functions are compiled; handlers
-remain the next gamma increment.
+A declaration used as a value is the binding the interpreter already made, so
+every mention is the same address: the schema's `CLOSURE.value` pushes an
+imported declaration's own closure, `NATIVEVAL` pushes a native's root binding,
+and a declaration of the same unit is reached by a self-import that the loader
+resolves by name without exporting it.  `===` therefore sees one address in
+both engines, for a private helper as for an exported declaration.  A `val`
+binding is its own cell (`FRESH`), which keeps `===` on bindings faithful as
+well.  Lambdas, local closures, calls through a value and partial applications
+of local, imported and native functions are compiled; handlers remain the next
+gamma increment.
 
 **Enums (gamma).**  A constructor is the machine's one `CONSTRUCT`.  Its
 `CCtor` constant names the case and the mutability of each field, and the

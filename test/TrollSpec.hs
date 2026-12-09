@@ -1322,6 +1322,10 @@ modules =
   -- the linker keeps the import even when the callee was compiled, so both
   -- mentions are the interpreter's single binding and `===` agrees with it.
   , ("value-import", twoModules numbersForced mainValueImport)
+  -- A declaration of the same unit named as a value: a private helper and a
+  -- constructor are the one binding the interpreter made, reached through the
+  -- unit's own name even though the header publishes only `main`.
+  , ("own-value", [("Main.marr", ownUnitValue)])
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -1347,6 +1351,38 @@ numbersForced = T.unlines
   , "funct one (x Int) : Int = + x 1"
   , ""
   , "funct twice (x Int) : Int = one (one x)"
+  ]
+
+-- | A unit that names its own private function and its own constructors as
+--   values.  The header publishes only `main`, so the helper is reachable
+--   only through the unit's self-import.
+ownUnitValue :: T.Text
+ownUnitValue = T.unlines
+  [ "module Main [main]"
+  , "import @native"
+  , ""
+  , "enum Maybe[a]"
+  , "  | None"
+  , "  | Some (val value a)"
+  , ""
+  , "funct inc (x Int) : Int = + x 1"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val f = inc;"
+  , "  sayn (=== f inc);"
+  , "  sayn (=== inc inc);"
+  , "  sayn (f 1);"
+  , "  val g = Some;"
+  , "  sayn (=== g Some);"
+  , "  sayn (=== Some Some);"
+  , "  sayn (g 3);"
+  , "  val n = None;"
+  , "  sayn (=== n None);"
+  , "  sayn (=== None None);"
+  , "  match (g 3) to"
+  , "  | #Some x => sayn x"
+  , "  | #None => sayn 0;"
+  , "  ()"
   ]
 
 mainValueImport :: T.Text

@@ -206,9 +206,23 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       generated = genUnit unitOf key enumModules
         [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
 
+      -- A declaration of this unit named as a value is the binding the
+      -- interpreter made for it, and the machine reaches that binding the way
+      -- it reaches any other: through a @SYM @ import.  The unit imports its
+      -- own name, which the linker resolves without the export table, so a
+      -- private helper is as reachable as an exported one and the archive's
+      -- exports still mirror the interface.
+      selfValueImports =
+        [ (key, 1, name)
+        | (targetKey, name) <- guImports generated
+        , targetKey == key
+        ]
+
+      allImports = dedupOn id (sortOn id (importEntries <> selfValueImports))
+
       importIndex = Map.fromList
         [ ((targetKey, name), fromIntegral i)
-        | (i, (targetKey, code, name)) <- zip [0 :: Int ..] importEntries
+        | (i, (targetKey, code, name)) <- zip [0 :: Int ..] allImports
         , code == 1
         ]
 
@@ -218,7 +232,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       strings = dedupOn id (sortOn TE.encodeUtf8
         ( [ pathKey | (pathKey, _, _, _) <- placed ]
           <> [ name | (_, _, name) <- pubEntries ]
-          <> concat [ [targetKey, name] | (targetKey, _, name) <- importEntries ]
+          <> concat [ [targetKey, name] | (targetKey, _, name) <- allImports ]
           <> guStrings generated
         ))
 
@@ -275,7 +289,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
 
       imported =
         [ Import (strIndex targetKey) code (strIndex name)
-        | (targetKey, code, name) <- importEntries
+        | (targetKey, code, name) <- allImports
         ]
 
       archive = Archive

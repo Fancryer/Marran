@@ -570,11 +570,13 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     ops `shouldContain` [OpNativeValue]
     ops `shouldContain` [OpFresh]
 
-  -- A function of this unit has no binding the machine can name, so the
-  -- declaration that mentions one as a value stays with the interpreter.
-  it "leaves a local function used as a value to the interpreter" $ do
+  -- A function of this unit named as a value is the binding the interpreter
+  -- made, reached through the unit's own name: the archive names its own
+  -- declaration, which the loader accepts without an export.
+  it "names its own unit for a local function used as a value" $ do
     gen <- generated ownValue
-    map gbName (guBlocks gen) `shouldBe` ["inc"]
+    map gbName (guBlocks gen) `shouldBe` ["inc", "main"]
+    guImports gen `shouldContain` [("Main.marr", "inc")]
 
 -- | A native named as a value is the interpreter's own root binding, and a
 --   binding of it is still a cell of its own: `NATIVEVAL` pushes the binding
@@ -590,8 +592,8 @@ nativeValue = T.unlines
   , "  sayn (f 7)"
   ]
 
--- | A function of the same unit has no binding the machine can name, so a
---   declaration that uses one as a value stays with the interpreter.
+-- | A function of the same unit is named through the unit's own key, the way
+--   an imported declaration is named through its unit's key.
 ownValue :: T.Text
 ownValue = T.unlines
   [ "module Main"

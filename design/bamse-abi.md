@@ -370,22 +370,25 @@ runs the same block on the copies.  The code image is immutable and is not
 copied.  A snapshot therefore keeps the interpreter's separate-effect rule for
 two readers of an `imm` without a second closure representation.
 
-An imported declaration named as a value (not called and not partially
-applied) is the cell the interpreter bound for it, so every mention is that one
-address and `===` agrees with an interpreted run.  It stays an import even when
-the linker resolved its block: `CLOSURE` with the `value` flag pushes the
-boundary's own closure, which is what the interpreter's environment holds.
+A declaration named as a value (not called and not partially applied) is the
+cell the interpreter bound for it, so every mention is that one address and
+`===` agrees with an interpreted run.  An imported declaration stays an import
+even when the linker resolved its block: `CLOSURE` with the `value` flag pushes
+the boundary's own closure, which is what the interpreter's environment holds.
 A native named as a value is `NATIVEVAL`, which pushes the root binding the
 interpreter made for the name; a partial application of it is the same
 `VPartial`.
 
-A function or constructor *of the same unit* used as a value still stays with
-the interpreter in this increment.  The interpreter binds the declaration once
-in its environment, while the machine would allocate a fresh block closure at
-each mention; `===` is physical equality, so the two would differ on a program
-that compares two mentions.  Lambdas, locals that already hold a closure,
-calls through a value and partial applications are compiled, and the refusal
-is per declaration, so the run surface is unchanged.
+A function or constructor *of the same unit* is named the same way, through the
+unit's own key: the archive carries a self-import for the name, the linker
+accepts an import of a declaration the unit does not publish, and the fallback
+resolves it by name in the unit's own module environments.  A private helper is
+therefore reachable for a value mention without becoming part of the unit's
+export table, and a compiled or interpreted declaration alike keeps the single
+binding the interpreter made.  The self-import stays a boundary whatever the
+symbol table says, because the `value` flag never takes the compiled block.
+Lambdas, locals that already hold a closure, calls through a value and partial
+applications are compiled as before.
 
 A `val` binding is the cell the interpreter gives it, not the cell of its
 right-hand side: `FRESH` allocates a forwarding cell in front of the planned

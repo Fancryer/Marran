@@ -297,8 +297,10 @@ data Deferred = Now | Later
 -- | A declaration the interpreter already bound, mentioned as a value rather
 --   than called.  The machine pushes the very cell the interpreter holds, so
 --   `===` and a partial application see the same object a fully interpreted
---   run sees.  Only an import and a native can be named this way: a function
---   or constructor of this unit has no binding the compiled code can read.
+--   run sees.  A declaration of this unit is named by the unit's own key: the
+--   archive imports its own declaration, so the run resolves it against the
+--   interpreter's environment exactly as it resolves an import of another
+--   unit, whether or not the header publishes the name.
 data ValueRef
   = ValueImport (Text, Text)
   | ValueNative (Text, Text) Word32
@@ -314,9 +316,9 @@ closureValueFlag = 2
 data PlanExpr
   = PEConst GConst
   | PELocal Text
-  -- | A declaration used as a value, not applied.  The interpreter binds an
-  --   imported declaration and a native once; the machine names that binding,
-  --   so every mention is the same address.
+  -- | A declaration used as a value, not applied.  The interpreter binds a
+  --   declaration and a native once; the machine names that binding, so every
+  --   mention is the same address.
   | PEValue ValueRef
   -- | The span is the application's: a diagnostic the callee raises names
   --   the call a reader can find, and the machine reports it as the span of
@@ -756,17 +758,15 @@ analyzeExprNow ana ctx = \case
           if Set.member n (anDeferred ana) && ctx == Strict
             then Left "a deferred call used before its time"
             else pure (PELocal n)
-      | Just def <- Map.lookup n (anCtors ana) ->
-          if null (caseFieldsOf def n)
-            then analyzeConstructor ana e def n []
-            else Left "a constructor used as a value"
-      | Just _ <- Map.lookup n (anImports ana), Just 0 <- arityOf typ -> do
-          -- A nullary constructor of an enumeration of another unit is a
-          -- plain value there, exported like a declaration.  Calling the
-          -- import with no arguments returns it, exactly as the adapter
-          -- returns any other interpreted value.
-          (target, _) <- resolveCall ana n typ
-          analyzeSaturated ana (IR.teSpan e) ctx target []
+      -- A declaration named as a value is the binding the interpreter made
+      -- for it, so every mention is that one address and `===` agrees with an
+      -- interpreted run.  A constructor of a case with fields is the partial
+      -- the interpreter built, a nullary one the value it bound; a function
+      -- of this unit or of another module of it is the same.
+      | Map.member n (anCtors ana) ->
+          pure (PEValue (ValueImport (anOwnKey ana, n)))
+      | Map.member n (anOwnFuns ana) ->
+          pure (PEValue (ValueImport (anOwnKey ana, n)))
       | Just _ <- Map.lookup n (anImports ana) -> do
           -- An imported declaration or a native used as a value.  Both live in
           -- the interpreter's environment, so the machine can name the binding
@@ -776,9 +776,8 @@ analyzeExprNow ana ctx = \case
             TImported key -> pure (PEValue (ValueImport key))
             TNative (m, native) NValue arity ->
               pure (PEValue (ValueNative (m, native) arity))
-            TLocal _ -> Left "a function used as a value"
+            TLocal key -> pure (PEValue (ValueImport (anOwnKey ana, snd key)))
             TNative _ (NOperation _) _ -> Left "an operation used as a value"
-      | Map.member n (anOwnFuns ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
   IR.TEXLambda lam -> analyzeLambda ana lam
   -- `resume` is the clause's hidden last parameter, so applying it is an

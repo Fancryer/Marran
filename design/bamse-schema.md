@@ -505,7 +505,11 @@ name to the interpreter's declaration through the AB8 adapter and ignores
 `target` (`0xffffffff`).  This is how an alpha unit and a partially compiled later unit
 stay loadable while the fallback is visible to `build` (AO1).  Imports name the
 unit key and the qualified name; the linker resolves them, and a missing symbol
-is `E0024`.
+is `E0024`.  An import may name the importing unit itself: a declaration
+mentioned as a value is the binding the interpreter made, and the unit's
+private declarations are not symbols of its export table, so the loader accepts
+the self-import without a symbol and the run binds it by name in the unit's own
+modules.
 
 `GLOB` holds the unit's top-level `var` cells; a top-level `val` is a code
 block and has no entry.  `initBlock` is `0xffffffff` when there is no
