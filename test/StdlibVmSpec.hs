@@ -365,12 +365,18 @@ probes =
   , probe "parse" (Just (stdlibUnit "parse" "parse_int"))
       [ "import parse ["
       , "  parse_int as parse_int parse_float as parse_float"
-      , "  parse_boolean as parse_bool"
+      , "  parse_boolean as parse_bool parse_text as parse_text"
+      , "  parse_or as parse_or"
       , "]"
       ]
       [ "sayn (parse_int '42');"
       , "sayn (parse_float '2.5');"
       , "sayn (parse_bool 'true');"
+      -- A type-directed function consumes its hidden parameter as a leading
+      -- argument at run time, and the default of `parse_or` is applied where
+      -- the parse fails.
+      , "sayn (parse_text with [Int] '17');"
+      , "sayn (parse_or with [Int] 7 'not a number');"
       , "()"
       ]
 

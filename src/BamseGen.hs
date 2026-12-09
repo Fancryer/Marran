@@ -501,6 +501,10 @@ data Ana = Ana
   , anModKey   :: Text
   , anLocals   :: Set Text
   , anDeferred :: Set Text
+    -- | The hidden type parameters of the function being planned.  They are
+    --   locals like a value parameter, but a `with [T]` that names one passes
+    --   its cell as the type argument instead of writing a canonical text.
+  , anHidden   :: Set Text
   , anPure     :: Set (Text, Text)
     -- | Operations declared by the effects of this unit, by the name a use
     --   writes: the effect that provides it and its arity.  A name declared
@@ -559,6 +563,11 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
            modKey (M.Module header decls) fd
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
   | not (supportedTyp (snd (IR.fRet fd))) = Left "a non-scalar result"
+  -- The hidden type parameters take the leading frame slots, and a value
+  -- parameter may not reuse one of their names: a slot is addressed by name.
+  | length (nub (IR.fHiddenTypes fd <> map fst (IR.fArgs fd)))
+      /= length (IR.fHiddenTypes fd) + length (IR.fArgs fd) =
+      Left "a parameter that shadows a type parameter"
   | otherwise = do
       body <- analyzeBlock ana Forced (IR.fBlock fd)
       let targets = targetsIn body
@@ -584,14 +593,18 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
       , anUnitOf = unitOf
       , anOwnKey = ownKey
       , anModKey = modKey
-      , anLocals = Set.fromList (map fst (IR.fArgs fd))
+      , anLocals = Set.fromList
+          (IR.fHiddenTypes fd <> map fst (IR.fArgs fd))
       -- A parameter is a thunk in the interpreter: the caller decides when to
       -- run it, and a compiled caller may pass the cell of a deferred call.
       -- The body therefore has to treat every parameter as a value that may
       -- still hold an observable computation: reading it in a strict position
       -- is refused, and a call over it takes the delayed form, exactly as for
-      -- a local bound to a deferred call.
+      -- a local bound to a deferred call.  A hidden type parameter is not a
+      -- thunk: the caller passes the representation of a type, which is a
+      -- value the body may read wherever it stands.
       , anDeferred = Set.fromList (map fst (IR.fArgs fd))
+      , anHidden = Set.fromList (IR.fHiddenTypes fd)
       , anPure = pureFuns
       , anOps = unitOps
       , anShadow = Map.empty
@@ -761,10 +774,11 @@ typeArgText ana rep = do
   encodeTypeRepText (anModKey ana) (anEnums ana) rep
 
 -- | The value a `with` applies its type arguments to, planned as a value
---   rather than a call.  A native or an imported declaration is pushed as a
---   partial with no arguments; a local cell is read as it is.  A function of
---   this unit, or a constructor, cannot be a type-directed value the machine
---   can name, so it stays with the interpreter.
+--   rather than a call.  A native, an imported declaration, or a function of
+--   this unit is pushed as a partial with no arguments; a local cell is read as
+--   it is.  A type-directed function is curried like any other, so a partial
+--   with no value arguments still consumes its hidden type parameters one at a
+--   time.
 analyzeTypeValue ::
      Ana -> Span -> Forcedness -> Text -> Types.Typ -> Either Text PlanExpr
 analyzeTypeValue ana sp ctx n typ
@@ -778,7 +792,7 @@ analyzeTypeValue ana sp ctx n typ
       case target of
         TNative {} -> pure (PECall sp target [] Forced Now)
         TImported {} -> pure (PECall sp target [] Forced Now)
-        TLocal _ -> Left "a type-directed function of this unit"
+        TLocal {} -> pure (PECall sp target [] Forced Now)
 
 -- | Plan an expression the interpreter leaves in a cell until something
 --   forces it.  Compiled code evaluates such an expression where it stands
@@ -799,10 +813,19 @@ analyzeExprNow ana ctx = \case
   IR.TEString s -> pure (PEConst (GString s))
   IR.TENil -> pure (PEConst GNil)
   IR.TEAnnot e _ -> analyzeExpr ana ctx e
-  e@(IR.TEWith (IR.TEXVar n typ) reps True) -> do
-    body <- analyzeTypeValue ana (IR.teSpan e) ctx n typ
-    texts <- mapM (typeArgText ana) reps
-    pure (PETypeApp (IR.teSpan e) body texts)
+  e@(IR.TEWith (IR.TEXVar n typ) reps True)
+    -- A type argument that is one of the callee's hidden parameters is already
+    -- a cell holding the representation: the caller passes that cell as the
+    -- leading argument instead of writing a canonical text, which a variable
+    -- has none.
+    | [IR.TypeRep (IR.ShapeVar v) _] <- reps, Set.member v (anHidden ana) -> do
+        body <- analyzeTypeValue ana (IR.teSpan e) ctx n typ
+        pure (PEApply (IR.teSpan e) body [PELocal v] ctx
+          (case ctx of Forced -> Now; _ -> Later))
+    | otherwise -> do
+        body <- analyzeTypeValue ana (IR.teSpan e) ctx n typ
+        texts <- mapM (typeArgText ana) reps
+        pure (PETypeApp (IR.teSpan e) body texts)
   -- `with` on a value that is not a name: an ordinary polymorphic expression
   -- erases its arguments, and the only passing values are natives, imports
   -- and local cells, which are names.
@@ -2117,13 +2140,17 @@ bindSlot name cg =
 genFun :: Text -> Set (Text, Text) -> PlanFun -> Either Text GBlock
 genFun ownKey compiled pf = do
   let fd = pf.pfDecl
-      cg0 = (emptyCG ownKey compiled (length (IR.fArgs fd)))
-        { cgSlots = Map.fromList (zip (map fst (IR.fArgs fd)) [0 ..]) }
+      -- A type-directed function consumes one representation per hidden type
+      -- parameter before its first value argument, so those leading slots are
+      -- part of the block's arity and of its frame.
+      params = IR.fHiddenTypes fd <> map fst (IR.fArgs fd)
+      cg0 = (emptyCG ownKey compiled (length params))
+        { cgSlots = Map.fromList (zip params [0 ..]) }
   cg <- genTail (pf.pfBody) cg0
   pure GBlock
     { gbKey = pf.pfKey
     , gbName = snd pf.pfKey
-    , gbArity = length (IR.fArgs fd)
+    , gbArity = length params
     , gbFreeVars = 0
     , gbSlots = cg.cgNext
     , gbItems = reverse cg.cgItems

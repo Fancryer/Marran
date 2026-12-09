@@ -178,6 +178,24 @@ programs =
       , "    if == k 0 then 0 else count (- k 1)} in sayn (count 4);"
       , "  ()"
       ])
+  -- A type-directed function consumes one representation per hidden parameter
+  -- before its value arguments.  A literal `with [T]` boxes a representation,
+  -- and forwarding the function's own hidden parameter passes its cell on.
+  , ("type-directed", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct read_as [T] (s String) : {Error} T = parse with [T] s"
+      , ""
+      , "funct relay [T] (s String) : {Error} T = read_as with [T] s"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (read_as with [Int] '42');"
+      , "  sayn (relay with [Float] '2.5');"
+      , "  sayn (relay with [Boolean] 'true');"
+      , "  sayn (try {u = read_as with [Int] 'oops'} {e = slen e});"
+      , "  ()"
+      ])
   , ("calls", T.unlines
       [ "module Main"
       , "import @native"

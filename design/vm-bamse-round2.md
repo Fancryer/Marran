@@ -887,6 +887,15 @@ when the code never constructs a case, because `parse` builds the value from
 its text; a type argument that reaches an enumeration of another unit cannot be
 written into this unit's table, so the declaration stays interpreted.
 
+A type-directed function the program declares compiles like a native one.  The
+checker already passes the hidden parameters as arguments, so the compiler puts
+them before the value parameters and gives each a leading frame slot that holds
+the `VType` the interpreter would bind.  A literal `with [T]` boxes one
+representation in `TYPEAPP`; forwarding the caller's own hidden parameter
+passes its cell on.  The machine applies the arguments one at a time, so a
+partial application that stops inside the hidden parameters is a closure like
+any other.
+
 The loader decodes an `ENUM` entry with the declaration's parameters seeded as
 `a0`, `a1`, … and attaches the decoded declarations to every type it reads from
 `TYPE`.  A field type is a `Typ` with the parameter's own `Taste`, so the
