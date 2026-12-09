@@ -133,8 +133,10 @@ native the standard library offers now belongs to the compiled subset.
   `Builtins`, and a test fails when a new name is in none of them.
 - A call in a forced position reads exactly the arguments its callee forces at
   the point of the call.  A native that may ignore an argument (`id`, `const`,
-  the second operand of `||`, `&&`, `and`) receives a cell instead, so
-  `const 1 (noisy ())` runs no `noisy`.  A parameter is a thunk like any
+  the second operand of `||`, `&&`, `and`, and the function of `map`, `filter`,
+  `any`, `all`, `foldl` or `foldr`, which an empty array never applies)
+  receives a cell instead, so `const 1 (noisy ())` runs no `noisy` and
+  `map (make ()) []` runs no `make`.  A parameter is a thunk like any
   local, so every parameter is recorded as possibly holding a deferred call:
   reading one in a strict position is refused and a call over one takes the
   delayed form.  This is what keeps `funct f (p (Int, Int)) = (fst p, 2)` from

@@ -1484,7 +1484,10 @@ lazyNativeArguments = Map.fromList
   , ("flip", [1, 2])
   , ("compose", [2])
   , ("curry", [1, 2])
-  , ("foldl", [1]), ("foldr", [1])
+  -- A higher-order native applies the function only when it has an element
+  -- to apply it to: `map (make ()) []` never runs `make`.
+  , ("map", [0]), ("filter", [0]), ("any", [0]), ("all", [0])
+  , ("foldl", [0, 1]), ("foldr", [0, 1])
   , ("prepend", [0]), ("append", [0])
   , ("try", [1])
   , ("assert", [1])

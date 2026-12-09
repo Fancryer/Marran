@@ -912,7 +912,9 @@ the built-in effects, so `Output`, `Input`, `Random`, `Time`, `Env`, `File`,
 The argument rule follows the interpreter's thunks.  A call in a forced
 position reads exactly the arguments its callee forces at the point of the
 call; a native that may ignore an argument (`id`, `const`, the second operand
-of `||`, `&&`, `and`) receives a cell instead.  A parameter is a thunk like any
+of `||`, `&&`, `and`, and the function of `map`, `filter`, `any`, `all`,
+`foldl` or `foldr`, which an empty array never applies) receives a cell
+instead.  A parameter is a thunk like any
 local: the body records every parameter as possibly holding a deferred call,
 so reading one in a strict position is refused and a call over one takes the
 delayed form.  That is what keeps `funct f (p (Int, Int)) = (fst p, 2)` from

@@ -320,6 +320,34 @@ programs =
       , "  sayn 'before';"
       , "  sayn d"
       ])
+  -- A higher-order native applies the function only when it has an element
+  -- to apply it to, so an empty array must not run the function's effect.
+  , ("lazy-function-argument", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct makeF () : {Output} (Int -> Int) ="
+      , "  sayn 'make';"
+      , "  {x = + x 1}"
+      , ""
+      , "funct makeP () : {Output} (Int -> Boolean) ="
+      , "  sayn 'make';"
+      , "  {x = false}"
+      , ""
+      , "funct makeG () : {Output} (Int -> Int -> Int) ="
+      , "  sayn 'make';"
+      , "  {a = {b = + a b}}"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (alen (map (makeF ()) []));"
+      , "  sayn (alen (filter (makeP ()) []));"
+      , "  sayn (any (makeP ()) []);"
+      , "  sayn (all (makeP ()) []);"
+      , "  sayn (foldl (makeG ()) 7 []);"
+      , "  sayn (foldr (makeG ()) 7 []);"
+      , "  sayn (alen (map (makeF ()) [1, 2]));"
+      , "  sayn 'after'"
+      ])
   -- `alen` and `empty` read the array value without forcing an element.
   , ("array-measures", T.unlines
       [ "module Main"

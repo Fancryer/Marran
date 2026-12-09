@@ -298,9 +298,10 @@ such position.
 The interpreter passes every argument as a thunk and the callee forces what it
 reads, so a call the compiled code performs now evaluates only the arguments its
 callee forces.  A native that may ignore an argument -- `id`, `const`, the
-second operand of `||`, `&&`, `and` -- receives the cell; `+` and `fst` force
-theirs at the call.  A parameter of a compiled block is a thunk for the same
-reason: the caller may hand it a deferred cell, so the body treats every
+second operand of `||`, `&&`, `and`, and the function of a higher-order array
+native, which an empty array never applies -- receives the cell; `+` and `fst`
+force theirs at the call.  A parameter of a compiled block is a thunk for the
+same reason: the caller may hand it a deferred cell, so the body treats every
 parameter like a local bound to a delayed call -- a strict read is refused and a
 call over it takes the delayed form.  Without that rule a body such as
 `funct f (p (Int, Int)) = (fst p, 2)` would force a component of `f (noisy ())`
