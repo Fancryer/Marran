@@ -296,6 +296,11 @@ data Backend
   = ViaInterpreter
   | ViaTroll
   | ViaTrollTraced
+    -- | The machine, with no fallback for the entry unit: a program whose
+    --   @main@ was not compiled is a failure rather than an interpreted run.
+    --   A test that compares the two backends uses this so an equal result
+    --   cannot quietly mean that both of them ran the interpreter.
+  | ViaTrollRequired
   | ViaTrollBuilt
   | ViaTrollBuiltTraced
   deriving (Eq, Show)
@@ -344,6 +349,7 @@ runSourceWithCaptureOn backend capture path input args src =
                 runNow sources (interpretProgram inferred args)
               ViaTroll -> troll False sources elaborated inferred
               ViaTrollTraced -> troll True sources elaborated inferred
+              ViaTrollRequired -> trollRequired sources elaborated inferred
               ViaTrollBuilt -> trollBuilt False sources elaborated inferred
               ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
   where
@@ -361,6 +367,16 @@ runSourceWithCaptureOn backend capture path input args src =
     -- checked, because the interpreted declarations the image falls back to
     -- live in its module environments; the tree only has to still describe the
     -- same sources.
+    -- The same plan without the fallback for the entry unit.  A program the
+    -- subset cannot compile is a build result the caller asked not to accept.
+    trollRequired sources elaborated inferred =
+      vmArchive path elaborated inferred >>= \case
+        Left failure -> pure (Left failure)
+        Right Nothing -> pure (Left (Failure 1
+          "troll: the entry unit has no compiled main, and the caller required one"))
+        Right (Just arc) ->
+          runNow sources (runArchiveWith False elaborated inferred args arc)
+
     trollBuilt traced sources elaborated inferred = do
       root <- makeAbsolute "."
       loadTree root >>= \case
@@ -468,19 +484,29 @@ fallbackVector ::
   -> Archive
   -> Interp (V.Vector (Maybe Address))
 fallbackVector projectRoot root elaborated inferred envs arc = do
-  let keyToPaths = Map.fromList
+  let ifaces = Ilyn.interfaceUnits projectRoot elaborated
+      keyToPaths = Map.fromList
         [ (Ilyn.uiKey iface, unitPaths unit)
-        | (unit, iface) <- zip (progUnits inferred)
-                               (Ilyn.interfaceUnits projectRoot elaborated)
+        | (unit, iface) <- zip (progUnits inferred) ifaces
         ]
-  V.fromList <$> mapM (resolve keyToPaths) (arcImports arc)
+      -- An import row names the export the target publishes; the interpreter
+      -- binds the declaration's own name.  The two differ when the module
+      -- renamed the declaration in its export list.
+      declarations = Map.fromList
+        [ ((Ilyn.uiKey iface, Ilyn.pubName p), Ilyn.pubTarget p)
+        | iface <- ifaces
+        , m <- Ilyn.uiModules iface
+        , p <- Ilyn.miPublished m
+        ]
+  V.fromList <$> mapM (resolve keyToPaths declarations) (arcImports arc)
   where
-    resolve keyToPaths imp
+    resolve keyToPaths declarations imp
       | importKind imp /= 1 = pure Nothing
       | otherwise = do
           unitKey <- textAt (importUnit imp)
-          name <- textAt (importName imp)
-          let paths = Map.findWithDefault [] unitKey keyToPaths
+          exported <- textAt (importName imp)
+          let name = Map.findWithDefault exported (unitKey, exported) declarations
+              paths = Map.findWithDefault [] unitKey keyToPaths
           firstJustM [ lookupIn path name | path <- paths ]
 
     lookupIn path name = case Map.lookup path envs of

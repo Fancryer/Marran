@@ -504,8 +504,11 @@ entry exists so that `SYM ` mirrors the unit's `ilyn` declarations.  Flags bit
 name to the interpreter's declaration through the AB8 adapter and ignores
 `target` (`0xffffffff`).  This is how an alpha unit and a partially compiled later unit
 stay loadable while the fallback is visible to `build` (AO1).  Imports name the
-unit key and the qualified name; the linker resolves them, and a missing symbol
-is `E0024`.  An import may name the importing unit itself: a declaration
+unit key and the name the target publishes; the linker resolves them, and a
+missing symbol is `E0024`.  The published name differs from the declaration's
+own name when the target's module renamed it in an export list; the run
+translates the published name back to the declaration before it asks the
+interpreter for a fallback (AB8).  An import may name the importing unit itself: a declaration
 mentioned as a value is the binding the interpreter made, and the unit's
 private declarations are not symbols of its export table, so the loader accepts
 the self-import without a symbol and the run binds it by name in the unit's own

@@ -66,7 +66,9 @@ bamseGenSpec = describe "BAMSE code generation" $ do
 
   it "compiles a record function and refuses a value pattern" $ do
     gen <- generated unsupported
-    map gbName (guBlocks gen) `shouldBe` ["origin"]
+    -- `label` is refused (a value pattern), but its caller is not: the call
+    -- goes through the unit's own import and the interpreter's binding.
+    map gbName (guBlocks gen) `shouldBe` ["origin", "main"]
 
   -- A `match` is a chain of tests, one @MATCH@ per written pattern, and the
   -- @PAT@ table says what each entry matches.  The subject is forced before
@@ -1037,7 +1039,7 @@ generated src =
   prepareTyped "src/Main.marr" src >>= \case
     Left (Failure _ message) ->
       expectationFailure ("the front end rejected the test program: " <> message)
-        >> pure (genUnit Map.empty "" Map.empty [])
+        >> pure (genUnit Map.empty "" Map.empty Map.empty [])
     Right typed ->
       let mods = [ (T.pack path, m)
                  | u <- progUnits typed, (path, m) <- unitModules u ]
@@ -1046,4 +1048,4 @@ generated src =
             | (path, Module _ decls) <- mods
             , IR.SEnumDef def <- decls ]
       in pure (genUnit (Map.fromList [ (k, "Main.marr") | (k, _) <- mods ])
-                       "Main.marr" enums mods)
+                       "Main.marr" Map.empty enums mods)

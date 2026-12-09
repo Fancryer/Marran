@@ -246,6 +246,14 @@ adapter is therefore part of the ABI:
   boundary, one argument at a time, and lets `applyValue` handle partials, type
   arguments and arity.
 
+The fallback binds an imported name to the interpreter declaration the import
+names.  An archive import carries the name the target publishes, and a module
+may rename a declaration in its export list, so the published name is not
+always the declaration's own name.  The run translates a published name back to
+the declaration through the target unit's interface before it looks the name up
+in that unit's module environments; the archive's `SYM ` table still mirrors
+only the published names.
+
 The same rule gives the `var` identity of Q12 (b): interpreted and compiled
 code must reach the same cell, whether the name is resolved by `TextMap` or by
 `(depth, index)`.

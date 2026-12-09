@@ -688,8 +688,12 @@ A declaration used as a value is the binding the interpreter already made, so
 every mention is the same address: the schema's `CLOSURE.value` pushes an
 imported declaration's own closure, `NATIVEVAL` pushes a native's root binding,
 and a declaration of the same unit is reached by a self-import that the loader
-resolves by name without exporting it.  `===` therefore sees one address in
-both engines, for a private helper as for an exported declaration.  A `val`
+resolves by name without exporting it.  A call in a forced position to a
+declaration the unit left to the interpreter uses the same self-import, so a
+caller is not dropped merely because its callee is; the call reaches the
+interpreter's binding and runs exactly where the interpreter would run it.
+`===` therefore sees one address in both engines, for a private helper as for
+an exported declaration.  A `val`
 binding is its own cell (`FRESH`), which keeps `===` on bindings faithful as
 well.  Lambdas, local closures, calls through a value and partial applications
 of local, imported and native functions are compiled; handlers remain the next
@@ -757,12 +761,16 @@ deduplicates and sorts them so two builds of a unit agree, the linker
 concatenates the tables of the linked units and rewrites every `MATCH` operand,
 and the operand of a `MATCH` indexes the alternative whose tests follow it.
 
-**Recursion (gamma).**  A declaration is admitted together with the
-declarations it calls, so admission is a fixed point taken from the top: every
-declaration is a candidate and the pass drops the ones whose callees are not
-admitted.  A recursive or mutually recursive group therefore keeps all its
-members, and a group that reaches a call the machine cannot run loses all of
-them.  Purity is the opposite question.  A function is pure when nothing it
+**Recursion (gamma).**  A call in a forced position is always admitted: the
+machine runs it where the interpreter would, and may leave the callee to the
+interpreter through the unit's self-import.  A call the compiled code would run
+*early* -- an eager call in a delayed or strict position -- is admitted only
+when its callee is pure, because the interpreter would have postponed it and
+running it now would reorder effects.  Admission is a fixed point over that
+rule: every declaration is a candidate, and a declaration whose early callee is
+not admitted is refused.  A refused declaration therefore no longer drags its
+forced callers with it; only the declarations that must run early are refused.
+Purity is the opposite question.  A function is pure when nothing it
 calls can be observed *and* when it is sure to produce a value, so a cyclic
 declaration is never pure and the exclusion cascades to everything that calls
 it.  That is what keeps call-by-need intact: `val never = spin 0` compiles, and

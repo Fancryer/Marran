@@ -496,6 +496,11 @@ data Ana = Ana
     --   binding it copies; the generator has to do the same before it can
     --   plan the call.
   , anQualified :: Map Text M.QualifiedAlias
+    -- | The name a unit publishes for a declaration, by target unit and
+    --   declaration name.  A module may rename an export, and an import row
+    --   names what the target publishes, so a cross-unit call has to translate
+    --   the declaration it resolved into that name.
+  , anPublished :: Map (Text, Text) Text
   }
 
 analyzeFun ::
@@ -513,13 +518,15 @@ analyzeFun ::
      -- ^ The constructors this unit declares, by case name.
   -> Map Text Text
      -- ^ Each enumeration of this unit and the module that declares it.
+  -> Map (Text, Text) Text
+     -- ^ The name a unit publishes for a declaration.
   -> Text
      -- ^ The module's path.
   -> M.Module IR.TopLevelStat
   -> IR.FunctDecl
   -> Either Text PlanFun
-analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
-           (M.Module header decls) fd
+analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
+           modKey (M.Module header decls) fd
   | not (null (IR.fHiddenTypes fd)) = Left "a type-directed function"
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
   | not (supportedTyp (snd (IR.fRet fd))) = Left "a non-scalar result"
@@ -562,6 +569,7 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
       , anCtors = ctors
       , anEnums = enumModules
       , anQualified = Map.fromList (M.qualifiedAliases header)
+      , anPublished = published
       }
 
 supportedTyp :: Types.Typ -> Bool
@@ -1396,6 +1404,13 @@ unfoldApply = go []
     go acc (IR.TEApply f x) = go (x : acc) f
     go acc e = (e, acc)
 
+-- | The name the target unit publishes for a declaration.  They differ only
+--   when the target's module renamed the declaration in its export list; an
+--   import row names the export, not the declaration.
+publishedName :: Map (Text, Text) Text -> Text -> Text -> Text
+publishedName published targetKey declared =
+  Map.findWithDefault declared (targetKey, declared) published
+
 -- | Resolve the head of a call.  The order is the program's: a local value,
 --   then this module's own function, then a name the module imported, then the
 --   native scope.  A name imported from another unit becomes an import
@@ -1425,7 +1440,8 @@ resolveCall ana name typ
               Nothing -> Left "a name imported from this unit but not declared"
         | otherwise -> case Map.lookup (T.pack path) (anUnitOf ana) of
             Just targetKey -> case arityOf typ of
-              Just n -> pure (TImported (targetKey, M.imName imp), n)
+              Just n -> pure (TImported
+                (targetKey, publishedName (anPublished ana) targetKey (M.imName imp)), n)
               Nothing -> Left "an imported function of unknown arity"
             Nothing -> Left ("an import from a module that is not built")
       M.FromNative _ -> builtin (M.imName imp) typ
@@ -1802,13 +1818,13 @@ compilableSet plans = loop (Compilable allKeys allKeys)
           ]
       }
 
-    -- Any call that the compiled code performs in a delayed or strict
-    -- position must have a pure callee: the interpreter would have delayed the
-    -- call, so only a function with no observable effect can be run early.  In
-    -- a forced position any compilable callee is enough.  A pure function is
-    -- always compilable, so both sets grow together.
-    okEdge old (key, Forced) =
-      Set.member key (cCompilable old) || Set.member key (cPure old)
+    -- A call the compiler performs where the interpreter would too -- a
+    -- forced position -- may always fall back to the interpreter's own
+    -- binding, so any local callee is admitted there.  A call the interpreter
+    -- would have delayed or that runs before the interpreter asks for it must
+    -- have a pure callee: only a function with no observable effect can run
+    -- early.  A pure function is always compilable.
+    okEdge _ (_, Forced) = True
     okEdge old (key, Delayed) = Set.member key (cPure old)
     okEdge old (key, Strict) = Set.member key (cPure old)
 
@@ -1878,14 +1894,16 @@ data CG = CG
   , cgNextLabel :: Int
   , cgItems     :: [GItem]     -- ^ reversed
   , cgCompiled  :: Set (Text, Text)
+    -- | This unit's key, the name a fallback import uses.
+  , cgOwnKey    :: Text
     -- | The span an instruction emitted right now reports.  A call sets it to
     --   the application's own span for as long as it emits; everything else
     --   leaves it alone, so nested calls keep their own positions.
   , cgSpan      :: Span
   }
 
-emptyCG :: Set (Text, Text) -> Int -> CG
-emptyCG compiled arity = CG
+emptyCG :: Text -> Set (Text, Text) -> Int -> CG
+emptyCG ownKey compiled arity = CG
   { cgSlots = Map.empty
   , cgCaps = Map.empty
   , cgArity = arity
@@ -1893,6 +1911,7 @@ emptyCG compiled arity = CG
   , cgNextLabel = 0
   , cgItems = []
   , cgCompiled = compiled
+  , cgOwnKey = ownKey
   , cgSpan = noSpan
   }
 
@@ -1936,10 +1955,10 @@ bindSlot name cg =
   in (i, cg { cgNext = i + 1
             , cgSlots = Map.insert name i cg.cgSlots })
 
-genFun :: Set (Text, Text) -> PlanFun -> Either Text GBlock
-genFun compiled pf = do
+genFun :: Text -> Set (Text, Text) -> PlanFun -> Either Text GBlock
+genFun ownKey compiled pf = do
   let fd = pf.pfDecl
-      cg0 = (emptyCG compiled (length (IR.fArgs fd)))
+      cg0 = (emptyCG ownKey compiled (length (IR.fArgs fd)))
         { cgSlots = Map.fromList (zip (map fst (IR.fArgs fd)) [0 ..]) }
   cg <- genTail (pf.pfBody) cg0
   pure GBlock
@@ -2057,10 +2076,10 @@ numberExprs modKey n0 = foldl step ([], [], n0)
 -- | A lambda is a block of its own.  Its frame holds the parameter first, then
 --   the captured cells, so a variable read is either a local slot or a capture
 --   operand; the captured names are bound in the block by 'cgCaps'.
-genLambda :: Set (Text, Text) -> PlanLambda -> Either Text GBlock
-genLambda compiled pl = do
+genLambda :: Text -> Set (Text, Text) -> PlanLambda -> Either Text GBlock
+genLambda ownKey compiled pl = do
   let arity = length pl.plArgs
-      cg0 = (emptyCG compiled arity)
+      cg0 = (emptyCG ownKey compiled arity)
         { cgSlots = Map.fromList (zip pl.plArgs [0 ..])
         , cgCaps = Map.fromList (zip pl.plCaps [0 ..])
         , cgNext = arity + length pl.plCaps
@@ -2387,7 +2406,12 @@ genCall tailCall target args deferred cg0 = do
     TLocal key
       | Set.member key cg0.cgCompiled ->
           pure (emitOp OpClosure [OBlock key, OWord 0] cg0)
-      | otherwise -> Left ("a call to an uncompiled local function " <> snd key)
+      | otherwise ->
+          -- The declaration is left to the interpreter.  Its own binding is
+          -- the one an interpreted run calls, so the call goes through the
+          -- unit's own import exactly as an imported callee would.
+          pure (emitOp OpClosure
+            [OImport (cg0.cgOwnKey, snd key), OWord 0] cg0)
     TImported key -> pure (emitOp OpClosure [OImport key, OWord 0] cg0)
     TNative _ _ _ -> pure cg0
   cg2 <- foldM (\cg e -> genExpr e cg) cg1 args
@@ -2438,11 +2462,13 @@ genUnit ::
      -- ^ Module path to unit key, for the whole program.
   -> Text
      -- ^ This unit's key.
+  -> Map (Text, Text) Text
+     -- ^ The name a unit publishes for a declaration.
   -> Map Text Text
      -- ^ Every enumeration of the program and the module that declares it.
   -> [(Text, M.Module IR.TopLevelStat)]
   -> GenUnit
-genUnit unitOf ownKey programEnums modules =
+genUnit unitOf ownKey publishedNames programEnums modules =
   let unitFuns = Map.fromList
         [ ((modKey, IR.fName fd), fd)
         | (modKey, M.Module _ decls) <- modules
@@ -2478,7 +2504,7 @@ genUnit unitOf ownKey programEnums modules =
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
         , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors
-                                 programEnums modKey m fd]
+                                 programEnums publishedNames modKey m fd]
         ]
       pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
       plans = analyze pureFuns
@@ -2492,8 +2518,10 @@ genUnit unitOf ownKey programEnums modules =
       -- The patterns the compiled clauses write, deduplicated and ordered, so
       -- two builds of the same unit write the same @PAT@ table.
       patterns = patternRefs (map pfBody numbered <> map plBody lambdas)
-      blocks = [ b | p <- numbered, Right b <- [genFun compiledKeys p] ]
-            <> [ b | pl <- lambdas, Right b <- [genLambda compiledKeys pl] ]
+      blocks = [ b | p <- numbered,
+                     Right b <- [genFun ownKey compiledKeys p] ]
+            <> [ b | pl <- lambdas,
+                     Right b <- [genLambda ownKey compiledKeys pl] ]
       handlers = [ h | b <- blocks, GHandlerDef h <- b.gbItems ]
       targets = concatMap (targetsIn . pfBody) compiled
              <> concatMap (valueTargetsIn . pfBody) compiled
@@ -2510,7 +2538,14 @@ genUnit unitOf ownKey programEnums modules =
          -- a HAND entry indexes the operations of its own effect.
          <> [ (ghEffect h, ghcOperation c, ghcArity c)
             | h <- handlers, c <- ghClauses h ])
-      imports = nub [ key | TImported key <- targets ]
+      -- A call to a declaration this unit left to the interpreter is an
+      -- import of the unit's own name, so the run reaches the one binding the
+      -- interpreter made for it.
+      imports = nub
+        ( [ key | TImported key <- targets ]
+          <> [ (ownKey, snd key)
+             | TLocal key <- targets
+             , not (Set.member key compiledKeys) ] )
       consts = constsOf compiled
       -- Every enumeration this unit declares is published, not only the ones
       -- its own code builds: another unit may name one in a type argument (a

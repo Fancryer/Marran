@@ -188,8 +188,25 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
         where
           order (code, _, name) = (code, name)
 
+      -- A module may rename a declaration in its export list, so the name the
+      -- importer resolved (the declaration's own name) is not always the name
+      -- the target's @SYM @ table carries.  An import row names the export,
+      -- and the run translates it back to the declaration when it asks the
+      -- interpreter for a fallback.
+      publishedNames = Map.fromList
+        [ ((targetKey, imName imp), local)
+        | u <- progUnits program
+        , (path, Module header _) <- unitModules u
+        , Just targetKey <- [Map.lookup path unitKeys]
+        , (local, imp) <- tableEntries (mhPublished header)
+        , FromModule declarer <- [imOrigin imp]
+        , declarer == path
+        ]
+      publishedName targetKey name =
+        Map.findWithDefault name (targetKey, name) publishedNames
+
       importEntries = dedupOn id (sortOn id
-        [ (targetKey, code, imName imp)
+        [ (targetKey, code, publishedName targetKey (imName imp))
         | (_, Module header _) <- unitModules unit
         , (_, imp) <- tableEntries (mhResolved header)
         , FromModule path <- [imOrigin imp]
@@ -203,22 +220,23 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       -- symbol table needs.  A call to a declaration of another unit is an
       -- import reference, so the generator is told which unit each module
       -- path belongs to.
-      generated = genUnit unitOf key enumModules
+      generated = genUnit unitOf key publishedNames enumModules
         [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
 
-      -- A declaration of this unit named as a value is the binding the
+      -- A declaration of this unit mentioned as a value, or called where the
+      -- compiler left its body to the interpreter, is the binding the
       -- interpreter made for it, and the machine reaches that binding the way
       -- it reaches any other: through a @SYM @ import.  The unit imports its
       -- own name, which the linker resolves without the export table, so a
       -- private helper is as reachable as an exported one and the archive's
       -- exports still mirror the interface.
-      selfValueImports =
+      selfImports =
         [ (key, 1, name)
         | (targetKey, name) <- guImports generated
         , targetKey == key
         ]
 
-      allImports = dedupOn id (sortOn id (importEntries <> selfValueImports))
+      allImports = dedupOn id (sortOn id (importEntries <> selfImports))
 
       importIndex = Map.fromList
         [ ((targetKey, name), fromIntegral i)
