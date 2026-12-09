@@ -827,13 +827,13 @@ funct serve_n {| R} (limits Limits) (count Int) (port Int)
 funct serve_loop {| R} (limits Limits) (remaining Int) (listener Listener)
     (handler Request -> `R Response)
     : {Net | `R} Either#[String; ()] =
-  if remaining `==` 0 then
-    Right ()
-  else
-    match serve_once_with limits listener handler to
-    | #Left e => Left e
-    | #Right _ =>
-        serve_loop limits (if remaining `<` 0 then remaining else remaining `-` 1)
+  match serve_once_with limits listener handler to
+  | #Left e => Left e
+  | #Right _ =>
+      if remaining `==` 1 then Right ()
+      else
+        serve_loop limits
+          (if remaining `<` 1 then remaining else remaining `-` 1)
           listener handler
 
 funct serve {| R} (port Int) (handler Request -> `R Response)
