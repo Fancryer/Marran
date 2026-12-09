@@ -123,12 +123,19 @@ appeared, and `(done)` is not printed:
 
 ```text
 error[E0020]: `at`: index 5 is out of range for an array of 1 element
- --> program.marr:8:3
+ --> program.marr:8:9
   |
 8 |   sayn (at xs 5)
-  |   ^^^^^^^^^^^^^^
+  |         ^^^^^^^
   |
 ```
+
+The position is the call that performed the failing operation.  It is
+`at xs 5` here, not the `sayn` statement around it and not the declaration
+of `at`.  The same rule holds in a tail position: a function whose whole body
+divides by zero reports the division, even though nothing follows it.  Every
+run-time diagnostic carries such a position, and a compiled program reports
+the same one as the interpreter.
 
 `at` reports its out-of-range index through the catchable `Error` effect, so a
 program that handles `Error` never reaches this diagnostic.  An uncaught

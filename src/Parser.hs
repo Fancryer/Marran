@@ -1499,7 +1499,12 @@ parensThing = do
           pure (foldr1 EPair (first : second : rest))
     _ -> pure (EParen b)
   symbol TParenR
-  pure $ e {expSpan = mergeSpan (expSpan e) (spanFromPositions start start)}
+  -- The whole parenthesised region is the node's position: a zero-width
+  -- point at the opening bracket would shorten every application written
+  -- with parentheses, and a diagnostic about that application would name
+  -- the callee and the bracket instead of the call.
+  end <- spanUpToHere (spanFromPositions start start)
+  pure $ e {expSpan = mergeSpan end (expSpan e)}
 
 -- blockInParens :: Parser Exp
 -- blockInParens =

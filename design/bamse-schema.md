@@ -512,10 +512,13 @@ entry { u32 fileIndex; u32 startLine; u32 startColumn;
         u32 endLine; u32 endColumn }
 ```
 
-One entry per instruction: `SPAN[i]` is the span of instruction `i`.  A
-`0xffffffff` file index means no span.  Lines and columns are 1-based and match
-`Span`; the end points after the last character.  Diagnostics are rendered by
-the shared renderer (Q40 iii).
+One entry per instruction: `SPAN[i]` is the span of the source expression or
+statement that produced instruction `i`; a call instruction carries the span of
+the application whose call it is.  A `0xffffffff` file index means no span.
+Lines and columns are 1-based and match `Span`; the end points after the last
+character.  Before executing an instruction the machine moves the diagnostic
+position to its span, so an uncaught run-time error names the call the
+interpreter names.  Diagnostics are rendered by the shared renderer (Q40 iii).
 
 ### 4.12 `NAME`
 
@@ -581,9 +584,10 @@ another module in the same unit is a plain block reference and needs no import
 row.  The image's `entryBlock` is the root unit's entry moved by that unit's
 block offset, and is `0xffffffff` when no unit compiled `main`.
 
-The merged image keeps only the tables the evaluator reads; `SPAN`, `NAME`,
-`FILE`, `SRC ` and `DBG ` stay in the per-unit archives, which is what `dump`
-and the checks use.
+The merged image keeps only the tables the evaluator reads.  `FILE` and `SPAN`
+move into it, with every span's file index rebased by the unit's file offset,
+because the machine reports run-time diagnostics from them.  `NAME`, `SRC ` and
+`DBG ` stay in the per-unit archives, which is what `dump` and the checks use.
 
 A missing or stale unit is not rebuilt silently: `run` asks for `build`
 (Q25 b).  The index is a cache; a tool may rebuild it by scanning unit headers,

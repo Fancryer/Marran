@@ -43,18 +43,21 @@ import System.IO (hPutStrLn, stderr)
 
 import Bamse
   ( Archive(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
-  , FloatConst(..), HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
-  , Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
-  , TypeEntry(..), noEntry
+  , FileEntry(..), FloatConst(..), HandlerCapture(..), HandlerClause(..)
+  , HandlerEntry(..), Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
+  , SpanEntry(..), TypeEntry(..), noEntry
   )
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findStackOperation
   , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
-  , currentEnv, setCurrentEnv, newEnv, readCell, rtError, vArrayValue, whnfAddr
+  , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, readCell, rtError
+  , atSpan, currentSpan, vArrayValue, whnfAddr
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
   )
+import Span (Span)
+import qualified Span as S
 import TypeText (decodeTypeText)
 import Types (ECons(..), Mutability(..))
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
@@ -118,6 +121,13 @@ data Runtime = Runtime
     -- | One entry per @SYM @ import: the interpreter declaration the linker
     --   bound to it, or 'Nothing' when the import names a type or an effect.
   , rtFallbacks :: V.Vector (Maybe Address)
+    -- | The @SPAN@ table: the source position of each instruction.  The
+    --   machine moves the diagnostic position to it before executing the
+    --   instruction, so an error a native raises names the call it came from
+    --   exactly as the interpreter does.
+  , rtSpans     :: V.Vector SpanEntry
+    -- | The @FILE@ table's paths, resolved from the string table.
+  , rtFiles     :: V.Vector (Maybe Text)
   }
 
 -- | How an instruction loop stops.  The outermost frame answers the program;
@@ -155,12 +165,13 @@ runArchiveWith traced root fallbacks arc = do
     ExecTop value -> pure value
     ExecHost _ -> vmError "the entry block returned to a host that is not there"
   where
+    strings = V.fromList (arcStrings arc)
     rt = Runtime
       { rtRoot = root
       , rtTrace = traced
       , rtCode = V.fromList (arcInstructions arc)
       , rtBlocks = V.fromList (arcBlocks arc)
-      , rtStrings = V.fromList (arcStrings arc)
+      , rtStrings = strings
       , rtConsts = V.fromList (arcConstants arc)
       , rtTypes = V.fromList (map (decodeTypeText . typeText) (arcTypes arc))
       , rtNatives = V.fromList (arcNatives arc)
@@ -169,6 +180,10 @@ runArchiveWith traced root fallbacks arc = do
       , rtEffectEntries = V.fromList (arcEffects arc)
       , rtHandlers = V.fromList (arcHandlers arc)
       , rtFallbacks = fallbacks
+      , rtSpans = V.fromList (arcSpans arc)
+      , rtFiles = V.fromList
+          [ strings V.!? fromIntegral (filePath f)
+          | f <- arcFiles arc ]
       }
 
 -- | Enter a block from the interpreter and return the cell holding its
@@ -207,6 +222,7 @@ runBlockWith rt blk args caps = do
 exec :: Runtime -> [Frame] -> Interp Outcome
 exec rt (fr : rest) = do
   insn <- codeAt rt (frPc fr)
+  setSpanAt rt (frPc fr)
   when (rtTrace rt) $ traceInstruction (frPc fr) insn
   let ops = instrOperands insn
       op i = ops !! i
@@ -568,11 +584,15 @@ deferCall rt callee args = case callee of
 --   the interpreter's copied environment is.
 deferBlockCall :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
 deferBlockCall rt blk caps args = do
+  -- The cell remembers the call's position, so a failure raised when the
+  -- value is forced names the call, not whatever instruction happened to
+  -- force it.
+  sp <- currentSpan
   block <- blockAt rt blk
   let arity = fromIntegral (blockArity block)
       run as cs
-        | length as == arity = runBlockWith rt blk as cs
-        | otherwise = do
+        | length as == arity = atSpan sp (runBlockWith rt blk as cs)
+        | otherwise = atSpan sp $ do
             cell <- mkBlockClosure rt blk cs []
             foldM applyValue cell as
       copy = do
@@ -584,9 +604,10 @@ deferBlockCall rt blk caps args = do
 -- | The same for a callee the machine holds as an address: a native, an
 --   operation, or a closure the linker bound across the boundary.
 deferApplyValue :: Address -> [Address] -> Interp Address
-deferApplyValue fun args =
+deferApplyValue fun args = do
+  sp <- currentSpan
   deferApply (fun : args) $ \case
-    f : rest -> foldM applyValue f rest
+    f : rest -> atSpan sp (foldM applyValue f rest)
     [] -> vmError "a deferred call lost its callee"
 
 -- | Build the frame for a compiled block.  The argument count is the block's
@@ -905,6 +926,23 @@ rootBinding rt name = do
 -- | One trace line: the absolute instruction index, the mnemonic and the
 --   operands.  It is deliberately the disassembler's spelling so a trace and
 --   @dump bamse@ can be read side by side.
+-- | Move the diagnostic position to the instruction's source span.  An
+--   instruction without one keeps the last position set, which is the
+--   innermost call the machine was in the middle of, the way the interpreter
+--   leaves its own position.
+setSpanAt :: Runtime -> Int -> Interp ()
+setSpanAt rt pc = case rt.rtSpans V.!? pc of
+  Nothing -> pure ()
+  Just entry
+    | spanFile entry == noEntry -> pure ()
+    | otherwise -> case rt.rtFiles V.!? fromIntegral (spanFile entry) of
+        Just (Just path) -> setCurrentSpan
+          (S.Span path (fromIntegral (spanStartLine entry))
+                    (fromIntegral (spanStartColumn entry))
+                    (fromIntegral (spanEndLine entry))
+                    (fromIntegral (spanEndColumn entry)))
+        _ -> pure ()
+
 traceInstruction :: Int -> Instruction -> Interp ()
 traceInstruction pc insn = liftIO $ hPutStrLn stderr $
   "troll " <> pad <> " " <> T.unpack (opcodeName (instrOpcode insn))

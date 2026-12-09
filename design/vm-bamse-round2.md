@@ -546,7 +546,12 @@ the `.marr` files; needed if a Mörkö package is distributed as bytecode only.
 - (a) byte-identical diagnostics — the suite and guide pass unchanged and the archive keeps the most name/span data; the VM is coupled to the interpreter's wording, and every later diagnostic edit must touch both engines.
 - (b) same code and span, wording free — less data and less coupling; substring assertions may fail and the documentation must allow different messages.
 - (c) same category — least data; the suite and guide have to be weakened and users see different messages from the two engines.
-- **Answer: (a).**
+- **Answer: (a).**  The rule is the performing call: the application that
+  divided or performed `error`, never the callee's declaration and never the
+  statement around it.  A tail call keeps its position too.  The interpreter
+  follows it for every expression node, and the machine records the same span
+  on the instruction, so both engines print the same position for every
+  `E0020` case.
 
 **Q25. Staleness.**
 - (a) `run` silently recompiles — always correct; hidden work and latency, and the sidecar is only a cache.
@@ -834,8 +839,30 @@ it plans those blocks, so `under E to min 1 2 handle | min a b => resume …`
 performs the operation even though `min` is a native, while the same call
 outside the handler stays the native.
 
-`Error`/`try`, `with` and the remaining natives are the rest of the delta
-stage.
+`error` is an operation of the built-in `Error` effect, so it compiles as
+`PERFORM` like any declared operation.  `try`, `/`, `%` and `assert` report
+through the same effect; the generator treats them as impure natives (and
+`error` as an effect native), so a delayed position allocates a deferred cell
+and a strict position keeps the declaration with the interpreter.  A unit that
+only calls an import performing `Error` still carries the effect in its own
+table, because the linker merges the two entries.
+
+**Diagnostic positions (delta).**  Every instruction carries the span of the
+source expression or statement that produced it; a call instruction carries the
+application's span, not the callee's name.  The machine moves the diagnostic
+position to `SPAN[i]` before executing instruction `i`, and an instruction with
+no span leaves the position where it was, which is the innermost call still in
+progress, as in the interpreter.  A deferred call remembers the span of the
+call that allocated it and runs its forcing under that span, so a failure
+raised by a forced cell names the call, not the instruction that forced it.  The
+interpreter applies the same rule: an application is evaluated under its own
+span, a tail call carries the span on its `VTailCall` cell, and a `resume`
+argument is evaluated under the application's.  The merged image keeps `FILE`
+and `SPAN` beside the code, with each span's file index rebased by the unit's
+file offset, because the machine cannot render a position without them.
+
+`with`, the type representations and the remaining natives are the rest of the
+delta stage.
 
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.

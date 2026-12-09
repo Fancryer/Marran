@@ -3,6 +3,7 @@
 
 module BamseGenSpec (bamseGenSpec) where
 
+import Data.List (sort)
 import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import Test.Hspec
@@ -10,7 +11,8 @@ import Test.Hspec
 import Bamse (Block(..), Constant(..), EnumCase(..), EnumEntry(..),
              EnumField(..), HandlerClause(..), HandlerEntry(..),
              Instruction(..), NameEntry(..), Opcode(..),
-             PatternEntry(..), PatternKind(..), TypeEntry(..), typeText)
+             PatternEntry(..), PatternKind(..), SpanEntry(..), TypeEntry(..),
+             noEntry, typeText)
 import BamseGen
   ( AssembledUnit(..), GBlock(..), GEffect(..), GHandler(..),
     GHandlerClause(..), GNative(..), GenUnit(..)
@@ -35,7 +37,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "compiles a recursive function and its caller" $ do
     gen <- generated recursion
     map gbName (guBlocks gen) `shouldBe` ["fact", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         factInsns = map instrOpcode (blockInstructions asm 0)
         isCall op = op == OpCall || op == OpTailCall
     -- The self call is an argument of `*`, not the function's own last act,
@@ -48,7 +50,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "calls in a tail position without growing the frame" $ do
     gen <- generated tailCalls
     map gbName (guBlocks gen) `shouldBe` ["sumto", "down", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         isCall op = op == OpCall || op == OpTailCall
         calls idx = filter isCall
           (map instrOpcode (blockInstructions asm idx))
@@ -76,7 +78,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     let strings = guStrings gen
         strIndex s = fromIntegral
           (maybe 0 id (lookup s (zip strings [0 :: Int ..])))
-        asm = assembleUnit strIndex Map.empty gen
+        asm = assembleUnit strIndex (const noEntry) Map.empty gen
         radiusInsns = blockInstructions asm 0
         kindInsns = blockInstructions asm 1
         patIndex kind text = fromIntegral
@@ -123,7 +125,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "defers an application that would force an effect at binding time" $ do
     gen <- generated earlyEffect
     map gbName (guBlocks gen) `shouldBe` ["noisy", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
     [ instrOpcode i | i <- auInstructions asm, instrFlags i /= 0 ]
       `shouldBe` [OpCall, OpNative]
 
@@ -132,7 +134,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "defers a call to an impure local function" $ do
     gen <- generated earlyLocal
     map gbName (guBlocks gen) `shouldBe` ["twice", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
     [ instrOpcode i | i <- auInstructions asm, instrFlags i /= 0 ]
       `shouldBe` [OpCall]
 
@@ -156,7 +158,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     let lambdas = [ b | b <- guBlocks gen, gbName b == "<lambda>0" ]
     map gbArity lambdas `shouldBe` [1]
     map gbFreeVars lambdas `shouldBe` [1]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         lambdaIdx = length (guBlocks gen) - 1
     blockFreeVars (auBlocks asm !! lambdaIdx) `shouldBe` 1
     -- The creation site in @make@ loads the captured parameter and closes over
@@ -173,7 +175,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "compiles a partial application as a closure and a short call" $ do
     gen <- generated partial
     map gbName (guBlocks gen) `shouldBe` ["add", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         mainInsns = blockInstructions asm 1
     [ instrOperands i | i <- mainInsns, instrOpcode i == OpClosure ]
       `shouldBe` [[0, 0]]
@@ -189,7 +191,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "compiles an array and a pair and delays an impure element" $ do
     gen <- generated aggregates
     map gbName (guBlocks gen) `shouldBe` ["noisy", "build", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         buildInsns = blockInstructions asm 1
         mainInsns = blockInstructions asm 2
     -- The pair is built after its two components, so the array comes first.
@@ -218,7 +220,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "compiles a record literal and a field read" $ do
     gen <- generated records
     map gbName (guBlocks gen) `shouldBe` ["point", "sum", "main"]
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         pointInsns = blockInstructions asm 0
         sumInsns = blockInstructions asm 1
     let ctorIndex = head
@@ -281,7 +283,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     let strings = guStrings gen
         strIndex s = fromIntegral
           (maybe 0 id (lookup s (zip strings [0 :: Int ..])))
-        asm = assembleUnit strIndex Map.empty gen
+        asm = assembleUnit strIndex (const noEntry) Map.empty gen
     -- Every constructor instruction pushes as many fields as its constant
     -- declares.
     mapM_
@@ -319,7 +321,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
 
   it "emits a load, a constant, a native call and a return" $ do
     gen <- generated total
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
     case auBlocks asm of
       (b : _) -> do
         map (instrOpcode . (auInstructions asm !!)) [0 .. 3]
@@ -334,18 +336,42 @@ bamseGenSpec = describe "BAMSE code generation" $ do
 
   it "gives every block a name and every instruction a span" $ do
     gen <- generated total
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
     length (auNames asm) `shouldBe` length (auBlocks asm)
     length (auSpans asm) `shouldBe` length (auInstructions asm)
     map nameBlock (auNames asm)
       `shouldBe` [0 .. fromIntegral (length (auBlocks asm)) - 1]
+
+  -- A diagnostic names the call that failed.  The machine takes the position
+  -- from the SPAN entry of the call instruction, so the outer application and
+  -- each nested call keep their own spans.
+  it "gives a call the span of its application" $ do
+    gen <- generated total
+    let asm = assembleUnit (const 0) (const 0) Map.empty gen
+        i = head [ j | (j, b) <- zip [0 :: Int ..] (guBlocks gen)
+                     , snd (gbKey b) == "main" ]
+        block = auBlocks asm !! i
+        start = fromIntegral (blockCodeOffset block)
+        insns = blockInstructions asm i
+        spans = [ auSpans asm !! (start + j) | j <- [0 .. length insns - 1] ]
+        calls = [ (instrOpcode insn, sp)
+                | (insn, sp) <- zip insns spans
+                , instrOpcode insn `elem` [OpCall, OpTailCall, OpNative, OpPerform] ]
+    -- `sayn (pick true (twice 20) 0)` starts at column 3 of line 12 and the
+    -- whole application ends at column 32.  It is an operation, so it is a
+    -- PERFORM, not a native call.
+    [ (spanFile sp, spanStartLine sp, spanStartColumn sp, spanEndColumn sp)
+      | (op, sp) <- calls, op == OpPerform ]
+      `shouldBe` [(0, 12, 3, 32)]
+    sort [ spanStartColumn sp | (op, sp) <- calls, op == OpCall ]
+      `shouldBe` [9, 20]
 
   -- A handler is one HANDLE: the body, every clause and `then` are blocks of
   -- the unit with one shared capture vector, and the HAND table names the
   -- effect, the two component blocks and the operation inside the effect.
   it "compiles a handler into one HANDLE and a HAND entry" $ do
     gen <- generated handler
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         handles = [ i | i <- auInstructions asm, instrOpcode i == OpHandle ]
     length handles `shouldBe` 1
     let blockBy key =
@@ -392,7 +418,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   -- once, so the handler is installed by the instruction itself.
   it "installs a handler in a forced position" $ do
     gen <- generated handlerForced
-    let asm = assembleUnit (const 0) Map.empty gen
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         handles = [ i | i <- auInstructions asm, instrOpcode i == OpHandle ]
     map instrFlags handles `shouldBe` [0]
 
@@ -413,9 +439,42 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       other -> expectationFailure
         ("expected one handler, got " <> show (length other))
 
--- ---------------------------------------------------------------------------
--- Sources
--- ---------------------------------------------------------------------------
+  -- `error` is a built-in operation, not a native: a compiled call is a
+  -- PERFORM whose flat index names the one operation of `Error`, and the
+  -- effect table carries the operation and its arity.  `try` is a native,
+  -- because it installs the handler itself and the body is a value.
+  it "compiles `error` as a perform and `try` as a native" $ do
+    gen <- generated errorEffect
+    map (\e -> (geName e, map fst (geOps e))) (guEffects gen)
+      `shouldBe` [("Error", ["error"]), ("Output", ["sayn"])]
+    [ (gnModule n, gnName n, gnArity n)
+      | n <- guNatives gen, gnName n == "try" ]
+      `shouldBe` [("Error", "try", 2)]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        boomBlock =
+          head [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
+               , gbName b == "boom" ]
+        insns = blockInstructions asm boomBlock
+    map instrOpcode insns `shouldBe` [OpConst, OpPerform, OpReturn]
+    -- The PERFORM names the effect's one operation, not a native entry.
+    case [ instrOperands i | i <- insns, instrOpcode i == OpPerform ] of
+      [[_, 1]] -> pure ()
+      other -> expectationFailure ("unexpected PERFORM operands: " <> show other)
+
+  -- A native whose evaluation can be observed is deferred like an impure
+  -- callee: the division in a binding becomes a delayed NATIVE.
+  it "defers an observable native in a binding" $ do
+    gen <- generated delayedDivision
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+    [ (instrOpcode i, instrFlags i)
+      | i <- auInstructions asm, instrFlags i /= 0 ]
+      `shouldBe` [(OpNative, 1)]
+
+  -- In a strict position the same application would run before the
+  -- interpreter asks for it, so the declaration stays with the interpreter.
+  it "leaves a division in a strict position to the interpreter" $ do
+    gen <- generated strictDivision
+    map gbName (guBlocks gen) `shouldBe` []
 
 total :: T.Text
 total = T.unlines
@@ -750,6 +809,46 @@ handlerForced = T.unlines
   , "    | ask label => 7"
   , "    | abort n => n"
   , "    | then x => * x 100"
+  ]
+
+-- | `error` is an operation of the built-in `Error` effect, and `try` is a
+--   native that installs the handler the operation finds.  Both compile.
+errorEffect :: T.Text
+errorEffect = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct boom () : {Error} Int = error 'boom'"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (try {u = boom ()} {e = slen e})"
+  ]
+
+-- | A division can perform `Error`, so a binding keeps it delayed: the
+--   application becomes the cell the binding stores, not a call at binding
+--   time.
+delayedDivision :: T.Text
+delayedDivision = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  val d = 1 `/` 0;"
+  , "  sayn 'before';"
+  , "  sayn d"
+  ]
+
+-- | A statement of a parenthesised block in a binding runs in a strict
+--   position, where the interpreter has not asked for it yet, so the
+--   declaration stays interpreted.
+strictDivision :: T.Text
+strictDivision = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  val x = (1 `/` 0; 5);"
+  , "  sayn x"
   ]
 
 -- ---------------------------------------------------------------------------

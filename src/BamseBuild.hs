@@ -212,7 +212,18 @@ buildUnit compilerVersion builtinVer program unitKeys (unit, typedUnit, iface) =
         [ (s, fromIntegral i) | (i, s) <- zip [0 :: Int ..] strings ]
       strIndex s = fromIntegral (Map.findWithDefault 0 s stringIndex)
 
-      assembled = assembleUnit strIndex importIndex generated
+      -- The FILE table is in the order of the placed sources, so the file
+      -- index of a span is the position of its module path in that order.
+      -- Equal path keys keep their original order, which is the order the
+      -- stable sort of 'sources' keeps as well.
+      fileIndexOf = Map.fromList
+        [ (path, fromIntegral i)
+        | (i, (path, _)) <- zip [0 :: Int ..]
+            (sortOn snd [ (T.pack path, pathKeyOf path) | path <- unitPaths unit ])
+        ]
+      fileOf path = Map.findWithDefault noEntry path fileIndexOf
+
+      assembled = assembleUnit strIndex fileOf importIndex generated
       blockOf = auBlockOf assembled
 
       -- A function of this unit, by the name the interface exports it under.

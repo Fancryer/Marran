@@ -84,6 +84,8 @@ import qualified TypedIR as IR
 import qualified Types
 import Ilyn (enumNamesOf)
 import Resume (ResumeInfo(..))
+import Span (Span, noSpan, isNoSpan)
+import qualified Span as S
 import Utils (pretty)
 import TypeText (encodeTypeText, encodeTypeTextIn, encodeTypeTextInWith)
 
@@ -166,7 +168,7 @@ data GHandlerClause = GHandlerClause
 --   The 'Word16' is the instruction's flag word.  Beta uses one bit: a call in
 --   a delayed position (@CALL.delayed@).
 data GItem
-  = GOp Word16 Opcode [GOperand]
+  = GOp Span Word16 Opcode [GOperand]
   | GLabel Int
   | GHandlerDef GHandler
   deriving (Eq, Show)
@@ -289,8 +291,11 @@ data Deferred = Now | Later
 data PlanExpr
   = PEConst GConst
   | PELocal Text
-  | PECall CallTarget [PlanExpr] Forcedness Deferred
-  | PEApply PlanExpr [PlanExpr] Forcedness Deferred
+  -- | The span is the application's: a diagnostic the callee raises names
+  --   the call a reader can find, and the machine reports it as the span of
+  --   the instruction the call became.
+  | PECall Span CallTarget [PlanExpr] Forcedness Deferred
+  | PEApply Span PlanExpr [PlanExpr] Forcedness Deferred
   | PELambda PlanLambda
   -- | An @under … handle@ expression.  The body, the clauses and the
   --   @then@ block are blocks of the unit with one shared capture vector.
@@ -631,7 +636,7 @@ analyzeExpr ana ctx = \case
           -- import with no arguments returns it, exactly as the adapter
           -- returns any other interpreted value.
           (target, _) <- resolveCall ana n typ
-          analyzeSaturated ana ctx target []
+          analyzeSaturated ana (IR.teSpan e) ctx target []
       | Map.member n (anOwnFuns ana) -> Left "a function used as a value"
       | Map.member n (anImports ana) -> Left "a function used as a value"
       | otherwise -> Left ("an unknown value " <> n)
@@ -641,9 +646,9 @@ analyzeExpr ana ctx = \case
   -- argument before it calls the continuation, and the continuation may hand
   -- the argument on without forcing it, so the argument has to be free of
   -- effects but need not be a value: it is analysed in a strict position.
-  IR.TEResume e _ -> do
-    arg <- analyzeExpr ana Strict e
-    pure (PEApply (PELocal "resume") [arg] ctx
+  e@(IR.TEResume arg _) -> do
+    argPlan <- analyzeExpr ana Strict arg
+    pure (PEApply (IR.teSpan e) (PELocal "resume") [argPlan] ctx
       (case ctx of Forced -> Now; _ -> Later))
   IR.TEHandle handler _ -> analyzeHandler ana ctx handler
   e@IR.TEApply {} -> analyzeCall ana ctx e
@@ -1001,8 +1006,8 @@ freePlanExpr :: PlanExpr -> Set Text
 freePlanExpr = \case
   PEConst _ -> Set.empty
   PELocal n -> Set.singleton n
-  PECall _ args _ _ -> Set.unions (map freePlanExpr args)
-  PEApply headExpr args _ _ ->
+  PECall _ _ args _ _ -> Set.unions (map freePlanExpr args)
+  PEApply _ headExpr args _ _ ->
     Set.unions (map freePlanExpr (headExpr : args))
   PELambda pl -> Set.fromList pl.plCaps
   PEHandle h -> Set.fromList (concatMap plCaps
@@ -1051,7 +1056,7 @@ analyzeCall ana ctx expr =
   case unfoldApply expr of
     (IR.TEXVar n typ, args)
       | Set.member n (anLocals ana) ->
-          analyzeValueCall ana ctx (PELocal n) args
+          analyzeValueCall ana (IR.teSpan expr) ctx (PELocal n) args
       | Just def <- Map.lookup n (anCtors ana) ->
           if length args == length (caseFieldsOf def n)
             then analyzeConstructor ana expr def n args
@@ -1060,13 +1065,13 @@ analyzeCall ana ctx expr =
           (target, arity) <- resolveCall ana n typ
           let argc = length args
           if argc < arity
-            then analyzePartial ana ctx target args
+            then analyzePartial ana (IR.teSpan expr) ctx target args
             else if argc == arity
-              then analyzeSaturated ana ctx target args
+              then analyzeSaturated ana (IR.teSpan expr) ctx target args
               else Left "an over-applied function"
     (headExpr, args) -> do
       headPlan <- analyzeExpr ana ctx headExpr
-      analyzeValueCall ana ctx headPlan args
+      analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
 
 -- | A call whose callee is a value rather than a declaration.  The callee has
 --   to be evaluated before the arguments are applied; in a delayed position
@@ -1074,12 +1079,13 @@ analyzeCall ana ctx expr =
 --   whole application is postponed.  A strict position may not run a function
 --   whose effects this unit cannot see, so such a call is refused there.
 analyzeValueCall ::
-     Ana -> Forcedness -> PlanExpr -> [IR.TypedExpr] -> Either Text PlanExpr
-analyzeValueCall ana ctx headPlan args
+     Ana -> Span -> Forcedness -> PlanExpr -> [IR.TypedExpr]
+  -> Either Text PlanExpr
+analyzeValueCall ana sp ctx headPlan args
   | ctx == Strict = Left "a call through a value in a strict position"
   | otherwise = do
       plans <- mapM (analyzeExpr ana Delayed) args
-      pure (PEApply headPlan plans ctx
+      pure (PEApply sp headPlan plans ctx
         (case ctx of Forced -> Now; _ -> Later))
 
 -- | A partial application only builds the closure: no body runs and no
@@ -1092,18 +1098,19 @@ analyzeValueCall ana ctx headPlan args
 --   callee is a block the closure can name, not that it is pure.  A partial of
 --   a recursive -- hence never pure -- function compiles for the same reason.
 analyzePartial ::
-     Ana -> Forcedness -> CallTarget -> [IR.TypedExpr]
+     Ana -> Span -> Forcedness -> CallTarget -> [IR.TypedExpr]
   -> Either Text PlanExpr
-analyzePartial ana _ctx target args = case target of
+analyzePartial ana sp _ctx target args = case target of
   TNative _ (NOperation _) _ -> Left "a partially applied operation"
   _ -> do
     plans <- mapM (analyzeExpr ana Delayed) args
-    pure (PECall target plans Forced Now)
+    pure (PECall sp target plans Forced Now)
 
 -- | A saturated application, planned by the position it stands in.
 analyzeSaturated ::
-     Ana -> Forcedness -> CallTarget -> [IR.TypedExpr] -> Either Text PlanExpr
-analyzeSaturated ana ctx target args = do
+     Ana -> Span -> Forcedness -> CallTarget -> [IR.TypedExpr]
+  -> Either Text PlanExpr
+analyzeSaturated ana sp ctx target args = do
   (form, plans) <- case (target, ctx) of
     -- A strict position runs before the interpreter would, so nothing
     -- observable may happen there: the call is performed now and only
@@ -1112,6 +1119,9 @@ analyzeSaturated ana ctx target args = do
       Left "an imported call in a strict position"
     (TNative _ (NOperation _) _, Strict) ->
       Left "an effect in a strict position"
+    (TNative (_, n) NValue _, Strict)
+      | Set.member n impureNatives ->
+          Left "an observable native in a strict position"
     (TLocal key, Strict)
       | not (Set.member key ana.anPure) ->
           Left "an impure call in a strict position"
@@ -1128,6 +1138,13 @@ analyzeSaturated ana ctx target args = do
     (TNative _ (NOperation _) _, Delayed) -> do
       plans <- mapM (analyzeExpr ana Delayed) args
       pure (Later, plans)
+    -- A native whose evaluation can be observed -- a division that may
+    -- perform `Error`, `try`, `assert` -- is deferred as a whole, exactly
+    -- like an impure local callee.
+    (TNative (_, n) NValue _, Delayed)
+      | Set.member n impureNatives -> do
+          plans <- mapM (analyzeExpr ana Delayed) args
+          pure (Later, plans)
     -- A local callee with an effect is the whole point of the delayed
     -- form: the call runs when the value is forced, as in the interpreter.
     (TLocal key, Delayed)
@@ -1144,7 +1161,7 @@ analyzeSaturated ana ctx target args = do
     (_, Forced) -> do
       plans <- mapM (analyzeExpr ana Delayed) args
       pure (Now, plans)
-  pure (PECall target plans ctx form)
+  pure (PECall sp target plans ctx form)
 
 -- | Whether a planned expression may produce a cell that still holds an
 --   unevaluated computation with an observable effect.
@@ -1165,10 +1182,10 @@ analyzeSaturated ana ctx target args = do
 mayDefer :: Ana -> PlanExpr -> Bool
 mayDefer ana = \case
   PELocal n -> Set.member n ana.anDeferred
-  PECall _ _ _ Later -> True
-  PECall _ _ _ Now -> False
-  PEApply _ _ _ Later -> True
-  PEApply _ _ _ Now -> False
+  PECall _ _ _ _ Later -> True
+  PECall _ _ _ _ Now -> False
+  PEApply _ _ _ _ Later -> True
+  PEApply _ _ _ _ Now -> False
   PELambda _ -> False
   PEHandle h -> phDeferred h || mayDeferBlock ana (plBody (phThen h))
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
@@ -1249,7 +1266,7 @@ resolveCall ana name typ
     builtin n t = case findBuiltin n of
       Just b -> case Builtins.bKind b of
         Builtins.Native
-          | Set.member n pureNatives ->
+          | Set.member n pureNatives || Set.member n impureNatives ->
               nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
         Builtins.Op eff
           | Set.member n effectNatives ->
@@ -1280,8 +1297,18 @@ pureNatives = Set.fromList
   , "alen", "fst", "snd"
   ]
 
+-- | The natives the generator may call even though evaluating them can be
+--   observed.  They are not pure: `/` and `%` report a zero divisor through
+--   the `Error` effect, `try` installs an `Error` handler and runs the body it
+--   is given, and `assert` reports a failed condition through the same effect.
+--   A delayed position therefore defers the whole application, and a strict
+--   position refuses it, so the observation happens when the interpreter would
+--   make it.
+impureNatives :: Set Text
+impureNatives = Set.fromList ["/", "%", "try", "assert"]
+
 effectNatives :: Set Text
-effectNatives = Set.fromList ["sayn", "say"]
+effectNatives = Set.fromList ["sayn", "say", "error"]
 
 arityOf :: Types.Typ -> Maybe Int
 arityOf = \case
@@ -1293,13 +1320,15 @@ floatConst f
   | coefficient f == 0 = FloatFinite 0 0
   | otherwise = FloatFinite (coefficient f) (base10Exponent f)
 
--- | A call whose callee this unit cannot inspect: an operation, a declaration
---   imported from another unit, or a function value.  The last has no declared
---   effect row the generator can read, so it makes its caller impure: an eager
---   copy of the call could otherwise run an unseen operation at binding time.
+-- | A call whose callee this unit cannot inspect: an operation, a native whose
+--   evaluation can be observed, a declaration imported from another unit, or a
+--   function value.  The last has no declared effect row the generator can
+--   read, so it makes its caller impure: an eager copy of the call could
+--   otherwise run an unseen operation at binding time.
 impureTarget :: CallTarget -> Bool
 impureTarget = \case
   TNative _ (NOperation _) _ -> True
+  TNative (_, n) NValue _ -> Set.member n impureNatives
   TImported _ -> True
   _ -> False
 
@@ -1318,8 +1347,8 @@ exprCall :: PlanExpr -> Bool
 exprCall = \case
   PEConst _ -> False
   PELocal _ -> False
-  PECall _ args _ _ -> any exprCall args
-  PEApply _ _ _ _ -> True
+  PECall _ _ args _ _ -> any exprCall args
+  PEApply _ _ _ _ _ -> True
   PELambda pl -> hasValueCall pl.plBody
   PEHandle h ->
     hasValueCall (plBody (phBody h))
@@ -1352,8 +1381,8 @@ exprTargets :: PlanExpr -> [CallTarget]
 exprTargets = \case
   PEConst _ -> []
   PELocal _ -> []
-  PECall t args _ _ -> t : concatMap exprTargets args
-  PEApply headExpr args _ _ ->
+  PECall _ t args _ _ -> t : concatMap exprTargets args
+  PEApply _ headExpr args _ _ ->
     concatMap exprTargets (headExpr : args)
   PELambda pl -> targetsIn pl.plBody
   PEHandle h ->
@@ -1456,8 +1485,8 @@ exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
 exprEdges = \case
   PEConst _ -> []
   PELocal _ -> []
-  PECall t args f d -> (t, f, d) : concatMap exprEdges args
-  PEApply headExpr args _ _ ->
+  PECall _ t args f d -> (t, f, d) : concatMap exprEdges args
+  PEApply _ headExpr args _ _ ->
     concatMap exprEdges (headExpr : args)
   PELambda pl -> targetsWithPos pl.plBody
   PEHandle h ->
@@ -1497,6 +1526,10 @@ data CG = CG
   , cgNextLabel :: Int
   , cgItems     :: [GItem]     -- ^ reversed
   , cgCompiled  :: Set (Text, Text)
+    -- | The span an instruction emitted right now reports.  A call sets it to
+    --   the application's own span for as long as it emits; everything else
+    --   leaves it alone, so nested calls keep their own positions.
+  , cgSpan      :: Span
   }
 
 emptyCG :: Set (Text, Text) -> Int -> CG
@@ -1508,6 +1541,7 @@ emptyCG compiled arity = CG
   , cgNextLabel = 0
   , cgItems = []
   , cgCompiled = compiled
+  , cgSpan = noSpan
   }
 
 emit :: GItem -> CG -> CG
@@ -1517,7 +1551,15 @@ emitOp :: Opcode -> [GOperand] -> CG -> CG
 emitOp op = emitOpF 0 op
 
 emitOpF :: Word16 -> Opcode -> [GOperand] -> CG -> CG
-emitOpF flags op ops = emit (GOp flags op ops)
+emitOpF flags op ops cg = emit (GOp cg.cgSpan flags op ops) cg
+
+-- | Generate something under a source position.  The position is the
+--   instruction's, not the whole subtree's: a nested call sets its own and
+--   restores this one when it is done.
+withSpan :: Span -> (CG -> Either Text CG) -> CG -> Either Text CG
+withSpan sp action cg = do
+  cg' <- action cg { cgSpan = sp }
+  pure cg' { cgSpan = cg.cgSpan }
 
 newLabel :: CG -> (Int, CG)
 newLabel cg = (cg.cgNextLabel, cg { cgNextLabel = cg.cgNextLabel + 1 })
@@ -1597,13 +1639,13 @@ numberExpr :: Text -> Int -> PlanExpr -> (PlanExpr, [PlanLambda], Int)
 numberExpr modKey n = \case
   PEConst c -> (PEConst c, [], n)
   PELocal name -> (PELocal name, [], n)
-  PECall target args ctx form ->
+  PECall sp target args ctx form ->
     let (args', lams, n') = numberExprs modKey n args
-    in (PECall target args' ctx form, lams, n')
-  PEApply headExpr args ctx form ->
+    in (PECall sp target args' ctx form, lams, n')
+  PEApply sp headExpr args ctx form ->
     let (head', lams, n1) = numberExpr modKey n headExpr
         (args', lams', n2) = numberExprs modKey n1 args
-    in (PEApply head' args' ctx form, lams <> lams', n2)
+    in (PEApply sp head' args' ctx form, lams <> lams', n2)
   PELambda pl ->
     let (pl', lams, n') = numberLambda modKey n pl
     in (PELambda pl', lams, n')
@@ -1715,10 +1757,10 @@ genStat cg = \case
 
 genTailExpr :: PlanExpr -> CG -> Either Text CG
 genTailExpr expr cg = case expr of
-  PECall t args _ctx deferred
-    | callable t -> genCall True t args deferred cg
-  PEApply headExpr args _ctx deferred ->
-    genValueCall True headExpr args deferred cg
+  PECall sp t args _ctx deferred
+    | callable t -> withSpan sp (genCall True t args deferred) cg
+  PEApply sp headExpr args _ctx deferred ->
+    withSpan sp (genValueCall True headExpr args deferred) cg
   PEBlock block -> genTailBlock block cg
   -- Both branches are tail positions of the @if@, so a call in either one is
   -- the caller's last act and replaces its frame.  Nothing follows the
@@ -1746,10 +1788,10 @@ genExpr :: PlanExpr -> CG -> Either Text CG
 genExpr = \case
   PEConst c -> \cg -> pure (emitOp OpConst [OConst c] cg)
   PELocal n -> loadVar n
-  PECall t args _ctx deferred -> \cg ->
-    genCall False t args deferred cg
-  PEApply headExpr args _ctx deferred -> \cg ->
-    genValueCall False headExpr args deferred cg
+  PECall sp t args _ctx deferred -> \cg ->
+    withSpan sp (genCall False t args deferred) cg
+  PEApply sp headExpr args _ctx deferred -> \cg ->
+    withSpan sp (genValueCall False headExpr args deferred) cg
   PELambda pl -> \cg0 -> do
     cg1 <- foldM (\cg n -> loadVar n cg) cg0 pl.plCaps
     pure (emitOp OpClosure
@@ -2170,8 +2212,8 @@ constsOf = concatMap (constsBlock . pfBody)
       PEConst (GString s) -> [GString s]
       PEConst _ -> []
       PELocal _ -> []
-      PECall _ args _ _ -> concatMap constsExpr args
-      PEApply headExpr args _ _ ->
+      PECall _ _ args _ _ -> concatMap constsExpr args
+      PEApply _ headExpr args _ _ ->
         concatMap constsExpr (headExpr : args)
       PELambda pl -> constsBlock pl.plBody
       PEHandle h ->
@@ -2208,8 +2250,8 @@ patternRefs = nub . sortOn id . concatMap blockRefs
     exprRefs = \case
       PEConst _ -> []
       PELocal _ -> []
-      PECall _ args _ _ -> concatMap exprRefs args
-      PEApply headExpr args _ _ -> concatMap exprRefs (headExpr : args)
+      PECall _ _ args _ _ -> concatMap exprRefs args
+      PEApply _ headExpr args _ _ -> concatMap exprRefs (headExpr : args)
       PELambda pl -> blockRefs pl.plBody
       PEHandle h ->
         blockRefs (plBody (phBody h))
@@ -2238,10 +2280,11 @@ patternRefs = nub . sortOn id . concatMap blockRefs
 --   a block of this unit.
 assembleUnit ::
      (Text -> Word32)
+  -> (Text -> Word32)
   -> Map (Text, Text) Word32
   -> GenUnit
   -> AssembledUnit
-assembleUnit strIndex importOf gen =
+assembleUnit strIndex fileOf importOf gen =
   let natives = [ NativeEntry (strIndex m) (strIndex n) a 0
                 | GNative m n a <- guNatives gen ]
       nativeIndex = Map.fromList
@@ -2285,7 +2328,7 @@ assembleUnit strIndex importOf gen =
         | h <- guHandlers gen
         ]
       consts = nubBy (==) (sortOn constKey
-        [ c | gb <- guBlocks gen, GOp _ _ ops <- gb.gbItems, OConst c <- ops ])
+        [ c | gb <- guBlocks gen, GOp _ _ _ ops <- gb.gbItems, OConst c <- ops ])
       constOf = zip consts [0 :: Int ..]
       -- An enumeration's fields are rendered on their own with the
       -- declaration's parameters seeded, so a field that names the second
@@ -2330,8 +2373,8 @@ assembleUnit strIndex importOf gen =
         | (i, h) <- zip [0 :: Int ..] (guHandlers gen) ]
       typeIndexOf t = Map.findWithDefault 0 t typeOf
       (blocks, instructions, spans, names) =
-        emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf
-                   patternOf handlerOf (guBlocks gen)
+        emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps
+                   importOf patternOf handlerOf (guBlocks gen)
   in AssembledUnit
       { auBlocks = blocks
       , auInstructions = instructions
@@ -2390,6 +2433,7 @@ enumFieldTexts modules def =
 
 emitBlocks ::
      (Text -> Word32)
+  -> (Text -> Word32)
   -> Map (Text, Text) Int
   -> [(GConst, Int)]
   -> Map (Text, Text) Word32
@@ -2399,17 +2443,18 @@ emitBlocks ::
   -> Map (Text, Text) Word32
   -> [GBlock]
   -> ([Block], [Instruction], [SpanEntry], [NameEntry])
-emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf patternOf
-           handlerOf gbs =
+emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps importOf
+           patternOf handlerOf gbs =
   let outputs = go 0 gbs
-      blocks = [ b | (b, _, _) <- outputs ]
-      instructions = concat [ is | (_, is, _) <- outputs ]
+      blocks = [ b | (b, _, _, _) <- outputs ]
+      instructions = concat [ is | (_, is, _, _) <- outputs ]
       names = [ NameEntry (fromIntegral i) []
               | (i, _) <- zip [0 :: Int ..] gbs ]
-      spans = replicate (length instructions) (SpanEntry noEntry 0 0 0 0)
+      spans = concat [ ss | (_, _, ss, _) <- outputs ]
   in (blocks, instructions, spans, names)
   where
-    go :: Int -> [GBlock] -> [(Block, [Instruction], Map Int Int)]
+    go :: Int -> [GBlock] ->
+      [(Block, [Instruction], [SpanEntry], Map Int Int)]
     go _ [] = []
     go offset (gb : rest) =
       let (labels, localInsns) = collect gb.gbItems
@@ -2428,13 +2473,27 @@ emitBlocks strIndex blockOf constOf nativeIndex flatOps importOf patternOf
                     flatOps importOf patternOf handlerOf insn
             | (i, insn) <- zip [0 :: Int ..] localInsns
             ]
-      in (block, patched, labels) : go (offset + len) rest
+          spans =
+            [ entry | GOp sp _ _ _ <- localInsns, let entry = toSpanEntry sp ]
+      in (block, patched, spans, labels) : go (offset + len) rest
+      where
+        toSpanEntry sp
+          | isNoSpan sp = SpanEntry noEntry 0 0 0 0
+          | otherwise =
+              let fi = fileOf (S.spanFile sp)
+              in if fi == noEntry
+                   then SpanEntry noEntry 0 0 0 0
+                   else SpanEntry fi
+                          (fromIntegral (S.spanStartLine sp))
+                          (fromIntegral (S.spanStartColumn sp))
+                          (fromIntegral (S.spanEndLine sp))
+                          (fromIntegral (S.spanEndColumn sp))
 
     collect :: [GItem] -> (Map Int Int, [GItem])
     collect items =
       let step (seen, revInsns, n) = \case
             GLabel l -> (Map.insert l n seen, revInsns, n)
-            GOp flags op ops -> (seen, GOp flags op ops : revInsns, n + 1)
+            GOp sp flags op ops -> (seen, GOp sp flags op ops : revInsns, n + 1)
             GHandlerDef _ -> (seen, revInsns, n)
           (seen, rev, _) = foldl step (Map.empty, [], 0) items
       in (seen, reverse rev)
@@ -2455,7 +2514,7 @@ patch ::
 patch _ _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
 patch _ _ _ _ _ _ _ _ _ _ (GHandlerDef _) = Instruction OpNop 0 []
 patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
-      patternOf handlerOf (GOp flags op ops) =
+      patternOf handlerOf (GOp _ flags op ops) =
   Instruction op flags (map resolve ops)
   where
     resolve = \case

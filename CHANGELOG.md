@@ -12,8 +12,8 @@ The fourth stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
 and no effect row; a compiled program still prints the same bytes, reports the
 same errors and exits the same way (Q24 a).  The version banner and the
 `compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0-delta`.  This
-stage is not finished: `Error`/`try`, `with` and the remaining natives belong
-to the same stage and are still interpreted.
+stage is not finished: `with`, the type representations and the remaining
+natives belong to the same stage and are still interpreted.
 
 - An operation of a declared effect compiles.  The unit collects the
   operations of its own effects, and a call to one becomes `PERFORM` with the
@@ -74,6 +74,29 @@ to the same stage and are still interpreted.
   handler is gone.  Chains of nested handlers unwind correctly: an aborting
   clause restores the stack as it was when its handler was installed, dropping
   the handlers installed inside the body.
+- `Error` belongs to the compiled subset.  `error` is an operation of the
+  built-in effect, so a call to it becomes `PERFORM`; `try`, `/`, `%` and
+  `assert` report through the same effect and stay impure natives.  In a
+  position the interpreter delays they compile to a deferred cell, and a
+  strict position keeps the declaration with the interpreter, so no operation
+  happens earlier than the interpreter would perform it.  A unit that only
+  calls an import performing `Error` still carries the effect, because the
+  linker merges the two `EFF` entries.
+- A run-time diagnostic names the call that failed.  Every instruction records
+  the span of the source expression that produced it; `CALL`, `TAILCALL`,
+  `NATIVE` and `PERFORM` carry the application's span, not the callee's name.
+  The machine moves the diagnostic position to it before executing the
+  instruction, and a deferred call remembers the span of the call that
+  allocated it, so a failure raised when its value is forced names that call
+  rather than whatever forced it.  The interpreter follows the same rule and
+  carries the span on `VTailCall`, so a failing division is reported even when
+  it is the last expression of a function.  Both engines now print the same
+  position for every `E0020` case, including a call inside a tail position.
+- The linked image carries `FILE` and `SPAN`, with every unit's span file index
+  rebased by that unit's file offset, because the machine cannot render a
+  position without them.  The `SPAN` table of a unit is filled by the
+  generator; `dump bamse` prints the position of every instruction that has
+  one.
 
 ## 0.2.9.0-gamma - 2026-12-08
 

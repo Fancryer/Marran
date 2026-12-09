@@ -230,6 +230,13 @@ through the same renderer: a code, a position and a caret run. The interpreter
 does not raise an exception that unwinds through the user's screen, because a
 message without a position is not something a reader can act on.
 
+The position is the innermost expression being evaluated when the failure is
+raised: the call that divided or performed `error`, not the statement around it
+and not the callee's declaration. A tail call keeps its position too, so a
+function whose whole body divides by zero still names the division. The
+interpreter and the compiled program report the same position and the same
+diagnostic bytes.
+
 Two kinds are expected of a well-typed program:
 
 - `E0020` — the program itself failed. A division by zero in `%`, an uncaught

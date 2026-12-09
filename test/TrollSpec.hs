@@ -870,6 +870,93 @@ programs =
       , "    handle"
       , "    | ask n => if ieq n 0 then 42 else resume n)"
       ])
+  -- `error` is an ordinary operation of the built-in `Error` effect, so a
+  -- compiled body performs it and a compiled clause catches it.  `/` and `%`
+  -- report a zero divisor through the same effect, and `try` handles it
+  -- without a clause in the program.
+  , ("error-abort", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct boom () : {Error} Int = + 1 (error 'boom')"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (under Error to (boom ())"
+      , "    handle"
+      , "    | error e => slen e);"
+      , "  sayn (under Error to (1 `/` 0)"
+      , "    handle"
+      , "    | error e => slen e);"
+      , "  sayn (under Error to (1 `%` 0)"
+      , "    handle"
+      , "    | error e => slen e);"
+      , "  sayn (try {u = boom ()} {e = * 10 (slen e)});"
+      , "  sayn (try {u = 8 `/` 2} {e = neg 1})"
+      ])
+  -- `try` evaluates its body where the interpreter does, and its second
+  -- argument only on a caught error.  A binding keeps the call delayed, so a
+  -- program that says something before forcing it still says it first.
+  , ("error-deferred", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct work (n Int) : {Output; Error} () ="
+      , "  val y = try {u = 10 `/` n} {e = neg 1};"
+      , "  sayn 'before';"
+      , "  sayn y"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  work 5;"
+      , "  work 0"
+      ])
+  -- `assert` reports a failed condition through `Error`, so a `try` around it
+  -- catches the message and a true condition keeps the value.
+  , ("error-assert", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct chk (b Boolean) : {Error} Int ="
+      , "  assert b 'bad condition';"
+      , "  7"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (try {u = chk true} {e = 0});"
+      , "  sayn (try {u = chk false} {e = slen e})"
+      ])
+  -- The position a diagnostic reports belongs to the call that failed, not
+  -- to the statement around it.  A tail call keeps its position as well: the
+  -- division inside `bomb` is the last expression of its body, and both
+  -- engines still name it.
+  , ("span-tail-div", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct bomb () : {Error} Int = 1 `/` 0"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  sayn (bomb ())"
+      ])
+  -- A binding postpones the failing call; forcing the cell later must still
+  -- report the call's own position, not the `sayn` that happened to force it.
+  , ("span-deferred-assert", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  val a = assert false 'x';"
+      , "  sayn a"
+      ])
+  -- The cell can also be forced by returning it: the tail expression is a
+  -- local that holds the postponed call.
+  , ("span-forced-tail", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  val a = assert false 'x';"
+      , "  sayn 'before';"
+      , "  a"
+      ])
   ]
 
 -- | Programs split over two modules.  @Main@ imports every declaration of
@@ -913,6 +1000,22 @@ modules =
   , ("handler-import", [ ("Effects.marr", effectsAsk)
                        , ("Helper.marr", helperInterpreted)
                        , ("Main.marr", mainHandlerImport) ])
+  -- The built-in `Error` effect crosses the unit boundary too: one unit
+  -- performs `error`, divides and uses `try`, and the entry unit catches the
+  -- operations with its own handler.  The linker has to merge the two @EFF@
+  -- entries for `Error` and rebase the flat operation index of every
+  -- `PERFORM`.
+  , ("error-import", [ ("Errors.marr", errorsPerforming)
+                     , ("Main.marr", mainErrorImport) ])
+  -- The failing division lives in another compiled unit.  The linked image
+  -- has to carry the unit's @FILE@ and @SPAN@ tables, rebased to the merged
+  -- instruction and file indices, or the machine reports the caller's call
+  -- instead of the division.
+  , ("span-import", twoModules spanNumbers spanMain)
+  -- The failing call is in the second unit, so its span names the second
+  -- @FILE@ entry: both the span's file index and the entry's path string are
+  -- rebased when the image is linked.
+  , ("span-import-entry", twoModules spanNumbers spanEntryMain)
   ]
 
 twoModules :: T.Text -> T.Text -> [(FilePath, T.Text)]
@@ -1467,4 +1570,66 @@ mainHandlerImport = T.unlines
   , "    | ask label => 41"
   , "    | abort n => n"
   , "    | then x => * x 2)"
+  ]
+
+-- | A unit that performs `Error` itself, divides, and handles the effect once
+--   with `try`.  Every declaration here compiles on its own.
+errorsPerforming :: T.Text
+errorsPerforming = T.unlines
+  [ "module Errors [boom safe guarded]"
+  , "import @native"
+  , ""
+  , "funct boom () : {Error} Int = + 1 (error 'boom')"
+  , ""
+  , "funct safe (a Int) (b Int) : {Error} Int = a `/` b"
+  , ""
+  , "funct guarded () : {Error} Int ="
+  , "  try {u = safe 1 0} {e = 42}"
+  ]
+
+spanNumbers :: T.Text
+spanNumbers = T.unlines
+  [ "module Numbers [blow]"
+  , "import @native"
+  , ""
+  , "funct blow () : {Error} Int = 1 `/` 0"
+  ]
+
+spanMain :: T.Text
+spanMain = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [blow]"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (blow ())"
+  ]
+
+spanEntryMain :: T.Text
+spanEntryMain = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Numbers [blow]"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (1 `/` 0)"
+  ]
+
+-- | The entry unit installs the handler; the performed operation is compiled
+--   in another unit, so the two @EFF@ entries for `Error` have to merge.
+mainErrorImport :: T.Text
+mainErrorImport = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Errors [boom safe guarded]"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn (guarded ());"
+  , "  sayn (try {u = boom ()} {e = slen e});"
+  , "  sayn (under Error to (safe 8 2)"
+  , "    handle"
+  , "    | error e => neg 1);"
+  , "  sayn (under Error to (safe 8 0)"
+  , "    handle"
+  , "    | error e => neg 2)"
   ]

@@ -46,9 +46,10 @@ import System.FilePath ((</>))
 import Bamse
   ( Archive(..), BamseError(..), Block(..), Constant(..), EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
-  , HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
+  , FileEntry(..), HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
   , Import(..), Instruction(..), Meta(..)
-  , NativeEntry(..), Opcode(..), PatternEntry(..), TypeEntry(..), noEntry
+  , NativeEntry(..), Opcode(..), PatternEntry(..), SpanEntry(..)
+  , TypeEntry(..), noEntry
   , parseArchive
   )
 import BamseBuild
@@ -211,7 +212,8 @@ resolveImport table u imp = do
 --   table, not an effect; @oEffectEntry@ counts effects, which is what a
 --   handler entry names.
 data Offsets = Offsets
-  { oStr    :: Word32
+  { oFile   :: Word32
+  , oStr    :: Word32
   , oConst  :: Word32
   , oBlock  :: Word32
   , oInsn   :: Word32
@@ -224,7 +226,7 @@ data Offsets = Offsets
   } deriving (Eq, Show)
 
 noOffsets :: Offsets
-noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0
+noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0 0
 
 offsetsOf :: Map Text Archive -> [Text] -> Map Text Offsets
 offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
@@ -232,7 +234,8 @@ offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
     step (off, acc) key =
       let arc = archives Map.! key
           next = Offsets
-            { oStr = oStr off + count (arcStrings arc)
+            { oFile = oFile off + count (arcFiles arc)
+            , oStr = oStr off + count (arcStrings arc)
             , oConst = oConst off + count (arcConstants arc)
             , oBlock = oBlock off + count (arcBlocks arc)
             , oInsn = oInsn off + count (arcInstructions arc)
@@ -260,7 +263,8 @@ mergeUnits ::
   -> Either BamseError Archive
 mergeUnits table ordered offs = do
   parts <- mapM rebase ordered
-  let strings = concatMap pStrings parts
+  let files = concatMap pFiles parts
+      strings = concatMap pStrings parts
       constants = concatMap pConstants parts
       blocks = concatMap pBlocks parts
       instructions = concatMap pInstructions parts
@@ -270,6 +274,7 @@ mergeUnits table ordered offs = do
       enums = concatMap pEnums parts
       patterns = concatMap pPatterns parts
       handlers = concatMap pHandlers parts
+      spans = concatMap pSpans parts
       entry = firstEntry
   pure Archive
     { arcMeta = Meta
@@ -280,12 +285,12 @@ mergeUnits table ordered offs = do
             Just arc -> case metaEntryBlock (arcMeta arc) of
               b | b == noEntry -> noEntry
                 | otherwise -> b + oBlock (offFor arc)
-        , metaFileCount = 0
+        , metaFileCount = fromIntegral (length files)
         , metaInterfaceHash = maybe mempty (metaInterfaceHash . arcMeta) entry
         , metaCompilerVersion = maybe "" (metaCompilerVersion . arcMeta) entry
         , metaUnitKey = maybe "" (metaUnitKey . arcMeta) entry
         }
-    , arcFiles = []
+    , arcFiles = files
     , arcStrings = strings
     , arcConstants = constants
     , arcTypes = globalTypes
@@ -300,7 +305,7 @@ mergeUnits table ordered offs = do
     , arcGlobals = []
     , arcEffects = effects
     , arcNatives = natives
-    , arcSpans = []
+    , arcSpans = spans
     , arcNames = []
     , arcSource = BS.empty
     , arcDebug = Nothing
@@ -345,7 +350,8 @@ mergeUnits table ordered offs = do
           off = offs Map.! key
       resolutions <- resolutionsFor table offs arc
       pure Part
-        { pStrings = arcStrings arc
+        { pFiles = map (rebaseFile off) (arcFiles arc)
+        , pStrings = arcStrings arc
         , pConstants = map (rebaseConstant off (typeMapOf key))
                            (arcConstants arc)
         , pBlocks = map (rebaseBlock off) (arcBlocks arc)
@@ -357,6 +363,7 @@ mergeUnits table ordered offs = do
         , pEnums = map (rebaseEnum off (typeMapOf key)) (arcEnums arc)
         , pPatterns = arcPatterns arc
         , pHandlers = map (rebaseHandler off) (arcHandlers arc)
+        , pSpans = map (rebaseSpan off) (arcSpans arc)
         }
 
 -- | Resolve the unit's import references.  The symbol pass has already
@@ -453,9 +460,22 @@ rebaseHandler off h = h
       | c <- handlerClauses h ]
   }
 
+-- | A span names its source file by the unit's own @FILE@ index, so merging
+--   moves it by the unit's file offset.  An absent span stays absent.
+-- | A file entry names its path in the unit's string table, so merging moves
+--   that index by the unit's string offset.
+rebaseFile :: Offsets -> FileEntry -> FileEntry
+rebaseFile off f = f { filePath = filePath f + oStr off }
+
+rebaseSpan :: Offsets -> SpanEntry -> SpanEntry
+rebaseSpan off sp
+  | spanFile sp == noEntry = sp
+  | otherwise = sp { spanFile = spanFile sp + oFile off }
+
 -- | One unit's rebased tables, ready to be concatenated.
 data Part = Part
-  { pStrings      :: [Text]
+  { pFiles        :: [FileEntry]
+  , pStrings      :: [Text]
   , pConstants    :: [Constant]
   , pBlocks       :: [Block]
   , pInstructions :: [Instruction]
@@ -465,6 +485,7 @@ data Part = Part
   , pEnums        :: [EnumEntry]
   , pPatterns     :: [PatternEntry]
   , pHandlers     :: [HandlerEntry]
+  , pSpans        :: [SpanEntry]
   }
 
 -- | Rebase one instruction's operands.  The high bits of a continuation and

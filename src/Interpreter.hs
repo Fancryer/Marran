@@ -27,6 +27,10 @@ module Interpreter
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
   , currentEnv, setCurrentEnv, getEnv, newEnv
+  -- | The position a diagnostic raised right now reports.  The interpreter
+  --   moves it with 'atSpan'; the machine moves it from the span the archive
+  --   records for the instruction it is executing.
+  , currentSpan, setCurrentSpan, atSpan
   , evalProgram, findBindingEnvMaybe
   -- The dispatcher TROLL shares with the interpreter: an operation performed
   -- by compiled code searches the same handler stack and builds the same
@@ -306,8 +310,10 @@ data Value
   -- | A tail call waiting for the driver.  Function bodies do not call
   --   themselves in Haskell: `evalBlockTail` returns one of these cells, and
   --   'chaseValue' applies it in a loop.  The cell never escapes to the
-  --   program: every reader forces it first.
-  | VTailCall Address Address
+  --   program: every reader forces it first.  The span is the application
+  --   that asked for the call, so a diagnostic raised by the callee points at
+  --   the call a reader can find.
+  | VTailCall Span Address Address
   -- | A forwarding cell.  A tail call does not wait for its result before the
   --   cells of the chain that reached it are memoised: writing the eventual
   --   value would mean carrying their addresses across the whole loop.  They
@@ -379,7 +385,7 @@ instance Show Value where
       , T.pack (show (length (bcCaps bc))), ")" ])
     VThunk te _ -> "!vthunk" <> show te <> "!"
     VBThunk b _ -> "!bthunk" <> show b <> "!"
-    VTailCall f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
+    VTailCall _ f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
     VIndirect a -> concat ["(VIndirect ", show a, ")"]
     VDefer _ -> "!defer!"
     VType r -> concat ["(VType ", show (pretty r), ")"]
@@ -406,7 +412,7 @@ instance Pretty Value where
     VBlockClosure bc -> if null (bcArgs bc) then bcName bc else partialName (bcName bc)
     VThunk e _env -> T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
-    VTailCall _ _ -> "<tail call>"
+    VTailCall _ _ _ -> "<tail call>"
     VIndirect a -> pretty a
     VDefer _ -> "<deferred call>"
     VType r -> pretty r
@@ -455,7 +461,7 @@ instance Stringify Value where
     VBlockClosure bc -> pure $ if null (bcArgs bc) then bcName bc else partialName (bcName bc)
     VThunk e _env -> pure $ T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
-    VTailCall _ _ -> pure "<tail call>"
+    VTailCall _ _ _ -> pure "<tail call>"
     VIndirect a -> stringify a
     VDefer _ -> pure "<deferred call>"
     VType r -> pure $ pretty r
@@ -530,6 +536,14 @@ setCurrentEnv e = gets sEnv >>= \ref -> liftIO $ writeIORef ref e
 
 currentSpan :: Interp Span
 currentSpan = gets sSpan >>= liftIO . readIORef
+
+-- | Move the position a diagnostic reports without a scope to restore it.
+--   Compiled code calls this before an instruction so that an error raised
+--   there names the source expression the instruction came from.
+setCurrentSpan :: Span -> Interp ()
+setCurrentSpan sp = do
+  ref <- gets sSpan
+  liftIO $ writeIORef ref sp
 
 -- | Take the next number of a counter.  The interpreter is single-threaded
 --   within one run, so a read and a write are enough.
@@ -1709,7 +1723,7 @@ describe = \case
         , T.pack (show (length (bcArgs bc))), " argument(s)" ]
   VThunk _ _ -> "an unevaluated expression"
   VBThunk _ _ -> "an unevaluated expression"
-  VTailCall _ _ -> "an internal tail call"
+  VTailCall _ _ _ -> "an internal tail call"
   VIndirect a -> "a forwarding cell to " <> T.pack (show a)
   VDefer _ -> "an unevaluated call"
   VType _ -> "a type"
@@ -3505,7 +3519,7 @@ evalExprTail expr = atSpan (teSpan expr) $ case expr of
     traceEval $ "evalExprTail [TEApply] | f: " <> T.unpack (pretty f) <> ", x: " <> T.unpack (pretty x)
     fAddr <- force =<< evalExpr f pure
     xAddr <- delayArg x
-    alloc (VTailCall fAddr xAddr)
+    alloc (VTailCall (teSpan expr) fAddr xAddr)
   TEAnnot e _ -> evalExprTail e
   TEWith e reps passed ->
     if passed
@@ -3600,7 +3614,7 @@ forceDeep a = readCell a >>= \case
 resolveTail :: Address -> Interp Address
 resolveTail addr = ContT $ \k ->
   let go a = liftIO (readIORef (addrCell a)) >>= \case
-        VTailCall f x -> runContT (applyValue f x) go
+        VTailCall sp f x -> runContT (atSpan sp (applyValue f x)) go
         _ -> k a
   in go addr
 
@@ -3690,9 +3704,9 @@ chaseValue addr = ContT $ \k -> do
           -- itself (`val x : Int = f x` with `f x = x`); pointing the chain
           -- back at it would build a loop that 'readCell' follows forever.
           -- It is reported as the blackhole it is instead.
-          VTailCall f x -> do
+          VTailCall sp f x -> do
             liftIO $ writeIORef seenRef IS.empty
-            runContT (applyValue f x) $ \resultAddr -> do
+            runContT (atSpan sp (applyValue f x)) $ \resultAddr -> do
               let cells = addr : a : pending
               offender <- liftIO $ firstClosedLoop resultAddr cells
               case offender of
@@ -3763,7 +3777,7 @@ forceValue addr = withForcing addr $ do
   v0 <- readCell addr
   case v0 of
     VThunk _ _ -> forceChased
-    VTailCall _ _ -> forceChased
+    VTailCall _ _ _ -> forceChased
     VIndirect _ -> forceChased
     VDefer _ -> forceChased
     -- A cell may already hold an aggregate whose components are still thunks:
@@ -4240,7 +4254,7 @@ freezeCell a = do
         -- A tail call is a transient control marker, not a value the program
         -- can hold.  If it reaches a snapshot, the evaluator failed to chase
         -- it, which is an interpreter bug rather than a program one.
-        VTailCall _ _ ->
+        VTailCall _ _ _ ->
           rtError "internal error: a snapshot tried to copy an unevaluated tail call"
         -- A delayed call is copied the way a thunk is: the callee and its
         -- arguments are frozen, and the copy runs the call again.  Sharing the
