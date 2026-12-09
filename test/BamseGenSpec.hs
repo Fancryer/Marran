@@ -407,8 +407,8 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         bodyAt `shouldBe` fromIntegral (blockIndexOf (ghBodyKey h))
         -- `then` is a block of its own, named by the entry.
         handlerThen entry `shouldBe` fromIntegral (blockIndexOf (ghThen h))
-        -- The fixture passes the handler to `sayn`, which delays its
-        -- argument, so the instruction allocates a cell instead of
+        -- The fixture binds the handler, and a binding's right-hand side is a
+        -- delayed position, so the instruction allocates a cell instead of
         -- installing the handler where it stands.
         instrFlags (head handles) `shouldBe` 1
       other -> expectationFailure
@@ -859,11 +859,12 @@ handler = T.unlines
   , "  + n never"
   , ""
   , "funct main () : {Output} () ="
-  , "  sayn (under Ask to guarded ()"
+  , "  val result = (under Ask to guarded ()"
   , "    handle"
   , "    | ask label => 7"
   , "    | abort n => n"
-  , "    | then x => * x 100)"
+  , "    | then x => * x 100);"
+  , "  sayn result"
   ]
 
 -- | A handler whose clause resumes the handled computation.

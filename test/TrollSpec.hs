@@ -238,6 +238,68 @@ programs =
       , "  sayn a;"
       , "  sayn b"
       ])
+  -- A parameter is a thunk in the interpreter, so a callee that forces it
+  -- only when it needs it runs the argument's effect at that moment.  A
+  -- compiled caller passes the cell along instead of running the argument
+  -- before the call, and the compiled callee reaches it through a forced
+  -- position.
+  , ("deferred-parameter-component", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct keep (p (Int, Int)) : (Int, Int) = (fst p, 2)"
+      , ""
+      , "funct noisy () : {Output} (Int, Int) ="
+      , "  sayn 'noisy';"
+      , "  (1, 2)"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  keep (noisy ());"
+      , "  sayn 'done'"
+      ])
+  , ("deferred-parameter-read", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct pair (p Int) : (Int, Int) = (+ p 1, 2)"
+      , ""
+      , "funct noisy () : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  41"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  pair (noisy ());"
+      , "  sayn 'done'"
+      ])
+  -- The effect sits one aggregate deeper: `snd` hands the component cell on
+  -- without forcing it, and only `+` reads it.
+  , ("deferred-nested-component", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy () : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  41"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val y = + (snd (1, noisy ())) 1;"
+      , "  sayn 'before';"
+      , "  sayn y"
+      ])
+  -- A native that never reads an argument keeps it a cell: the call runs
+  -- where it stands, and the argument stays unevaluated for good.
+  , ("lazy-native-argument", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy () : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  41"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (const 1 (noisy ()));"
+      , "  sayn 'after'"
+      ])
   , ("fallback", T.unlines
       [ "module Main"
       , "import @native"

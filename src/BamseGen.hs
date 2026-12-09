@@ -514,7 +514,13 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules modKey
       , anOwnKey = ownKey
       , anModKey = modKey
       , anLocals = Set.fromList (map fst (IR.fArgs fd))
-      , anDeferred = Set.empty
+      -- A parameter is a thunk in the interpreter: the caller decides when to
+      -- run it, and a compiled caller may pass the cell of a deferred call.
+      -- The body therefore has to treat every parameter as a value that may
+      -- still hold an observable computation: reading it in a strict position
+      -- is refused, and a call over it takes the delayed form, exactly as for
+      -- a local bound to a deferred call.
+      , anDeferred = Set.fromList (map fst (IR.fArgs fd))
       , anPure = pureFuns
       , anOps = unitOps
       , anShadow = Map.empty
@@ -1219,7 +1225,16 @@ analyzeSaturated ana sp ctx target args = do
         plans <- mapM (analyzeExpr ana Delayed) args
         pure (Later, plans)
     (_, Forced) -> do
-      plans <- mapM (analyzeExpr ana Delayed) args
+      -- The interpreter evaluates this application now, so every argument the
+      -- callee forces is read at the same point: a field of a record the
+      -- caller passed may be taken apart here, and a call in the argument runs
+      -- its effect now, which is where the interpreter's force of the same
+      -- argument runs it.  An argument the callee may ignore stays a delayed
+      -- cell.
+      plans <- mapM
+        (\(i, a) -> analyzeExpr ana
+            (if forcesArgument target i then Forced else Delayed) a)
+        (zip [0 ..] args)
       pure (Now, plans)
   pure (PECall sp target plans ctx form)
 
@@ -1350,33 +1365,68 @@ findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
   [] -> Nothing
 
 -- | The natives whose result depends only on their arguments and whose
---   evaluation always terminates.  Short-circuit connectives are absent: the
---   generator evaluates arguments eagerly, so @false && loop@ would diverge.
+--   evaluation always terminates.  This list is deliberately small: a native
+--   belongs here only once the generator's argument rules are known to keep
+--   its timing equal to the interpreter's.
 pureNatives :: Set Text
 pureNatives = Set.fromList
   [ "+", "-", "*", "pred", "neg", "abs", "max", "min"
   , "ieq", "ineq", ">", "<", "<=", ">="
   , "not", "^", "nor", "nand"
   , "++", "slen", "is_empty", "starts_with", "ends_with", "contains"
-  -- The aggregate readers.  `alen` only reads the length and `fst`/`snd` take
-  -- a pair apart; none of them forces an element or a component, so an
-  -- aggregate whose parts are still deferred keeps them deferred.
-  , "alen", "fst", "snd"
+  -- The aggregate readers.  `alen` only reads the length, so it forces the
+  -- array value and no element.  `fst` and `snd` are not here: they hand on a
+  -- component cell that the interpreter has not forced.
+  , "alen"
+  -- `id` and `const` return an argument untouched, so they never force one.
+  , "id", "const"
   ]
 
 -- | The natives the generator may call even though evaluating them can be
 --   observed.  They are not pure: `/` and `%` report a zero divisor through
 --   the `Error` effect, `try` installs an `Error` handler and runs the body it
---   is given, `assert` reports a failed condition through the same effect, and
---   `parse` reports a text that is not a value of the requested type.  A
---   delayed position therefore defers the whole application, and a strict
---   position refuses it, so the observation happens when the interpreter would
---   make it.
+--   is given, `assert` reports a failed condition through the same effect,
+--   `parse` reports a text that is not a value of the requested type, and
+--   `fst`/`snd` return a component the interpreter has not forced.  A delayed
+--   position therefore defers the whole application, and a strict position
+--   refuses it, so the observation happens when the interpreter would make it.
 impureNatives :: Set Text
-impureNatives = Set.fromList ["/", "%", "try", "assert", "parse"]
+impureNatives = Set.fromList ["/", "%", "try", "assert", "parse", "fst", "snd"]
 
 effectNatives :: Set Text
 effectNatives = Set.fromList ["sayn", "say", "error"]
+
+-- | The arguments a native leaves unevaluated.  A call in a forced position
+--   reads the arguments its callee forces at the point of the call, but one
+--   the callee may never look at has to stay a cell, exactly as the
+--   interpreter keeps it: @const (noisy ()) 1@ must not run @noisy@.
+lazyNativeArguments :: Map Text [Int]
+lazyNativeArguments = Map.fromList
+  [ ("id", [0])
+  , ("const", [0, 1])
+  ]
+
+-- | Whether a native forces the argument at that position.  Every native not
+--   named in 'lazyNativeArguments' reads every argument it receives.
+nativeForces :: Text -> Int -> Bool
+nativeForces n i = maybe True (notElem i) (Map.lookup n lazyNativeArguments)
+
+-- | The built-in operations that force every argument.  A user-declared
+--   operation may ignore one, so its arguments stay delayed; the built-in
+--   ones have no such case.
+forcingOperations :: Set (Text, Text)
+forcingOperations = Set.fromList
+  [ ("Output", "say"), ("Output", "sayn"), ("Output", "esay")
+  , ("Output", "esayn"), ("Output", "trace"), ("Error", "error")
+  ]
+
+-- | Does the callee read this argument when it is applied?
+forcesArgument :: CallTarget -> Int -> Bool
+forcesArgument = \case
+  TNative (_, n) NValue _ -> nativeForces n
+  TNative key (NOperation _) _ ->
+    const (Set.member key forcingOperations)
+  _ -> const False
 
 arityOf :: Types.Typ -> Maybe Int
 arityOf = \case
