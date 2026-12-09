@@ -1252,6 +1252,10 @@ modules =
   -- @PAT@ tables and rewrite every @MATCH@ operand to its entry in the merged
   -- one; each unit also has its own enumeration for the merged @ENUM@ table.
   , ("match-import", twoModules matchNumbers matchMain)
+  -- An array pattern puts a jump target in an instruction of its own, so the
+  -- linker has to rebase @ARRAYTEST@'s failure label like any other target
+  -- when the unit's code lands at a later offset in the merged image.
+  , ("array-import", twoModules arrayNumbers arrayMain)
   -- The effect is declared in one unit, performed by an interpreted function
   -- in another, and handled by compiled code in the entry unit.  The handler's
   -- unit never performs one of its operations itself, so the effect has to
@@ -1816,6 +1820,50 @@ matchMain = T.unlines
   , "  sayn (score None);"
   , "  sayn (label (Some 1));"
   , "  sayn (label None);"
+  , "  ()"
+  ]
+
+-- | The first unit destructures arrays with a tail, so its compiled match
+--   carries @ARRAYTEST@ instructions of its own.
+arrayNumbers :: T.Text
+arrayNumbers = T.unlines
+  [ "module Numbers [shape total]"
+  , "import @native"
+  , ""
+  , "funct shape (xs [Int]) : String ="
+  , "  match (xs) to"
+  , "  | [] => 'empty'"
+  , "  | [a] => 'one'"
+  , "  | [a b] => 'two'"
+  , "  | [a; rest] => 'many'"
+  , ""
+  , "funct total (xs [Int]) : Int ="
+  , "  match (xs) to"
+  , "  | [] => 0"
+  , "  | [a; rest] => + a (total rest)"
+  ]
+
+-- | The caller matches an imported array argument of its own, so both units
+--   put their pattern tests into the merged image.
+arrayMain :: T.Text
+arrayMain = T.unlines
+  [ "module Main"
+  , "import Numbers [shape total]"
+  , "import @native"
+  , ""
+  , "funct first_or (fallback Int) (xs [Int]) : Int ="
+  , "  match (xs) to"
+  , "  | [] => fallback"
+  , "  | [a; _] => a"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (shape []);"
+  , "  sayn (shape [1]);"
+  , "  sayn (shape [1, 2]);"
+  , "  sayn (shape [1, 2, 3]);"
+  , "  sayn (total [1, 2, 3, 4]);"
+  , "  sayn (first_or 0 [7, 8]);"
+  , "  sayn (first_or 0 []);"
   , "  ()"
   ]
 

@@ -587,6 +587,39 @@ exec rt (fr : rest) = do
           advance (push (IValue (if op 0 == 0 then l else r)) fr')
         _ -> vmError "PAIRGET read a component of a value that is not a pair"
 
+    -- An array pattern: the length test, then the elements and the tail.  A
+    -- pattern with a tail accepts at least as many elements as it names and
+    -- slices the remainder out, exactly as the interpreter does; the payload
+    -- of an array is immutable, so the slice shares the cells.
+    OpArrayTest -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      let n = fromIntegral (op 0)
+          hasTail = op 1 /= 0
+      case v of
+        VArray xs
+          | (hasTail && V.length xs >= n)
+              || (not hasTail && V.length xs == n) -> advance fr'
+        _ -> advanceTo (op 2) fr'
+
+    OpArrayField -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      case v of
+        VArray xs -> case xs V.!? fromIntegral (op 0) of
+          Just a -> advance (push (IValue a) fr')
+          Nothing -> vmError "ARRAYFIELD read an element the array does not have"
+        _ -> vmError "ARRAYFIELD read an element of a value that is not an array"
+
+    OpArrayRest -> do
+      (subject, fr') <- popValue rt fr
+      v <- whnfAddr subject >>= readCell
+      case v of
+        VArray xs -> do
+          a <- alloc (VArray (V.drop (fromIntegral (op 0)) xs))
+          advance (push (IValue a) fr')
+        _ -> vmError "ARRAYREST read the rest of a value that is not an array"
+
     other -> vmError ("the compiled subset does not run " <> opcodeName other)
 
 -- | A call in a delayed position.  The callee and its arguments are already
@@ -1089,6 +1122,9 @@ opcodeName = \case
   OpTestConst -> "TESTCONST"
   OpCaseField -> "CASEFIELD"
   OpPairGet -> "PAIRGET"
+  OpArrayTest -> "ARRAYTEST"
+  OpArrayField -> "ARRAYFIELD"
+  OpArrayRest -> "ARRAYREST"
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant
 --   whose string is the name the source wrote.

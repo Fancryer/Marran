@@ -364,6 +364,10 @@ data PlanPattern
   | PPCon Text Int [PlanPattern]
   | PPTuple PlanPattern PlanPattern
   | PPAs PlanPattern Text
+  -- | @[a b]@, @[a; rest]@ or @[a b; rest]@: the prefix patterns and the
+  --   optional tail.  The interpreter compares the length and slices the
+  --   remainder out of the subject's buffer; the machine does the same.
+  | PPArray [PlanPattern] (Maybe PlanPattern)
   deriving (Eq, Show)
 
 -- | A lambda the generator turns into a block of its own.  'plCaps' lists the
@@ -890,7 +894,7 @@ planPattern (IR.MkTPattern _ node) = case node of
   IR.TPAs p n _ -> PPAs <$> planPattern p <*> pure n
   IR.TPTuple _ -> Left "a tuple pattern that is not a pair"
   IR.TPValue _ -> Left "a value pattern"
-  IR.TPArray {} -> Left "an array pattern"
+  IR.TPArray ps tailP -> PPArray <$> mapM planPattern ps <*> traverse planPattern tailP
   IR.TPCast {} -> Left "a cast pattern"
   IR.TPStarts {} -> Left "a starts pattern"
   IR.TPEnds {} -> Left "an ends pattern"
@@ -904,6 +908,7 @@ patternNames = \case
   PPCon _ _ ps -> concatMap patternNames ps
   PPTuple l r -> patternNames l <> patternNames r
   PPAs p n -> n : patternNames p
+  PPArray ps t -> concatMap patternNames ps <> maybe [] patternNames t
 
 -- | The kind the @PAT@ entry carries: the disassembler's label for the
 --   pattern, taken from the checker's shape rather than from the plan.
@@ -2200,6 +2205,19 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
                    , OLabel failL ]
                    (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
         foldM (\c (i, p) -> descend c slot OpCaseField i p) c1 (zip [0 ..] ps)
+      PPArray ps tailP -> do
+        let arity = length ps
+            exact = maybe 0 (const 1) tailP
+            c1 = emitOp OpArrayTest
+                   [ OWord (fromIntegral arity)
+                   , OWord exact
+                   , OLabel failL ]
+                   (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
+        c2 <- foldM (\c (i, p) -> descend c slot OpArrayField i p)
+                    c1 (zip [0 ..] ps)
+        case tailP of
+          Nothing -> pure c2
+          Just t -> descend c2 slot OpArrayRest arity t
       PPTuple l r -> do
         c1 <- descend cg slot OpPairGet 0 l
         descend c1 slot OpPairGet 1 r
@@ -2435,6 +2453,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PPCon name _ ps -> GString name : concatMap patternConsts ps
       PPTuple l r -> patternConsts l <> patternConsts r
       PPAs p _ -> patternConsts p
+      PPArray ps t -> concatMap patternConsts ps <> maybe [] patternConsts t
       PPWild -> []
       PPName _ -> []
     constsExpr = \case

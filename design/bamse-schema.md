@@ -375,6 +375,9 @@ when the declaration stays interpreted.
 | `1f` | `TESTCONST` | const, fail | pop the subject, jump unless it is that literal |
 | `20` | `CASEFIELD` | field | pop a case, push the cell of one field |
 | `21` | `PAIRGET` | component | pop a pair, push the cell of one component |
+| `22` | `ARRAYTEST` | n, tail, fail | pop the subject, jump unless it is an array of n elements (or at least n with a tail) |
+| `23` | `ARRAYFIELD` | index | pop an array, push the cell of one element |
+| `24` | `ARRAYREST` | n | pop an array, push the array of the elements after the first n |
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The
@@ -392,13 +395,17 @@ the remaining arguments to the value the block returns.  `field` is a zero-based
 the case's field list for an enum.  `FIELDSET` expects `record, value` on the
 stack and pops the value first.
 
-The four match tests jump to a label instead of pushing a Boolean, so the
+The match tests jump to a label instead of pushing a Boolean, so the
 operand stack is empty between a test and the branch it guards.  `CASE`
 compares the case name and the arity the constant names, `TESTCONST` compares
 an integer, float, string, Boolean or unit literal by the constant's own kind,
 and `CASEFIELD`/`PAIRGET` hand on the cell the nested pattern tests, unforced,
 as `FIELDGET` does.  A compiled match forces its subject with `FORCE` where the
-match stands, which is where the interpreter normalises it.
+match stands, which is where the interpreter normalises it.  `ARRAYTEST`
+compares the subject's length -- exactly for a pattern without a tail, at least
+the written prefix for one with a tail -- and `ARRAYFIELD`/`ARRAYREST` hand on
+the element cells and the sliced remainder, so a destructuring step shares the
+cells exactly as the interpreter's `V.drop` does.
 
 The set covers constants, locals and globals, closures, calls, constructors,
 field access, effects, handlers, natives, forcing, `with`, arrays, pairs,

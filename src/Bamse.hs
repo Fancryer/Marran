@@ -280,6 +280,13 @@ data Opcode
   | OpTestConst
   | OpCaseField
   | OpPairGet
+  -- | The array tests, for a pattern that destructures an array.  @ARRAYTEST@
+  --   checks the length (exactly, or at least for a pattern with a tail),
+  --   @ARRAYFIELD@ hands on one element's cell, and @ARRAYREST@ builds the
+  --   array of the elements after the matched prefix.
+  | OpArrayTest
+  | OpArrayField
+  | OpArrayRest
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -287,7 +294,7 @@ opcodeCode = fromIntegral . fromEnum
 
 opcodeOfCode :: Word8 -> Maybe Opcode
 opcodeOfCode c
-  | c > opcodeCode OpPairGet = Nothing
+  | c > opcodeCode OpArrayRest = Nothing
   | otherwise = Just (toEnum (fromIntegral c))
 
 opcodeName :: Opcode -> Text
@@ -326,6 +333,9 @@ opcodeName = \case
   OpTestConst -> "TESTCONST"
   OpCaseField -> "CASEFIELD"
   OpPairGet -> "PAIRGET"
+  OpArrayTest -> "ARRAYTEST"
+  OpArrayField -> "ARRAYFIELD"
+  OpArrayRest -> "ARRAYREST"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -363,6 +373,9 @@ opcodeOperands = \case
   OpTestConst -> 2
   OpCaseField -> 1
   OpPairGet -> 1
+  OpArrayTest -> 3
+  OpArrayField -> 1
+  OpArrayRest -> 1
 
 data Export = Export
   { exportKind   :: Word8
@@ -1010,6 +1023,11 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpTestConst -> [constRef (ops !! 0), "@" <> tshow (ops !! 1)]
             OpCaseField -> ["field " <> tshow (ops !! 0)]
             OpPairGet -> ["component " <> tshow (ops !! 0)]
+            OpArrayTest -> [ tshow (ops !! 0) <> " elements"
+                           , if ops !! 1 == 0 then "exactly" else "at least"
+                           , "@" <> tshow (ops !! 2) ]
+            OpArrayField -> ["element " <> tshow (ops !! 0)]
+            OpArrayRest -> ["after " <> tshow (ops !! 0)]
             _ -> []
       in if null parts then "" else " " <> T.intercalate ", " parts
 
@@ -1756,6 +1774,9 @@ validateArchive arc = do
           OpTestConst -> do
             constantIndex (at 0)
             checkTarget (at 1)
+          OpArrayTest -> checkTarget (at 2)
+          OpArrayField -> pure ()
+          OpArrayRest -> pure ()
           OpCaseField -> pure ()
           OpPairGet -> pure ()
           OpPerform -> operationIndex (at 0)
