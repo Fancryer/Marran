@@ -1205,6 +1205,25 @@ programs =
       , "  val a = assert false 'x';"
       , "  sayn a"
       ])
+  -- A right-hand side that is not a call is still a thunk in the interpreter:
+  -- its condition must not run before the binding is used, even though a
+  -- compiled condition has no delayed form of its own.  The binding becomes a
+  -- block of its own and the `if` runs on the first force.
+  , ("deferred-if-binding", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy () : {Output} Boolean ="
+      , "  sayn 'cond';"
+      , "  true"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val c = noisy ();"
+      , "  val d = if c then 1 else 2;"
+      , "  sayn 'before';"
+      , "  sayn d;"
+      , "  sayn 'after'"
+      ])
   -- The cell can also be forced by returning it: the tail expression is a
   -- local that holds the postponed call.
   , ("span-forced-tail", T.unlines

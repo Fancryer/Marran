@@ -606,7 +606,17 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
             -- somebody forces the cell.  In a strict block the whole block is
             -- already being evaluated early, so the right-hand side must be
             -- free of anything observable.
-            plan <- analyzeExpr ana (rhsCtx ctx) e
+            --
+            -- The eager plan runs the right-hand side where the binding
+            -- stands.  When that would force a cell the interpreter leaves
+            -- alone until the binding is used -- a parameter or another
+            -- deferred call read in a strict position -- the right-hand side
+            -- becomes a block of its own and the binding a delayed call of
+            -- it, so the machine builds the same thunk and runs it on the
+            -- first force.
+            plan <- case analyzeExpr ana (rhsCtx ctx) e of
+              Right p -> pure p
+              Left _ -> analyzeDeferredExpr ana e
             -- A binding that keeps a deferred computation alive is remembered
             -- so that a later use can refuse to force it early.  Shadowing
             -- only adds to the set: a name that was deferred before stays
@@ -691,8 +701,19 @@ analyzeTypeValue ana sp ctx n typ
         TImported {} -> pure (PECall sp target [] Forced Now)
         TLocal _ -> Left "a type-directed function of this unit"
 
+-- | Plan an expression the interpreter leaves in a cell until something
+--   forces it.  Compiled code evaluates such an expression where it stands
+--   only when that is safe; when the eager plan would force a cell the
+--   interpreter has not asked for yet, the expression becomes a block of its
+--   own and the cell a delayed call of that block, so the evaluation happens
+--   on the first force, exactly where the interpreter runs it.
 analyzeExpr :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
-analyzeExpr ana ctx = \case
+analyzeExpr ana Delayed e =
+  either (const (analyzeDeferredExpr ana e)) Right (analyzeExprNow ana Delayed e)
+analyzeExpr ana ctx e = analyzeExprNow ana ctx e
+
+analyzeExprNow :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
+analyzeExprNow ana ctx = \case
   IR.TEInt i -> pure (PEConst (GInt i))
   IR.TEFloat f -> pure (PEConst (GFloat (floatConst f)))
   IR.TEBoolean b -> pure (PEConst (GBoolean b))
@@ -929,6 +950,26 @@ patternKindOf (IR.MkTPattern _ node) = case node of
   IR.TPValue {} -> PatternVal
   IR.TPStarts {} -> PatternStarts
   IR.TPEnds {} -> PatternEnds
+
+-- | A binding whose right-hand side the compiled code may not evaluate where
+--   it stands.  The right-hand side becomes a block of its own, with the cells
+--   it reads as captures, and the binding a delayed call of that block: the
+--   machine builds the thunk the interpreter builds and the body runs on the
+--   first force.  The block's body runs in a forced position, which is where
+--   the interpreter evaluates the thunk's expression.
+analyzeDeferredExpr :: Ana -> IR.TypedExpr -> Either Text PlanExpr
+analyzeDeferredExpr ana e = do
+  body <- analyzeBlock ana Forced ([], e)
+  let free = freePlanBlock body
+      caps = Set.toList (Set.intersection free (anLocals ana))
+  pure (PEApply (IR.teSpan e)
+          (PELambda (PlanLambda
+            { plKey = (anModKey ana, "")
+            , plArgs = []
+            , plBody = body
+            , plCaps = caps
+            }))
+          [] Forced Later)
 
 -- | A lambda becomes a block with one parameter and the free cells of its
 --   body as captures.  The body runs in a forced position, as a function body

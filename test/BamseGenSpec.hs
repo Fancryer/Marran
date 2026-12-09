@@ -145,11 +145,18 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     [ instrOpcode i | i <- auInstructions asm, instrFlags i /= 0 ]
       `shouldBe` [OpCall]
 
-  -- A condition has no deferred form, so a caller that would have to force a
-  -- deferred cell there stays with the interpreter.
-  it "refuses a caller that would force a deferred cell in a condition" $ do
+  -- A condition has no deferred form, but the binding around it does: the
+  -- right-hand side becomes a block of its own and the binding a delayed call
+  -- of it, so the condition runs when the variable is forced.
+  it "defers a binding whose condition would force a deferred cell" $ do
     gen <- generated earlyCondition
-    map gbName (guBlocks gen) `shouldBe` ["noisyBool"]
+    map gbName (guBlocks gen) `shouldBe` ["noisyBool", "main", "<lambda>0"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        mainInsns = blockInstructions asm 1
+    [ (instrOpcode i, head (instrOperands i), instrFlags i)
+      | i <- mainInsns, instrOpcode i == OpCall
+      , instrFlags i /= 0 ]
+      `shouldBe` [(OpCall, 1, 1), (OpCall, 0, 1)]
 
   -- The interpreter's @imm@ copies the thunk, so two readers run the effect
   -- twice.  A compiled binding would share one cell, so it must not compile.
@@ -502,11 +509,16 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       other -> expectationFailure
         ("expected one enum entry, got " <> show (length other))
 
-  -- The parse is observable through `Error`, so a strict position may not run
-  -- it early: the declaration stays with the interpreter.
-  it "leaves a parse in a strict position to the interpreter" $ do
+  -- The parse is observable through `Error`, so the compiled code may not run
+  -- it before the interpreter would.  The binding becomes a thunk of its own,
+  -- and the statement runs when the variable is forced.
+  it "defers a parse in a strict position" $ do
     gen <- generated strictParse
-    map gbName (guBlocks gen) `shouldBe` []
+    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>0"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        thunkInsns = blockInstructions asm 1
+    [ instrOpcode i | i <- thunkInsns, instrOpcode i == OpNative ]
+      `shouldBe` [OpNative]
 
 
   it "compiles `error` as a perform and `try` as a native" $ do
@@ -537,10 +549,15 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       `shouldBe` [(OpNative, 1)]
 
   -- In a strict position the same application would run before the
-  -- interpreter asks for it, so the declaration stays with the interpreter.
-  it "leaves a division in a strict position to the interpreter" $ do
+  -- interpreter asks for it, so the binding becomes a thunk and the division
+  -- runs on the first force.
+  it "defers a division in a strict position" $ do
     gen <- generated strictDivision
-    map gbName (guBlocks gen) `shouldBe` []
+    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>0"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        thunkInsns = blockInstructions asm 1
+    [ instrOpcode i | i <- thunkInsns, instrOpcode i == OpNative ]
+      `shouldBe` [OpNative]
 
 -- | A `with` on the type-directed native both at a scalar and at an array
 --   type: each is interned once and named by an argument tuple.
