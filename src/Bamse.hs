@@ -296,6 +296,12 @@ data Opcode
   --   gives every @val@ binding a cell of its own, and `===` compares cells,
   --   so a binding must not reuse the cell of its right-hand side.
   | OpFresh
+  -- | Build the closure of a recursive binding.  The captures are the ones a
+  --   lambda closes over except the name it binds; the machine allocates the
+  --   binding's cell, makes the closure capture that cell at the given index
+  --   and pushes the cell.  A self-call then reads the same cell a call
+  --   through the binding reads, as the interpreter's recursive `let` does.
+  | OpSelfClosure
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -303,7 +309,7 @@ opcodeCode = fromIntegral . fromEnum
 
 opcodeOfCode :: Word8 -> Maybe Opcode
 opcodeOfCode c
-  | c > opcodeCode OpFresh = Nothing
+  | c > opcodeCode OpSelfClosure = Nothing
   | otherwise = Just (toEnum (fromIntegral c))
 
 opcodeName :: Opcode -> Text
@@ -347,6 +353,7 @@ opcodeName = \case
   OpArrayRest -> "ARRAYREST"
   OpNativeValue -> "NATIVEVAL"
   OpFresh -> "FRESH"
+  OpSelfClosure -> "SELFCLOSURE"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -389,6 +396,7 @@ opcodeOperands = \case
   OpArrayRest -> 1
   OpNativeValue -> 1
   OpFresh -> 0
+  OpSelfClosure -> 3
 
 data Export = Export
   { exportKind   :: Word8
@@ -1033,6 +1041,9 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpNative -> ["native #" <> tshow (ops !! 0), tshow (ops !! 1) <> " args"]
             OpNativeValue -> ["native #" <> tshow (ops !! 0)]
             OpFresh -> []
+            OpSelfClosure -> [ ref32 (ops !! 0)
+                             , "captures " <> tshow (ops !! 1)
+                             , "self " <> tshow (ops !! 2) ]
             OpTypeApp -> ["tuple #" <> tshow (ops !! 0)]
             OpArray -> [tshow (ops !! 0) <> " elements"]
             OpCase -> [ constRef (ops !! 0)
@@ -1813,6 +1824,10 @@ validateArchive arc = do
           OpNative -> nativeIndex (at 0)
           OpNativeValue -> nativeIndex (at 0)
           OpFresh -> pure ()
+          OpSelfClosure -> do
+            blockIndex (at 0)
+            unless (at 2 <= at 1) $
+              Left (BamseError Nothing "SELFCLOSURE's self index is outside the captures")
           OpTypeApp -> unless (fromIntegral (at 0) < tupleCount) $
             Left (BamseError Nothing "tuple index is outside TYPE")
           _ -> pure ()

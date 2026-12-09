@@ -133,6 +133,51 @@ programs =
       , "  sayn y;"
       , "  ()"
       ])
+  -- A `let` evaluates its right-hand side where it stands and binds the cell
+  -- the interpreter binds: the name is not a fresh cell, a pair pattern forces
+  -- only the subject, and a wildcard keeps its component unforced.
+  , ("let", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct noisy (x Int) : {Output} Int ="
+      , "  sayn 'noisy';"
+      , "  + x 1"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  let x = 5 in sayn x;"
+      , "  let (a, b) = (1, 2) in sayn (+ a b);"
+      , "  let (a, (b, c)) = (1, (2, 3)) in sayn (+ a (+ b c));"
+      , "  let x = sayn 'first' in sayn 'second';"
+      , "  let _ = sayn 'wildcard' in sayn 'kept';"
+      , "  val lazy = noisy 5;"
+      , "  let (_, b2) = (lazy, 4) in sayn b2;"
+      , "  let named = lazy in sayn (=== named lazy);"
+      , "  let a = 1 in let a = 2 in sayn a;"
+      , "  ()"
+      ])
+  -- A local function that calls itself is a `val` or a recursive `let`.  The
+  -- machine ties the knot by making the closure capture the cell the binding
+  -- names, so a self-call and an outside call see one binding and `===` agrees.
+  , ("local-recursion", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct sum_to (n Int) : Int ="
+      , "  val go : Int -> Int -> Int = {(i Int) (acc Int) ="
+      , "    if == i 0 then acc else go (- i 1) (+ acc i)};"
+      , "  go n 0"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (sum_to 5);"
+      , "  val down : Int -> Int = {(m Int) ="
+      , "    if == m 0 then 0 else down (- m 1)};"
+      , "  sayn (down 3);"
+      , "  sayn (=== down down);"
+      , "  let count : Int -> Int = {(k Int) ="
+      , "    if == k 0 then 0 else count (- k 1)} in sayn (count 4);"
+      , "  ()"
+      ])
   , ("calls", T.unlines
       [ "module Main"
       , "import @native"

@@ -53,7 +53,7 @@ import Interpreter
   , Value(..), alloc, applyValue, deferApply, findStackOperation
   , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, readCell, rtError
-  , atSpan, currentSpan, vArrayValue, whnfAddr
+  , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
   )
@@ -385,6 +385,24 @@ exec rt (fr : rest) = do
       -- @val@ binding, and `===` sees the cell, not the value inside it.
       (a, fr') <- popValue rt fr
       cell <- alloc (VIndirect a)
+      advance (push (IValue cell) fr')
+
+    OpSelfClosure -> do
+      -- The recursive binding's own cell is allocated before the closure, so
+      -- the closure can capture it: a self-reference then reads the very cell
+      -- the binding names, as the interpreter's recursive `let` does.  The
+      -- cell is filled in immediately, so no reader can see the placeholder.
+      let blk = fromIntegral (op 0)
+          n = fromIntegral (op 1)
+          self = fromIntegral (op 2)
+      (captures, fr') <- popValues rt n fr
+      cell <- alloc VBottom
+      -- @n@ is the number of captures besides the self cell; the closure's
+      -- capture vector is the popped ones with the cell inserted where the
+      -- lambda reads its own name.
+      closure <- mkBlockClosure rt blk
+        (take self captures <> [cell] <> drop self captures) []
+      writeCell cell (VIndirect closure)
       advance (push (IValue cell) fr')
 
     OpNativeValue -> do
@@ -1141,6 +1159,7 @@ opcodeName = \case
   OpArrayRest -> "ARRAYREST"
   OpNativeValue -> "NATIVEVAL"
   OpFresh -> "FRESH"
+  OpSelfClosure -> "SELFCLOSURE"
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant
 --   whose string is the name the source wrote.

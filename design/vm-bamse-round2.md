@@ -932,6 +932,27 @@ so reading one in a strict position is refused and a call over one takes the
 delayed form.  That is what keeps `funct f (p (Int, Int)) = (fst p, 2)` from
 forcing `f (noisy ())` before the interpreter does.
 
+**`let` and local recursion (epsilon).**  A `let` binds the cell its
+right-hand side left, exactly as the interpreter's binding does: the name is not
+a fresh cell, so `let x = y in === x y` answers `true`, and the right-hand side
+is evaluated where the `let` stands.  A pair pattern takes the subject apart
+with `PAIRGET`: the subject is forced once, each component is bound as the cell
+the pair holds, so a component stays as lazy as it was, and `_` drops its cell
+without forcing it.  A `let` in a delayed position becomes a block of its own,
+because compiled code would otherwise evaluate the right-hand side before the
+thunk that holds it.
+
+A recursive binding appears as an annotated `let`, or as a `val` whose
+right-hand side reads the name it binds.  The interpreter's thunk closes over
+the environment the binding is written into afterwards, so the cell is its own
+by construction; `SELFCLOSURE` does the same, allocating the binding's cell and
+building the closure with that cell where the self-name belongs.  A call
+through the binding and a self-call therefore read one cell, which is what
+`===` reports.  Such a binding stores the machine's cell directly instead of
+wrapping it in `FRESH`, while a plain `val` keeps the fresh cell.  An annotated
+`let` that does not name itself is refused: the interpreter still makes it a
+thunk cell, so compiling it as a plain alias would change `===`.
+
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
 - (b) numeric alphas `0.2.9.0.1`, `0.2.9.0.2`, … — Cabal-valid and correctly ordered among themselves; Cabal orders them *after* the final `0.2.9.0`, so they must never be published, and the name is not literally `-alpha`.

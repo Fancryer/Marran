@@ -385,12 +385,19 @@ when the declaration stays interpreted.
 | `24` | `ARRAYREST` | n | pop an array, push the array of the elements after the first n |
 | `25` | `NATIVEVAL` | native ref32 | push the interpreter's binding of a native |
 | `26` | `FRESH` | — | pop a value, push a fresh cell forwarding to it |
+| `27` | `SELFCLOSURE` | block, n, self | pop n captures, push the cell of a closure that captures that cell |
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
 `val y = x` must not answer true for `=== x y`.  The new cell forwards to the
 popped value and is reduced to it on the first force, so the value inside is
 the interpreter's, while the cell identity is the binding's.
+
+`SELFCLOSURE` ties the knot of a recursive `let`: it allocates the cell the
+binding names, builds the closure with the popped captures and the new cell in
+position `self`, stores the closure into the cell and pushes the cell.  A call
+through the binding and a self-call in the closure therefore read the same
+cell, which is what the interpreter's recursive `let` binds.
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The

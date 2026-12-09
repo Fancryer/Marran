@@ -62,7 +62,7 @@ module BamseGen
 import Control.Monad (foldM, forM, forM_, unless, when)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
-import Data.List (nub, nubBy, sortOn)
+import Data.List (elemIndex, nub, nubBy, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
 import Data.Scientific (Scientific, base10Exponent, coefficient, normalize)
@@ -267,6 +267,11 @@ data PlanBlock = PlanBlock [PlanStat] PlanExpr
 
 data PlanStat
   = PlanBind Text PlanExpr
+  -- | A binding whose cell is the right-hand side's own, which is what a
+  --   recursive @val@ is: the cell is the one the closure captures, so the
+  --   machine must not put a fresh cell in front of it the way 'PlanBind'
+  --   does for the interpreter's per-binding thunk.
+  | PlanLetBind Text PlanExpr
   | PlanExprStat PlanExpr
 
 -- | When the interpreter evaluates an expression's value.
@@ -330,6 +335,15 @@ data PlanExpr
   --   types, and an application after it consumes one per type.
   | PETypeApp Span PlanExpr [Text]
   | PELambda PlanLambda
+  -- | A lambda that captures a cell for itself.  The index names the capture
+  --   slot the machine fills with the cell it creates, which is how a local
+  --   recursive binding ties its own knot: the block reads the cell it is
+  --   stored in.
+  | PESelfLambda PlanLambda Int
+  -- | @let pattern = bound in body@.  The bindings are cells of the current
+  --   frame and are visible only in the body.  The last field records whether
+  --   the body may hand on an unevaluated computation.
+  | PELet PlanLetPattern PlanExpr PlanExpr Bool
   -- | An @under … handle@ expression.  The body, the clauses and the
   --   @then@ block are blocks of the unit with one shared capture vector.
   | PEHandle PlanHandler
@@ -374,6 +388,22 @@ data PlanAlternative = PlanAlternative
   , paKind    :: PatternKind
   , paText    :: Text
   } deriving (Eq, Show)
+
+-- | The pattern of a compiled @let@.  A pair is destructured by
+--   @PAIRGET@: the subject is forced once and each component is bound as the
+--   cell the pair holds, so a component stays as lazy as it was.  A name
+--   binds the cell of the right-hand side itself, without a fresh cell.
+data PlanLetPattern
+  = PLPName Text
+  | PLPWild
+  | PLPPair PlanLetPattern PlanLetPattern
+  deriving (Eq, Show)
+
+planLetNames :: PlanLetPattern -> [Text]
+planLetNames = \case
+  PLPName n -> [n]
+  PLPWild -> []
+  PLPPair l r -> planLetNames l <> planLetNames r
 
 -- | What a compiled pattern tests.
 --
@@ -527,7 +557,6 @@ analyzeFun ::
   -> Either Text PlanFun
 analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
            modKey (M.Module header decls) fd
-  | not (null (IR.fHiddenTypes fd)) = Left "a type-directed function"
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
   | not (supportedTyp (snd (IR.fRet fd))) = Left "a non-scalar result"
   | otherwise = do
@@ -645,19 +674,38 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
             -- becomes a block of its own and the binding a delayed call of
             -- it, so the machine builds the same thunk and runs it on the
             -- first force.
-            plan <- case analyzeExpr ana (rhsCtx ctx) e of
+            --
+            -- A @val@ whose right-hand side names it is the recursive form:
+            -- the checker only accepts one with a type annotation.  The name
+            -- is visible to the right-hand side, and the plan says whether it
+            -- is used.  A recursive lambda captures the cell the binding will
+            -- occupy, so the machine creates that cell itself and must not
+            -- put a fresh one in front, while the interpreter's thunk cell is
+            -- exactly what the closure captures.
+            let inner = ana { anLocals = Set.insert n ana.anLocals }
+            plan <- case analyzeExpr inner (rhsCtx ctx) e of
               Right p -> pure p
-              Left _ -> analyzeDeferredExpr ana e
+              Left _ -> analyzeDeferredExpr inner e
+            (stat, env, used) <- case plan of
+              PELambda lam
+                | Set.member n (freePlanExpr plan)
+                , Just idx <- elemIndex n (plCaps lam) ->
+                    pure (PlanLetBind n (PESelfLambda lam idx), inner,
+                          PESelfLambda lam idx)
+              _
+                | Set.member n (freePlanExpr plan) ->
+                    Left "a recursive binding that is not a function"
+                | otherwise -> pure (PlanBind n plan, ana, plan)
             -- A binding that keeps a deferred computation alive is remembered
             -- so that a later use can refuse to force it early.  Shadowing
             -- only adds to the set: a name that was deferred before stays
             -- refused even if it is bound again to a plain value.
-            let locals = Set.insert n ana.anLocals
+            let locals = Set.insert n env.anLocals
                 deferred
-                  | mayDefer ana plan = Set.insert n ana.anDeferred
-                  | otherwise = ana.anDeferred
-            go ana { anLocals = locals, anDeferred = deferred } rest
-               (PlanBind n plan : acc)
+                  | mayDefer env used = Set.insert n env.anDeferred
+                  | otherwise = env.anDeferred
+            go env { anLocals = locals, anDeferred = deferred } rest
+               (stat : acc)
       IR.Expr e -> do
         -- A statement is forced when its block runs.  In a delayed block the
         -- compiled code runs it at binding time, so it must be pure.
@@ -799,6 +847,12 @@ analyzeExprNow ana ctx = \case
       (case ctx of Forced -> Now; _ -> Later))
   IR.TEHandle handler _ -> analyzeHandler ana ctx handler
   e@IR.TEApply {} -> analyzeCall ana ctx e
+  IR.TELet _ _ _ | ctx == Delayed ->
+    -- The interpreter makes a thunk of a delayed position and evaluates the
+    -- `let` only when that thunk is forced.  Compiled code would evaluate the
+    -- right-hand side here, so the whole form becomes a block of its own.
+    Left "a let binding in a delayed position"
+  IR.TELet pat bound body -> analyzeLet ana ctx pat bound body
   IR.TEIfElse c t f -> PEIf
     <$> analyzeExpr ana (strictCtx ctx) c
     <*> analyzeExpr ana ctx t
@@ -845,6 +899,74 @@ analyzeExprNow ana ctx = \case
     subjectPlan <- analyzeExpr ana (strictCtx ctx) subject
     PEMatch subjectPlan <$> mapM (analyzeMatchClause ana ctx) clauses
   _ -> Left "an expression the compiled subset does not compile"
+
+-- | Plan a @let@.  The interpreter evaluates the right-hand side where the
+--   @let@ stands, so it is planned in a forced position: a call there is
+--   performed now and its cell may still be read without forcing.  The body
+--   keeps the surrounding position.  A delayed position never reaches here:
+--   'analyzeExprNow' refuses it, so 'analyzeExpr' wraps the whole form in a
+--   block that runs on the first force.
+--
+--   A single name with a type annotation is the recursive form.  The machine
+--   can tie that knot only when the right-hand side is a lambda that names the
+--   binding: the block captures the cell the machine creates for it.  Any
+--   other recursive right-hand side stays with the interpreter.
+analyzeLet ::
+     Ana -> Forcedness -> Types.LetPattern -> IR.TypedExpr -> IR.TypedExpr
+  -> Either Text PlanExpr
+analyzeLet ana ctx pat bound body = case pat of
+  Types.LPParam (Types.LambdaParam n (Just _)) -> do
+    let inner = ana { anLocals = Set.insert n ana.anLocals }
+    boundPlan <- analyzeExpr inner Forced bound
+    case boundPlan of
+      PELambda lam
+        | Just idx <- elemIndex n (plCaps lam) -> do
+            bodyPlan <- analyzeExpr inner ctx body
+            pure (PELet (PLPName n) (PESelfLambda lam idx) bodyPlan
+                    (mayDefer inner bodyPlan))
+      -- The interpreter makes this form a thunk even when the right-hand side
+      -- never names the binding, so the binding is a cell of its own.  The
+      -- compiled `let` binds the right-hand side's cell directly, which would
+      -- make `===` answer differently; the form therefore stays with the
+      -- interpreter unless it is the recursive lambda the machine can tie.
+      _ -> Left "an annotated let that does not bind itself"
+  Types.LPParam (Types.LambdaParam n Nothing) -> do
+    boundPlan <- analyzeExpr ana Forced bound
+    pureLet ana (PLPName n) boundPlan
+  Types.LPATom atom -> do
+    patPlan <- planLetPattern atom
+    boundPlan <- analyzeExpr ana Forced bound
+    pureLet ana patPlan boundPlan
+  where
+    -- The pattern's names are cells of the current frame.  A name that may
+    -- hold an unevaluated computation is remembered as deferred, so a later
+    -- strict position refuses to force it early; the body's position decides
+    -- whether the `let` itself hands on such a cell.
+    pureLet env patPlan boundPlan = do
+      let boundDefers = mayDefer env boundPlan
+          names = Set.fromList (planLetNames patPlan)
+          inner = env
+            { anLocals = Set.union names env.anLocals
+            , anDeferred = if boundDefers
+                then Set.union names env.anDeferred
+                else env.anDeferred
+            }
+      bodyPlan <- analyzeExpr inner ctx body
+      pure (PELet patPlan boundPlan bodyPlan (mayDefer inner bodyPlan))
+
+-- | The pattern of a compiled @let@.  Records, which need the field indices
+--   of the receiver's type, stay with the interpreter for now.
+planLetPattern :: Types.AtomLetPattern -> Either Text PlanLetPattern
+planLetPattern = \case
+  Types.ALPUnderscore -> pure PLPWild
+  Types.ALPNil -> pure PLPWild
+  Types.ALPPair l r -> PLPPair <$> planAtomLet l <*> planAtomLet r
+  Types.ALPRecord _ -> Left "a record let pattern"
+
+planAtomLet :: Types.LetPattern -> Either Text PlanLetPattern
+planAtomLet = \case
+  Types.LPParam (Types.LambdaParam n _) -> pure (PLPName n)
+  Types.LPATom atom -> planLetPattern atom
 
 -- | Plan a record literal.  The type of the literal is interned as the
 --   @TYPE@ entry the constructor points at, and the fields are put in the
@@ -1167,6 +1289,11 @@ freePlanBlock (PlanBlock stats final) = go Set.empty stats
       PlanBind n e ->
         Set.union (Set.difference (freePlanExpr e) bound)
                   (go (Set.insert n bound) rest)
+      -- The right-hand side of a recursive binding closes over the name it
+      -- binds, so that name is not free from outside either.
+      PlanLetBind n e ->
+        Set.union (Set.difference (freePlanExpr e) bound)
+                  (go (Set.insert n bound) rest)
       PlanExprStat e ->
         Set.union (Set.difference (freePlanExpr e) bound) (go bound rest)
 
@@ -1180,6 +1307,18 @@ freePlanExpr = \case
     Set.unions (map freePlanExpr (headExpr : args))
   PETypeApp _ e _ -> freePlanExpr e
   PELambda pl -> Set.fromList pl.plCaps
+  -- The cell the machine creates for the lambda is the binding, so the self
+  -- name is not read from outside.
+  PESelfLambda pl idx ->
+    Set.delete (pl.plCaps !! idx) (Set.fromList pl.plCaps)
+  -- The right-hand side is evaluated outside the binding, so its names are
+  -- free even when the pattern binds one of them; only the body is under the
+  -- new names.  A recursive binding does not need an exception: its own
+  -- 'PESelfLambda' already leaves the name it ties out.
+  PELet pat bound body _ ->
+    Set.union (freePlanExpr bound)
+      (Set.difference (freePlanExpr body)
+        (Set.fromList (planLetNames pat)))
   PEHandle h -> Set.fromList (concatMap plCaps
     (phBody h : phThen h : map pcBlock (phClauses h)))
   PEIf c t f -> Set.unions (map freePlanExpr [c, t, f])
@@ -1368,6 +1507,10 @@ mayDefer ana = \case
   PEApply _ _ _ _ Now -> False
   PETypeApp _ e _ -> mayDefer ana e
   PELambda _ -> False
+  PESelfLambda _ _ -> False
+  -- The answer is computed where the `let` is planned, against the body's own
+  -- names, and travels with the plan.
+  PELet _ _ _ d -> d
   PEHandle h -> phDeferred h || mayDeferBlock ana (plBody (phThen h))
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
   PEBlock block -> mayDeferBlock ana block
@@ -1396,6 +1539,7 @@ mayDeferBlock ana0 (PlanBlock stats final) = go ana0 stats
               then ana { anDeferred = Set.insert n ana.anDeferred }
               else ana)
            rest
+      PlanLetBind _ e -> go ana rest
       PlanExprStat _ -> go ana rest
 
 unfoldApply :: IR.TypedExpr -> (IR.TypedExpr, [IR.TypedExpr])
@@ -1668,6 +1812,7 @@ hasValueCall (PlanBlock stats final) =
   where
     statCall = \case
       PlanBind _ e -> exprCall e
+      PlanLetBind _ e -> exprCall e
       PlanExprStat e -> exprCall e
 
 exprCall :: PlanExpr -> Bool
@@ -1679,6 +1824,8 @@ exprCall = \case
   PEApply _ _ _ _ _ -> True
   PETypeApp _ e _ -> exprCall e
   PELambda pl -> hasValueCall pl.plBody
+  PESelfLambda pl _ -> hasValueCall pl.plBody
+  PELet _ bound body _ -> exprCall bound || exprCall body
   PEHandle h ->
     hasValueCall (plBody (phBody h))
       || hasValueCall (plBody (phThen h))
@@ -1704,6 +1851,7 @@ targetsIn (PlanBlock stats final) =
   where
     statTargets = \case
       PlanBind _ e -> exprTargets e
+      PlanLetBind _ e -> exprTargets e
       PlanExprStat e -> exprTargets e
 
 -- | The declarations a block mentions as values.  They are not calls, so they
@@ -1715,6 +1863,7 @@ valueTargetsIn (PlanBlock stats final) =
   where
     statTargets = \case
       PlanBind _ e -> exprTargets e
+      PlanLetBind _ e -> exprTargets e
       PlanExprStat e -> exprTargets e
     exprTargets = \case
       PEConst _ -> []
@@ -1726,6 +1875,9 @@ valueTargetsIn (PlanBlock stats final) =
         concatMap exprTargets (headExpr : args)
       PETypeApp _ e _ -> exprTargets e
       PELambda pl -> valueTargetsIn pl.plBody
+      PESelfLambda pl _ -> valueTargetsIn pl.plBody
+      PELet _ bound body _ ->
+        exprTargets bound <> exprTargets body
       PEHandle h ->
         valueTargetsIn (plBody (phBody h))
           <> valueTargetsIn (plBody (phThen h))
@@ -1751,6 +1903,8 @@ exprTargets = \case
     concatMap exprTargets (headExpr : args)
   PETypeApp _ e _ -> exprTargets e
   PELambda pl -> targetsIn pl.plBody
+  PESelfLambda pl _ -> targetsIn pl.plBody
+  PELet _ bound body _ -> exprTargets bound <> exprTargets body
   PEHandle h ->
     targetsIn (plBody (phBody h))
       <> targetsIn (plBody (phThen h))
@@ -1845,6 +1999,7 @@ targetsWithPos (PlanBlock stats final) =
   where
     statEdges = \case
       PlanBind _ e -> exprEdges e
+      PlanLetBind _ e -> exprEdges e
       PlanExprStat e -> exprEdges e
 
 exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
@@ -1857,6 +2012,10 @@ exprEdges = \case
     concatMap exprEdges (headExpr : args)
   PETypeApp _ e _ -> exprEdges e
   PELambda pl -> targetsWithPos pl.plBody
+  -- The body of a self lambda runs when it is called, so its calls take the
+  -- positions the lambda body gives them, exactly like a plain lambda's.
+  PESelfLambda pl _ -> targetsWithPos pl.plBody
+  PELet _ bound body _ -> exprEdges bound <> exprEdges body
   PEHandle h ->
     targetsWithPos (plBody (phBody h))
       <> targetsWithPos (plBody (phThen h))
@@ -2002,6 +2161,9 @@ numberBlock modKey n0 (PlanBlock stats final) =
       PlanBind name e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanBind name e'], ls <> ls', n')
+      PlanLetBind name e ->
+        let (e', ls', n') = numberExpr modKey n e
+        in (ss <> [PlanLetBind name e'], ls <> ls', n')
       PlanExprStat e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanExprStat e'], ls <> ls', n')
@@ -2024,6 +2186,15 @@ numberExpr modKey n = \case
   PELambda pl ->
     let (pl', lams, n') = numberLambda modKey n pl
     in (PELambda pl', lams, n')
+  -- A recursive lambda is a block like any other; the self name is one of its
+  -- captures, so numbering the captures does not change what it closes over.
+  PESelfLambda pl i ->
+    let (pl', lams, n') = numberLambda modKey n pl
+    in (PESelfLambda pl' i, lams, n')
+  PELet pat bound body d ->
+    let (bound', l1, n1) = numberExpr modKey n bound
+        (body', l2, n2) = numberExpr modKey n1 body
+    in (PELet pat bound' body' d, l1 <> l2, n2)
   PEHandle h ->
     let (body', ls0, n0) = numberLambda modKey n (phBody h)
         step (cs, ls, k) c =
@@ -2130,6 +2301,13 @@ genStat cg = \case
     -- directly would make `val y = x` answer true for `=== x y`.
     pure (emitOp OpStoreLocal [OWord (fromIntegral slot)]
             (emitOp OpFresh [] cg''))
+  -- A recursive binding's own cell is the one the closure captures, so it is
+  -- stored as the machine made it; a fresh cell in front would mean the
+  -- self-call reads a different binding than an outside call.
+  PlanLetBind name rhs -> do
+    cg' <- genExpr rhs cg
+    let (slot, cg'') = bindSlot name cg'
+    pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'')
   PlanExprStat e -> do
     cg' <- genExpr e cg
     pure (emitOp OpPop [] cg')
@@ -2179,6 +2357,17 @@ genExpr = \case
     cg1 <- foldM (\cg n -> loadVar n cg) cg0 pl.plCaps
     pure (emitOp OpClosure
       [OBlock pl.plKey, OWord (fromIntegral (length pl.plCaps))] cg1)
+  PESelfLambda pl idx -> \cg0 -> do
+    -- Every other capture is loaded as usual; the machine makes the cell this
+    -- lambda binds and puts it where the lambda reads its own name, so the
+    -- self-call and an outside call see one binding.
+    cg1 <- foldM (\cg n -> loadVar n cg) cg0
+      [ n | (i, n) <- zip [0 ..] pl.plCaps, i /= idx ]
+    pure (emitOp OpSelfClosure
+      [ OBlock pl.plKey
+      , OWord (fromIntegral (length pl.plCaps - 1))
+      , OWord (fromIntegral idx) ] cg1)
+  PELet pat bound body _ -> genLet pat bound body
   PEHandle h -> \cg0 -> do
     -- All components name the same capture list, so one vector is built here
     -- and stored in the handler entry.  A capture is a cell in a slot of the
@@ -2236,6 +2425,44 @@ genExpr = \case
     cg1 <- genExpr e cg0
     pure (emitOp OpTypeApp [OTypeArgs texts] cg1)
   PEMatch subject clauses -> genMatch False subject clauses
+
+-- | Compile a @let@.  The right-hand side is evaluated where the @let@
+--   stands and the name binds its cell itself, as the interpreter's `let`
+--   does; no fresh cell is made.  A pattern that destructures its subject
+--   forces that subject first.  The bindings end with the body.
+genLet :: PlanLetPattern -> PlanExpr -> PlanExpr -> CG -> Either Text CG
+genLet pat bound body cg0 = do
+  let saved = cg0.cgSlots
+  cg1 <- genExpr bound cg0
+  cg2 <- destructure pat cg1
+  cg3 <- genExpr body cg2
+  pure cg3 { cgSlots = saved }
+  where
+    destructure p cg = case p of
+      PLPName n ->
+        let (slot, cg') = bindSlot n cg
+        in pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg')
+      -- A wildcard keeps the cell without forcing it: the interpreter reads
+      -- the address and matches nothing, so a component that is still a thunk
+      -- does not run.  The slot is never read; it only keeps the value off the
+      -- operand stack.
+      PLPWild ->
+        let (slot, cg') = freshSlot cg
+        in pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg')
+      PLPPair l r -> do
+        -- The subject stays the cell the right-hand side left; the component
+        -- reads force it, which is the one force the interpreter makes before
+        -- matching a destructuring pattern.
+        let (slot, cg') = freshSlot cg
+            cg'' = emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'
+        cgL <- component cg'' slot 0 l
+        component cgL slot 1 r
+    -- A component leaves its own cell on the stack, and the nested pattern
+    -- consumes it: a name stores that cell, a pair destructures it again, and
+    -- a wildcard drops it unforced.
+    component cg slot i p =
+      destructure p (emitOp OpPairGet [OWord (fromIntegral i)]
+        (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
 
 -- | A slot that holds a pattern's intermediate value.  It has no name: the
 --   only reader is the test of the nested pattern, which is generated right
@@ -2602,6 +2829,7 @@ constsOf = concatMap (constsBlock . pfBody)
       concatMap statConsts stats <> constsExpr final
     statConsts = \case
       PlanBind _ e -> constsExpr e
+      PlanLetBind _ e -> constsExpr e
       PlanExprStat e -> constsExpr e
     patternConsts = \case
       PPConst (GString s) -> [GString s]
@@ -2622,6 +2850,8 @@ constsOf = concatMap (constsBlock . pfBody)
         concatMap constsExpr (headExpr : args)
       PETypeApp _ e _ -> constsExpr e
       PELambda pl -> constsBlock pl.plBody
+      PESelfLambda pl _ -> constsBlock pl.plBody
+      PELet _ bound body _ -> constsExpr bound <> constsExpr body
       PEHandle h ->
         constsBlock (plBody (phBody h))
           <> constsBlock (plBody (phThen h))
@@ -2652,6 +2882,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       concatMap statRefs stats <> exprRefs final
     statRefs = \case
       PlanBind _ e -> exprRefs e
+      PlanLetBind _ e -> exprRefs e
       PlanExprStat e -> exprRefs e
     exprRefs = \case
       PEConst _ -> []
@@ -2661,6 +2892,8 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PEApply _ headExpr args _ _ -> concatMap exprRefs (headExpr : args)
       PETypeApp _ e _ -> exprRefs e
       PELambda pl -> blockRefs pl.plBody
+      PESelfLambda pl _ -> blockRefs pl.plBody
+      PELet _ bound body _ -> exprRefs bound <> exprRefs body
       PEHandle h ->
         blockRefs (plBody (phBody h))
           <> blockRefs (plBody (phThen h))

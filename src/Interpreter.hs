@@ -21,7 +21,7 @@ module Interpreter
   , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId, Defer(..)
   , BlockClosure(..)
   , useUtf8Streams, runTop, programMainSpan
-  , alloc, applyValue, readCell, forceValue, whnfAddr, rtError
+  , alloc, applyValue, readCell, writeCell, forceValue, whnfAddr, rtError
   , deferApply, freezeCell
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.

@@ -556,6 +556,7 @@ rebaseInstruction off resolutions insn =
         _ -> w
       OpNative -> if i == 0 then w + oNative off else w
       OpNativeValue -> if i == 0 then w + oNative off else w
+      OpSelfClosure -> if i == 0 then w + oBlock off else w
       OpTypeApp -> w + oTuple off
       _ -> w
 
