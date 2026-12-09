@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.8.3`.
+`0.2.9.0`.
 
 ## Reading a signature
 
@@ -29,7 +29,7 @@ an effect row.
 ```text
 +       : Int -> Int -> Int
 at      : [A] -> Int -> {Error} A
-map     : (A -> B) -> [A] -> [B]
+map     : (A -> {R} B) -> [A] -> {R} [B]
 ```
 
 `Int`, `Float`, `String`, `Boolean` and `()` are the base types.  `[A]` is an
@@ -77,10 +77,10 @@ ineq  : Int -> Int -> Boolean
 >=    : Int -> Int -> Boolean
 ```
 
-`Int` is arbitrary precision; it does not wrap.  `pred n` is `n - 1`.  `/`
-truncates toward zero and `%` is the matching remainder, so `-7 / 2` is `-3`
-and `-7 % 2` is `-1`.  Both perform `Error` on a zero divisor, which a caller
-can catch.  `quot` and `rem` are the pure spellings of the same two
+`Int` is arbitrary precision; it does not wrap.  `pred n` subtracts one.  `/`
+truncates toward zero and `%` is the matching remainder, so `/ (neg 7) 2` is
+`-3` and `% (neg 7) 2` is `-1`.  Both perform `Error` on a zero divisor, which a
+caller can catch.  `quot` and `rem` are the pure spellings of the same two
 operations: they are for a divisor the program has already proved non-zero,
 and a zero divisor there is the diagnostic `E0020`, not a catchable effect.
 
@@ -109,20 +109,35 @@ to_float : Int -> Float
 A `Float` is a decimal value, not binary IEEE 754: `+. 0.1 0.2` prints `0.3`.
 The finite values are exact decimals; `NaN`, `Infinity` and `-Infinity` are
 values too, and arithmetic propagates them.  `/.` is IEEE division, so
-`1.0 /. 0.0` is `Infinity` and `0.0 /. 0.0` is `NaN`, while `show` prints the
-three names above.  `%.` is the truncated remainder
-`x - y * truncate (x / y)`; a zero divisor is `NaN`, because float arithmetic
-is pure and never performs `Error`.  `feq` and the
-native `==` compare `NaN` as unequal to everything, including itself;
+`/. 1.0 0.0` is `Infinity` and `/. 0.0 0.0` is `NaN`, while `show` prints the
+three names above.  `%.` is the truncated remainder, the value left after
+subtracting `y` times `trunc (x /. y)` from `x`; a zero divisor is `NaN`,
+because float arithmetic is pure and never performs `Error`.  `feq` and `==`
+compare `NaN` as unequal to everything, including itself;
 `ordering.compare_float` is the total order, described below.
-`to_int` truncates toward zero (`3.9` becomes `3`, `-3.9` becomes `-3`).
-There is no implicit conversion: use `to_int` or `to_float`.
+`to_int` truncates toward zero, so `to_int 3.9` is `3` and `to_int (fneg 3.9)`
+is `-3`.  There is no implicit conversion: use `to_int` or `to_float`.
+
+The module also provides the native floating-point functions and
+`compare_float_total`; the `math` module re-exports the functions.
+
+```text
+sqrt cbrt : Float -> Float
+pow       : Float -> Float -> Float
+exp log log2 log10 : Float -> Float
+sin cos tan : Float -> Float
+asin acos atan : Float -> Float
+atan2     : Float -> Float -> Float
+floor ceil round trunc : Float -> Int
+compare_float_total : Float -> Float -> Int
+```
 
 ## Strings
 
 ```text
 ++       : String -> String -> String
 slen     : String -> Int
+is_empty : String -> Boolean
 sub      : Int -> Int -> String -> String
 split    : String -> String -> [String]
 join     : String -> [String] -> String
@@ -131,9 +146,15 @@ upper    : String -> String
 lower    : String -> String
 contains : String -> String -> Boolean
 replace  : String -> String -> String -> String
+starts_with : String -> String -> Boolean
+ends_with   : String -> String -> Boolean
+index_of    : String -> String -> Int
 seq      : String -> String -> Boolean
 sneq     : String -> String -> Boolean
 compare  : String -> String -> Int
+chars    : String -> [String]
+ord      : String -> {Error} Int
+chr      : Int -> {Error} String
 ```
 
 `++` concatenates.  `slen` counts characters.  `sub start length s` drops
@@ -148,6 +169,14 @@ are Unicode case mappings.
 `contains needle haystack` tests for a substring.  `replace from to s`
 replaces every occurrence; an empty `from` returns `s` unchanged.  `seq` and
 `sneq` compare text; `==` and `!=` from `Conv` also work on strings.
+`is_empty s` is `slen s` equal to zero.  `starts_with prefix s` and
+`ends_with suffix s` test the ends of a string.  `index_of needle haystack` is
+the code-point offset of the first occurrence, or `-1` when there is none; an
+empty needle is at `0`.  `chars s` returns one string per code point, each a
+single character.  `ord s` returns the code point of a one-character string,
+and `chr n` builds
+that string; each performs `Error` when its argument is not a character or a
+Unicode code point.
 
 `compare a b` is the three-way order: `-1` when `a` sorts before `b`, `0` when
 they are equal, `1` when `a` sorts after `b`.  The order is by Unicode code
@@ -177,11 +206,11 @@ negated connectives.  `nor` and `nand` are not short-circuiting.
 ```text
 id      : A -> A
 const   : A -> B -> A
-flip    : (A -> B -> C) -> B -> A -> C
-compose : (B -> C) -> (A -> B) -> A -> C
-apply   : (A -> B) -> A -> B
-curry   : ((A, B) -> C) -> A -> B -> C
-uncurry : (A -> B -> C) -> (A, B) -> C
+flip    : (A -> {R} B -> {R} C) -> B -> A -> {R} C
+compose : (B -> {R} C) -> (A -> {R} B) -> A -> {R} C
+apply   : (A -> {R} B) -> A -> {R} B
+curry   : ((A, B) -> {R} C) -> A -> B -> {R} C
+uncurry : (A -> {R} B -> {R} C) -> (A, B) -> {R} C
 ```
 
 `id x` is `x`; `const a b` is `a` and does not force `b`.  `flip f b a` is
@@ -200,12 +229,12 @@ head   : [A] -> {Error} A
 tail   : [A] -> {Error} [A]
 empty  : [A] -> Boolean
 alen   : [A] -> Int
-map    : (A -> B) -> [A] -> [B]
-filter : (A -> Boolean) -> [A] -> [A]
-any    : (A -> Boolean) -> [A] -> Boolean
-all    : (A -> Boolean) -> [A] -> Boolean
-foldl  : (B -> A -> B) -> B -> [A] -> B
-foldr  : (A -> B -> B) -> B -> [A] -> B
+map    : (A -> {R} B) -> [A] -> {R} [B]
+filter : (A -> {R} Boolean) -> [A] -> {R} [A]
+any    : (A -> {R} Boolean) -> [A] -> {R} Boolean
+all    : (A -> {R} Boolean) -> [A] -> {R} Boolean
+foldl  : (B -> A -> {R} B) -> B -> [A] -> {R} B
+foldr  : (A -> B -> {R} B) -> B -> [A] -> {R} B
 concat : [[A]] -> [A]
 zip    : [A] -> [B] -> [(A, B)]
 at     : [A] -> Int -> {Error} A
@@ -213,15 +242,12 @@ take    : Int -> [A] -> [A]
 drop    : Int -> [A] -> [A]
 prepend : A -> [A] -> [A]
 append  : A -> [A] -> [A]
-
-last       : [A] -> {Error} A
-reverse    : [A] -> [A]
-find       : (A -> {R} Boolean) -> [A] -> {R} Maybe[A]
-find_index : (A -> {R} Boolean) -> [A] -> {R} Maybe[Int]
-index_of   : A -> [A] -> Maybe[Int]
 ```
 
-`head`, `tail`, `last` and `at` perform `Error` on an empty array or an
+`last`, `reverse`, `find`, `find_index` and `index_of` are not native; they
+are defined by the Mårran `array` module described below.
+
+`head`, `tail` and `at` perform `Error` on an empty array or an
 out-of-range index, so a caller can catch the failure instead of relying on a
 diagnostic.  Test with `empty` or match on `[]` when the array may be empty.
 
@@ -234,9 +260,7 @@ for the elements the walk reaches.  `foldl f z xs` is
 flattens one level.  `zip` stops at the shorter array.
 
 `at xs i` is zero-based.  `take n` and `drop n` clamp a negative count to zero
-and a count past the end to the array's length.  `reverse` reverses in linear
-time.  `find` and `find_index` stop at the first match and carry the
-predicate's row.
+and a count past the end to the array's length.
 
 An array is a value: these functions return new arrays and never change the
 argument.  `prepend x xs` and `append x xs` return a new array with one element
@@ -245,9 +269,9 @@ the length of `xs`.  A loop that grows a result one element at a time should
 build a `List` and convert it once with `List.to_array` instead, which does not
 copy the whole result per element.
 
-The representation is a contiguous vector, so `alen`, `at` and `last` are O(1)
+The representation is a contiguous vector, so `alen` and `at` are O(1)
 and `take`/`drop`/`head`/`tail` are slices; `map`, `filter`, `concat`, `zip`,
-`prepend`, `append` and `reverse` copy the elements and are O(n).
+`prepend` and `append` copy the elements and are O(n).
 
 ## Pairs
 
@@ -362,8 +386,8 @@ read_all       : () -> {Input} String
 read_all_lines : () -> {Input} [String]
 ```
 
-Each `read_*` operation consumes one line of standard input.
-`read_string` returns the line as text, without interpreting quotes;
+`read_string`, `read_int`, `read_float` and `read_boolean` each consume one
+line.  `read_string` returns the line as text, without interpreting quotes;
 `read_int`, `read_float` and `read_boolean` parse the line as the
 corresponding literal and report a malformed line as a run-time diagnostic.
 Reading past the end of the input is also a diagnostic (`E0020` at the program
@@ -448,6 +472,9 @@ read_file        : String -> {File; Error} String
 write_file       : String -> String -> {File; Error} ()
 append_file      : String -> String -> {File; Error} ()
 file_exists      : String -> {File} Boolean
+file_is_file     : String -> {File} Boolean
+file_is_dir      : String -> {File} Boolean
+file_walk        : String -> {File; Error} [String]
 delete_file      : String -> {File; Error} ()
 list_directory   : String -> {File; Error} [String]
 
@@ -465,8 +492,13 @@ file_modified_ms : String -> {File; Error} Int
 Paths are ordinary `String`s and are resolved by the host against the current
 working directory.  `read_file` returns the whole file as text; `write_file`
 replaces it; `append_file` adds to the end.  `file_exists` is total and returns
-`false` for a path the system cannot inspect.  `delete_file` removes a file,
-and `list_directory` returns its entries in the order the host reports.
+`false` for a path the system cannot inspect; `file_is_file` and `file_is_dir`
+are the total tests of the path's kind.  `file_walk root` returns every regular
+file below `root` recursively, in a stable sorted order, with `root` as the
+path prefix; a symbolic link to a file is reported as a file, a symbolic link
+to a directory is skipped, and the walk never descends into a link, so a link
+cycle cannot hang it.  `delete_file` removes a file, and `list_directory`
+returns its entries in the order the host reports.
 
 The byte operations read and write an array whose elements must be in 0–255; an
 element outside that range is `Error`.  `rename_file` moves a file within the
@@ -486,13 +518,19 @@ These are operations of the effect `Process`:
 ```text
 process_run    : String -> [String] -> {Process; Error} (Int, (String, String))
 process_run_in : String -> [String] -> String -> {Process; Error} (Int, (String, String))
+process_run_with_stdin : String -> [String] -> String -> {Process; Error} (Int, (String, String))
+process_run_bytes    : String -> [String] -> {Process; Error} (Int, (Bytes, Bytes))
+process_run_bytes_in : String -> [String] -> String -> {Process; Error} (Int, (Bytes, Bytes))
 ```
 
 `process_run command args` runs the command directly, not through a shell, waits
 for it and captures both streams.  The result is `(code, (stdout, stderr))`;
 code `0` is success.  `process_run_in command args cwd` also sets the working
-directory; an empty `cwd` inherits the current one.  The child inherits the
-environment and does not receive standard input.
+directory; an empty `cwd` inherits the current one.
+`process_run_with_stdin command args input` writes the UTF-8 encoding of
+`input` to the child's standard input and closes it.  `process_run_bytes` and
+`process_run_bytes_in` are the binary versions: they capture `Bytes` and do
+not assume either stream is UTF-8.  Every child inherits the environment.
 
 A missing executable, a bad working directory or a wait failure performs
 `Error`; a non-zero exit is an ordinary result.  The call waits for the child
@@ -510,6 +548,8 @@ net_local_port : Int -> {Net; Error} Int
 net_resolve   : String -> {Net; Error} [String]
 net_send_bytes : Int -> Bytes -> {Net; Error} Int
 net_recv_bytes : Int -> Int -> {Net; Error} Bytes
+net_recv_all  : Int -> Int -> {Net; Error} Bytes
+net_recv_line : Int -> Int -> {Net; Error} Bytes
 net_peer_address : Int -> {Net; Error} (String, Int)
 net_close     : Int -> {Net} ()
 net_close_listener : Int -> {Net} ()
@@ -525,7 +565,11 @@ returns numeric addresses.
 
 `net_send_bytes` writes as much as the host accepts and returns the count;
 `net_recv_bytes n` returns at most `n` bytes as an opaque byte string, and an
-empty byte string means the peer closed the connection.  `net_close` and `net_close_listener` are idempotent.
+empty byte string means the peer closed the connection.  `net_recv_all limit`
+reads until the peer closes and performs `Error` when the stream is longer
+than `limit`; `net_recv_line limit` returns one line without its terminating
+LF (a CR before the LF is dropped) and performs `Error` when the line is
+longer than `limit`.  `net_close` and `net_close_listener` are idempotent.
 Every call except the two closes can perform `Error`; `net` turns that into
 `Left`.  The operations block; there are no timeouts, no UDP and no TLS.
 
@@ -577,7 +621,7 @@ argument is the convenient body:
 ```marr
 funct risky () : {Error} Int = / 1 0
 
-val answer = try risky {msg = slen msg};
+funct answer () : Int = try risky {msg = slen msg}
 ```
 
 A program that writes a handler with `under Error to ... handle | error msg =>
@@ -630,7 +674,7 @@ case-sensitively and without normalisation, so the result does not depend on
 the locale.  `compare_float` is total: `NaN` compares `EQ` with itself and
 `GT` with every number, in the Java `Double.compare` style, so `NaN` is a
 valid key in `Map[Float]` and `Set[Float]` and sorts after `+Inf`.  The native
-`==.` and `==` keep the IEEE answers, so equality and ordering deliberately
+`feq` and `==` keep the IEEE answers, so equality and ordering deliberately
 disagree on `NaN`.  `chain a b` is `a` unless `a` is `EQ`, in which case it is `b`; it
 orders by several fields in turn.  `reverse` swaps `LT` and `GT` and leaves
 `EQ`.
@@ -767,7 +811,7 @@ meaning, with `as` when two of them meet.
 ### Array
 
 ```marr
-import array [last find find_index index_of]
+import array [last reverse find find_index index_of]
 ```
 
 `array` is a facade over the native `Arrays` module.  It re-exports `alen`,
@@ -777,12 +821,14 @@ native signatures and behaviour, and adds:
 
 ```text
 last       : [A] -> {Error} A
+reverse    : [A] -> [A]
 find       : (A -> {R} Boolean) -> [A] -> {R} Maybe[A]
 find_index : (A -> {R} Boolean) -> [A] -> {R} Maybe[Int]
 index_of   : A -> [A] -> Maybe[Int]
 ```
 
-`last xs` is `at xs (alen xs - 1)`, so an empty array performs `Error`.
+`last xs` is `at xs (alen xs `-` 1)`, so an empty array performs `Error`.
+`reverse` reverses in linear time through the list representation.
 `find` returns the first element that satisfies the predicate and stops
 there; `find_index` returns its index; `index_of x xs` uses structural `==`.
 The predicate's row is the row of the call, and a match stops the walk, so a
@@ -932,8 +978,9 @@ type Map[K V] = #{
 ```
 
 The value is a sorted array of pairs with no duplicate keys, plus the key
-comparator.  The record is transparent in `0.2.6`: its fields are visible, and
-`0.3.2` makes it opaque.  A function field has no structural `show` or `==`,
+comparator.  The record is transparent in this release: its fields are
+visible, and a later release makes it opaque.  A function field has no
+structural `show` or `==`,
 so the module exports `show` and `equal`; `show` prints the sorted array of
 pairs, and `equal` compares the arrays and ignores the comparator functions.
 
@@ -1061,10 +1108,10 @@ compares the arrays and ignores the comparators.  As with `Map`, the native
 values, so use `set::show` and `set::equal` when the native names are in
 scope.
 
-The costs match `Map`: O(1) for the constructors, `size` and `to_array`;
-O(log n) for `member`; O(n) for `insert`, `delete`, `fold`, `show` and
-`equal`; O(n log n) for `of_array`; O(n²) for `union`, `intersection`,
-`difference`, `subset`, `map` and `filter`.
+The costs are: O(1) for the constructors, `size` and `to_array`; O(log n) for
+`member`; O(n) for `insert`, `delete`, `fold`, `show` and `equal`; O(n log n)
+for `of_array`, `intersection`, `difference` and `subset`; O(n²) for `union`,
+`map` and `filter`.
 
 ### Text
 
@@ -1121,11 +1168,12 @@ function under the name a reader expects.
 `split sep s` splits on every occurrence of `sep`; `split "" s` is `[s]`,
 and `join` is its inverse.  `index_of needle hay` is the code-point index of
 the first match, or `None`; an empty needle matches at `0`.  `chars` gives one
-one-character string per code point, and `of_chars` joins them.
+string per code point, and `of_chars` joins them.
 
-`lines` splits on `\n`, removes a trailing `\r` from each line and drops the
-final empty line.  `words` splits on runs of space, tab, CR and LF and drops
-the empty pieces.  `trim`, `upper` and `lower` are locale-independent.
+`lines` splits on `\n`, removes a trailing `\r` from each line, and drops one
+trailing newline rather than adding an empty last line; `lines ""` is `[]`.
+`words` splits on runs of space, tab, CR and LF and drops the empty pieces.
+`trim`, `upper` and `lower` are locale-independent.
 
 `repeat n s` is `""` for a non-positive `n`.  `pad_left width fill s` repeats
 and truncates `fill` to the missing width; a fill of `""` cannot widen the
@@ -1164,7 +1212,7 @@ concat : [Bytes] -> Bytes
 repeat : Int -> Bytes -> Bytes
 
 append : Bytes -> Bytes -> Bytes
-find : Bytes -> Bytes -> Maybe[Int]
+find : Bytes -> Bytes -> Int
 split : Bytes -> Bytes -> [Bytes]
 starts_with : Bytes -> Bytes -> Boolean
 
@@ -1187,6 +1235,12 @@ show (of_array [0, 10, 255])   //| [0x00, 0x0a, 0xff]
 show (of_array [])             //| []
 ```
 
+The native `Bytes` module spells the same operations `bytes_empty`,
+`bytes_length`, `bytes_at`, `bytes_slice`, `bytes_concat`, `bytes_repeat`,
+`bytes_of_array`, `bytes_to_array`, `bytes_compare`, `bytes_append`,
+`bytes_find`, `bytes_split` and `bytes_starts_with`; this module is the
+convenient surface over them.
+
 `parse with [Bytes]` accepts exactly that form: a bracketed, comma-separated
 list of `0x00`–`0xff`; whitespace is allowed, while decimal, one-digit and
 uppercase literals are errors.  `show` followed by `parse` therefore
@@ -1199,10 +1253,11 @@ in this release.  `length` is O(1).  `at` performs `Error` outside the range.
 a small long-lived slice can retain a larger one.  `concat` joins the parts
 into one new buffer, and `repeat n bs` is `empty ()` for a non-positive `n`.
 `append a b` is `concat [a, b]` in one call.  `find needle hay` is the byte
-offset of the first match, or `None`; `split sep hay` splits on every
-occurrence and `split (empty ()) hay` is `[hay]`; `starts_with prefix hay`
-tests a prefix.  These search the bytes directly, so a protocol whose frame
-marker is not text does not have to decode UTF-8 first.
+offset of the first match, or `-1`; an empty needle matches at `0`.
+`split sep hay` splits on every occurrence and `split (empty ()) hay` is
+`[hay]`; `starts_with prefix hay` tests a prefix.  These search the bytes
+directly, so a protocol whose frame marker is not text does not have to decode
+UTF-8 first.
 
 `is_byte n` tests one integer.  `check xs` returns the first element outside
 0–255 as `Left "byte at index i is not in 0..255"`, and otherwise calls
@@ -1668,8 +1723,9 @@ trailing newline for a non-empty list, and writes nothing for `[]`.  `size` is
 in bytes and `modified_ms` is milliseconds since the Unix epoch.
 
 `walk root` returns every regular file below `root` recursively, in a stable
-sorted order, with `root` as the path prefix.  A symbolic link is reported as
-a file and is never descended into, so a link cycle cannot hang the walk.
+sorted order, with `root` as the path prefix.  A symbolic link to a file is
+reported as a file, a symbolic link to a directory is skipped, and the walk
+never descends into a link, so a link cycle cannot hang it.
 
 Text is UTF-8: `read_text` and `write_text` decode and encode it strictly, not
 through the host locale.  Use `read_bytes`/`write_bytes` for data that is not
@@ -2210,19 +2266,19 @@ Native modules:
 | `Strings` | text operations | none |
 | `Booleans` | connectives | none |
 | `Functions` | combinators | row-polymorphic |
-| `Arrays` | collection functions | `head`, `tail`, `last` and `at` may perform `Error` |
-| `Bytes` | the nine `bytes_*` operations on the opaque buffer | `bytes_at` and `bytes_of_array` perform `Error` |
+| `Arrays` | collection functions | `head`, `tail` and `at` may perform `Error` |
+| `Bytes` | the thirteen `bytes_*` operations on the opaque buffer | `bytes_at` and `bytes_of_array` perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
 | `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
 | `Input` | `read_*`, `input_eof`, `read_all`, `read_all_lines` | `Input` |
 | `Random` | `random_*` | `Random` |
-| `Time` | the three clocks and `sleep` | `Time` |
+| `Time` | the clocks, the local offset and `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
 | `Process` | `process_run`, `process_run_in`, `process_run_with_stdin`, `process_run_bytes`, `process_run_bytes_in` | `Process`, failures also `Error` |
-| `Net` | the ten `net_*` operations | `Net`, failures also `Error` |
+| `Net` | the twelve `net_*` operations | `Net`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 
@@ -2256,11 +2312,11 @@ Mårran modules:
 | `args` | flags, options and positionals over the strings `System.args` returns | none |
 | `env` | total `Maybe` access, removal and enumeration of the environment | `Env` |
 | `process` | run a child directly, capture both streams and check its code | `Process`; a spawn failure is `Left` |
-| `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting | `Time` |
+| `time` | the clocks, the local offset, civil dates and ISO 8601/RFC 3339 formatting | `Time` |
 | `test` | cases, assertions, a runner and the `marran test` entry point | `Output`; `run_main` also `System` |
 | `log` | four levels, a threshold and the `MARR_LOG_LEVEL` default | `Env` and `Output` |
 | `net` | `Either` wrappers over blocking TCP | `Net`; failures are `Left` |
-| `http` | HTTP/1.1 client and single-connection server over `net` | `Net`; `serve` also `Error` |
+| `http` | HTTP/1.1 client and single-connection server over `net` | `Net`; `serve` and `serve_n` also `Error` |
 
 Importing a module of operations brings its effect name and its operations
 together.  Importing a value module brings only names.  A selective

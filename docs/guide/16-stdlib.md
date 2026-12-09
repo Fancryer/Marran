@@ -34,28 +34,28 @@ looks for the native module.
 
 | Module | What it provides | Effects |
 |---|---|---|
-| `Numbers` | integer and float arithmetic, comparisons, conversions | `/` may perform `Error` |
+| `Numbers` | integer and float arithmetic, comparisons, conversions | `/` and `%` may perform `Error` |
 | `Strings` | concatenation, length, slicing, case, search | none |
 | `Booleans` | negation, conjunction, disjunction, xor | none |
 | `Functions` | `id`, `const`, `flip`, `compose`, `apply`, `curry`, `uncurry` | row-polymorphic |
-| `Arrays` | head/tail, map/filter, folds, zip, indexing | `head`, `tail`, `last` and `at` may perform `Error` |
+| `Arrays` | head/tail, map/filter, folds, zip, indexing | `head`, `tail` and `at` may perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, structural and identity comparison | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
 | `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
 | `Input` | `read_*`, `input_eof`, `read_all`, `read_all_lines` | `Input` |
-| `Random` | `random_int`, `random_float`, `random_boolean`, `random_string` | `Random` |
-| `Time` | `time_ms`, the monotonic and wall clocks, `sleep` | `Time` |
+| `Random` | `random_int`, `random_float`, `random_boolean`, `random_string`, `random_seed` | `Random` |
+| `Time` | `time_ms`, the monotonic and wall clocks, the local offset, `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` | text, bytes, directories, rename, size and mtime | `File`; failures also `Error` |
-| `Process` | `process_run`, `process_run_in` | `Process`; failures also `Error` |
+| `Process` | `process_run`, `process_run_in`, `process_run_with_stdin`, `process_run_bytes`, `process_run_bytes_in` | `Process`; failures also `Error` |
 | `Net` | TCP connect, listen, accept, resolve and the byte operations | `Net`; failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 
 A module of operations is named after its effect: importing `Output` brings
-the effect name `Output` (for a row) and the operations `say`, `sayn` and
-`trace`.  The value modules have no effect of their own.
+the effect name `Output` (for a row) and the operations `say`, `sayn`, `esay`,
+`esayn` and `trace`.  The value modules have no effect of their own.
 
 ### 2.1 The Mårran modules
 
@@ -89,7 +89,7 @@ The source modules add types and functions that the natives do not provide:
 | `args` | flags, options and positionals over `System.args` |
 | `env` | total `Maybe` access, removal and enumeration of the environment |
 | `process` | run a child directly, capture text or bytes, feed stdin and check its code |
-| `time` | the three clocks, civil dates and ISO 8601/RFC 3339 formatting |
+| `time` | the clocks, the local offset, civil dates and ISO 8601/RFC 3339 formatting |
 | `test` | row-polymorphic cases, assertions, a runner and the `marran test` entry point |
 | `log` | four levels with a threshold and the `MARR_LOG_LEVEL` default |
 | `net` | `Either` wrappers over blocking TCP, including `recv_all` and `recv_line` |
@@ -269,9 +269,11 @@ The example uses the pure modules:
 The groups are:
 
 - **Numbers.**  `+`, `-`, `*` are integer operations; `/.` and the other
-  dotted names are float operations.  `/` truncates toward zero and may perform
-  `Error`; `%` is the integer remainder and reports a zero divisor as `E0020`.
-  `to_int` truncates a `Float` toward zero, and `to_float` widens an `Int`.
+  dotted names are float operations.  `/` truncates toward zero and `%` is the
+  matching integer remainder; both may perform `Error` on a zero divisor.  The
+  pure `quot` and `rem` instead report a zero divisor as the `E0020`
+  diagnostic.  `to_int` truncates a `Float` toward zero, and `to_float` widens
+  an `Int`.
 - **Strings.**  `++` concatenates, `slen` counts characters, `sub` takes a
   start and a length, `split` and `join` convert between text and arrays, and
   `trim`, `upper`, `lower`, `contains` and `replace` are the usual text
@@ -307,8 +309,9 @@ empty string.
 
 `Random` produces values on demand.  `random_int low high` is inclusive,
 `random_float` is in `[0, 1]`, and `random_string n` uses printable ASCII.
-These are not reproducible across runs; a program that needs a fixed sequence
-should thread its own state instead.
+A fresh run is not reproducible; `random_seed n` (or the source module's
+`seed`) resets the process generator, so two runs that seed with the same
+number draw the same sequence.
 
 `Time` gives the CPU time in milliseconds, a monotonic clock, wall-clock
 milliseconds since the epoch, the host's current offset and a microsecond
@@ -347,8 +350,9 @@ index happens to be valid, because the type cannot depend on the value of the
 index.  `try` removes `Error` from the body's row and charges the rest to the
 handler.
 
-The reference also marks the operations that need `with` at the call, which is
-only `parse`: its type argument is the type of the value it builds.
+The reference also marks the operations that need `with` at the call.  A
+leading `[T]` in a signature, as in `parse_text` and `parse_or`, is that type
+argument; the native `parse` says so in a comment instead.
 
 ## 6. Next
 

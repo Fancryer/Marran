@@ -97,8 +97,8 @@ an ordinary type, so `parse with [[Int]] '[1, 2]'` and
 
 `with` is also how an effect parameter is supplied to a function that declares
 one.  The syntax is `f with [T] {E} ...`; the guide's examples use it only for
-`parse`, because the other polymorphic names in the standard library infer
-their arguments.
+the type-directed parsers (`parse` and its `parse_text`/`parse_or` wrappers),
+because every other polymorphic name infers its arguments.
 
 ## 5. `forall`
 

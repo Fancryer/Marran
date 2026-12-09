@@ -81,8 +81,9 @@ funct is_file (path String) : {File} Boolean = file_is_file path
 funct is_dir (path String) : {File} Boolean = file_is_dir path
 
 //| Every regular file below @path@, recursively, in a stable order.  A
-//|   symbolic link is reported as a file and is never descended into, so a
-//|   link cycle cannot hang the walk.  The paths include @path@ as a prefix.
+//|   symbolic link to a file is reported as a file, a symbolic link to a
+//|   directory is skipped, and the walk never descends into a link, so a
+//|   link cycle cannot hang it.  The paths include @path@ as a prefix.
 funct walk (path String) : {File} Either#[String; [String]] =
   try {match native_file_walk path to | names => Right names} Left
 

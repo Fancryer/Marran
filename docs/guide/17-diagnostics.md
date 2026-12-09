@@ -106,7 +106,7 @@ first, then at the operation that introduced the missing label.
 | `E0017` | an application or arity error |
 | `E0018` | an inference limitation: occurs check, escaping variable, ambiguous row |
 | `E0019` | the program exhausted memory |
-| `E0020` | the program failed at run time: uncaught `error`, failed `assert`, zero divisor of `%`, unreadable value |
+| `E0020` | the program failed at run time: uncaught `error`, failed `assert`, uncaught zero divisor of `/` or `%`, zero divisor of `quot`/`rem`, unreadable value |
 | `E0021` | a `match` does not cover every value of its subject |
 | `E0022` | a configuration file is invalid |
 | `E0023` | an interface file is invalid or stale |
@@ -139,9 +139,10 @@ the same one as the interpreter.
 
 `at` reports its out-of-range index through the catchable `Error` effect, so a
 program that handles `Error` never reaches this diagnostic.  An uncaught
-`error`, a failed `assert`, a zero divisor of `%` and `head`/`tail` of an empty
-array take the same route.  `E0019` is the memory variant: the heap or the
-stack ran out while `main` was running.
+`error`, a failed `assert`, an uncaught zero divisor of `/` or `%`, a zero
+divisor of `quot` or `rem`, and `head`/`tail` of an empty array take the same
+route.  `E0019` is the memory variant: the heap or the stack ran out while
+`main` was running.
 
 A malformed standard-input line is a run-time diagnostic as well, because the
 `read_*` operations cannot return a value they could not parse.  A program that

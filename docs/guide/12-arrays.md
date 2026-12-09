@@ -87,10 +87,12 @@ bottom handler and become diagnostic `E0020`.  The `Error` effect is part of
 `at`'s type, so a caller that uses `at` names `Error` in its row even when the
 index is known to be in range.
 
-`head` and `tail` are different.  They are pure, so an empty array is a
-program-level mistake rather than a catchable failure: it is reported as
-`E0020` at run time.  In a program that can receive an empty array, test with
-`empty` or match on `[]` before taking the head.
+`head` and `tail` report an empty array through `Error` as well, with the
+messages `` `head` of an empty array `` and `` `tail` of an empty array ``.
+The effect is part of their type, so a row that uses either one names `Error`
+even when the array is known to be non-empty; a caller may catch the failure
+or let it reach the bottom handler.  Test with `empty` or match on `[]` when
+an empty array is expected and no failure should be reported.
 
 `take n xs` and `drop n xs` clamp: a negative count is treated as zero, and a
 count past the end takes or drops everything.  They return a new array.

@@ -239,14 +239,15 @@ diagnostic bytes.
 
 Two kinds are expected of a well-typed program:
 
-- `E0020` — the program itself failed. A division by zero in `%`, an uncaught
-  `error` or a failed `assert` of the effect `Error`, or a value that needs
-  itself: `val y = + x 1; x := + y 1` makes the two cells wait for each other,
+- `E0020` — the program itself failed. An uncaught `error` or a failed
+  `assert` of the effect `Error`; a zero divisor of `/` or `%` that no handler
+  caught; a zero divisor of the pure `quot` or `rem`; `head` or `tail` of an
+  empty array when its `Error` is uncaught; or a value that needs itself:
+  `val y = + x 1; x := + y 1` makes the two cells wait for each other,
   because a delayed computation reads a mutable binding as it is when it is
   forced. The model has no rule for such a term — it diverges — so the
   interpreter reports the cycle at the delayed expression instead of spinning
-  forever. `%` and `head`/`tail` of an empty array are reported this way
-  rather than through `Error`, because they are declared pure.
+  forever.
 - `E0019` — the program exhausted memory: the Haskell heap or the stack. The
   position is the body of `main`, since the exhaustion is not tied to a node.
 
@@ -277,7 +278,7 @@ missing, a native signature arrived as a value.
 | E0017 | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
 | E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row, or a recursive binding without a type annotation) |
 | E0019 | the program exhausted memory (the heap or the stack), reported at the body of `main` |
-| E0020 | the program itself failed: an uncaught `error`/failed `assert` of the effect `Error`, a zero divisor in `%`, or a value that needs itself |
+| E0020 | the program itself failed: an uncaught `error`/failed `assert` of the effect `Error`, an uncaught zero divisor in `/` or `%`, a zero divisor in `quot`/`rem`, or a value that needs itself |
 | E0021 | a `match` does not cover every value of its subject's type |
 | E0022 | a configuration file is invalid: it cannot be read, is not valid Av, has an unknown or duplicate key, or a value has the wrong type |
 | E0023 | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |
