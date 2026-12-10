@@ -91,7 +91,6 @@ uncompiled = Set.fromList
   , "source path_assign_nested.marr"
   , "source path_assign_old.marr"
   , "source path_assign_val_record.marr"
-  , "source resume_gone.marr"
   , "source self_recursive_val.marr"
   , "source snapshot_resume.marr"
   , "source typed_lambda.marr"

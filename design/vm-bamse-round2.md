@@ -989,7 +989,7 @@ staleness check applies to it as well.
 The gate is the whole suite, both halves of it: the program runs of
 `ExamplesSpec`, the guide, the standard library and the import and qualified
 tests, and the VM probes of `TrollSpec` and `StdlibVmSpec`.  At the end of
-epsilon that is 994 examples and no failures; the list holds 27 program runs,
+epsilon that is 994 examples and no failures; the list holds 26 program runs,
 and each is a construct the compiled subset still refuses rather than a
 divergence: an `imm` binding, an assignment to a path or to a snapshot of one,
 a record pattern in `let`, an effect operation used as a value, `resume`

@@ -3953,9 +3953,16 @@ finishResume contId callEnv value k = do
   used <- gets sUsedConts
   when (IS.member contId used) $
     rtError "internal error: a handler clause returned after resuming its continuation"
+  -- `resume` transfers control instead of producing a value, so a clause that
+  -- returns has to compute its value before the return becomes the one
+  -- resumption.  A `resume` anywhere in that value takes control here, and
+  -- this path is never reached; a value without one is what the handled
+  -- computation continues with.  The one-shot check runs first: a clause that
+  -- already resumed must not force its value a second time.
+  value' <- force value
   modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
   setCurrentEnv callEnv
-  k value
+  k value'
 
 makeClause ::
   Int                             -- the handler that owns the clauses

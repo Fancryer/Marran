@@ -1400,7 +1400,9 @@ analyzeLambda ana lam
 --   A clause that mentions @resume@ takes the operation's continuation as one
 --   more parameter, and the machine passes the same one-shot continuation the
 --   interpreter binds.  Returning from such a clause without having resumed
---   is itself the one resumption, exactly as in the interpreter.
+--   is itself the one resumption, exactly as in the interpreter; the value is
+--   computed before the return becomes the resumption, so a @resume@ under a
+--   branch or behind a call takes control where it stands.
 analyzeHandler :: Ana -> Forcedness -> IR.Handler -> Either Text PlanExpr
 analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
   -- A strict position evaluates a value the interpreter has not asked for
@@ -1456,14 +1458,6 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
             NoResume -> False
             _ -> True
           params = if resumes then args <> ["resume"] else args
-      -- The interpreter evaluates a `resume` in the clause's tail at once and
-      -- escapes; under an `if` branch or behind a call it hands the caller a
-      -- lazy value, so the continuation is used after the clause returned and
-      -- the one-shot check fails.  Compiled code has no such boundary, so a
-      -- clause that resumes anywhere but its own tail would answer where the
-      -- interpreter reports an error.  Such a clause stays interpreted.
-      when (resumes && not (tailResume (snd body))) $
-        Left "a clause that resumes outside its tail"
       (block, caps) <- planHandlerBlock inner outer params body
       pure ( PlanClause
         { pcOperation = name
@@ -1471,14 +1465,6 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
         , pcResume = resumes
         , pcBlock = block
         }, caps)
-
-    -- The tail positions the interpreter evaluates itself rather than wrapping
-    -- in a thunk.
-    tailResume = \case
-      IR.TEResume _ _ -> True
-      IR.TEAnnot e _ -> tailResume e
-      IR.TEWith e _ passed -> not passed && tailResume e
-      _ -> False
 
     planThen outer lam = do
       (args, body) <- flattenLambda lam

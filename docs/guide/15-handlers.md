@@ -103,6 +103,21 @@ enforces the count statically.
 `resume` is only meaningful inside a handler clause.  Using it elsewhere is
 `E0010`.
 
+`resume` is a transfer of control, not a value.  Evaluating it in any position
+-- in the tail, under an `if`, as an argument, as the right-hand side of a
+`let`, or in the body of a lambda the clause applies -- passes control to the
+operation's continuation and continues the handled computation with the
+argument; the rest of the clause does not run.  A clause that returns without
+evaluating `resume` supplies its value as the one resumption.  The value is
+computed before the return becomes the resumption, so a `resume` inside that
+value takes control first.
+
+A continuation is one-shot and dies with its handler.  Storing `resume` in a
+lambda or a cell does not turn it into a value: calling it after the handler
+has returned is an error, because the handled computation it would re-enter is
+gone.  Calling it a second time is a run-time error even when the checker
+cannot see the second call, because the continuation is held as a value.
+
 ## 6. The built-in `Error` effect
 
 `Error` is declared by the standard library rather than by the program.  Its

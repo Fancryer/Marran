@@ -1172,11 +1172,9 @@ programs =
       , "    | then x => min x 3);"
       , "  ()"
       ])
-  -- The interpreter evaluates `resume` in a clause's tail at once, but hands
-  -- the caller a lazy value when it sits under an `if` branch.  The clause
-  -- returned first, so the continuation is already spent and using it is the
-  -- one-shot error.  The generator leaves such a clause to the interpreter,
-  -- and both engines have to agree on the error.
+  -- A clause's value is computed before its return becomes the resumption, so
+  -- a `resume` under an `if` branch takes control where it stands.  Both
+  -- engines evaluate the branch and continue the body with 1.
   , ("handler-resume-branch", T.unlines
       [ "module Main"
       , "import @native"
@@ -1191,6 +1189,38 @@ programs =
       , "  sayn (under Ask to body ()"
       , "    handle"
       , "    | ask n => if ieq n 0 then 42 else resume n)"
+      ])
+  -- `resume` transfers control from any position: an `if` branch, an argument
+  -- of a native, the right-hand side of a `let`, the body of a lambda the
+  -- clause applies, and a statement before the clause's tail.  In every case
+  -- the handled body continues with the resumed value, and the rest of the
+  -- clause does not run.
+  , ("resume-positions", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect Ask"
+      , "  ask : () -> Int"
+      , "end"
+      , ""
+      , "funct body () : {Ask} Int = ask ()"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (under Ask to body ()"
+      , "    handle"
+      , "    | ask c => if ieq 1 1 then resume 5 else 0);"
+      , "  sayn (under Ask to body ()"
+      , "    handle"
+      , "    | ask c => + (resume 5) 1);"
+      , "  sayn (under Ask to body ()"
+      , "    handle"
+      , "    | ask c => let v = resume 5 in v);"
+      , "  sayn (under Ask to body ()"
+      , "    handle"
+      , "    | ask c => ({(x Int) = resume x}) 5);"
+      , "  sayn (under Ask to body ()"
+      , "    handle"
+      , "    | ask c => sayn (resume 5); 7)"
       ])
   -- `error` is an ordinary operation of the built-in `Error` effect, so a
   -- compiled body performs it and a compiled clause catches it.  `/` and `%`
