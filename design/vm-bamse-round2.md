@@ -1410,4 +1410,35 @@ the archive format is in `design/bamse-schema.md` (unit header, tables,
 instruction encoding, index).  The first stage, alpha, is the writer, reader and
 disassembler plus the shared `Diagnostic` refactor.
 
+## 11. Round 4 (2026-12-10): the remaining refusals
+
+Epsilon leaves 27 program runs whose entry unit is refused.  Each is a
+construct the compiled subset does not cover yet.  E4 fixes the meaning of a
+non-tail `resume`, so it is a language decision as well as an engine change;
+the other groups only grow the compiled subset.  E1 revises V3: the freeze
+primitive is part of `0.2.9.0`, not a later release.
+
+| ID | Construct | Decision |
+|---|---|---|
+| E1 | `imm` | **(a) `FREEZE` with a run-time frozen bit.**  The opcode copies the captured graph with a memo.  A copied `var` field becomes `val`; a copied closure, thunk or frame carries the bit; a frame with the bit evaluates a store's right-hand side and drops the store; a record literal with a `var` field allocates `val` fields; a snapshot that reaches `resume` is refused.  One code path per block; no build-time block twins. |
+| E2 | `var` record fields and `r@a := e` | **(a) full support.**  A literal may carry `var` fields.  `FIELDSET` (`13`) copies the spine from the outside in, pins the right-hand side to the environment before the write, and replaces the binding in the record's environment.  A write through a `val` record is allowed: the mutability of the name and of the field are different things.  A non-`var` field keeps the interpreter's "not `var`" message, and `FIELDGET` logs `EvRead` for a `var` field. |
+| E3 | record pattern in `let` | **(a) compile.**  Force the subject once, bind each name to the field's cell with `FIELDGET` by canonical index, keep the field's mutability, and recurse into nested patterns. |
+| E4 | `resume` outside a clause tail | **(a) control transfer.**  Evaluating `resume e` in any position, including the force of a lazy value, passes control to the operation's continuation and continues the handled computation with `e`; the rest of the clause does not run.  A clause return is a resumption only if the clause did not resume, and the clause's value is computed before its return becomes a resumption.  The interpreter forces the clause value before `finishResume`; the VM's `RESUME` replaces the continuation; the tail restriction is removed.  `resume_gone` compiles and stays an error: "after its handler returned". |
+| E5 | over-application | **(a) allow.**  `CALL`/`TAILCALL` and `deferBlockCall` already apply the extra arguments to the result; only the generator's `argc > arity` refusal goes. |
+| E6/E7 | operation as a value; ambiguous operation | **(b) resolve by the handler stack at run time.**  `PERFORM` carries the name and the search reports "provided by more than one effect" where the interpreter does; an operation used as a value is a binding whose calls go through the same search. |
+| E8 | recursive non-lambda `val` | **(a) deferred self cell.**  Allocate the binding's cell, build a delayed call with that cell in its captures, and fill it; forcing hits the blackhole and reports the interpreter's `E0020`.  This is the general form of `SELFCLOSURE` and also serves `rec` in `0.3.x` (`design/rec-0.3.md`). |
+| E9 | type-directed lambda | **(a) leading hidden slots.**  A `[T]` lambda receives its type parameters as leading hidden parameters, as a declared function does; `PEWith` on a closure passes the canonical type texts into them.  The fixture also needs E1. |
+
+Consequences:
+
+- the epsilon list shrinks from 27 keys to none; a listed key that now compiles
+  fails with "Remove the entry" until the list is updated;
+- E1 adds one opcode, `FREEZE`; E2 implements `FIELDSET`, which the schema
+  already numbers `13`; no other opcode is added;
+- E4 changes the reference interpreter and the guide (`docs/guide/15-handlers.md`
+  §5) and the `handler-resume-branch` expectation; the other groups leave the
+  interpreter untouched and change only the generator or the VM;
+- `design/bamse-schema.md` gains `FREEZE` and the full `FIELDSET` behaviour,
+  and the epsilon paragraph above is updated as each group lands.
+
 
