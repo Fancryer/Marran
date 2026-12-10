@@ -1048,6 +1048,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
     flagSuffix insn = case instrOpcode insn of
       OpClosure
         | instrFlags insn .&. 2 /= 0 -> ".value"
+      OpSelfClosure
+        | instrFlags insn .&. 2 /= 0 -> ".deferred"
       _
         | instrFlags insn .&. 1 /= 0 -> ".delayed"
         | otherwise -> ""
@@ -1826,6 +1828,10 @@ validateArchive arc = do
                  Left (BamseError Nothing
                    ("instruction has unknown flags " <> tshow (instrFlags insn)))
           else if op == OpFreshVar
+            then unless (instrFlags insn .&. 0xfffd == 0) $
+                   Left (BamseError Nothing
+                     ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else if op == OpSelfClosure
             then unless (instrFlags insn .&. 0xfffd == 0) $
                    Left (BamseError Nothing
                      ("instruction has unknown flags " <> tshow (instrFlags insn)))

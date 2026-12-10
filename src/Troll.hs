@@ -441,21 +441,31 @@ exec rt (fr : rest) = do
       advance (push (IValue fork) fr)
 
     OpSelfClosure -> do
-      -- The recursive binding's own cell is allocated before the closure, so
-      -- the closure can capture it: a self-reference then reads the very cell
-      -- the binding names, as the interpreter's recursive `let` does.  The
-      -- cell is filled in immediately, so no reader can see the placeholder.
+      -- The recursive binding's own cell is allocated before the block, so the
+      -- block can capture it: a self-reference then reads the very cell the
+      -- binding names, as the interpreter's recursive `let` does.  The cell is
+      -- filled in immediately, so no reader can see the placeholder.
       let blk = fromIntegral (op 0)
           n = fromIntegral (op 1)
           self = fromIntegral (op 2)
+          deferred = instrFlags insn .&. 2 /= 0
       (captures, fr') <- popValues rt n fr
       cell <- alloc VBottom
-      -- @n@ is the number of captures besides the self cell; the closure's
-      -- capture vector is the popped ones with the cell inserted where the
-      -- lambda reads its own name.
-      closure <- mkBlockClosure rt blk
-        (take self captures <> [cell] <> drop self captures) []
-      writeCell cell (VIndirect closure)
+      -- @n@ is the number of captures besides the self cell; the block's
+      -- capture vector is the popped ones with the cell inserted where it
+      -- reads its own name.
+      let caps = take self captures <> [cell] <> drop self captures
+      case deferred of
+        -- A recursive `val` that is not a lambda: the cell holds the delayed
+        -- call of a zero-argument block, so the first force runs the
+        -- right-hand side and a self-read inside it reaches the cell that is
+        -- still being forced -- the interpreter's blackhole.
+        True -> do
+          thunk <- deferBlockCall rt blk caps []
+          writeCell cell (VIndirect thunk)
+        False -> do
+          closure <- mkBlockClosure rt blk caps []
+          writeCell cell (VIndirect closure)
       advance (push (IValue cell) fr')
 
     OpNativeValue -> do

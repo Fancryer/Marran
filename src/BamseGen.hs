@@ -350,6 +350,12 @@ closureValueFlag = 2
 quietBoxFlag :: Word16
 quietBoxFlag = 2
 
+-- | @SELFCLOSURE@'s flag: the cell holds the delayed call of the block instead
+--   of the block's closure.  A recursive `val` whose right-hand side is not a
+--   lambda binds a thunk, so its cell must run the block on the first force.
+selfCellFlag :: Word16
+selfCellFlag = 2
+
 data PlanExpr
   = PEConst GConst
   | PELocal Text
@@ -381,6 +387,15 @@ data PlanExpr
   --   recursive binding ties its own knot: the block reads the cell it is
   --   stored in.
   | PESelfLambda PlanLambda Int
+  -- | A `val` whose right-hand side is not a lambda and names itself.  The
+  --   machine makes the binding's cell and fills it with the delayed call of a
+  --   zero-argument block whose captures include that cell, so the first force
+  --   runs the right-hand side; a read of the name inside it reaches the cell
+  --   that is still being forced, which is the blackhole the interpreter
+  --   reports as @E0020@.  The span is the right-hand side's, so the force
+  --   reports it where the interpreter does; the index names the cell's
+  --   capture slot.
+  | PESelfCell Span PlanLambda Int
   -- | @let pattern = bound in body@.  The bindings are cells of the current
   --   frame and are visible only in the body.  The last field records whether
   --   the body may hand on an unevaluated computation.
@@ -795,9 +810,25 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
                 , Just idx <- elemIndex n (plCaps lam) ->
                     pure (PlanLetBind n (PESelfLambda lam idx), inner,
                           PESelfLambda lam idx)
-              _
-                | Set.member n (freePlanExpr plan) ->
-                    Left "a recursive binding that is not a function"
+              _ | Set.member n (freePlanExpr plan) -> do
+                    -- A non-function right-hand side that names itself is a
+                    -- thunk in the interpreter, and its own cell is what it
+                    -- reads.  The block runs on the first force, so its body
+                    -- is planned in a forced position, as a function body is;
+                    -- the self name is one of its captures.
+                    body <- analyzeBlock inner Forced ([], e)
+                    let caps = Set.toList
+                          (Set.intersection (freePlanBlock body)
+                             (anLocals inner))
+                        lam = PlanLambda
+                          { plKey = (anModKey ana, "")
+                          , plArgs = []
+                          , plBody = body
+                          , plCaps = caps
+                          }
+                        idx = maybe 0 id (elemIndex n caps)
+                    let self = PESelfCell (IR.teSpan e) lam idx
+                    pure (PlanLetBind n self, inner, self)
                 | otherwise -> pure (PlanBind n plan, ana, plan)
             -- A binding that keeps a deferred computation alive is remembered
             -- so that a later use can refuse to force it early.  Shadowing
@@ -991,6 +1022,7 @@ readsNow = \case
   PETypeApp _ e _ -> readsNow e
   PELambda _ -> Set.empty
   PESelfLambda _ _ -> Set.empty
+  PESelfCell _ _ _ -> Set.empty
   PELet _ bound body _ -> Set.union (readsNow bound) (readsNow body)
   PEHandle _ -> Set.empty
   PEIf c t f -> Set.unions (map readsNow [c, t, f])
@@ -1629,6 +1661,8 @@ freePlanExpr = \case
   -- name is not read from outside.
   PESelfLambda pl idx ->
     Set.delete (pl.plCaps !! idx) (Set.fromList pl.plCaps)
+  PESelfCell _ pl idx ->
+    Set.delete (pl.plCaps !! idx) (Set.fromList pl.plCaps)
   -- The right-hand side is evaluated outside the binding, so its names are
   -- free even when the pattern binds one of them; only the body is under the
   -- new names.  A recursive binding does not need an exception: its own
@@ -1836,6 +1870,9 @@ mayDefer ana = \case
   PETypeApp _ e _ -> mayDefer ana e
   PELambda _ -> False
   PESelfLambda _ _ -> False
+  -- The binding's cell holds a delayed computation, so reaching it from a
+  -- strict position is the same refusal a delayed call gets.
+  PESelfCell _ _ _ -> True
   -- The answer is computed where the `let` is planned, against the body's own
   -- names, and travels with the plan.
   PELet _ _ _ d -> d
@@ -2171,6 +2208,7 @@ exprCall = \case
   PETypeApp _ e _ -> exprCall e
   PELambda pl -> hasValueCall pl.plBody
   PESelfLambda pl _ -> hasValueCall pl.plBody
+  PESelfCell _ pl _ -> hasValueCall pl.plBody
   PELet _ bound body _ -> exprCall bound || exprCall body
   PEHandle h ->
     hasValueCall (plBody (phBody h))
@@ -2238,6 +2276,7 @@ valueTargetsIn (PlanBlock stats final) =
       PETypeApp _ e _ -> exprTargets e
       PELambda pl -> valueTargetsIn pl.plBody
       PESelfLambda pl _ -> valueTargetsIn pl.plBody
+      PESelfCell _ pl _ -> valueTargetsIn pl.plBody
       PELet _ bound body _ ->
         exprTargets bound <> exprTargets body
       PEHandle h ->
@@ -2268,6 +2307,7 @@ exprTargets = \case
   PETypeApp _ e _ -> exprTargets e
   PELambda pl -> targetsIn pl.plBody
   PESelfLambda pl _ -> targetsIn pl.plBody
+  PESelfCell _ pl _ -> targetsIn pl.plBody
   PELet _ bound body _ -> exprTargets bound <> exprTargets body
   PEHandle h ->
     targetsIn (plBody (phBody h))
@@ -2385,6 +2425,7 @@ exprEdges = \case
   -- The body of a self lambda runs when it is called, so its calls take the
   -- positions the lambda body gives them, exactly like a plain lambda's.
   PESelfLambda pl _ -> targetsWithPos pl.plBody
+  PESelfCell _ pl _ -> targetsWithPos pl.plBody
   PELet _ bound body _ -> exprEdges bound <> exprEdges body
   PEHandle h ->
     targetsWithPos (plBody (phBody h))
@@ -2572,6 +2613,9 @@ numberExpr modKey n = \case
   PESelfLambda pl i ->
     let (pl', lams, n') = numberLambda modKey n pl
     in (PESelfLambda pl' i, lams, n')
+  PESelfCell sp pl i ->
+    let (pl', lams, n') = numberLambda modKey n pl
+    in (PESelfCell sp pl' i, lams, n')
   PELet pat bound body d ->
     let (bound', l1, n1) = numberExpr modKey n bound
         (body', l2, n2) = numberExpr modKey n1 body
@@ -2779,6 +2823,15 @@ genExpr = \case
       [ OBlock pl.plKey
       , OWord (fromIntegral (length pl.plCaps - 1))
       , OWord (fromIntegral idx) ] cg1)
+  PESelfCell sp pl idx -> \cg0 -> withSpan sp (\cg0' -> do
+    -- The same knot, tied to a delayed call instead of a closure: the cell is
+    -- in the capture vector, so the block reads it as the binding's value.
+    cg1 <- foldM (\cg n -> loadVar n cg) cg0'
+      [ n | (i, n) <- zip [0 ..] pl.plCaps, i /= idx ]
+    pure (emitOpF selfCellFlag OpSelfClosure
+      [ OBlock pl.plKey
+      , OWord (fromIntegral (length pl.plCaps - 1))
+      , OWord (fromIntegral idx) ] cg1)) cg0
   PELet pat bound body _ -> genLet pat bound body
   PEHandle h -> \cg0 -> do
     -- All components name the same capture list, so one vector is built here
@@ -3327,6 +3380,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PETypeApp _ e _ -> constsExpr e
       PELambda pl -> constsBlock pl.plBody
       PESelfLambda pl _ -> constsBlock pl.plBody
+      PESelfCell _ pl _ -> constsBlock pl.plBody
       PELet _ bound body _ -> constsExpr bound <> constsExpr body
       PEHandle h ->
         constsBlock (plBody (phBody h))
@@ -3375,6 +3429,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PETypeApp _ e _ -> exprRefs e
       PELambda pl -> blockRefs pl.plBody
       PESelfLambda pl _ -> blockRefs pl.plBody
+      PESelfCell _ pl _ -> blockRefs pl.plBody
       PELet _ bound body _ -> exprRefs bound <> exprRefs body
       PEHandle h ->
         blockRefs (plBody (phBody h))

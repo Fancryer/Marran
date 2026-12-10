@@ -727,6 +727,32 @@ programs =
       , "  sayn (sum #{val x = 1; val y = 2});"
       , "  sayn (sum #{val y = 9; val x = 4})"
       ])
+  -- A `val` whose right-hand side is not a lambda but names itself is a thunk
+  -- in the interpreter: the machine makes the binding's cell and fills it with
+  -- the delayed call of a block that captures that cell.  The right-hand side
+  -- runs on the first force, and a self-read that does not force the name is
+  -- fine.
+  , ("self-cell", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val a : Int = snd (({(x Int) : Int = a}), 1);"
+      , "  sayn (show a);"
+      , "  sayn (show a)"
+      ])
+  -- The same knot forced through itself: the read reaches the cell that is
+  -- still being forced, which is the blackhole both engines report as E0020.
+  , ("self-cell-blackhole", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct f (x Int) : Int = x"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val a : Int = f a;"
+      , "  sayn (show a)"
+      ])
   , ("pair-effects", T.unlines
       [ "module Main"
       , "import @native"

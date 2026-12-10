@@ -387,7 +387,7 @@ when the declaration stays interpreted.
 | `24` | `ARRAYREST` | n | pop an array, push the array of the elements after the first n |
 | `25` | `NATIVEVAL` | native ref32 | push the interpreter's binding of a native |
 | `26` | `FRESH` | — | pop a value, push a fresh cell forwarding to it |
-| `27` | `SELFCLOSURE` | block, n, self | pop n captures, push the cell of a closure that captures that cell |
+| `27` | `SELFCLOSURE` | block, n, self | pop n captures, push the cell of a closure (or of the block's delayed call) that captures that cell |
 | `28` | `LOADVAR` | slot | push the cell a mutable local's box names, counting the read |
 | `29` | `LOADCAPVAR` | depth, index | the same for a captured mutable binding |
 | `2a` | `STOREVAR` | slot | pop a cell into the box of the mutable local, counting the assignment |
@@ -407,6 +407,13 @@ binding names, builds the closure with the popped captures and the new cell in
 position `self`, stores the closure into the cell and pushes the cell.  A call
 through the binding and a self-call in the closure therefore read the same
 cell, which is what the interpreter's recursive `let` binds.
+
+Flag bit 1, `deferred`, is the form for a right-hand side that is not a
+lambda: the cell holds the delayed call of a zero-argument block instead of
+the block's closure.  The captures are the same, so the block reads its own
+name through the cell; the first force runs the block, and a self-read inside
+it reaches a cell that is already being forced, which is the blackhole the
+interpreter reports as `E0020`.
 
 A `var` binding is a slot holding a *box*: a cell whose content is the
 address of the cell that holds the binding's current value.  The box is what a

@@ -51,8 +51,8 @@ import Suite
 --   An entry belongs here when the entry unit's @main@ is outside the compiled
 --   subset.  The reasons are a few: an @imm@ binding and the snapshot it
 --   makes; an operation used as a value or a name two effects provide; a
---   @resume@ captured by a snapshot; a type-directed lambda; and a recursive
---   @val@ whose right-hand side is not a lambda.  The compiler's
+--   @resume@ captured by a snapshot; and a type-directed lambda.  The
+--   compiler's
 --   per-declaration fallback already covers a call to such a declaration from
 --   compiled code, so the entry only needs this list when @main@ itself is
 --   what it cannot compile.
@@ -81,7 +81,6 @@ uncompiled = Set.fromList
   , "source imm_enum_via_val.marr"
   , "source let_alias_imm.marr"
   , "source native_partial_snapshot.marr"
-  , "source self_recursive_val.marr"
   , "source snapshot_resume.marr"
   , "source typed_lambda.marr"
   ]
