@@ -371,15 +371,21 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         spans = [ auSpans asm !! (start + j) | j <- [0 .. length insns - 1] ]
         calls = [ (instrOpcode insn, sp)
                 | (insn, sp) <- zip insns spans
-                , instrOpcode insn `elem` [OpCall, OpTailCall, OpNative, OpPerform] ]
+                , instrOpcode insn `elem` [OpCall, OpTailCall, OpNative, OpPerform
+                                          , OpOperationValue] ]
     -- `sayn (pick true (twice 20) 0)` starts at column 3 of line 12 and the
-    -- whole application ends at column 32.  It is an operation, so it is a
-    -- PERFORM, not a native call.
+    -- whole application ends at column 32.  An operation is a value: the name
+    -- is read where it stands -- `sayn`, columns 3..7 -- so a lookup failure
+    -- (an ambiguous name, or no handler at all) names that position.  The call
+    -- that applies the value carries the whole application's span instead,
+    -- because a failure inside the operation names the call.  The two are
+    -- separate instructions for exactly that reason.
     [ (spanFile sp, spanStartLine sp, spanStartColumn sp, spanEndColumn sp)
-      | (op, sp) <- calls, op == OpPerform ]
-      `shouldBe` [(0, 12, 3, 32)]
-    sort [ spanStartColumn sp | (op, sp) <- calls, op == OpCall ]
-      `shouldBe` [9, 20]
+      | (op, sp) <- calls, op == OpOperationValue ]
+      `shouldBe` [(0, 12, 3, 7)]
+    sort [ spanStartColumn sp
+         | (op, sp) <- calls, op == OpCall || op == OpTailCall ]
+      `shouldBe` [3, 9, 20]
 
   -- A handler is one HANDLE: the body, every clause and `then` are blocks of
   -- the unit with one shared capture vector, and the HAND table names the
@@ -522,7 +528,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       `shouldBe` [OpNative]
 
 
-  it "compiles `error` as a perform and `try` as a native" $ do
+  it "compiles `error` as an operation value and `try` as a native" $ do
     gen <- generated errorEffect
     map (\e -> (geName e, map fst (geOps e))) (guEffects gen)
       `shouldBe` [("Error", ["error"]), ("Output", ["sayn"])]
@@ -534,11 +540,14 @@ bamseGenSpec = describe "BAMSE code generation" $ do
           head [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
                , gbName b == "boom" ]
         insns = blockInstructions asm boomBlock
-    map instrOpcode insns `shouldBe` [OpConst, OpPerform, OpReturn]
-    -- The PERFORM names the effect's one operation, not a native entry.
-    case [ instrOperands i | i <- insns, instrOpcode i == OpPerform ] of
-      [[_, 1]] -> pure ()
-      other -> expectationFailure ("unexpected PERFORM operands: " <> show other)
+    map instrOpcode insns `shouldBe` [OpOperationValue, OpConst, OpTailCall]
+    -- The operation is the value its name denotes, applied to the message:
+    -- the OPVALUE names the effect's one operation, not a native entry, and
+    -- the TAILCALL applies one argument.
+    [ instrOperands i | i <- insns, instrOpcode i == OpOperationValue ]
+      `shouldBe` [[0]]
+    [ instrOperands i | i <- insns, instrOpcode i == OpTailCall ]
+      `shouldBe` [[1]]
 
   -- A native whose evaluation can be observed is deferred like an impure
   -- callee: the division in a binding becomes a delayed NATIVE.

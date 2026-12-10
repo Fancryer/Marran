@@ -989,11 +989,10 @@ staleness check applies to it as well.
 The gate is the whole suite, both halves of it: the program runs of
 `ExamplesSpec`, the guide, the standard library and the import and qualified
 tests, and the VM probes of `TrollSpec` and `StdlibVmSpec`.  At the end of
-epsilon that is 998 examples and no failures; the list holds 16 program runs,
+epsilon that is 1002 examples and no failures; the list holds 14 program runs,
 and each is a construct the compiled subset still refuses rather than a
-divergence: an `imm` binding and the snapshot it makes, an effect operation
-used as a value or a name two effects provide, a `resume` captured by a
-snapshot, and a type-directed lambda.  A `var` binding and a plain assignment
+divergence: an `imm` binding and the snapshot it makes, a `resume` captured by
+a snapshot, and a type-directed lambda.  A `var` binding and a plain assignment
 to it are compiled: the frame slot keeps a box naming the cell that holds the
 binding's value, so a closure or a delayed block that captured the box reads
 the binding again when it runs, as the interpreter's shared environment gives
@@ -1424,7 +1423,7 @@ primitive is part of `0.2.9.0`, not a later release.
 | E3 | record pattern in `let` | **(a) compile.**  Force the subject once, bind each name to the field's cell with `FIELDGET` by canonical index, keep the field's mutability, and recurse into nested patterns. |
 | E4 | `resume` outside a clause tail | **(a) control transfer.**  Evaluating `resume e` in any position, including the force of a lazy value, passes control to the operation's continuation and continues the handled computation with `e`; the rest of the clause does not run.  A clause return is a resumption only if the clause did not resume, and the clause's value is computed before its return becomes a resumption.  The interpreter forces the clause value before `finishResume`; the VM's `RESUME` replaces the continuation; the tail restriction is removed.  `resume_gone` compiles and stays an error: "after its handler returned". |
 | E5 | over-application | **(a) allow.**  `CALL`/`TAILCALL` and `deferBlockCall` already apply the extra arguments to the result; only the generator's `argc > arity` refusal goes. |
-| E6/E7 | operation as a value; ambiguous operation | **(b) resolve by the handler stack at run time.**  `PERFORM` carries the name and the search reports "provided by more than one effect" where the interpreter does; an operation used as a value is a binding whose calls go through the same search. |
+| E6/E7 | operation as a value; ambiguous operation | **(b) resolve by the handler stack at run time.**  A name is read where it stands as a value (`OPVALUE`) and the call that applies it is a `CALL`, so the interpreter's two positions keep their own spans: a lookup failure names the name, and a failure inside the operation names the call.  `PERFORM` carries the name and the search reports "provided by more than one effect" where the interpreter does. |
 | E8 | recursive non-lambda `val` | **(a) deferred self cell.**  Allocate the binding's cell, build a delayed call with that cell in its captures, and fill it; forcing hits the blackhole and reports the interpreter's `E0020`.  This is the general form of `SELFCLOSURE` and also serves `rec` in `0.3.x` (`design/rec-0.3.md`). |
 | E9 | type-directed lambda | **(a) leading hidden slots.**  A `[T]` lambda receives its type parameters as leading hidden parameters, as a declared function does; `PEWith` on a closure passes the canonical type texts into them.  The fixture also needs E1. |
 
@@ -1432,12 +1431,13 @@ Consequences:
 
 - the epsilon list shrinks from 27 keys to none; a listed key that now compiles
   fails with "Remove the entry" until the list is updated;
-- E1 adds one opcode, `FREEZE`; E2 implements `FIELDSET`, which the schema
-  already numbers `13`; no other opcode is added;
+- E1 adds one opcode, `FREEZE`, and E6/E7 add `OPVALUE`; E2 implements
+  `FIELDSET`, which the schema already numbers `13`; no other opcode is added;
 - E4 changes the reference interpreter and the guide (`docs/guide/15-handlers.md`
   §5) and the `handler-resume-branch` expectation; the other groups leave the
   interpreter untouched and change only the generator or the VM;
-- `design/bamse-schema.md` gains `FREEZE` and the full `FIELDSET` behaviour,
-  and the epsilon paragraph above is updated as each group lands.
+- `design/bamse-schema.md` gains `FREEZE` and `OPVALUE`, and the full
+  `FIELDSET` behaviour, and the epsilon paragraph above is updated as each
+  group lands.
 
 

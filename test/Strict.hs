@@ -50,29 +50,17 @@ import Suite
 --
 --   An entry belongs here when the entry unit's @main@ is outside the compiled
 --   subset.  The reasons are a few: an @imm@ binding and the snapshot it
---   makes; an operation used as a value or a name two effects provide; a
---   @resume@ captured by a snapshot; and a type-directed lambda.  The
---   compiler's
---   per-declaration fallback already covers a call to such a declaration from
---   compiled code, so the entry only needs this list when @main@ itself is
---   what it cannot compile.
+--   makes; a @resume@ captured by a snapshot; and a type-directed lambda.
+--   The compiler's per-declaration fallback already covers a call to such a
+--   declaration from compiled code, so the entry only needs this list when
+--   @main@ itself is what it cannot compile.
 uncompiled :: Set Text
 uncompiled = Set.fromList
-  [ -- A test that writes its files into a fresh temporary directory cannot
-    -- name the directory in a list, because the helper's counter changes.  The
-    -- key names the helper's family and adds a fingerprint of the program, so
-    -- it still names that one program.  Here it is @qualified names, keeps a
-    -- local let from shadowing a qualified value@: its @let@ binds the effect
-    -- operation @sayn@, and an operation used as a value is outside the
-    -- compiled subset.
-    "fixture marran-qualified/main.marr#c745965d"
-
-  , "program imm_make"
+  [ "program imm_make"
   , "program imm_recursion"
   , "program imm_snapshot"
   , "program quote"
 
-  , "source ambiguous_op.marr"
   , "source app/marr/guide/09-blocks/freeze.marr"
   , "source ctor_partial_snapshot.marr"
   , "source enum_frozen_write.marr"

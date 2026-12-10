@@ -753,6 +753,95 @@ programs =
       , "  val a : Int = f a;"
       , "  sayn (show a)"
       ])
+  -- An operation mentioned where a value stands is the interpreter's own
+  -- binding: the root environment for a built-in, the handler stack for a
+  -- name no binding names.  Applying the value calls the operation exactly as
+  -- a direct call does.
+  , ("operation-value", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect C"
+      , "  send : Int -> Int -> Int"
+      , "end"
+      , ""
+      , "funct use () : {C} Int ="
+      , "  val g = send;"
+      , "  val h = g 1;"
+      , "  val k = send 1;"
+      , "  + (h 2) (k 3)"
+      , ""
+      , "funct main () : {Output; C} () ="
+      , "  sayn (show (under C to use ()"
+      , "  handle"
+      , "  | send a b => + a b"
+      , "  | then s => s))"
+      ])
+  -- A built-in operation used as a value is the binding the interpreter made
+  -- once in its root environment, so binding it to a name and calling that
+  -- name runs the operation.
+  , ("operation-value-root", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  let print = sayn in"
+      , "  print 9"
+      ])
+  -- The value of a name two installed effects provide is the ambiguity the
+  -- interpreter's lookup reports, at the position of the name.
+  , ("operation-value-ambiguous", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect A"
+      , "  ask : () -> Int"
+      , "end"
+      , ""
+      , "effect B"
+      , "  ask : () -> Int"
+      , "end"
+      , ""
+      , "funct main () : {Output; A; B} () ="
+      , "  sayn (show (under A to"
+      , "    (under B to"
+      , "      (val p = ask; p ())"
+      , "    handle"
+      , "    | ask c => 20"
+      , "    | then s => s)"
+      , "  handle"
+      , "  | ask c => 10"
+      , "  | then s => s))"
+      ])
+  -- A lambda built outside the handlers is called under both of them, so the
+  -- operation it names has two providers.  The diagnostic is the interpreter's.
+  , ("operation-ambiguous", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "effect A"
+      , "  ping : () -> Int"
+      , "end"
+      , ""
+      , "effect B"
+      , "  ping : () -> Int"
+      , "end"
+      , ""
+      , "funct keep (x () -> {A} Int) : {A} #{ val f : () -> {A} Int } ="
+      , "  #{ val f = x }"
+      , ""
+      , "funct main () : {Output; A; B} () ="
+      , "  val r = keep {ping ()};"
+      , "  sayn (under A to"
+      , "    (under B to"
+      , "      (r@f) ()"
+      , "    handle"
+      , "    | ping c => 2"
+      , "    | then s => s)"
+      , "  handle"
+      , "  | ping c => 1"
+      , "  | then s => s)"
+      ])
   , ("pair-effects", T.unlines
       [ "module Main"
       , "import @native"

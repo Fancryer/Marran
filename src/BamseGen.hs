@@ -337,6 +337,30 @@ data ValueRef
   | ValueNative (Text, Text) Word32
   deriving (Eq, Show)
 
+-- | Where an operation's name is looked up.  A handler binds its operations in
+--   an environment of its own, and code written inside the handler is written
+--   in that environment; a name no enclosing handler binds is looked up in the
+--   interpreter's root environment and then on the handler stack, whatever
+--   environment the code happens to run under.
+data OperationScope
+  = OpLexical
+  | OpDynamic
+  deriving (Eq, Show)
+
+-- | The scope of a name the handler analysis found, telling @OPVALUE@ which
+--   environment to start its lookup from.
+operationScopeFor :: Ana -> Text -> OperationScope
+operationScopeFor ana n
+  | Map.member n (anShadow ana) = OpLexical
+  | otherwise = OpDynamic
+
+-- | @OPVALUE@'s flag bit 1, @lexical@: the name is the binding an enclosing
+--   handler made.  Without it the lookup starts from the root environment.
+operationScopeFlag :: OperationScope -> Word16
+operationScopeFlag = \case
+  OpDynamic -> 0
+  OpLexical -> 2
+
 -- | The @CLOSURE@ flag bit that keeps an imported declaration as the
 --   interpreter's binding.  The linker normally rewrites a compiled import to
 --   the callee's block; a value mention must keep the import so that the
@@ -396,6 +420,17 @@ data PlanExpr
   --   reports it where the interpreter does; the index names the cell's
   --   capture slot.
   | PESelfCell Span PlanLambda Int
+  -- | An effect operation mentioned where a value stands.  The interpreter
+  --   looks the name up in the environment chain, where a built-in operation
+  --   is a binding of the root environment, and otherwise resolves it through
+  --   the handler stack, allocating the closure that performs the effect when
+  --   it is applied.  The machine asks the same lookup, so the value, the
+  --   cell it lives in and the ambiguity report are the interpreter's.  The
+  --   scope says which environment the lookup starts from: a name an
+  --   enclosing handler binds is read from that handler's environment, and
+  --   every other name from the root, where a built-in operation lives and a
+  --   name no binding names reaches the handler stack.
+  | PEOperationValue Span (Text, Text) Int OperationScope
   -- | @let pattern = bound in body@.  The bindings are cells of the current
   --   frame and are visible only in the body.  The last field records whether
   --   the body may hand on an unevaluated computation.
@@ -1023,6 +1058,7 @@ readsNow = \case
   PELambda _ -> Set.empty
   PESelfLambda _ _ -> Set.empty
   PESelfCell _ _ _ -> Set.empty
+  PEOperationValue _ _ _ _ -> Set.empty
   PELet _ bound body _ -> Set.union (readsNow bound) (readsNow body)
   PEHandle _ -> Set.empty
   PEIf c t f -> Set.unions (map readsNow [c, t, f])
@@ -1082,6 +1118,11 @@ analyzeExprNow ana ctx = \case
           if Set.member n (anDeferred ana) && ctx == Strict
             then Left "a deferred call used before its time"
             else localPlan ana ctx n
+      -- A clause body runs with its own operations bound around the enclosing
+      -- environment, so an operation named as a value is that binding, the way
+      -- `resolveCall` already prefers it for a call.
+      | Just (eff, arity) <- Map.lookup n (anShadow ana) ->
+          pure (PEOperationValue (IR.teSpan e) (eff, n) arity OpLexical)
       -- A declaration named as a value is the binding the interpreter made
       -- for it, so every mention is that one address and `===` agrees with an
       -- interpreted run.  A constructor of a case with fields is the partial
@@ -1091,11 +1132,19 @@ analyzeExprNow ana ctx = \case
           pure (PEValue (ValueImport (anOwnKey ana, n)))
       | Map.member n (anOwnFuns ana) ->
           pure (PEValue (ValueImport (anOwnKey ana, n)))
-      -- A qualified spelling is a binding of its own: the checker and the
-      -- interpreter copy the binding the local name denotes, so the plan
-      -- resolves that local name instead of looking the spelling up as one.
-      | Just alias <- Map.lookup n (anQualified ana) ->
-          analyzeExprNow ana ctx (IR.TEXVar (M.qaLocal alias) typ)
+      -- A qualified spelling is a binding of its own, made from the module's
+      -- import or declaration of that local name.  A body-local `let` of the
+      -- same spelling does not take it away, so the plan resolves the alias
+      -- itself rather than re-entering the lexical scope.
+      | Just alias <- Map.lookup n (anQualified ana) -> do
+          (target, _) <- resolveAlias ana alias typ
+          case target of
+            TImported key -> pure (PEValue (ValueImport key))
+            TLocal key -> pure (PEValue (ValueImport (anOwnKey ana, snd key)))
+            TNative key NValue arity -> pure (PEValue (ValueNative key arity))
+            TNative key (NOperation _) arity ->
+              pure (PEOperationValue (IR.teSpan e) key (fromIntegral arity)
+                OpDynamic)
       | Just _ <- Map.lookup n (anImports ana) -> do
           -- An imported declaration or a native used as a value.  Both live in
           -- the interpreter's environment, so the machine can name the binding
@@ -1106,7 +1155,19 @@ analyzeExprNow ana ctx = \case
             TNative (m, native) NValue arity ->
               pure (PEValue (ValueNative (m, native) arity))
             TLocal key -> pure (PEValue (ValueImport (anOwnKey ana, snd key)))
-            TNative _ (NOperation _) _ -> Left "an operation used as a value"
+            -- A native operation is a binding of the interpreter's root
+            -- environment, and the machine can name the same one.
+            TNative key (NOperation _) arity ->
+              pure (PEOperationValue (IR.teSpan e) key (fromIntegral arity)
+                OpDynamic)
+      -- An operation of an effect this unit declares is not a binding the
+      -- interpreter made; naming it resolves on the handler stack when the
+      -- name is evaluated.  An operation two effects provide is the
+      -- ambiguity that lookup reports, so any one of them may name it here:
+      -- the machine reads only the name.
+      | Just entries <- Map.lookup n (anOps ana) ->
+          let (eff, arity) = operationKeyArity entries
+          in pure (PEOperationValue (IR.teSpan e) (eff, n) arity OpDynamic)
       | otherwise -> Left ("an unknown value " <> n)
   IR.TEXLambda lam -> analyzeLambda ana lam
   -- `resume` is the clause's hidden last parameter, so applying it is an
@@ -1663,6 +1724,7 @@ freePlanExpr = \case
     Set.delete (pl.plCaps !! idx) (Set.fromList pl.plCaps)
   PESelfCell _ pl idx ->
     Set.delete (pl.plCaps !! idx) (Set.fromList pl.plCaps)
+  PEOperationValue _ _ _ _ -> Set.empty
   -- The right-hand side is evaluated outside the binding, so its names are
   -- free even when the pattern binds one of them; only the body is under the
   -- new names.  A recursive binding does not need an exception: its own
@@ -1715,7 +1777,7 @@ freePlanExpr = \case
 analyzeCall :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeCall ana ctx expr =
   case unfoldApply expr of
-    (IR.TEXVar n typ, args)
+    (head@(IR.TEXVar n typ), args)
       | Set.member n (anLocals ana) -> do
           headPlan <- localPlan ana ctx n
           analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
@@ -1726,14 +1788,15 @@ analyzeCall ana ctx expr =
       | otherwise -> do
           (target, arity) <- resolveCall ana n typ
           let argc = length args
+              headSpan = IR.teSpan head
           if argc < arity
-            then analyzePartial ana (IR.teSpan expr) ctx target args
+            then analyzePartial ana (IR.teSpan expr) headSpan ctx target args
             else
               -- A saturated or over-applied call.  The machine's @CALL@ and
               -- @TAILCALL@ apply the arguments beyond the callee's arity to
               -- its result, one at a time, exactly as the interpreter's
               -- curried application does, so both are the same plan.
-              analyzeSaturated ana (IR.teSpan expr) ctx target arity args
+              analyzeSaturated ana (IR.teSpan expr) headSpan ctx target arity args
     (headExpr, args) -> do
       headPlan <- analyzeExpr ana ctx headExpr
       analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
@@ -1763,19 +1826,27 @@ analyzeValueCall ana sp ctx headPlan args
 --   callee is a block the closure can name, not that it is pure.  A partial of
 --   a recursive -- hence never pure -- function compiles for the same reason.
 analyzePartial ::
-     Ana -> Span -> Forcedness -> CallTarget -> [IR.TypedExpr]
+     Ana -> Span -> Span -> Forcedness -> CallTarget -> [IR.TypedExpr]
   -> Either Text PlanExpr
-analyzePartial ana sp _ctx target args = case target of
-  TNative _ (NOperation _) _ -> Left "a partially applied operation"
+analyzePartial ana sp headSp ctx target args = case target of
+  -- Applying fewer arguments than the operation takes is applying a value:
+  -- the interpreter looks the name up and calls the closure it finds, and a
+  -- partial of it is the closure it returns.  The value stands where the
+  -- operation stands, so the position decides when the lookup runs.
+  TNative key (NOperation _) arity -> do
+    plans <- mapM (analyzeExpr ana Delayed) args
+    pure (PEApply sp (PEOperationValue headSp key (fromIntegral arity)
+                       (operationScopeFor ana (snd key))) plans ctx
+      (case ctx of Forced -> Now; _ -> Later))
   _ -> do
     plans <- mapM (analyzeExpr ana Delayed) args
     pure (PECall sp target plans Forced Now)
 
 -- | A saturated application, planned by the position it stands in.
 analyzeSaturated ::
-     Ana -> Span -> Forcedness -> CallTarget -> Int -> [IR.TypedExpr]
+     Ana -> Span -> Span -> Forcedness -> CallTarget -> Int -> [IR.TypedExpr]
   -> Either Text PlanExpr
-analyzeSaturated ana sp ctx target arity args = do
+analyzeSaturated ana sp headSp ctx target arity args = do
   (form, plans) <- case (target, ctx) of
     -- A strict position runs before the interpreter would, so nothing
     -- observable may happen there: the call is performed now and only
@@ -1839,7 +1910,17 @@ analyzeSaturated ana sp ctx target arity args = do
                then Forced else Delayed) a)
         (zip [0 ..] args)
       pure (Now, plans)
-  pure (PECall sp target plans ctx form)
+  -- A call of an operation is the interpreter's application of the value the
+  -- name denotes: `evalExpr` reads the name where it stands and only then
+  -- applies the value where the call stands.  The two positions are the ones a
+  -- diagnostic names -- an ambiguous name, or a name with no binding, is the
+  -- name's -- so the plan keeps them apart instead of folding both into one
+  -- instruction with one span.
+  pure $ case target of
+    TNative key (NOperation _) _ ->
+      PEApply sp (PEOperationValue headSp key (fromIntegral arity)
+                   (operationScopeFor ana (snd key))) plans ctx form
+    _ -> PECall sp target plans ctx form
 
 -- | Whether a planned expression may produce a cell that still holds an
 --   unevaluated computation with an observable effect.
@@ -1873,6 +1954,8 @@ mayDefer ana = \case
   -- The binding's cell holds a delayed computation, so reaching it from a
   -- strict position is the same refusal a delayed call gets.
   PESelfCell _ _ _ -> True
+  -- The value exists as soon as the lookup returns; nothing is postponed.
+  PEOperationValue _ _ _ _ -> False
   -- The answer is computed where the `let` is planned, against the body's own
   -- names, and travels with the plan.
   PELet _ _ _ d -> d
@@ -1946,56 +2029,91 @@ resolveCall ana name typ
       pure (TNative (eff, name) (NOperation eff) (fromIntegral arity), arity)
   | Just fd <- Map.lookup name (anOwnFuns ana) =
       pure (TLocal (anModKey ana, name), length (IR.fArgs fd))
-  | Just imp <- Map.lookup name (anImports ana) = case M.imOrigin imp of
-      M.FromModule path
-        | Map.lookup (T.pack path) (anUnitOf ana) == Just (anOwnKey ana) ->
-            case Map.lookup (T.pack path, M.imName imp) (anUnitFuns ana) of
-              Just fd -> pure ( TLocal (T.pack path, M.imName imp)
-                              , length (IR.fArgs fd) )
-              Nothing -> Left "a name imported from this unit but not declared"
-        | otherwise -> case Map.lookup (T.pack path) (anUnitOf ana) of
-            Just targetKey -> case arityOf typ of
-              Just n -> pure (TImported
-                (targetKey, publishedName (anPublished ana) targetKey (M.imName imp)), n)
-              Nothing -> Left "an imported function of unknown arity"
-            Nothing -> Left ("an import from a module that is not built")
-      M.FromNative _ -> builtin (M.imName imp) typ
-  | findBuiltin name /= Nothing = builtin name typ
-  | Just alias <- Map.lookup name (anQualified ana) =
-      -- A qualified spelling is a binding of its own, copied from the local
-      -- name the import or the module gave it.  Resolve that local name, the
-      -- way the checker and the interpreter already do.
-      resolveCall ana (M.qaLocal alias) typ
-  | Just entries <- Map.lookup name (anOps ana) = case nub entries of
-      [(eff, arity)] ->
-        pure (TNative (eff, name) (NOperation eff) (fromIntegral arity), arity)
-      _ -> Left ("an operation `" <> name <> "` declared by more than one effect")
+  | Just imp <- Map.lookup name (anImports ana) = importTarget ana imp typ
+  | findBuiltin name /= Nothing = builtinTarget name typ
+  | Just alias <- Map.lookup name (anQualified ana) = resolveAlias ana alias typ
+  | Just entries <- Map.lookup name (anOps ana) =
+      -- A name two effects of this unit declare is resolved when it is
+      -- evaluated, on the handler stack, which is where the interpreter
+      -- resolves every operation name that no binding names.  The effect this
+      -- plan names is then only a spelling for the operation's name: the
+      -- machine reads the name and a run-time lookup reports the ambiguity.
+      let (eff, arity) = operationKeyArity entries
+      in pure (TNative (eff, name) (NOperation eff) (fromIntegral arity), arity)
   | otherwise = Left ("an unknown function " <> name)
+
+-- | The target an entry of the module's resolved table names.  A declaration
+--   of another unit becomes an import; a declaration of a module this unit
+--   contains becomes a local block; a native becomes the native the root
+--   environment binds.
+importTarget :: Ana -> M.Imported -> Types.Typ -> Either Text (CallTarget, Int)
+importTarget ana imp typ = case M.imOrigin imp of
+  M.FromModule path
+    | Map.lookup (T.pack path) (anUnitOf ana) == Just (anOwnKey ana) ->
+        case Map.lookup (T.pack path, M.imName imp) (anUnitFuns ana) of
+          Just fd -> pure ( TLocal (T.pack path, M.imName imp)
+                          , length (IR.fArgs fd) )
+          Nothing -> Left "a name imported from this unit but not declared"
+    | otherwise -> case Map.lookup (T.pack path) (anUnitOf ana) of
+        Just targetKey -> case arityOf typ of
+          Just n -> pure (TImported
+            (targetKey, publishedName (anPublished ana) targetKey (M.imName imp)), n)
+          Nothing -> Left "an imported function of unknown arity"
+        Nothing -> Left ("an import from a module that is not built")
+  M.FromNative _ -> builtinTarget (M.imName imp) typ
+
+-- | Resolve a qualified spelling through the binding it copies.  The checker
+--   and the interpreter make the spelling a binding of the module: they look
+--   the local name up in the module's own environment, which an import or a
+--   declaration fills, and never in a body's lexical scope.  A `let` of the
+--   same unqualified name therefore does not take the qualified one away, and
+--   neither does a parameter: the plan resolves the import or the declaration
+--   the module bound, not the local that happens to share the spelling.
+resolveAlias ::
+     Ana -> M.QualifiedAlias -> Types.Typ -> Either Text (CallTarget, Int)
+resolveAlias ana alias typ
+  | Just imp <- Map.lookup local (anImports ana) = importTarget ana imp typ
+  | Just fd <- Map.lookup local (anOwnFuns ana) =
+      pure (TLocal (anModKey ana, local), length (IR.fArgs fd))
+  | otherwise =
+      Left ("a qualified name `" <> local <> "` with no module-level binding")
   where
-    builtin n t = case findBuiltin n of
-      Just b -> case Builtins.bKind b of
-        Builtins.Native
-          | Set.member n pureNatives || Set.member n impureNatives ->
-              nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
-        -- A type-directed native is a value that needs its type arguments
-        -- first.  It is treated like an observable native: a bad text
-        -- performs `Error`, so a strict position must not run it early.
-        Builtins.TypeDirected
-          | Set.member n impureNatives ->
-              nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
-        Builtins.Op eff
-          | Set.member n effectNatives ->
-              case builtinOpArity (Builtins.bName b) of
-                -- The declaration's arity, not the instantiated type's: a
-                -- polymorphic result can add an arrow the call does not take.
-                Just ar -> pure (TNative (eff, Builtins.bName b) (NOperation eff)
-                                   (fromIntegral ar), ar)
-                Nothing -> nativeOf (eff, Builtins.bName b) (NOperation eff) t
-        _ -> Left "a native outside the compiled subset"
-      Nothing -> Left ("an unknown function " <> n)
-    nativeOf key kind t = case arityOf t of
-      Just n -> pure (TNative key kind (fromIntegral n), n)
+    local = M.qaLocal alias
+
+-- | A native name, resolved by what the native is.
+builtinTarget :: Text -> Types.Typ -> Either Text (CallTarget, Int)
+builtinTarget n t = case findBuiltin n of
+  Just b -> case Builtins.bKind b of
+    Builtins.Native
+      | Set.member n pureNatives || Set.member n impureNatives ->
+          nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
+    -- A type-directed native is a value that needs its type arguments
+    -- first.  It is treated like an observable native: a bad text
+    -- performs `Error`, so a strict position must not run it early.
+    Builtins.TypeDirected
+      | Set.member n impureNatives ->
+          nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
+    Builtins.Op eff
+      | Set.member n effectNatives ->
+          case builtinOpArity (Builtins.bName b) of
+            -- The declaration's arity, not the instantiated type's: a
+            -- polymorphic result can add an arrow the call does not take.
+            Just ar -> pure (TNative (eff, Builtins.bName b) (NOperation eff)
+                               (fromIntegral ar), ar)
+            Nothing -> nativeOf (eff, Builtins.bName b) (NOperation eff) t
+    _ -> Left "a native outside the compiled subset"
+  Nothing -> Left ("an unknown function " <> n)
+  where
+    nativeOf key kind ty = case arityOf ty of
+      Just k -> pure (TNative key kind (fromIntegral k), k)
       Nothing -> Left "a native of unknown arity"
+
+-- | The effect and arity an operation name is planned under.  When more than
+--   one effect of the unit declares the name the interpreter still resolves it
+--   at run time, and only the name reaches the machine; the smallest effect
+--   name keeps the archive deterministic.
+operationKeyArity :: [(Text, Int)] -> (Text, Int)
+operationKeyArity entries = head (sortOn fst (nub entries))
 
 findBuiltin :: Text -> Maybe Builtins.Builtin
 findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
@@ -2209,6 +2327,9 @@ exprCall = \case
   PELambda pl -> hasValueCall pl.plBody
   PESelfLambda pl _ -> hasValueCall pl.plBody
   PESelfCell _ pl _ -> hasValueCall pl.plBody
+  -- Building an operation value performs no effect; the lookup is the same one
+  -- the interpreter makes where the name stands.
+  PEOperationValue _ _ _ _ -> False
   PELet _ bound body _ -> exprCall bound || exprCall body
   PEHandle h ->
     hasValueCall (plBody (phBody h))
@@ -2277,6 +2398,8 @@ valueTargetsIn (PlanBlock stats final) =
       PELambda pl -> valueTargetsIn pl.plBody
       PESelfLambda pl _ -> valueTargetsIn pl.plBody
       PESelfCell _ pl _ -> valueTargetsIn pl.plBody
+      PEOperationValue _ key arity _ ->
+        [TNative key (NOperation (fst key)) (fromIntegral arity)]
       PELet _ bound body _ ->
         exprTargets bound <> exprTargets body
       PEHandle h ->
@@ -2308,6 +2431,8 @@ exprTargets = \case
   PELambda pl -> targetsIn pl.plBody
   PESelfLambda pl _ -> targetsIn pl.plBody
   PESelfCell _ pl _ -> targetsIn pl.plBody
+  PEOperationValue _ key arity _ ->
+    [TNative key (NOperation (fst key)) (fromIntegral arity)]
   PELet _ bound body _ -> exprTargets bound <> exprTargets body
   PEHandle h ->
     targetsIn (plBody (phBody h))
@@ -2426,6 +2551,7 @@ exprEdges = \case
   -- positions the lambda body gives them, exactly like a plain lambda's.
   PESelfLambda pl _ -> targetsWithPos pl.plBody
   PESelfCell _ pl _ -> targetsWithPos pl.plBody
+  PEOperationValue _ _ _ _ -> []
   PELet _ bound body _ -> exprEdges bound <> exprEdges body
   PEHandle h ->
     targetsWithPos (plBody (phBody h))
@@ -2616,6 +2742,7 @@ numberExpr modKey n = \case
   PESelfCell sp pl i ->
     let (pl', lams, n') = numberLambda modKey n pl
     in (PESelfCell sp pl' i, lams, n')
+  PEOperationValue sp key arity scope -> (PEOperationValue sp key arity scope, [], n)
   PELet pat bound body d ->
     let (bound', l1, n1) = numberExpr modKey n bound
         (body', l2, n2) = numberExpr modKey n1 body
@@ -2823,6 +2950,9 @@ genExpr = \case
       [ OBlock pl.plKey
       , OWord (fromIntegral (length pl.plCaps - 1))
       , OWord (fromIntegral idx) ] cg1)
+  PEOperationValue sp key _ scope -> \cg ->
+    withSpan sp (\cg' -> pure (emitOpF (operationScopeFlag scope)
+      OpOperationValue [OEffect key] cg')) cg
   PESelfCell sp pl idx -> \cg0 -> withSpan sp (\cg0' -> do
     -- The same knot, tied to a delayed call instead of a closure: the cell is
     -- in the capture vector, so the block reads it as the binding's value.
@@ -3180,6 +3310,10 @@ genCall tailCall target args deferred cg0 = do
     TNative key NValue _ ->
       emitOpF flag OpNative [ONative key, OWord n] cg2
     TNative key (NOperation _) _ ->
+      -- A direct call of an operation is planned as the application of the
+      -- value the name denotes, so this path is the one `analyzeTypeValue`
+      -- takes for a type-directed call: the span is the name's and there is
+      -- nothing to tell apart.
       emitOpF flag OpPerform [OEffect key, OWord n] cg2
 
 -- | A call whose callee is a value: a local closure, a lambda, or a partial
@@ -3381,6 +3515,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PELambda pl -> constsBlock pl.plBody
       PESelfLambda pl _ -> constsBlock pl.plBody
       PESelfCell _ pl _ -> constsBlock pl.plBody
+      PEOperationValue _ _ _ _ -> []
       PELet _ bound body _ -> constsExpr bound <> constsExpr body
       PEHandle h ->
         constsBlock (plBody (phBody h))
@@ -3430,6 +3565,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PELambda pl -> blockRefs pl.plBody
       PESelfLambda pl _ -> blockRefs pl.plBody
       PESelfCell _ pl _ -> blockRefs pl.plBody
+      PEOperationValue _ _ _ _ -> []
       PELet _ bound body _ -> exprRefs bound <> exprRefs body
       PEHandle h ->
         blockRefs (plBody (phBody h))

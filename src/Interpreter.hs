@@ -35,7 +35,7 @@ module Interpreter
   -- The dispatcher TROLL shares with the interpreter: an operation performed
   -- by compiled code searches the same handler stack and builds the same
   -- closure the interpreter's own name lookup returns.
-  , findStackOperation, makeEffectClosure, builtinOpArity
+  , findStackOperation, findBindingEnv, makeEffectClosure, builtinOpArity
   -- | A fresh identity for a handler the machine installs, from the same
   --   counter the interpreter uses, so a resumed continuation cannot mistake
   --   one engine's handler for the other's.

@@ -27,7 +27,7 @@ module Troll
   , runArchiveWith
   ) where
 
-import Control.Monad (foldM, forM, unless, when)
+import Control.Monad (foldM, forM, forM_, unless, void, when)
 import Control.Monad.Cont (callCC)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits ((.&.))
@@ -50,7 +50,7 @@ import Bamse
   )
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
-  , Value(..), alloc, applyValue, deferApply, findStackOperation
+  , Value(..), alloc, applyValue, deferApply, findBindingEnv, findStackOperation
   , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
@@ -248,6 +248,7 @@ exec rt (fr : rest) = do
   let ops = instrOperands insn
       op i = ops !! i
       delayed = instrFlags insn .&. 1 /= 0
+      lexical = instrFlags insn .&. 2 /= 0
       advance fr' = exec rt (fr' { frPc = frPc fr + 1 } : rest)
       advanceTo pc fr' = exec rt (fr' { frPc = fromIntegral pc } : rest)
   case instrOpcode insn of
@@ -481,6 +482,20 @@ exec rt (fr : rest) = do
       value <- alloc (VTypeApp callee reps)
       exec rt (push (IValue value) fr' { frPc = frPc fr + 1 } : rest)
 
+    OpOperationValue -> do
+      let entry = op 0
+      name <- operationNameAt rt entry
+      -- A name written inside a handler is that handler's own binding, made in
+      -- an environment of its own.  Any other name is looked up where the
+      -- interpreter looks it up: the program's environment chain, which a
+      -- handler's environment is not a part of.  The machine reads the name
+      -- and lets the interpreter's lookup decide, so a built-in operation is
+      -- the root binding and an ambiguity on the handler stack is reported
+      -- exactly as an interpreted run reports it.
+      env <- if lexical then currentEnv else pure (rtRoot rt)
+      (_, _, value) <- findBindingEnv env name
+      advance (push (IValue value) fr)
+
     OpPerform -> do
       let argc = fromIntegral (op 1)
       (args, fr') <- popValues rt argc fr
@@ -515,9 +530,23 @@ exec rt (fr : rest) = do
           runHandler cs = do
             kstack0 <- getHandlerStack
             handlerId <- freshHandlerId
+            -- The body and the clauses run with the handler's operations bound
+            -- around the environment the handler was installed in, exactly as
+            -- the interpreter's `opsEnv` does.  A name evaluated there then
+            -- finds this handler's operation instead of searching the whole
+            -- stack, which is what an operation used as a value resolves.
+            outer <- currentEnv
+            opsEnv <- newEnv Env { bindings = Map.empty, parent = Just outer }
+            forM_ clauseDefs $ \(name, arity, _, _) -> do
+              a <- makeEffectClosure opsEnv arity eff name
+              void $ modifyEnv opsEnv $ \e ->
+                e { bindings = Map.insert name (Val, a) e.bindings }
             callCC $ \finish -> do
               let finishWithThen value = do
                     setHandlerStack kstack0
+                    -- `then` runs after the handler is gone, so it must not
+                    -- see the operations this handler was providing.
+                    setCurrentEnv outer
                     addr <- runBlockWith rt thenBlk [value] cs
                     addr' <- whnfAddr addr
                     finish addr'
@@ -531,9 +560,10 @@ exec rt (fr : rest) = do
                     env <- currentEnv
                     (contId, extra) <- if resumes
                       then do
-                        (cid, addr) <- makeResumeCont handlerId env env k
+                        (cid, addr) <- makeResumeCont handlerId opsEnv env k
                         pure (Just cid, [addr])
                       else pure (Nothing, [])
+                    setCurrentEnv opsEnv
                     addr <- runBlockWith rt blk (args <> extra) cs
                     addr' <- whnfAddr addr
                     -- A clause returns into the environment of the operation
@@ -563,7 +593,9 @@ exec rt (fr : rest) = do
               setHandlerStack (handler : kstack0)
               -- The body is forced while the handler is installed, so a thunk
               -- that escapes it cannot perform its effects after the handler
-              -- is gone.
+              -- is gone.  Its names are the handler's operations over the
+              -- environment the handler was installed in.
+              setCurrentEnv opsEnv
               bodyAddr <- runBlockWith rt bodyBlk [] cs
               bodyAddr' <- whnfAddr bodyAddr
               finishWithThen bodyAddr'
@@ -1100,6 +1132,17 @@ nativeAt rt i
       name <- stringAt rt (nativeName entry)
       rootBinding rt name
 
+-- | The name of an operation in the flattened effect table.  @PERFORM@ and
+--   @OPVALUE@ both name the operation this way: only the name is read, because
+--   the handler stack answers which effect an unbound name belongs to.
+operationNameAt :: Runtime -> Word32 -> Interp Text
+operationNameAt rt i
+  | fromIntegral i >= V.length (rtEffects rt) =
+      vmError "an effect operation index is out of range"
+  | otherwise = do
+      let (_, op) = rtEffects rt V.! fromIntegral i
+      stringAt rt (effectOpName op)
+
 operationAt :: Runtime -> Word32 -> Interp Address
 operationAt rt i
   | fromIntegral i >= V.length (rtEffects rt) =
@@ -1314,6 +1357,7 @@ opcodeName = \case
   OpMatch -> "MATCH"
   OpRaise -> "RAISE"
   OpPerform -> "PERFORM"
+  OpOperationValue -> "OPVALUE"
   OpHandle -> "HANDLE"
   OpResume -> "RESUME"
   OpNative -> "NATIVE"

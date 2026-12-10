@@ -325,6 +325,13 @@ data Opcode
   --   the interpreter's rebinding reads no name.
   | OpForkVar
   | OpForkCapVar
+  -- | Push the interpreter's value for an effect operation named where a value
+  --   stands.  The operand is the operation's index in the flattened effect
+  --   table, and the machine reads the name: the lookup is the one the
+  --   interpreter makes for a name no binding names -- the environment chain
+  --   first, then the handler stack.  A name two installed effects provide is
+  --   the same ambiguity, reported where the interpreter reports it.
+  | OpOperationValue
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -384,6 +391,7 @@ opcodeName = \case
   OpStoreCapVar -> "STORECAPVAR"
   OpForkVar -> "FORKVAR"
   OpForkCapVar -> "FORKCAPVAR"
+  OpOperationValue -> "OPVALUE"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -434,6 +442,7 @@ opcodeOperands = \case
   OpStoreCapVar -> 2
   OpForkVar -> 1
   OpForkCapVar -> 2
+  OpOperationValue -> 1
 
 data Export = Export
   { exportKind   :: Word8
@@ -1050,6 +1059,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
         | instrFlags insn .&. 2 /= 0 -> ".value"
       OpSelfClosure
         | instrFlags insn .&. 2 /= 0 -> ".deferred"
+      OpOperationValue
+        | instrFlags insn .&. 2 /= 0 -> ".lexical"
       _
         | instrFlags insn .&. 1 /= 0 -> ".delayed"
         | otherwise -> ""
@@ -1092,6 +1103,7 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpForkVar -> ["slot " <> tshow (ops !! 0)]
             OpForkCapVar -> ["depth " <> tshow (ops !! 0)
                             , "index " <> tshow (ops !! 1)]
+            OpOperationValue -> [ref32 (ops !! 0)]
             OpSelfClosure -> [ ref32 (ops !! 0)
                              , "captures " <> tshow (ops !! 1)
                              , "self " <> tshow (ops !! 2) ]
@@ -1821,7 +1833,8 @@ validateArchive arc = do
           ops = instrOperands insn
           at i = ops !! i
       in do
-        -- Bit 1 is CLOSURE's `value` flag and FRESHVAR's `quiet` flag; bit 0 is
+        -- Bit 1 is CLOSURE's `value` flag, FRESHVAR's `quiet` flag,
+        -- SELFCLOSURE's `deferred` flag and OPVALUE's `lexical` flag; bit 0 is
         -- the delayed flag of the instructions that have a deferred form.
         if op == OpClosure
           then unless (instrFlags insn .&. 0xfffd == 0) $
@@ -1832,6 +1845,10 @@ validateArchive arc = do
                    Left (BamseError Nothing
                      ("instruction has unknown flags " <> tshow (instrFlags insn)))
           else if op == OpSelfClosure
+            then unless (instrFlags insn .&. 0xfffd == 0) $
+                   Left (BamseError Nothing
+                     ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else if op == OpOperationValue
             then unless (instrFlags insn .&. 0xfffd == 0) $
                    Left (BamseError Nothing
                      ("instruction has unknown flags " <> tshow (instrFlags insn)))
@@ -1882,6 +1899,7 @@ validateArchive arc = do
           OpCaseField -> pure ()
           OpPairGet -> pure ()
           OpPerform -> operationIndex (at 0)
+          OpOperationValue -> operationIndex (at 0)
           OpHandle -> do
             _ <- handlerIndex (at 0)
             blockIndex (at 1)
@@ -1899,6 +1917,7 @@ validateArchive arc = do
           OpStoreCapVar -> pure ()
           OpForkVar -> pure ()
           OpForkCapVar -> pure ()
+          OpOperationValue -> pure ()
           OpSelfClosure -> do
             blockIndex (at 0)
             unless (at 2 <= at 1) $

@@ -549,6 +549,7 @@ rebaseInstruction off resolutions insn =
         _ -> w
       OpArrayTest -> if i == 2 then w + oInsn off else w
       OpPerform -> if i == 0 then w + oEffect off else w
+      OpOperationValue -> if i == 0 then w + oEffect off else w
       OpHandle -> case i of
         0 -> w + oHandler off
         1 -> w + oBlock off

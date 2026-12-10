@@ -330,7 +330,13 @@ bit, and a flag on any other opcode, with `E0024`.  `CLOSURE` owns bit 1,
 that binding instead of a block of the unit, so every mention of the name is
 the same address and `===` agrees with a fully interpreted run.  `FRESHVAR`
 owns bit 1 too, `quiet`: the box it makes is an alias of a cell that already
-exists, so no creation is counted.  The linker
+exists, so no creation is counted.  `OPVALUE` owns bit 1 too, `lexical`: the
+name is the binding an enclosing handler made in an environment of its own, so
+the lookup starts there; without the bit it starts at the root environment and
+falls through to the handler stack, which is where the interpreter resolves a
+name no binding names.  The machine reads only the name, so an ambiguity the
+stack reports is reported at the name's position, exactly as an interpreted run
+reports it.  The linker
 keeps such an import an import even when the declaration was compiled.  The
 delayed form allocates
 a `VDefer` cell instead of performing the call, so a `val` bound to such a call
@@ -395,6 +401,7 @@ when the declaration stays interpreted.
 | `2c` | `STORECAPVAR` | depth, index | the same assignment for a captured mutable binding |
 | `2d` | `FORKVAR` | slot | push a copy of a mutable local's box, naming the same cell, silently |
 | `2e` | `FORKCAPVAR` | depth, index | the same for a captured mutable binding |
+| `2f` | `OPVALUE` | op ref32 | push the interpreter's value for the effect operation; bit 1 `lexical` starts the lookup in the handler's environment |
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
