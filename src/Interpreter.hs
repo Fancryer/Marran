@@ -20,7 +20,7 @@ module Interpreter
   --   that would then drift from the interpreter.
   , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId, Defer(..)
   , BlockClosure(..)
-  , useUtf8Streams, runTop, programMainSpan
+  , useUtf8Streams, runTop, programMainSpan, reportProgramEvents
   , alloc, applyValue, readCell, writeCell, forceValue, whnfAddr, rtError
   , deferApply, freezeCell
   -- The aggregate constructor the machine shares with the interpreter, so an
@@ -887,6 +887,15 @@ interpretProgram prog cmdArgs = do
       Just eid -> do
         setCurrentEnv eid
         runEntry (findMainOf prog) eid
+
+-- | The event check @interpretProgram@ runs once @main@ returns, as a step of
+--   its own.  A machine run needs the same line: the check is the interpreter's
+--   theorem about the rows, and the events the interpreted declarations logged
+--   are the same events, so the report has to come out byte for byte.
+reportProgramEvents :: Program IR.TopLevelStat -> Interp ()
+reportProgramEvents prog = case findMainOf prog of
+  Just fd -> reportEvents (fst (IR.fRet fd))
+  Nothing -> pure ()
 
 -- | The body of @main@ in the entry module, as the position of a failure that
 --   is not tied to a particular node.

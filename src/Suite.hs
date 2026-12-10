@@ -69,7 +69,8 @@ import ErrorContext (
 import Infer (inferProgram)
 import Interpreter (interpretProgram, InterpError(..), Value, errorCodeOf,
                     programMainSpan, runTop, useUtf8Streams,
-                    Address, EnvId, Interp, evalProgram, findBindingEnvMaybe)
+                    Address, EnvId, Interp, evalProgram, findBindingEnvMaybe,
+                    reportProgramEvents)
 import Bamse (Archive, BamseError(..), Import(..), arcImports, arcMeta,
               arcStrings, metaEntryBlock, noEntry, renderBamseError)
 import BamseBuild (BuiltUnit(..), bamseDirectory, builtinVersion, planBuild,
@@ -466,7 +467,12 @@ runArchiveWith traced elaborated inferred args arc = do
   runTop (programMainSpan inferred) args $ \root -> do
     envs <- evalProgram inferred root
     fallbacks <- fallbackVector projectRoot root elaborated inferred envs arc
-    Troll.runArchiveWith traced root fallbacks arc
+    value <- Troll.runArchiveWith traced root fallbacks arc
+    -- The interpreter reports the mutation events it logged after @main@
+    -- returns.  A machine run has to print the same line, or a program's
+    -- bytes would depend on which engine ran it.
+    reportProgramEvents inferred
+    pure value
 
 -- | Bind every @SYM @ function import to the interpreter declaration it names
 --   (AB8).  The entry unit's code uses an import as a callee; the linker has
