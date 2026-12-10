@@ -21,7 +21,7 @@ import Test.Hspec
 import Parser (chunk, parseFromTextNamed)
 import Qualified (UseKind (..), QualUse (..), qualUses)
 import Sexp (sexp)
-import Suite (runSource)
+import Strict (runSource)
 import Utils (Pretty (..))
 
 -- | Run a program whose files are a map from a relative path to its source.

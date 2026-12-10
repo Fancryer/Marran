@@ -18,7 +18,7 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTempor
 import System.FilePath (takeDirectory, (</>))
 import Test.Hspec
 
-import Suite (runSource, runSourceWithInput)
+import Strict (runSource, runSourceWithInput)
 
 -- | Run a program whose files are given as a map from a relative path to its
 --   source.  The program itself is the file called @main.marr@.

@@ -17,6 +17,8 @@ module Suite (
   , runProgramWithInput
   , runProgramWithArgs
   , runProgramDetailed
+  , runProgramWithInputAndArgsOn
+  , noCompiledMainMessage
   , runProgramStreaming
   , runProgramStreamingOn
   , Backend(..)
@@ -35,6 +37,7 @@ module Suite (
   , runSourceWithArgs
   , runSourceOn
   , runSourceOnWithArgs
+  , runSourceDetailedOn
   , withModuleHeader
   , programPath
   ) where
@@ -221,6 +224,18 @@ runProgramDetailed name input args =
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceDetailed path input args src
 
+-- | 'runProgramDetailed' on a chosen evaluator.  The failure category is kept,
+--   because the strict test helper has to tell the machine's "not compiled"
+--   answer from an ordinary run failure.
+runProgramWithInputAndArgsOn ::
+     Backend -> FilePath -> String -> [String] -> IO (Either Failure String)
+runProgramWithInputAndArgsOn backend name input args =
+  programPath name >>= \case
+    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Just path -> do
+      src <- TE.decodeUtf8 <$> BS.readFile path
+      runSourceDetailedOn backend path input args src
+
 -- | The same run, but the program writes to the process's own standard
 --   output instead of a temporary file.
 --
@@ -280,6 +295,13 @@ runSourceOnWithArgs :: Backend -> FilePath -> String -> [String] -> T.Text -> IO
 runSourceOnWithArgs backend path input args src = do
   result <- runSourceDetailedOn backend path input args src
   pure (either (Left . failureText) Right result)
+
+-- | What 'ViaTrollRequired' reports when the entry unit has no compiled
+--   @main@.  The strict test helper recognises this exact text to decide
+--   whether a program belongs on its list of programs the machine cannot run.
+noCompiledMainMessage :: String
+noCompiledMainMessage =
+  "troll: the entry unit has no compiled main, and the caller required one"
 
 -- | Which evaluator runs a program.
 --
@@ -373,8 +395,7 @@ runSourceWithCaptureOn backend capture path input args src =
     trollRequired sources elaborated inferred =
       vmArchive path elaborated inferred >>= \case
         Left failure -> pure (Left failure)
-        Right Nothing -> pure (Left (Failure 1
-          "troll: the entry unit has no compiled main, and the caller required one"))
+        Right Nothing -> pure (Left (Failure 1 noCompiledMainMessage))
         Right (Just arc) ->
           runNow sources (runArchiveWith False elaborated inferred args arc)
 

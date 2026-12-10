@@ -26,7 +26,7 @@ import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath (makeRelative, replaceExtension, takeExtension, (</>))
 import Test.Hspec
 
-import Suite (runSourceWithArgs)
+import Strict (runSourceWithArgs)
 
 -- | The directory that holds the guide examples.
 guideRoot :: FilePath

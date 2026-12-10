@@ -45,7 +45,8 @@ import qualified Network.Socket.ByteString as NSB
 import Test.Hspec
 
 import qualified StdlibSources
-import Suite (runSource, runSourceWithInput, withModuleHeader)
+import Strict (runSource, runSourceWithInput)
+import Suite (withModuleHeader)
 
 stdlibSpec :: Spec
 stdlibSpec = describe "standard library" $ do

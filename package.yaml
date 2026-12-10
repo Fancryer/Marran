@@ -122,6 +122,7 @@ tests:
       PhaseSpec
       StdlibSpec
       StdlibVmSpec
+      Strict
     ghc-options:
     - -threaded
     - -rtsopts

@@ -12,7 +12,8 @@ import Test.Hspec
 import Interpreter (InterpError (..), errorCodeOf, heapError)
 import Span (isNoSpan, spanAt)
 import Utils (Pretty (..))
-import Suite (cases, rejectedProgram, programPath, runProgram, runProgramWithInput, runSource, runSourceWithInput)
+import Suite (cases, rejectedProgram, programPath)
+import Strict (runProgram, runProgramWithInput, runSource, runSourceWithInput)
 
 -- | The example programs of the paper, as tests.  The event check of the
 --   interpreter is enabled, so a mutation event that the declared row does not
