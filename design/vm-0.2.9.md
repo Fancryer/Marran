@@ -29,7 +29,7 @@ the same output and the same observable effects.
 |---|---|---|
 | `0.2.8.5` | measured performance: native WHNF, native array loops, `Input.read_all_lines`, one-pass `Regex` | native operations only |
 | `0.2.8.6` | defunctionalized continuations and a driver loop inside the interpreter | none |
-| `0.2.9.0` | `TypedIR` → ANF → CPS → BAMSE → TROLL | none |
+| `0.2.9.0` | `TypedIR` → BAMSE → TROLL (the ANF and CPS layers are `0.3.x`, see §3) | none |
 | `0.2.9.1` | Mörkö distributes packages and their BAMSE archives | none |
 
 The `0.2.9.0` line is developed through the Greek series: the sub-releases are
@@ -52,21 +52,29 @@ source
   → Lexer/Parser  → Types.Chunk
   → Elaborator    → Types.Chunk (qualified, desugared)
   → Infer         → TypedIR.Chunk
-  → ANF           → ANF.Chunk        (planned)
-  → CPS           → CPS.Chunk        (planned)
-  → BAMSE         → BAMSE.Module     (planned)
+  → BAMSE         → BAMSE.Module
   → TROLL         → Value
 ```
 
+`0.2.9.0` goes from `TypedIR` straight into BAMSE.  The separate ANF and CPS
+layers are `0.3.x`: `TypedIR → ANF → CPS → BAMSE` stays the shape the pipeline
+should reach (Q29 a), but the Greek series does not build it.  The archive is
+already CPS-shaped -- a call names its continuation, a computed continuation
+may sit in a slot, and `CPS`'s job of making control explicit is what Q4 (a)
+and Q33 (iii) put into the instruction set -- so the layers are wanted for the
+`0.3.x` runtime and for an optimizing backend (NC11), not for parity.
+
 * **TypedIR is the input.**  Types, effects and rows are already checked; the
   VM does not re-check them.
-* **ANF** names every intermediate result, so a BAMSE instruction has an
-  explicit destination and an explicit list of operands.  No expression tree
+* **ANF** (`0.3.x`) names every intermediate result, so a BAMSE instruction has
+  an explicit destination and an explicit list of operands.  No expression tree
   survives into the archive.
-* **CPS** makes control flow explicit: every call has a continuation, every
-  handler has a failure continuation.  This is the shape the current
+* **CPS** (`0.3.x`) makes control flow explicit: every call has a continuation,
+  every handler has a failure continuation.  This is the shape the current
   interpreter already has; the difference is that the continuation becomes
-  data, not a Haskell closure.
+  data, not a Haskell closure.  BAMSE already carries that shape (Q4 a), which
+  is why the layer is an inspection and optimization step, not a prerequisite
+  of the archive.
 * **BAMSE** is the serialized form.  It can be written by the compiler and read
   back without the typed AST, which is what lets Mörkö ship it and what lets
   the LSP and the interpreter keep working from source when they need spans.

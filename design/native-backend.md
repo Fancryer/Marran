@@ -44,7 +44,7 @@ The choices that follow directly:
 | Release | Change | Artifact |
 |---|---|---|
 | `0.2.9.0` | TROLL executes BAMSE; the interpreter stays the reference | bytecode archive, GHC heap |
-| `0.3.x` | small-step semantics; the standalone C runtime, its GC and compact values | a runtime prototype, not yet a compiler |
+| `0.3.x` | small-step semantics; the standalone C runtime, its GC and compact values; the separate ANF and CPS layers of the pipeline | a runtime prototype, not yet a compiler |
 | `0.4.x` | the Lean prover: mechanized metatheory | a Lean 4 development; no runtime artifact |
 | `0.5.0` | first-class patterns and the row solver | new surface, same runtime |
 | `0.6.0` | BAMSE → C compiler MVP | a native executable and a C-ABI library |
@@ -57,15 +57,18 @@ it does not produce the artifact.  The `0.3.x` runtime is what `0.6.0` links.
 The pipeline is the one in `design/vm-0.2.9.md`, with one more edge:
 
 ```
-source → … → TypedIR → ANF → CPS → BAMSE → TROLL
-                                      └──→ C + runtime → cc → executable/lib
+source → … → TypedIR → BAMSE → TROLL
+                            └──→ C + runtime → cc → executable/lib
 ```
 
-BAMSE is the working assumption because the VM already defines its meaning
-and the differential tests already compare an execution of it with the
-interpreter.  Whether the optimizing compiler consumes BAMSE directly or
-introduces a richer ANF/CPS IR between BAMSE and C is NC11: it is an
-implementation detail, not a second surface.
+The `ANF` and `CPS` layers of `design/vm-0.2.9.md` are `0.3.x`, not part of the
+`0.2.9.0` line: BAMSE is planned straight from `TypedIR`, and its control model
+is already the continuation-passing one of Q4 (a).  BAMSE is the working
+assumption for the compiler because the VM already defines its meaning and the
+differential tests already compare an execution of it with the interpreter.
+Whether the optimizing compiler consumes BAMSE directly or introduces a richer
+ANF/CPS IR between BAMSE and C is NC11: that is a different question from the
+front-end layers, an implementation detail and not a second surface.
 
 ## 3. What must not change
 

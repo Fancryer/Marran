@@ -69,7 +69,7 @@ the executable rather than in `package.yaml`.  The final release is
 | Q26 | Archive granularity | **(b)** per-unit archives linked at load |
 | Q27 | Performance acceptance | **(a)** at least as fast as the interpreter on all six; each workload ≥ 1.0× of the same commit, geomean reported |
 | Q28 | Optimisation before parity | **(b)** static known-global calls, static tail calls, constant folding |
-| Q29 | Pipeline layers | **(a)** `TypedIR → ANF → CPS → BAMSE` |
+| Q29 | Pipeline layers | **(a)** `TypedIR → ANF → CPS → BAMSE`; the two layers themselves land in `0.3.x`, and `0.2.9.0` plans `TypedIR` straight into BAMSE |
 | Q30 | `imm` fallback granularity | **(c)** per function/declaration |
 | Q31 | Later `freeze` primitive | **(ii)** code identity + captured environment |
 | Q32 | CLI surface | `build`, `run`, `--interpreter`, `dump bamse`, `--vm-trace`; TROLL default from the first alpha |
@@ -581,6 +581,16 @@ the `.marr` files; needed if a Mörkö package is distributed as bytecode only.
 - (b) `TypedIR → CPS → BAMSE` — less code; ANF is implicit inside the CPS conversion, so it is harder to inspect.
 - (c) `TypedIR → BAMSE` directly — least code; control and values are mixed in one step, the hardest to debug.
 - **Answer: (a).**
+
+**Schedule (2026-12-10).**  (a) stands as the shape the pipeline should reach,
+but the two layers move to `0.3.x`: `0.2.9.0` plans `TypedIR` straight into
+BAMSE, which is what `src/BamseGen.hs` has been doing through the whole Greek
+series.  The archive's control model is already the one Q4 (a) and Q33 (iii)
+chose -- a call names its continuation, `resume` captures a computed `k`, and a
+thunk is forced by an update continuation -- so what is missing is the separate
+`ANF.Chunk` and `CPS.Chunk` with their own dumps, not the CPS shape of the
+bytecode.  The layers are wanted where they pay: the `0.3.x` runtime, the
+compact values and the input of an optimizing backend (NC11).
 
 ## 7. `imm` and the interpreter boundary
 
