@@ -56,6 +56,9 @@ import Interpreter
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
+  -- | The mutation counters are the interpreter's own, so a value touched by
+  --   both engines is counted in one place (AB4).
+  , Event(..), logEvent
   )
 import Span (Span)
 import qualified Span as S
@@ -386,6 +389,40 @@ exec rt (fr : rest) = do
       (a, fr') <- popValue rt fr
       cell <- alloc (VIndirect a)
       advance (push (IValue cell) fr')
+
+    OpFreshVar -> do
+      -- The same cell for a `var` binding, whose creation the interpreter
+      -- counts.
+      (a, fr') <- popValue rt fr
+      cell <- alloc (VIndirect a)
+      logEvent EvCreate
+      advance (push (IValue cell) fr')
+
+    OpLoadVar ->
+      case IntMap.lookup (fromIntegral (op 0)) (frSlots fr) of
+        Just a -> do
+          logEvent EvRead
+          advance (push (IValue a) fr)
+        Nothing -> vmError "LOADVAR read a slot that has no value"
+
+    OpLoadCapVar -> do
+      let depth = op 0
+          index = op 1
+      if depth /= 0
+        then vmError "a capture depth above zero is outside the compiled subset"
+        else do
+          block <- blockAt rt (frBlock fr)
+          let slot = fromIntegral (blockArity block) + fromIntegral index
+          case IntMap.lookup slot (frSlots fr) of
+            Just a -> do
+              logEvent EvRead
+              advance (push (IValue a) fr)
+            Nothing -> vmError "LOADCAPVAR read a capture that has no value"
+
+    OpStoreVar -> do
+      (a, fr') <- popValue rt fr
+      logEvent EvRebind
+      advance fr' { frSlots = IntMap.insert (fromIntegral (op 0)) a (frSlots fr') }
 
     OpSelfClosure -> do
       -- The recursive binding's own cell is allocated before the closure, so
@@ -1160,6 +1197,10 @@ opcodeName = \case
   OpNativeValue -> "NATIVEVAL"
   OpFresh -> "FRESH"
   OpSelfClosure -> "SELFCLOSURE"
+  OpLoadVar -> "LOADVAR"
+  OpLoadCapVar -> "LOADCAPVAR"
+  OpStoreVar -> "STOREVAR"
+  OpFreshVar -> "FRESHVAR"
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant
 --   whose string is the name the source wrote.

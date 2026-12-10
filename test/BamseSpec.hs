@@ -134,6 +134,7 @@ opcodeArchive = Archive
       , OpCase, OpTestConst, OpCaseField, OpPairGet
       , OpArrayTest, OpArrayField, OpArrayRest
       , OpNativeValue, OpFresh, OpSelfClosure
+      , OpLoadVar, OpLoadCapVar, OpStoreVar, OpFreshVar
       ]
 
     insn :: Opcode -> [Word32] -> Instruction
@@ -181,6 +182,10 @@ opcodeArchive = Archive
       , [0]
       , []
       , [0, 0, 0]
+      , [0]
+      , [0, 0]
+      , [0]
+      , []
       ]
 
 bamseSpec :: Spec
@@ -201,6 +206,8 @@ bamseSpec = do
           , ("CASE", 3), ("TESTCONST", 2), ("CASEFIELD", 1), ("PAIRGET", 1)
           , ("ARRAYTEST", 3), ("ARRAYFIELD", 1), ("ARRAYREST", 1)
           , ("NATIVEVAL", 1), ("FRESH", 0), ("SELFCLOSURE", 3)
+          , ("LOADVAR", 1), ("LOADCAPVAR", 2), ("STOREVAR", 1)
+          , ("FRESHVAR", 0)
           ]
 
     it "maps every opcode to its own byte and back" $ do

@@ -302,6 +302,15 @@ data Opcode
   --   and pushes the cell.  A self-call then reads the same cell a call
   --   through the binding reads, as the interpreter's recursive `let` does.
   | OpSelfClosure
+  -- | The mutable-binding forms of @LOADLOCAL@, @LOADCAP@, @STORELOCAL@ and
+  --   @FRESH@.  A `var` binding is the one a program can assign to, and the
+  --   interpreter counts every read of it, every assignment and its creation.
+  --   These four do what their plain forms do and log the same event, so a
+  --   compiled program reports the interpreter's counters.
+  | OpLoadVar
+  | OpLoadCapVar
+  | OpStoreVar
+  | OpFreshVar
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -309,7 +318,7 @@ opcodeCode = fromIntegral . fromEnum
 
 opcodeOfCode :: Word8 -> Maybe Opcode
 opcodeOfCode c
-  | c > opcodeCode OpSelfClosure = Nothing
+  | c > opcodeCode (maxBound :: Opcode) = Nothing
   | otherwise = Just (toEnum (fromIntegral c))
 
 opcodeName :: Opcode -> Text
@@ -354,6 +363,10 @@ opcodeName = \case
   OpNativeValue -> "NATIVEVAL"
   OpFresh -> "FRESH"
   OpSelfClosure -> "SELFCLOSURE"
+  OpLoadVar -> "LOADVAR"
+  OpLoadCapVar -> "LOADCAPVAR"
+  OpStoreVar -> "STOREVAR"
+  OpFreshVar -> "FRESHVAR"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -397,6 +410,10 @@ opcodeOperands = \case
   OpNativeValue -> 1
   OpFresh -> 0
   OpSelfClosure -> 3
+  OpLoadVar -> 1
+  OpLoadCapVar -> 2
+  OpStoreVar -> 1
+  OpFreshVar -> 0
 
 data Export = Export
   { exportKind   :: Word8
@@ -1041,6 +1058,11 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpNative -> ["native #" <> tshow (ops !! 0), tshow (ops !! 1) <> " args"]
             OpNativeValue -> ["native #" <> tshow (ops !! 0)]
             OpFresh -> []
+            OpLoadVar -> ["slot " <> tshow (ops !! 0)]
+            OpLoadCapVar -> ["depth " <> tshow (ops !! 0)
+                            , "index " <> tshow (ops !! 1)]
+            OpStoreVar -> ["slot " <> tshow (ops !! 0)]
+            OpFreshVar -> []
             OpSelfClosure -> [ ref32 (ops !! 0)
                              , "captures " <> tshow (ops !! 1)
                              , "self " <> tshow (ops !! 2) ]
@@ -1824,6 +1846,13 @@ validateArchive arc = do
           OpNative -> nativeIndex (at 0)
           OpNativeValue -> nativeIndex (at 0)
           OpFresh -> pure ()
+          -- The slot is a frame position, not a table index, so there is
+          -- nothing to check: a slot the block never allocated reads as empty,
+          -- exactly as a plain @LOADLOCAL@ of it would.
+          OpLoadVar -> pure ()
+          OpLoadCapVar -> pure ()
+          OpStoreVar -> pure ()
+          OpFreshVar -> pure ()
           OpSelfClosure -> do
             blockIndex (at 0)
             unless (at 2 <= at 1) $

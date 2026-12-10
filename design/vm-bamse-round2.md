@@ -979,13 +979,18 @@ staleness check applies to it as well.
 The gate is the whole suite, both halves of it: the program runs of
 `ExamplesSpec`, the guide, the standard library and the import and qualified
 tests, and the VM probes of `TrollSpec` and `StdlibVmSpec`.  At the end of
-epsilon that is 994 examples and no failures; the list holds 36 program runs,
+epsilon that is 994 examples and no failures; the list holds 34 program runs,
 and each is a construct the compiled subset still refuses rather than a
-divergence: `var` and `imm` bindings and assignments to a path or a snapshot of
-one, a record pattern in `let`, an effect operation used as a value, `resume`
+divergence: an `imm` binding, an assignment to a path or to a snapshot of one,
+a closure that reads a mutable binding outside an assignment's own right-hand
+side, a record pattern in `let`, an effect operation used as a value, `resume`
 captured by a snapshot, a type-directed lambda, and a recursive `val` whose
-right-hand side is not a lambda.  A refusal is per declaration (AO1), so a
-compiled caller of such a declaration still runs on the machine and reaches it
+right-hand side is not a lambda.  A `var` binding and a plain assignment to it
+are compiled (stage A of the mutation increment): the machine keeps the
+binding's cell in its frame slot, logs `EvCreate`, `EvRead` and `EvRebind` for
+the three operations, and leaves the replaced cell to whoever already holds it,
+as the interpreter's environment rebinding does.  A refusal is per declaration
+(AO1), so a compiled caller of such a declaration still runs on the machine and reaches it
 through the fallback; only a program whose own `main` is refused is on the
 list.  The differential runner stays the second half of the gate: the same
 examples through both engines, byte for byte, 50 runs and no differences.

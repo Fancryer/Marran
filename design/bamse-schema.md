@@ -386,6 +386,10 @@ when the declaration stays interpreted.
 | `25` | `NATIVEVAL` | native ref32 | push the interpreter's binding of a native |
 | `26` | `FRESH` | — | pop a value, push a fresh cell forwarding to it |
 | `27` | `SELFCLOSURE` | block, n, self | pop n captures, push the cell of a closure that captures that cell |
+| `28` | `LOADVAR` | slot | push a mutable local slot, counting the read |
+| `29` | `LOADCAPVAR` | depth, index | push a captured mutable binding's cell, counting the read |
+| `2a` | `STOREVAR` | slot | pop into a mutable local slot, counting the assignment |
+| `2b` | `FRESHVAR` | — | pop a value, push a fresh cell forwarding to it, counting the creation |
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
@@ -398,6 +402,22 @@ binding names, builds the closure with the popped captures and the new cell in
 position `self`, stores the closure into the cell and pushes the cell.  A call
 through the binding and a self-call in the closure therefore read the same
 cell, which is what the interpreter's recursive `let` binds.
+
+The four mutable forms are the plain ones plus the event the interpreter logs
+(AB4).  A `var` binding is a slot holding the cell the binding names, and the
+cell is created by `FRESHVAR`, which logs `EvCreate`.  An assignment builds the
+right-hand side's cell and stores it into the slot with `STOREVAR`, which logs
+`EvRebind`; the cell the slot held before is untouched, so a reader that
+already holds it keeps the older value, exactly as the interpreter's
+environment rebinding leaves an earlier read alone.  `LOADVAR` and `LOADCAPVAR` push the
+cell the binding or the capture names and log `EvRead`, so the counters of a
+compiled program are the interpreter's.  `LOADCAPVAR` appears only where the
+captured cell is the binding the interpreter would read, which is the
+right-hand side of an assignment to that very name: the interpreter evaluates
+it in an environment that pins the name to the older cell.  A lambda or a
+delayed block that closes over a mutable binding any other way is refused,
+because the interpreter re-reads the binding when the thunk is forced and a
+captured cell would keep the value it had when the closure was made.
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The

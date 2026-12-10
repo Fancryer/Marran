@@ -9,7 +9,11 @@
 --
 --     * scalar values: @Int@, @Float@, @Boolean@, @String@ and @()@, and
 --       functions over them;
---     * parameters and @val@/@imm@ bindings whose right-hand side is total;
+--     * parameters and @val@ bindings whose right-hand side is total;
+--     * a @var@ binding and an assignment to it, which the machine keeps as a
+--       cell the slot names and logs the interpreter's mutation events for; a
+--       read of one may stand only where the interpreter reads it, so a lambda
+--       or a delayed block cannot close over a mutable binding;
 --     * literals, local reads, annotations, parenthesised blocks and @if@;
 --     * lambdas, which become blocks of the unit, and applications through a
 --       value, which the machine performs one argument at a time;
@@ -27,8 +31,8 @@
 --   generator therefore does not need to know how the other unit was compiled,
 --   only its unit key and the name it exports.
 --
---   There is no @var@, no @let@, no collection, no handler and no effect other
---   than @sayn@/@say in a forced position.  A function outside the
+--   There is no @imm@ binding, no @let@, no collection, no handler and no
+--   effect other than @sayn@/@say in a forced position.  A function outside the
 --   subset is simply not compiled: the builder marks its export "not
 --   compiled" and @build@ lists it (AO1).  Compiled code may evaluate a delayed
 --   expression eagerly only when it is pure and total, and a call to an
@@ -268,11 +272,22 @@ data PlanBlock = PlanBlock [PlanStat] PlanExpr
 
 data PlanStat
   = PlanBind Text PlanExpr
+  -- | A mutable binding.  The interpreter allocates a thunk and logs
+  --   @EvCreate@; the machine allocates the binding's own cell with
+  --   @FRESHVAR@, which logs the same event, and stores that cell in the slot.
+  --   A later @:=@ replaces the slot's cell, which is what the interpreter's
+  --   environment rebinding does.
+  | PlanVarBind Text PlanExpr
   -- | A binding whose cell is the right-hand side's own, which is what a
   --   recursive @val@ is: the cell is the one the closure captures, so the
   --   machine must not put a fresh cell in front of it the way 'PlanBind'
   --   does for the interpreter's per-binding thunk.
   | PlanLetBind Text PlanExpr
+  -- | @x := e@ on a mutable binding of this frame: the right-hand side is the
+  --   new thunk, and the slot is redirected to it.  The old cell is untouched,
+  --   so an alias made before the assignment keeps reading the old value,
+  --   exactly as the interpreter's environment left it.
+  | PlanRebind Text PlanExpr
   | PlanExprStat PlanExpr
 
 -- | When the interpreter evaluates an expression's value.
@@ -322,6 +337,10 @@ closureValueFlag = 2
 data PlanExpr
   = PEConst GConst
   | PELocal Text
+  -- | A read of a mutable binding.  It logs the @EvRead@ the interpreter's
+  --   environment lookup logs, and its cell is the one the binding holds now.
+  --   The plain form is a binding the interpreter never counts.
+  | PELocalVar Text
   -- | A declaration used as a value, not applied.  The interpreter binds a
   --   declaration and a native once; the machine names that binding, so every
   --   mention is the same address.
@@ -502,6 +521,19 @@ data Ana = Ana
   , anModKey   :: Text
   , anLocals   :: Set Text
   , anDeferred :: Set Text
+    -- | The mutable bindings in scope.  A read of one is observable -- the
+    --   interpreter counts it -- so it may not happen in a position the
+    --   machine evaluates earlier than the interpreter would, and a deferred
+    --   block may not capture one: the interpreter's thunk re-reads the
+    --   environment, while a capture would hold the cell the binding had when
+    --   the block was made.  'anFixed' is the exception an assignment's own
+    --   right-hand side earns.
+  , anMut      :: Set Text
+    -- | The mutable bindings whose current cell is pinned by a rebinding's
+    --   right-hand side.  The interpreter evaluates that side in an
+    --   environment that binds the name to the old cell, so a capture there
+    --   is the old cell and is exactly right.
+  , anFixed    :: Set Text
     -- | The hidden type parameters of the function being planned.  They are
     --   locals like a value parameter, but a `with [T]` that names one passes
     --   its cell as the type argument instead of writing a canonical text.
@@ -605,6 +637,8 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
       -- thunk: the caller passes the representation of a type, which is a
       -- value the body may read wherever it stands.
       , anDeferred = Set.fromList (map fst (IR.fArgs fd))
+      , anMut = Set.empty
+      , anFixed = Set.empty
       , anHidden = Set.fromList (IR.fHiddenTypes fd)
       , anPure = pureFuns
       , anOps = unitOps
@@ -665,8 +699,26 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
     -- to carry the environment it accumulated through the statements.
     go ana [] acc = PlanBlock (reverse acc) <$> analyzeExpr ana ctx final
     go ana (st : rest) acc = case st of
+      IR.Bind Types.Var n e -> do
+        -- A mutable binding.  Its right-hand side is a thunk over the
+        -- environment *before* the binding -- the interpreter's `var` is not
+        -- recursive -- so it is planned with the outer environment and the
+        -- name is added afterwards.  The machine creates the binding's cell
+        -- with `FRESHVAR`, which logs the `EvCreate` the interpreter logs, and
+        -- the right-hand side is a delayed block so that it runs on the first
+        -- force, exactly as the interpreter's thunk does.  An eager plan would
+        -- perform a read of another mutable binding at binding time, and the
+        -- interpreter would perform it only when the cell is forced, so a
+        -- binding nobody forces would report an extra read.
+        plan <- analyzeDeferredExpr ana e
+        let inner = ana { anLocals = Set.insert n ana.anLocals
+                        , anMut = Set.insert n ana.anMut
+                        -- The binding's cell always holds a thunk, and every
+                        -- assignment puts another one there, so a read of it is
+                        -- a deferred computation like any other.
+                        , anDeferred = Set.insert n ana.anDeferred }
+        go inner rest (PlanVarBind n plan : acc)
       IR.Bind m n e
-        | m == Types.Var -> Left "a var binding"
         -- An @imm@ binding copies the thunk and its environment; a compiled
         -- binding would keep the cell itself, so two readers would share one
         -- force where the interpreter runs the effect twice.  The snapshot
@@ -718,13 +770,27 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
                 deferred
                   | mayDefer env used = Set.insert n env.anDeferred
                   | otherwise = env.anDeferred
-            go env { anLocals = locals, anDeferred = deferred } rest
-               (stat : acc)
+            go env { anLocals = locals, anDeferred = deferred
+                   -- A `val` shadows a mutable binding of the same spelling,
+                   -- so the name is no longer a mutable one inside the block.
+                   , anMut = Set.delete n env.anMut }
+               rest (stat : acc)
       IR.Expr e -> do
         -- A statement is forced when its block runs.  In a delayed block the
         -- compiled code runs it at binding time, so it must be pure.
         plan <- analyzeExpr ana (stmtCtx ctx) e
         go ana rest (PlanExprStat plan : acc)
+      IR.Rebind n [] e
+        | Set.member n (anMut ana) -> do
+            -- The assignment's right-hand side is the binding's new thunk, and
+            -- it reads the *old* cell: the interpreter evaluates it in an
+            -- environment that binds the name to the cell the binding held
+            -- before the assignment.  It is a delayed block for the same
+            -- reason a `var` right-hand side is, and `anFixed` lets that block
+            -- capture the name, because the cell it captures is the old one.
+            plan <- analyzeDeferredExpr
+                      ana { anFixed = Set.insert n ana.anFixed } e
+            go ana rest (PlanRebind n plan : acc)
       IR.Rebind _ _ _ -> Left "a rebind"
 
 -- | The position of a binding's right-hand side inside a block of this
@@ -786,7 +852,7 @@ analyzeTypeValue ana sp ctx n typ
   | Set.member n (anLocals ana) =
       if Set.member n (anDeferred ana) && ctx == Strict
         then Left "a deferred call used before its time"
-        else pure (PELocal n)
+        else localPlan ana ctx n
   | Map.member n (anCtors ana) = Left "a constructor used as a value"
   | otherwise = do
       (target, _) <- resolveCall ana n typ
@@ -794,6 +860,38 @@ analyzeTypeValue ana sp ctx n typ
         TNative {} -> pure (PECall sp target [] Forced Now)
         TImported {} -> pure (PECall sp target [] Forced Now)
         TLocal {} -> pure (PECall sp target [] Forced Now)
+
+-- | The plan of a name bound in this frame.  A mutable binding is a cell the
+--   program can read, and the interpreter counts each read, so it takes its own
+--   plan form and opcode.  The read may only stand where the interpreter reads:
+--   a forced position evaluates it where it is written, a strict one would run
+--   it earlier, and a delayed one is a thunk in the interpreter that re-reads
+--   the binding when it is forced -- a capture cannot reproduce that, so the
+--   caller falls back to the interpreter.
+localPlan :: Ana -> Forcedness -> Text -> Either Text PlanExpr
+localPlan ana ctx n
+  | Set.member n (anMut ana) = case ctx of
+      -- The read happens where the interpreter reads the binding, and its
+      -- value is forced right afterwards, so a `var` read in a forced position
+      -- is the plain read plus the event.
+      Forced -> pure (PELocalVar n)
+      -- A mutable binding's cell holds a thunk, and every assignment puts
+      -- another one there.  A strict position would force it at a point the
+      -- interpreter has not asked for it yet, which is the same rule that
+      -- keeps a deferred call out of a strict position.
+      Strict -> Left "a deferred call used before its time"
+      -- A delayed position evaluates on the first force; a read there would
+      -- have to re-read the binding, which a captured cell cannot do.
+      Delayed -> Left "a read of a mutable binding in a delayed position"
+  | otherwise = pure (PELocal n)
+
+-- | Is this a bare read of a mutable binding?  The interpreter evaluates an
+--   atomic argument where the call stands even in a delayed position
+--   ('delayArg'), so such an argument keeps a forced position here too.
+bareMutLocal :: Ana -> IR.TypedExpr -> Bool
+bareMutLocal ana = \case
+  IR.TEXVar n _ -> Set.member n (anMut ana)
+  _ -> False
 
 -- | Plan an expression the interpreter leaves in a cell until something
 --   forces it.  Compiled code evaluates such an expression where it stands
@@ -803,8 +901,24 @@ analyzeTypeValue ana sp ctx n typ
 --   on the first force, exactly where the interpreter runs it.
 analyzeExpr :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeExpr ana Delayed e =
-  either (const (analyzeDeferredExpr ana e)) Right (analyzeExprNow ana Delayed e)
+  case analyzeExprNow ana Delayed e of
+    Right plan
+      -- An eager plan that reads a mutable binding performs the read now; the
+      -- interpreter reads the binding when the cell is forced.  The deferred
+      -- block performs the read on the first force instead, and it may only do
+      -- so when it does not freeze the binding, which `analyzeDeferredExpr`
+      -- checks.
+      | mentionsMut ana plan -> analyzeDeferredExpr ana e
+      | otherwise -> Right plan
+    Left _ -> analyzeDeferredExpr ana e
 analyzeExpr ana ctx e = analyzeExprNow ana ctx e
+
+-- | Does the plan read a mutable binding?  The names of the enclosing block
+--   are the mutable candidates, and a plan that mentions one reads it or hands
+--   it to a lambda as a capture.
+mentionsMut :: Ana -> PlanExpr -> Bool
+mentionsMut ana plan =
+  not (Set.null (Set.intersection (freePlanExpr plan) (anMut ana)))
 
 analyzeExprNow :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeExprNow ana ctx = \case
@@ -837,7 +951,7 @@ analyzeExprNow ana ctx = \case
       | Set.member n (anLocals ana) ->
           if Set.member n (anDeferred ana) && ctx == Strict
             then Left "a deferred call used before its time"
-            else pure (PELocal n)
+            else localPlan ana ctx n
       -- A declaration named as a value is the binding the interpreter made
       -- for it, so every mention is that one address and `===` agrees with an
       -- interpreted run.  A constructor of a case with fields is the partial
@@ -945,7 +1059,9 @@ analyzeLet ::
   -> Either Text PlanExpr
 analyzeLet ana ctx pat bound body = case pat of
   Types.LPParam (Types.LambdaParam n (Just _)) -> do
-    let inner = ana { anLocals = Set.insert n ana.anLocals }
+    let inner = ana { anLocals = Set.insert n ana.anLocals
+                    , anMut = Set.delete n (anMut ana)
+                    , anFixed = Set.delete n (anFixed ana) }
     boundPlan <- analyzeExpr inner Forced bound
     case boundPlan of
       PELambda lam
@@ -976,6 +1092,8 @@ analyzeLet ana ctx pat bound body = case pat of
           names = Set.fromList (planLetNames patPlan)
           inner = env
             { anLocals = Set.union names env.anLocals
+            , anMut = anMut env `Set.difference` names
+            , anFixed = anFixed env `Set.difference` names
             , anDeferred = if boundDefers
                 then Set.union names env.anDeferred
                 else env.anDeferred
@@ -1076,7 +1194,9 @@ analyzeMatchClause ::
 analyzeMatchClause ana ctx (IR.TMatchClause patterns guard block) = do
   alternatives <- mapM alternative patterns
   let binds = Set.fromList (concatMap (patternNames . paPattern) alternatives)
-      inner = ana { anLocals = Set.union binds ana.anLocals }
+      inner = ana { anLocals = Set.union binds ana.anLocals
+                  , anMut = anMut ana `Set.difference` binds
+                  , anFixed = anFixed ana `Set.difference` binds }
   guardPlan <- traverse (analyzeExpr inner (strictCtx ctx)) guard
   bodyPlan <- analyzeBlock inner ctx block
   pure (PlanMatchClause alternatives guardPlan bodyPlan)
@@ -1151,6 +1271,7 @@ analyzeDeferredExpr ana e = do
   body <- analyzeBlock ana Forced ([], e)
   let free = freePlanBlock body
       caps = Set.toList (Set.intersection free (anLocals ana))
+  refuseMutCapture ana caps
   pure (PEApply (IR.teSpan e)
           (PELambda (PlanLambda
             { plKey = (anModKey ana, "")
@@ -1159,6 +1280,19 @@ analyzeDeferredExpr ana e = do
             , plCaps = caps
             }))
           [] Forced Later)
+
+-- | A deferred block that captures a mutable binding would freeze the cell the
+--   binding held when the block was made, while the interpreter's thunk
+--   re-reads the binding when it is forced.  The two differ as soon as the
+--   binding is assigned in between, so the declaration stays with the
+--   interpreter.  A rebinding's right-hand side is the exception: its
+--   environment pins the old cell on purpose, and 'anFixed' says which name.
+refuseMutCapture :: Ana -> [Text] -> Either Text ()
+refuseMutCapture ana caps =
+  if Set.null (Set.intersection (Set.fromList caps)
+                (anMut ana `Set.difference` anFixed ana))
+    then pure ()
+    else Left "a deferred block that captures a mutable binding"
 
 -- | A lambda becomes a block with one parameter and the free cells of its
 --   body as captures.  The body runs in a forced position, as a function body
@@ -1170,10 +1304,14 @@ analyzeLambda ana lam
       Left "a type-directed lambda"
   | otherwise = do
       let outer = ana.anLocals
-      body <- analyzeBlock ana { anLocals = Set.insert lam.lArg outer }
+          shadowed = Set.delete lam.lArg (anMut ana)
+      body <- analyzeBlock ana { anLocals = Set.insert lam.lArg outer
+                               , anMut = shadowed
+                               , anFixed = Set.delete lam.lArg (anFixed ana) }
                             Forced lam.lBlock
       let free = Set.delete lam.lArg (freePlanBlock body)
           caps = Set.toList (Set.intersection free outer)
+      refuseMutCapture ana caps
       pure (PELambda (PlanLambda
         { plKey = (anModKey ana, "")
         , plArgs = [lam.lArg]
@@ -1284,10 +1422,13 @@ planHandlerBlock ::
      Ana -> Set Text -> [Text] -> IR.Block
   -> Either Text (PlanLambda, Set Text)
 planHandlerBlock ana outer args body = do
-  planned <- analyzeBlock ana { anLocals = Set.union (Set.fromList args) outer }
+  planned <- analyzeBlock ana { anLocals = Set.union (Set.fromList args) outer
+                              , anMut = anMut ana `Set.difference` Set.fromList args
+                              , anFixed = anFixed ana `Set.difference` Set.fromList args }
                           Forced body
   let free = Set.difference (freePlanBlock planned) (Set.fromList args)
       caps = Set.intersection free outer
+  refuseMutCapture ana (Set.toList caps)
   pure ( PlanLambda
     { plKey = (anModKey ana, "")
     , plArgs = args
@@ -1318,11 +1459,16 @@ freePlanBlock (PlanBlock stats final) = go Set.empty stats
       PlanBind n e ->
         Set.union (Set.difference (freePlanExpr e) bound)
                   (go (Set.insert n bound) rest)
+      -- A mutable binding's right-hand side is planned outside the name, so a
+      -- mention of the name there is an outer binding and stays free.
+      PlanVarBind n e ->
+        Set.union (freePlanExpr e) (go (Set.insert n bound) rest)
       -- The right-hand side of a recursive binding closes over the name it
       -- binds, so that name is not free from outside either.
       PlanLetBind n e ->
         Set.union (Set.difference (freePlanExpr e) bound)
                   (go (Set.insert n bound) rest)
+      PlanRebind _ e -> Set.union (freePlanExpr e) (go bound rest)
       PlanExprStat e ->
         Set.union (Set.difference (freePlanExpr e) bound) (go bound rest)
 
@@ -1330,6 +1476,7 @@ freePlanExpr :: PlanExpr -> Set Text
 freePlanExpr = \case
   PEConst _ -> Set.empty
   PELocal n -> Set.singleton n
+  PELocalVar n -> Set.singleton n
   PEValue _ -> Set.empty
   PECall _ _ args _ _ -> Set.unions (map freePlanExpr args)
   PEApply _ headExpr args _ _ ->
@@ -1393,8 +1540,9 @@ analyzeCall :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeCall ana ctx expr =
   case unfoldApply expr of
     (IR.TEXVar n typ, args)
-      | Set.member n (anLocals ana) ->
-          analyzeValueCall ana (IR.teSpan expr) ctx (PELocal n) args
+      | Set.member n (anLocals ana) -> do
+          headPlan <- localPlan ana ctx n
+          analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
       | Just def <- Map.lookup n (anCtors ana) ->
           if length args == length (caseFieldsOf def n)
             then analyzeConstructor ana expr def n args
@@ -1505,7 +1653,8 @@ analyzeSaturated ana sp ctx target args = do
       -- cell.
       plans <- mapM
         (\(i, a) -> analyzeExpr ana
-            (if forcesArgument target i then Forced else Delayed) a)
+            (if forcesArgument target i || bareMutLocal ana a
+               then Forced else Delayed) a)
         (zip [0 ..] args)
       pure (Now, plans)
   pure (PECall sp target plans ctx form)
@@ -1529,6 +1678,7 @@ analyzeSaturated ana sp ctx target args = do
 mayDefer :: Ana -> PlanExpr -> Bool
 mayDefer ana = \case
   PELocal n -> Set.member n ana.anDeferred
+  PELocalVar n -> Set.member n ana.anDeferred
   PEValue _ -> False
   PECall _ _ _ _ Later -> True
   PECall _ _ _ _ Now -> False
@@ -1568,7 +1718,13 @@ mayDeferBlock ana0 (PlanBlock stats final) = go ana0 stats
               then ana { anDeferred = Set.insert n ana.anDeferred }
               else ana)
            rest
+      PlanVarBind n e ->
+        go (if mayDefer ana e
+              then ana { anDeferred = Set.insert n ana.anDeferred }
+              else ana)
+           rest
       PlanLetBind _ e -> go ana rest
+      PlanRebind _ _ -> go ana rest
       PlanExprStat _ -> go ana rest
 
 unfoldApply :: IR.TypedExpr -> (IR.TypedExpr, [IR.TypedExpr])
@@ -1846,13 +2002,16 @@ hasValueCall (PlanBlock stats final) =
   where
     statCall = \case
       PlanBind _ e -> exprCall e
+      PlanVarBind _ e -> exprCall e
       PlanLetBind _ e -> exprCall e
+      PlanRebind _ e -> exprCall e
       PlanExprStat e -> exprCall e
 
 exprCall :: PlanExpr -> Bool
 exprCall = \case
   PEConst _ -> False
   PELocal _ -> False
+  PELocalVar _ -> False
   PEValue _ -> False
   PECall _ _ args _ _ -> any exprCall args
   PEApply _ _ _ _ _ -> True
@@ -1873,7 +2032,12 @@ exprCall = \case
   PEMatch subject clauses ->
     let blockCalls :: PlanBlock -> Bool
         blockCalls (PlanBlock stats final) =
-          any (\case PlanBind _ e -> exprCall e; PlanExprStat e -> exprCall e) stats
+          any (\case
+                 PlanBind _ e -> exprCall e
+                 PlanVarBind _ e -> exprCall e
+                 PlanLetBind _ e -> exprCall e
+                 PlanRebind _ e -> exprCall e
+                 PlanExprStat e -> exprCall e) stats
             || exprCall final
         clauseCalls :: PlanMatchClause -> Bool
         clauseCalls c = any exprCall c.pmcGuard || blockCalls c.pmcBody
@@ -1885,7 +2049,9 @@ targetsIn (PlanBlock stats final) =
   where
     statTargets = \case
       PlanBind _ e -> exprTargets e
+      PlanVarBind _ e -> exprTargets e
       PlanLetBind _ e -> exprTargets e
+      PlanRebind _ e -> exprTargets e
       PlanExprStat e -> exprTargets e
 
 -- | The declarations a block mentions as values.  They are not calls, so they
@@ -1897,11 +2063,14 @@ valueTargetsIn (PlanBlock stats final) =
   where
     statTargets = \case
       PlanBind _ e -> exprTargets e
+      PlanVarBind _ e -> exprTargets e
       PlanLetBind _ e -> exprTargets e
+      PlanRebind _ e -> exprTargets e
       PlanExprStat e -> exprTargets e
     exprTargets = \case
       PEConst _ -> []
       PELocal _ -> []
+      PELocalVar _ -> []
       PEValue (ValueImport key) -> [TImported key]
       PEValue (ValueNative key arity) -> [TNative key NValue arity]
       PECall _ _ args _ _ -> concatMap exprTargets args
@@ -1931,6 +2100,7 @@ exprTargets :: PlanExpr -> [CallTarget]
 exprTargets = \case
   PEConst _ -> []
   PELocal _ -> []
+  PELocalVar _ -> []
   PEValue _ -> []
   PECall _ t args _ _ -> t : concatMap exprTargets args
   PEApply _ headExpr args _ _ ->
@@ -2033,13 +2203,16 @@ targetsWithPos (PlanBlock stats final) =
   where
     statEdges = \case
       PlanBind _ e -> exprEdges e
+      PlanVarBind _ e -> exprEdges e
       PlanLetBind _ e -> exprEdges e
+      PlanRebind _ e -> exprEdges e
       PlanExprStat e -> exprEdges e
 
 exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
 exprEdges = \case
   PEConst _ -> []
   PELocal _ -> []
+  PELocalVar _ -> []
   PEValue _ -> []
   PECall _ t args f d -> (t, f, d) : concatMap exprEdges args
   PEApply _ headExpr args _ _ ->
@@ -2199,9 +2372,15 @@ numberBlock modKey n0 (PlanBlock stats final) =
       PlanBind name e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanBind name e'], ls <> ls', n')
+      PlanVarBind name e ->
+        let (e', ls', n') = numberExpr modKey n e
+        in (ss <> [PlanVarBind name e'], ls <> ls', n')
       PlanLetBind name e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanLetBind name e'], ls <> ls', n')
+      PlanRebind name e ->
+        let (e', ls', n') = numberExpr modKey n e
+        in (ss <> [PlanRebind name e'], ls <> ls', n')
       PlanExprStat e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanExprStat e'], ls <> ls', n')
@@ -2210,6 +2389,7 @@ numberExpr :: Text -> Int -> PlanExpr -> (PlanExpr, [PlanLambda], Int)
 numberExpr modKey n = \case
   PEConst c -> (PEConst c, [], n)
   PELocal name -> (PELocal name, [], n)
+  PELocalVar name -> (PELocalVar name, [], n)
   PEValue ref -> (PEValue ref, [], n)
   PECall sp target args ctx form ->
     let (args', lams, n') = numberExprs modKey n args
@@ -2342,6 +2522,13 @@ genStat cg = \case
     -- directly would make `val y = x` answer true for `=== x y`.
     pure (emitOp OpStoreLocal [OWord (fromIntegral slot)]
             (emitOp OpFresh [] cg''))
+  -- A mutable binding's cell is its own as well, and creating it is the
+  -- @EvCreate@ the interpreter logs, which is what @FRESHVAR@ says.
+  PlanVarBind name rhs -> do
+    cg' <- genExpr rhs cg
+    let (slot, cg'') = bindSlot name cg'
+    pure (emitOp OpStoreLocal [OWord (fromIntegral slot)]
+            (emitOp OpFreshVar [] cg''))
   -- A recursive binding's own cell is the one the closure captures, so it is
   -- stored as the machine made it; a fresh cell in front would mean the
   -- self-call reads a different binding than an outside call.
@@ -2349,6 +2536,14 @@ genStat cg = \case
     cg' <- genExpr rhs cg
     let (slot, cg'') = bindSlot name cg'
     pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'')
+  -- An assignment gives the binding a new cell and leaves the old one to the
+  -- aliases that already hold it, exactly as the interpreter redirects the
+  -- environment binding.  @STOREVAR@ is the @EvRebind@ the interpreter logs.
+  PlanRebind name rhs -> do
+    cg' <- genExpr rhs cg
+    slot <- slotFor name cg'
+    pure (emitOp OpStoreVar [OWord (fromIntegral slot)]
+            (emitOp OpFresh [] cg'))
   PlanExprStat e -> do
     cg' <- genExpr e cg
     pure (emitOp OpPop [] cg')
@@ -2386,6 +2581,7 @@ genExpr :: PlanExpr -> CG -> Either Text CG
 genExpr = \case
   PEConst c -> \cg -> pure (emitOp OpConst [OConst c] cg)
   PELocal n -> loadVar n
+  PELocalVar n -> loadVarVar n
   PEValue (ValueImport key) -> \cg ->
     pure (emitOpF closureValueFlag OpClosure [OImport key, OWord 0] cg)
   PEValue (ValueNative key _) -> \cg ->
@@ -2643,13 +2839,28 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
 
 -- | Load a name from the block being generated: a local slot shadows a
 --   capture of the same name, which is how a parameter or a binding inside a
---   lambda hides the outer cell.
+--   lambda hides the outer cell.  A mutable binding takes @LOADVAR@, which
+--   logs the read the interpreter's environment lookup logs.
 loadVar :: Text -> CG -> Either Text CG
 loadVar name cg
   | Just i <- Map.lookup name cg.cgSlots =
       pure (emitOp OpLoadLocal [OWord (fromIntegral i)] cg)
   | Just i <- Map.lookup name cg.cgCaps =
       pure (emitOp OpLoadCap [OWord 0, OWord (fromIntegral i)] cg)
+  | otherwise = Left ("no slot or capture for " <> name)
+
+-- | A read of a mutable binding, which the machine counts.  A capture is only
+--   planned where the cell the capture holds is the binding the interpreter
+--   would read, which is the right-hand side of an assignment to that very
+--   name; a lambda that closes over a mutable binding any other way is refused
+--   before code generation, because the interpreter re-reads the binding when
+--   the thunk is forced and a captured cell would keep the older value.
+loadVarVar :: Text -> CG -> Either Text CG
+loadVarVar name cg
+  | Just i <- Map.lookup name cg.cgSlots =
+      pure (emitOp OpLoadVar [OWord (fromIntegral i)] cg)
+  | Just i <- Map.lookup name cg.cgCaps =
+      pure (emitOp OpLoadCapVar [OWord 0, OWord (fromIntegral i)] cg)
   | otherwise = Left ("no slot or capture for " <> name)
 
 -- | Emit a call.  A local callee is pushed as a block reference; an imported
@@ -2870,7 +3081,9 @@ constsOf = concatMap (constsBlock . pfBody)
       concatMap statConsts stats <> constsExpr final
     statConsts = \case
       PlanBind _ e -> constsExpr e
+      PlanVarBind _ e -> constsExpr e
       PlanLetBind _ e -> constsExpr e
+      PlanRebind _ e -> constsExpr e
       PlanExprStat e -> constsExpr e
     patternConsts = \case
       PPConst (GString s) -> [GString s]
@@ -2885,6 +3098,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PEConst (GString s) -> [GString s]
       PEConst _ -> []
       PELocal _ -> []
+      PELocalVar _ -> []
       PEValue _ -> []
       PECall _ _ args _ _ -> concatMap constsExpr args
       PEApply _ headExpr args _ _ ->
@@ -2923,11 +3137,14 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       concatMap statRefs stats <> exprRefs final
     statRefs = \case
       PlanBind _ e -> exprRefs e
+      PlanVarBind _ e -> exprRefs e
       PlanLetBind _ e -> exprRefs e
+      PlanRebind _ e -> exprRefs e
       PlanExprStat e -> exprRefs e
     exprRefs = \case
       PEConst _ -> []
       PELocal _ -> []
+      PELocalVar _ -> []
       PEValue _ -> []
       PECall _ _ args _ _ -> concatMap exprRefs args
       PEApply _ headExpr args _ _ -> concatMap exprRefs (headExpr : args)

@@ -49,9 +49,10 @@ import Suite
 --   for a program a helper writes into a fresh temporary directory.
 --
 --   An entry belongs here when the entry unit's @main@ is outside the compiled
---   subset.  The reasons are a few: a @var@ or @imm@ binding, an assignment to
---   a path or a snapshot of one; an operation, handler or continuation in a
---   position the machine does not compile; a record pattern in @let@; a
+--   subset.  The reasons are a few: an @imm@ binding, an assignment to a path
+--   or to a snapshot of one, a closure that reads a mutable binding outside an
+--   assignment's own right-hand side; an operation, handler or continuation in
+--   a position the machine does not compile; a record pattern in @let@; a
 --   type-directed lambda; and a recursive @val@ whose right-hand side is not a
 --   lambda.  The compiler's per-declaration fallback already covers a call to
 --   such a declaration from compiled code, so the entry only needs this list
@@ -89,10 +90,8 @@ uncompiled = Set.fromList
   , "source let_pair_row.marr"
   , "source let_record_nested.marr"
   , "source let_record_thunk.marr"
-  , "source let_row_scope.marr"
   , "source native_partial_snapshot.marr"
   , "source param_row_poly.marr"
-  , "source param_var_arg.marr"
   , "source path_assign_closure.marr"
   , "source path_assign_nested.marr"
   , "source path_assign_old.marr"

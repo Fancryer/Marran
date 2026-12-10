@@ -48,6 +48,9 @@ module Interpreter
   --   continuation from the operation's continuation, so the liveness check,
   --   the one-shot set and the environment it restores are shared.
   , makeResumeCont, finishResume
+  -- | A mutation event and the counter it moves.  The machine logs the same
+  --   three a compiled `var` produces, into the same counters (AB4).
+  , Event(..), logEvent
   ) where
 
 import qualified TypedIR as IR
