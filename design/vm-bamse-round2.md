@@ -962,6 +962,34 @@ wrapping it in `FRESH`, while a plain `val` keeps the fresh cell.  An annotated
 `let` that does not name itself is refused: the interpreter still makes it a
 thunk cell, so compiling it as a plain alias would change `===`.
 
+**The suite gate (epsilon).**  Every spec that runs a program asks the
+machine first.  The helpers of `test/Strict.hs` wrap the suite's own, but pass
+`ViaTrollRequired`, so a program whose entry unit has no compiled `main` is a
+failure instead of a silent interpreted run; the test fails with the key of the
+program and points at the list.  `Strict.uncompiled` is that list, and only it
+is allowed to fall back: a listed key that the machine now compiles fails its
+test with "remove the entry", so an entry cannot outlive the refusal it records.
+The keys are the test's own: `program quote` for a bundled example and
+`source path/to/file.marr` for a source a test keeps beside its assertion.  A
+fixture helper writes its program into a fresh temporary directory, whose name
+carries a counter; its key names the helper's family and appends a fingerprint
+of the program text, so the entry still names that one program and the
+staleness check applies to it as well.
+
+The gate is the whole suite, both halves of it: the program runs of
+`ExamplesSpec`, the guide, the standard library and the import and qualified
+tests, and the VM probes of `TrollSpec` and `StdlibVmSpec`.  At the end of
+epsilon that is 994 examples and no failures; the list holds 37 program runs,
+and each is a construct the compiled subset still refuses rather than a
+divergence: `var` and `imm` bindings and assignments to a path or a snapshot of
+one, a record pattern in `let`, an effect operation used as a value, `resume`
+captured by a snapshot, a type-directed lambda, and a recursive `val` whose
+right-hand side is not a lambda.  A refusal is per declaration (AO1), so a
+compiled caller of such a declaration still runs on the machine and reaches it
+through the fallback; only a program whose own `main` is refused is on the
+list.  The differential runner stays the second half of the gate: the same
+examples through both engines, byte for byte, 50 runs and no differences.
+
 **Q1. How is the alpha series represented?**
 - (a) package stays `0.2.9.0`, tag/banner carry a Greek suffix (`-alpha`, `-beta`, …) — one package version for the whole series; `--version` needs a second source of truth, and two different binaries can report the same package version.
 - (b) numeric alphas `0.2.9.0.1`, `0.2.9.0.2`, … — Cabal-valid and correctly ordered among themselves; Cabal orders them *after* the final `0.2.9.0`, so they must never be published, and the name is not literally `-alpha`.
