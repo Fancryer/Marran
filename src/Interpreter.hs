@@ -35,7 +35,7 @@ module Interpreter
   -- The dispatcher TROLL shares with the interpreter: an operation performed
   -- by compiled code searches the same handler stack and builds the same
   -- closure the interpreter's own name lookup returns.
-  , findStackOperation, makeEffectClosure
+  , findStackOperation, makeEffectClosure, builtinOpArity
   -- | A fresh identity for a handler the machine installs, from the same
   --   counter the interpreter uses, so a resumed continuation cannot mistake
   --   one engine's handler for the other's.
@@ -1051,6 +1051,18 @@ data Op = Op {
   opArity  :: Int,
   opClause :: Clause
 }
+
+-- | The arity a built-in operation was declared with.  A call site cannot
+--   give it: the second parameter of @trace@ is polymorphic, so @trace 'fn'
+--   add1@ instantiates the type variable with a function and the instantiated
+--   type grows an arrow that is not an argument.  The clause is the single
+--   source of arity (schema 4.8 keeps it in the operation entry), so the
+--   generator asks here.
+builtinOpArity :: Text -> Maybe Int
+builtinOpArity name =
+  case [ opArity o | (_, ops) <- globalOps, (n, o) <- ops, n == name ] of
+    (a : _) -> Just a
+    [] -> Nothing
 
 -- | Встроенные эффекты и их операции
 globalOps :: [(ECons, [(Text, Op)])]

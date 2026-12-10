@@ -102,7 +102,6 @@ uncompiled = Set.fromList
   , "source self_recursive_val.marr"
   , "source snapshot_resume.marr"
   , "source then_licensed.marr"
-  , "source trace_value.marr"
   , "source typed_lambda.marr"
   ]
 

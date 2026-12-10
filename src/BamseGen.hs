@@ -84,6 +84,7 @@ import qualified Module as M
 import qualified TypedIR as IR
 import qualified Types
 import Ilyn (enumNamesOf)
+import Interpreter (builtinOpArity)
 import Resume (ResumeInfo(..))
 import Span (Span, noSpan, isNoSpan)
 import qualified Span as S
@@ -1642,7 +1643,12 @@ resolveCall ana name typ
               nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
         Builtins.Op eff
           | Set.member n effectNatives ->
-              nativeOf (eff, Builtins.bName b) (NOperation eff) t
+              case builtinOpArity (Builtins.bName b) of
+                -- The declaration's arity, not the instantiated type's: a
+                -- polymorphic result can add an arrow the call does not take.
+                Just ar -> pure (TNative (eff, Builtins.bName b) (NOperation eff)
+                                   (fromIntegral ar), ar)
+                Nothing -> nativeOf (eff, Builtins.bName b) (NOperation eff) t
         _ -> Left "a native outside the compiled subset"
       Nothing -> Left ("an unknown function " <> n)
     nativeOf key kind t = case arityOf t of
