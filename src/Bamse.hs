@@ -305,12 +305,26 @@ data Opcode
   -- | The mutable-binding forms of @LOADLOCAL@, @LOADCAP@, @STORELOCAL@ and
   --   @FRESH@.  A `var` binding is the one a program can assign to, and the
   --   interpreter counts every read of it, every assignment and its creation.
-  --   These four do what their plain forms do and log the same event, so a
+  --   These do what their plain forms do and log the same event, so a
   --   compiled program reports the interpreter's counters.
+  --
+  --   The cell a slot or a capture holds is the binding's box: a box names the
+  --   cell that holds the binding's current value, so a read yields that cell
+  --   and an assignment replaces the name without moving the box.  A closure
+  --   that captured the box therefore sees the assignment, which is what the
+  --   interpreter's shared environment gives it.
   | OpLoadVar
   | OpLoadCapVar
   | OpStoreVar
   | OpFreshVar
+  | OpStoreCapVar
+  -- | A copy of a binding's box that names the same cell.  The right-hand side
+  --   of an assignment is a thunk over the environment *before* the
+  --   assignment, so it must keep naming the old cell even after the box is
+  --   pointed at the new one; the copy is that pin.  It logs nothing, because
+  --   the interpreter's rebinding reads no name.
+  | OpForkVar
+  | OpForkCapVar
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -367,6 +381,9 @@ opcodeName = \case
   OpLoadCapVar -> "LOADCAPVAR"
   OpStoreVar -> "STOREVAR"
   OpFreshVar -> "FRESHVAR"
+  OpStoreCapVar -> "STORECAPVAR"
+  OpForkVar -> "FORKVAR"
+  OpForkCapVar -> "FORKCAPVAR"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -414,6 +431,9 @@ opcodeOperands = \case
   OpLoadCapVar -> 2
   OpStoreVar -> 1
   OpFreshVar -> 0
+  OpStoreCapVar -> 2
+  OpForkVar -> 1
+  OpForkCapVar -> 2
 
 data Export = Export
   { exportKind   :: Word8
@@ -1063,6 +1083,11 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
                             , "index " <> tshow (ops !! 1)]
             OpStoreVar -> ["slot " <> tshow (ops !! 0)]
             OpFreshVar -> []
+            OpStoreCapVar -> ["depth " <> tshow (ops !! 0)
+                             , "index " <> tshow (ops !! 1)]
+            OpForkVar -> ["slot " <> tshow (ops !! 0)]
+            OpForkCapVar -> ["depth " <> tshow (ops !! 0)
+                            , "index " <> tshow (ops !! 1)]
             OpSelfClosure -> [ ref32 (ops !! 0)
                              , "captures " <> tshow (ops !! 1)
                              , "self " <> tshow (ops !! 2) ]
@@ -1853,6 +1878,9 @@ validateArchive arc = do
           OpLoadCapVar -> pure ()
           OpStoreVar -> pure ()
           OpFreshVar -> pure ()
+          OpStoreCapVar -> pure ()
+          OpForkVar -> pure ()
+          OpForkCapVar -> pure ()
           OpSelfClosure -> do
             blockIndex (at 0)
             unless (at 2 <= at 1) $

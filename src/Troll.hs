@@ -391,38 +391,52 @@ exec rt (fr : rest) = do
       advance (push (IValue cell) fr')
 
     OpFreshVar -> do
-      -- The same cell for a `var` binding, whose creation the interpreter
-      -- counts.
+      -- A `var` binding: the cell the interpreter allocates for it is the one
+      -- the binding's box names, and creating it is the event the interpreter
+      -- counts.  The slot keeps the box, so an assignment can give the binding
+      -- a new cell without moving the binding.
       (a, fr') <- popValue rt fr
-      cell <- alloc (VIndirect a)
+      box <- alloc (VVarBox a)
       logEvent EvCreate
-      advance (push (IValue cell) fr')
+      advance (push (IValue box) fr')
 
-    OpLoadVar ->
-      case IntMap.lookup (fromIntegral (op 0)) (frSlots fr) of
-        Just a -> do
-          logEvent EvRead
-          advance (push (IValue a) fr)
-        Nothing -> vmError "LOADVAR read a slot that has no value"
+    OpLoadVar -> do
+      box <- bindingBox "LOADVAR" (frSlots fr) (op 0)
+      target <- boxTarget "LOADVAR" box
+      logEvent EvRead
+      advance (push (IValue target) fr)
 
     OpLoadCapVar -> do
-      let depth = op 0
-          index = op 1
-      if depth /= 0
-        then vmError "a capture depth above zero is outside the compiled subset"
-        else do
-          block <- blockAt rt (frBlock fr)
-          let slot = fromIntegral (blockArity block) + fromIntegral index
-          case IntMap.lookup slot (frSlots fr) of
-            Just a -> do
-              logEvent EvRead
-              advance (push (IValue a) fr)
-            Nothing -> vmError "LOADCAPVAR read a capture that has no value"
+      box <- captureBox "LOADCAPVAR" rt fr (op 0) (op 1)
+      target <- boxTarget "LOADCAPVAR" box
+      logEvent EvRead
+      advance (push (IValue target) fr)
 
     OpStoreVar -> do
       (a, fr') <- popValue rt fr
+      box <- bindingBox "STOREVAR" (frSlots fr') (op 0)
+      setBoxTarget box a
       logEvent EvRebind
-      advance fr' { frSlots = IntMap.insert (fromIntegral (op 0)) a (frSlots fr') }
+      advance fr'
+
+    OpStoreCapVar -> do
+      (a, fr') <- popValue rt fr
+      box <- captureBox "STORECAPVAR" rt fr' (op 0) (op 1)
+      setBoxTarget box a
+      logEvent EvRebind
+      advance fr'
+
+    OpForkVar -> do
+      box <- bindingBox "FORKVAR" (frSlots fr) (op 0)
+      target <- boxTarget "FORKVAR" box
+      fork <- alloc (VVarBox target)
+      advance (push (IValue fork) fr)
+
+    OpForkCapVar -> do
+      box <- captureBox "FORKCAPVAR" rt fr (op 0) (op 1)
+      target <- boxTarget "FORKCAPVAR" box
+      fork <- alloc (VVarBox target)
+      advance (push (IValue fork) fr)
 
     OpSelfClosure -> do
       -- The recursive binding's own cell is allocated before the closure, so
@@ -724,8 +738,8 @@ deferBlockCall rt blk caps args = do
       copy = do
         as <- mapM freezeCell args
         cs <- mapM freezeCell caps
-        pure (Defer (run as cs) copy)
-  alloc (VDefer (Defer (run args caps) copy))
+        pure (Defer (run as cs) copy sp)
+  alloc (VDefer (Defer (run args caps) copy sp))
 
 -- | The same for a callee the machine holds as an address: a native, an
 --   operation, or a closure the linker bound across the boundary.
@@ -1201,6 +1215,38 @@ opcodeName = \case
   OpLoadCapVar -> "LOADCAPVAR"
   OpStoreVar -> "STOREVAR"
   OpFreshVar -> "FRESHVAR"
+  OpStoreCapVar -> "STORECAPVAR"
+  OpForkVar -> "FORKVAR"
+  OpForkCapVar -> "FORKCAPVAR"
+
+-- | The box a frame slot holds.  A mutable binding's slot keeps the box, not
+--   the value, so a read and an assignment both go through it.
+bindingBox :: Text -> IntMap Address -> Word32 -> Interp Address
+bindingBox who slots i = case IntMap.lookup (fromIntegral i) slots of
+  Just box -> pure box
+  Nothing -> vmError (who <> " names a slot that has no value")
+
+-- | The same for a capture: the capture vector follows the block's parameters,
+--   which is the layout @LOADCAP@ addresses.
+captureBox :: Text -> Runtime -> Frame -> Word32 -> Word32 -> Interp Address
+captureBox who rt fr depth index
+  | depth /= 0 =
+      vmError (who <> ": a capture depth above zero is outside the compiled subset")
+  | otherwise = do
+      block <- blockAt rt (frBlock fr)
+      let slot = fromIntegral (blockArity block) + fromIntegral index
+      bindingBox who (frSlots fr) (fromIntegral slot)
+
+-- | The cell a box names: the binding's current value wherever it stands.
+boxTarget :: Text -> Address -> Interp Address
+boxTarget who box = readCell box >>= \case
+  VVarBox target -> pure target
+  _ -> vmError (who <> " read a cell that is not a mutable binding")
+
+-- | Give the binding a new cell, leaving the box where it is so that every
+--   holder of it sees the assignment, as the interpreter's environment does.
+setBoxTarget :: Address -> Address -> Interp ()
+setBoxTarget box target = writeCell box (VVarBox target)
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant
 --   whose string is the name the source wrote.

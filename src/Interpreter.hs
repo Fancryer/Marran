@@ -232,16 +232,22 @@ orderingToInt = \case
 data Defer = Defer
   { deferRun :: Interp Address
   , deferCopy :: Interp Defer
+  -- | The position of the call that made the cell.  A delayed computation that
+  --   needs itself reports the position of the expression that formed the
+  --   cycle, and for a deferred call that expression is the call.
+  , deferSpan :: Span
   }
 
 -- | Allocate the cell of a delayed application.  @run@ performs it on the
 --   argument addresses; the copier hands it the frozen copies instead.
 deferApply :: [Address] -> ([Address] -> Interp Address) -> Interp Address
-deferApply args run = alloc (VDefer (Defer (run args) copy))
+deferApply args run = do
+  sp <- currentSpan
+  alloc (VDefer (Defer (run args) (copy sp) sp))
   where
-    copy = do
+    copy sp = do
       args' <- mapM freezeCell args
-      pure (Defer (run args') copy)
+      pure (Defer (run args') (copy sp) sp)
 
 -- | A closure whose code is a block of the BAMSE image rather than a typed
 --   expression.  The machine owns the block and its operand stack; the
@@ -324,6 +330,14 @@ data Value
   --   shared and released immediately; 'readCell' follows the pointer.  Like
   --   'VTailCall' it is interpreter plumbing and never a program value.
   | VIndirect Address
+  -- | The box of a mutable binding in compiled code.  A binding a program can
+  --   assign to lives in a frame slot that holds this box, and the box names
+  --   the cell that holds the binding's current value.  A read yields the cell
+  --   the box names and an assignment replaces that target, so a closure that
+  --   captured the box sees the assignment the way the interpreter's shared
+  --   environment does.  The box never reaches a program: only the machine
+  --   holds one, and the interpreter only has to copy it in a snapshot.
+  | VVarBox Address
   -- | A call whose evaluation is delayed until the value is demanded.  The
   --   action runs the call and answers the cell that holds its result, so a
   --   compiled binding can keep the interpreter's call-by-need rule even when
@@ -390,6 +404,7 @@ instance Show Value where
     VBThunk b _ -> "!bthunk" <> show b <> "!"
     VTailCall _ f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
     VIndirect a -> concat ["(VIndirect ", show a, ")"]
+    VVarBox a -> concat ["(VVarBox ", show a, ")"]
     VDefer _ -> "!defer!"
     VType r -> concat ["(VType ", show (pretty r), ")"]
     VTypeApp _ reps -> concat ["(VTypeApp ", show reps, ")"]
@@ -417,6 +432,7 @@ instance Pretty Value where
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
     VTailCall _ _ _ -> "<tail call>"
     VIndirect a -> pretty a
+    VVarBox a -> pretty a
     VDefer _ -> "<deferred call>"
     VType r -> pretty r
     VTypeApp _ reps -> "<" <> T.intercalate " " (map pretty reps) <> ">"
@@ -466,6 +482,7 @@ instance Stringify Value where
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
     VTailCall _ _ _ -> pure "<tail call>"
     VIndirect a -> stringify a
+    VVarBox a -> stringify a
     VDefer _ -> pure "<deferred call>"
     VType r -> pure $ pretty r
     VTypeApp _ reps -> pure $ T.concat ["<", T.intercalate " " (map pretty reps), ">"]
@@ -1749,6 +1766,7 @@ describe = \case
   VBThunk _ _ -> "an unevaluated expression"
   VTailCall _ _ _ -> "an internal tail call"
   VIndirect a -> "a forwarding cell to " <> T.pack (show a)
+  VVarBox _ -> "a mutable binding"
   VDefer _ -> "an unevaluated call"
   VType _ -> "a type"
   VTypeApp _ _ -> "a function waiting for type arguments"
@@ -3581,6 +3599,7 @@ blackholeError a = do
   current <- currentSpan
   let sp = case v of
         VThunk e _ -> teSpan e
+        VDefer d -> deferSpan d
         _ -> current
       message = T.concat [
           "the value of this binding depends on itself: computing it needs the ",
@@ -4212,6 +4231,11 @@ freezeCell a = do
               modify $ \st ->
                 st {sFreezeMemo = IM.insert (addrId a) a' st.sFreezeMemo}
               pure a'
+        VVarBox target -> do
+          a' <- placeholder
+          target' <- freezeCell target
+          setCell a' (VVarBox target')
+          pure a'
         VArray as -> do
           a' <- placeholder
           as' <- V.mapM freezeCell as
@@ -5150,6 +5174,7 @@ isImmutableValue v = evalStateT (go v) IntMap.empty
 
       VBottom; VThunk{} -> pure False
       VIndirect target -> checkAddr target
+      VVarBox target -> checkAddr target
       VDefer _ -> pure False
       _ -> pure True
 

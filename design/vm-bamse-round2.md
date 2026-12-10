@@ -979,20 +979,21 @@ staleness check applies to it as well.
 The gate is the whole suite, both halves of it: the program runs of
 `ExamplesSpec`, the guide, the standard library and the import and qualified
 tests, and the VM probes of `TrollSpec` and `StdlibVmSpec`.  At the end of
-epsilon that is 994 examples and no failures; the list holds 34 program runs,
+epsilon that is 994 examples and no failures; the list holds 27 program runs,
 and each is a construct the compiled subset still refuses rather than a
 divergence: an `imm` binding, an assignment to a path or to a snapshot of one,
-a closure that reads a mutable binding outside an assignment's own right-hand
-side, a record pattern in `let`, an effect operation used as a value, `resume`
+a record pattern in `let`, an effect operation used as a value, `resume`
 captured by a snapshot, a type-directed lambda, and a recursive `val` whose
 right-hand side is not a lambda.  A `var` binding and a plain assignment to it
-are compiled (stage A of the mutation increment): the machine keeps the
-binding's cell in its frame slot, logs `EvCreate`, `EvRead` and `EvRebind` for
-the three operations, and leaves the replaced cell to whoever already holds it,
-as the interpreter's environment rebinding does.  A refusal is per declaration
-(AO1), so a compiled caller of such a declaration still runs on the machine and reaches it
-through the fallback; only a program whose own `main` is refused is on the
-list.  The differential runner stays the second half of the gate: the same
+are compiled: the frame slot keeps a box naming the cell that holds the
+binding's value, so a closure or a delayed block that captured the box reads
+the binding again when it runs, as the interpreter's shared environment gives
+it.  The machine logs `EvCreate`, `EvRead` and `EvRebind` for the three
+operations and leaves a replaced cell to whoever already holds it, as the
+interpreter's environment rebinding does.  A refusal is per declaration
+(AO1), so a compiled caller of such a declaration still runs on the machine and
+reaches it through the fallback; only a program whose own `main` is refused is
+on the list.  The differential runner stays the second half of the gate: the same
 examples through both engines, byte for byte, 50 runs and no differences.
 
 **Q1. How is the alpha series represented?**

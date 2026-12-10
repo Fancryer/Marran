@@ -50,13 +50,13 @@ import Suite
 --
 --   An entry belongs here when the entry unit's @main@ is outside the compiled
 --   subset.  The reasons are a few: an @imm@ binding, an assignment to a path
---   or to a snapshot of one, a closure that reads a mutable binding outside an
---   assignment's own right-hand side; an operation, handler or continuation in
---   a position the machine does not compile; a record pattern in @let@; a
---   type-directed lambda; and a recursive @val@ whose right-hand side is not a
---   lambda.  The compiler's per-declaration fallback already covers a call to
---   such a declaration from compiled code, so the entry only needs this list
---   when @main@ itself is what it cannot compile.
+--   or to a snapshot of one, an assignment to a binding inside its own
+--   right-hand side; an operation, handler or continuation in a position the
+--   machine does not compile; a record pattern in @let@; a type-directed
+--   lambda; and a recursive @val@ whose right-hand side is not a lambda.  The
+--   compiler's per-declaration fallback already covers a call to such a
+--   declaration from compiled code, so the entry only needs this list when
+--   @main@ itself is what it cannot compile.
 uncompiled :: Set Text
 uncompiled = Set.fromList
   [ -- A test that writes its files into a fresh temporary directory cannot
@@ -68,18 +68,15 @@ uncompiled = Set.fromList
     -- compiled subset.
     "fixture marran-qualified/main.marr#c745965d"
 
-  , "program handle_while"
   , "program imm_make"
   , "program imm_recursion"
   , "program imm_snapshot"
   , "program path_assign"
   , "program quote"
-  , "program rebind_shared"
 
   , "source alias_closure.marr"
   , "source ambiguous_op.marr"
   , "source app/marr/guide/09-blocks/freeze.marr"
-  , "source app/marr/guide/09-blocks/mutation.marr"
   , "source app/marr/guide/10-records/records.marr"
   , "source ctor_partial_snapshot.marr"
   , "source enum_frozen_write.marr"
@@ -87,20 +84,16 @@ uncompiled = Set.fromList
   , "source imm_enum_value.marr"
   , "source imm_enum_via_val.marr"
   , "source let_alias_imm.marr"
-  , "source let_pair_row.marr"
   , "source let_record_nested.marr"
   , "source let_record_thunk.marr"
   , "source native_partial_snapshot.marr"
-  , "source param_row_poly.marr"
   , "source path_assign_closure.marr"
   , "source path_assign_nested.marr"
   , "source path_assign_old.marr"
   , "source path_assign_val_record.marr"
-  , "source record_row_prop.marr"
   , "source resume_gone.marr"
   , "source self_recursive_val.marr"
   , "source snapshot_resume.marr"
-  , "source then_licensed.marr"
   , "source typed_lambda.marr"
   ]
 

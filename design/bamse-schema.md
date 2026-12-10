@@ -386,10 +386,13 @@ when the declaration stays interpreted.
 | `25` | `NATIVEVAL` | native ref32 | push the interpreter's binding of a native |
 | `26` | `FRESH` | — | pop a value, push a fresh cell forwarding to it |
 | `27` | `SELFCLOSURE` | block, n, self | pop n captures, push the cell of a closure that captures that cell |
-| `28` | `LOADVAR` | slot | push a mutable local slot, counting the read |
-| `29` | `LOADCAPVAR` | depth, index | push a captured mutable binding's cell, counting the read |
-| `2a` | `STOREVAR` | slot | pop into a mutable local slot, counting the assignment |
-| `2b` | `FRESHVAR` | — | pop a value, push a fresh cell forwarding to it, counting the creation |
+| `28` | `LOADVAR` | slot | push the cell a mutable local's box names, counting the read |
+| `29` | `LOADCAPVAR` | depth, index | the same for a captured mutable binding |
+| `2a` | `STOREVAR` | slot | pop a cell into the box of the mutable local, counting the assignment |
+| `2b` | `FRESHVAR` | — | pop a cell, push a box naming it, counting the creation |
+| `2c` | `STORECAPVAR` | depth, index | the same assignment for a captured mutable binding |
+| `2d` | `FORKVAR` | slot | push a copy of a mutable local's box, naming the same cell, silently |
+| `2e` | `FORKCAPVAR` | depth, index | the same for a captured mutable binding |
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
@@ -403,21 +406,33 @@ position `self`, stores the closure into the cell and pushes the cell.  A call
 through the binding and a self-call in the closure therefore read the same
 cell, which is what the interpreter's recursive `let` binds.
 
-The four mutable forms are the plain ones plus the event the interpreter logs
-(AB4).  A `var` binding is a slot holding the cell the binding names, and the
-cell is created by `FRESHVAR`, which logs `EvCreate`.  An assignment builds the
-right-hand side's cell and stores it into the slot with `STOREVAR`, which logs
-`EvRebind`; the cell the slot held before is untouched, so a reader that
-already holds it keeps the older value, exactly as the interpreter's
-environment rebinding leaves an earlier read alone.  `LOADVAR` and `LOADCAPVAR` push the
-cell the binding or the capture names and log `EvRead`, so the counters of a
-compiled program are the interpreter's.  `LOADCAPVAR` appears only where the
-captured cell is the binding the interpreter would read, which is the
-right-hand side of an assignment to that very name: the interpreter evaluates
-it in an environment that pins the name to the older cell.  A lambda or a
-delayed block that closes over a mutable binding any other way is refused,
-because the interpreter re-reads the binding when the thunk is forced and a
-captured cell would keep the value it had when the closure was made.
+A `var` binding is a slot holding a *box*: a cell whose content is the
+address of the cell that holds the binding's current value.  The box is what a
+slot and a capture keep, and it stays where it is for the whole life of the
+binding, so a closure or a delayed block that captured it reads the binding
+again whenever it runs.  That is what the interpreter gives them: its thunks
+and closures hold the shared environment, not a cell.
+
+`FRESHVAR` makes the box of a binding, naming the cell its right-hand side
+made, and logs `EvCreate`.  `LOADVAR` and `LOADCAPVAR` push the cell the box
+names and log `EvRead`, so the counters of a compiled program are the
+interpreter's; a box never reaches a program, because a read always yields the
+cell it names.  `STOREVAR` and `STORECAPVAR` point the box at the cell the
+right-hand side built and log `EvRebind`.  The cell the box named before is
+untouched, so a reader that already holds it keeps the older value, exactly as
+the interpreter's environment rebinding leaves an earlier read alone.
+
+`FORKVAR` and `FORKCAPVAR` copy the box so that it names the same cell.  The
+right-hand side of an assignment is a thunk over the environment *before* the
+assignment -- the interpreter builds it with a binding that pins the name to
+the old cell -- so the block that side becomes takes such a copy as its
+parameter and reads the old cell even after `STOREVAR` has moved the binding.
+The copy is made when the assignment runs, so it logs nothing; the read of the
+assigning name that the right-hand side contains is an ordinary `LOADVAR` and
+is counted where the interpreter counts it, when the thunk is forced.  An
+assignment to that name from inside its own right-hand side cannot be
+compiled: the copy would keep the write, while the interpreter's thunk reaches
+the binding itself, so the declaration stays with the interpreter.
 
 `CALL`'s `cont` is a `ref32` with an extra rule: bit 30 set means a local slot
 holding a computed continuation; clear means a static instruction index.  The

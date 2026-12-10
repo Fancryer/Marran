@@ -10,10 +10,12 @@
 --     * scalar values: @Int@, @Float@, @Boolean@, @String@ and @()@, and
 --       functions over them;
 --     * parameters and @val@ bindings whose right-hand side is total;
---     * a @var@ binding and an assignment to it, which the machine keeps as a
---       cell the slot names and logs the interpreter's mutation events for; a
---       read of one may stand only where the interpreter reads it, so a lambda
---       or a delayed block cannot close over a mutable binding;
+--     * a @var@ binding and an assignment to it.  The slot keeps a box that
+--       names the binding's current cell, so a read follows the binding and a
+--       closure or a delayed block that captured the box sees a later
+--       assignment, exactly as the interpreter's shared environment does.  The
+--       machine logs the interpreter's mutation events for the three
+--       operations;
 --     * literals, local reads, annotations, parenthesised blocks and @if@;
 --     * lambdas, which become blocks of the unit, and applications through a
 --       value, which the machine performs one argument at a time;
@@ -341,6 +343,11 @@ data PlanExpr
   --   environment lookup logs, and its cell is the one the binding holds now.
   --   The plain form is a binding the interpreter never counts.
   | PELocalVar Text
+  -- | A copy of a mutable binding's box that keeps naming the cell the binding
+  --   holds now.  The right-hand side of an assignment is a thunk over the
+  --   environment *before* the assignment, so it reads the old cell through
+  --   such a copy while the binding itself moves on.
+  | PEForkVar Text
   -- | A declaration used as a value, not applied.  The interpreter binds a
   --   declaration and a native once; the machine names that binding, so every
   --   mention is the same address.
@@ -523,16 +530,15 @@ data Ana = Ana
   , anDeferred :: Set Text
     -- | The mutable bindings in scope.  A read of one is observable -- the
     --   interpreter counts it -- so it may not happen in a position the
-    --   machine evaluates earlier than the interpreter would, and a deferred
-    --   block may not capture one: the interpreter's thunk re-reads the
-    --   environment, while a capture would hold the cell the binding had when
-    --   the block was made.  'anFixed' is the exception an assignment's own
-    --   right-hand side earns.
+    --   machine evaluates earlier than the interpreter would.  A capture is
+    --   the binding's box, which follows an assignment, so a deferred block
+    --   or a lambda reads the binding again when it runs, as the interpreter's
+    --   thunk reads the environment.
   , anMut      :: Set Text
     -- | The mutable bindings whose current cell is pinned by a rebinding's
-    --   right-hand side.  The interpreter evaluates that side in an
-    --   environment that binds the name to the old cell, so a capture there
-    --   is the old cell and is exactly right.
+    --   right-hand side.  The block that side becomes reads a fork of the box,
+    --   so the name still means the old cell; assigning it from inside would
+    --   write the fork instead of the binding, and the analysis refuses that.
   , anFixed    :: Set Text
     -- | The hidden type parameters of the function being planned.  They are
     --   locals like a value parameter, but a `with [T]` that names one passes
@@ -772,8 +778,10 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
                   | otherwise = env.anDeferred
             go env { anLocals = locals, anDeferred = deferred
                    -- A `val` shadows a mutable binding of the same spelling,
-                   -- so the name is no longer a mutable one inside the block.
-                   , anMut = Set.delete n env.anMut }
+                   -- so the name is no longer a mutable one inside the block,
+                   -- and no longer a pinned one either.
+                   , anMut = Set.delete n env.anMut
+                   , anFixed = Set.delete n env.anFixed }
                rest (stat : acc)
       IR.Expr e -> do
         -- A statement is forced when its block runs.  In a delayed block the
@@ -781,15 +789,22 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
         plan <- analyzeExpr ana (stmtCtx ctx) e
         go ana rest (PlanExprStat plan : acc)
       IR.Rebind n [] e
+        -- The name a right-hand side pins cannot be assigned from inside it:
+        -- the fork the block reads keeps naming the old cell, so a write
+        -- through it would land in the fork and not in the binding.  The
+        -- interpreter's thunk would reach the binding itself, so the
+        -- declaration stays with the interpreter.
+        | Set.member n (anFixed ana) ->
+            Left "an assignment to a binding inside its own right-hand side"
         | Set.member n (anMut ana) -> do
             -- The assignment's right-hand side is the binding's new thunk, and
             -- it reads the *old* cell: the interpreter evaluates it in an
             -- environment that binds the name to the cell the binding held
             -- before the assignment.  It is a delayed block for the same
-            -- reason a `var` right-hand side is, and `anFixed` lets that block
-            -- capture the name, because the cell it captures is the old one.
-            plan <- analyzeDeferredExpr
-                      ana { anFixed = Set.insert n ana.anFixed } e
+            -- reason a `var` right-hand side is, and `anFixed` says that the
+            -- name it pins must not be assigned from inside.
+            plan <- analyzeRebindRhs
+                      ana { anFixed = Set.insert n ana.anFixed } n e
             go ana rest (PlanRebind n plan : acc)
       IR.Rebind _ _ _ -> Left "a rebind"
 
@@ -871,18 +886,18 @@ analyzeTypeValue ana sp ctx n typ
 localPlan :: Ana -> Forcedness -> Text -> Either Text PlanExpr
 localPlan ana ctx n
   | Set.member n (anMut ana) = case ctx of
-      -- The read happens where the interpreter reads the binding, and its
-      -- value is forced right afterwards, so a `var` read in a forced position
-      -- is the plain read plus the event.
-      Forced -> pure (PELocalVar n)
       -- A mutable binding's cell holds a thunk, and every assignment puts
       -- another one there.  A strict position would force it at a point the
       -- interpreter has not asked for it yet, which is the same rule that
       -- keeps a deferred call out of a strict position.
       Strict -> Left "a deferred call used before its time"
-      -- A delayed position evaluates on the first force; a read there would
-      -- have to re-read the binding, which a captured cell cannot do.
-      Delayed -> Left "a read of a mutable binding in a delayed position"
+      -- A forced position reads the binding where the interpreter reads it,
+      -- and a delayed one captures the binding's box: the box follows an
+      -- assignment, so the block reads the binding again when it is forced,
+      -- exactly as the interpreter's thunk reads the environment.  The delayed
+      -- case reaches this function only inside the block
+      -- 'analyzeDeferredExpr' builds, where the read is forced.
+      _ -> pure (PELocalVar n)
   | otherwise = pure (PELocal n)
 
 -- | Is this a bare read of a mutable binding?  The interpreter evaluates an
@@ -913,12 +928,63 @@ analyzeExpr ana Delayed e =
     Left _ -> analyzeDeferredExpr ana e
 analyzeExpr ana ctx e = analyzeExprNow ana ctx e
 
--- | Does the plan read a mutable binding?  The names of the enclosing block
---   are the mutable candidates, and a plan that mentions one reads it or hands
---   it to a lambda as a capture.
+-- | Does planning this expression in place read a mutable binding?  The names
+--   of the enclosing block are the mutable candidates, and an expression that
+--   mentions one may or may not read it now.
+--
+--   A lambda does not: it captures the binding's box, and the box follows an
+--   assignment, so the read happens when the block runs.  A handler in a
+--   delayed position is installed by its own opcode, which allocates the cell
+--   and runs the body on the first force, so its blocks are not read now
+--   either.  Everything else that mentions a candidate reads it as the
+--   expression is evaluated, which is earlier than the interpreter would in a
+--   delayed position.
 mentionsMut :: Ana -> PlanExpr -> Bool
 mentionsMut ana plan =
-  not (Set.null (Set.intersection (freePlanExpr plan) (anMut ana)))
+  not (Set.null (Set.intersection (readsNow plan) (anMut ana)))
+
+-- | The mutable names an expression reads where it stands.  A lambda is
+--   opaque: its body runs when the block is called, not when the closure is
+--   made.  The other traversals keep to the shape of 'freePlanExpr', because
+--   the two questions differ only at the closures.
+readsNow :: PlanExpr -> Set Text
+readsNow = \case
+  PEConst _ -> Set.empty
+  PELocal _ -> Set.empty
+  PELocalVar n -> Set.singleton n
+  PEForkVar _ -> Set.empty
+  PEValue _ -> Set.empty
+  PECall _ _ args _ _ -> Set.unions (map readsNow args)
+  PEApply _ headExpr args _ _ ->
+    Set.unions (map readsNow (headExpr : args))
+  PETypeApp _ e _ -> readsNow e
+  PELambda _ -> Set.empty
+  PESelfLambda _ _ -> Set.empty
+  PELet _ bound body _ -> Set.union (readsNow bound) (readsNow body)
+  PEHandle _ -> Set.empty
+  PEIf c t f -> Set.unions (map readsNow [c, t, f])
+  PEBlock block -> readsNowBlock block
+  PEArray es -> Set.unions (map readsNow es)
+  PEPair l r -> Set.union (readsNow l) (readsNow r)
+  PEConstruct _ es -> Set.unions (map readsNow es)
+  PEFieldGet _ e -> readsNow e
+  PEMatch subject clauses -> Set.unions
+    ( readsNow subject :
+      [ maybe Set.empty readsNow c.pmcGuard `Set.union` readsNowBlock c.pmcBody
+      | c <- clauses
+      ])
+
+readsNowBlock :: PlanBlock -> Set Text
+readsNowBlock (PlanBlock stats final) = Set.unions
+  ( map readsNowStat stats <> [readsNow final] )
+
+readsNowStat :: PlanStat -> Set Text
+readsNowStat = \case
+  PlanBind _ e -> readsNow e
+  PlanVarBind _ e -> readsNow e
+  PlanLetBind _ e -> readsNow e
+  PlanRebind _ e -> readsNow e
+  PlanExprStat e -> readsNow e
 
 analyzeExprNow :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeExprNow ana ctx = \case
@@ -1271,7 +1337,6 @@ analyzeDeferredExpr ana e = do
   body <- analyzeBlock ana Forced ([], e)
   let free = freePlanBlock body
       caps = Set.toList (Set.intersection free (anLocals ana))
-  refuseMutCapture ana caps
   pure (PEApply (IR.teSpan e)
           (PELambda (PlanLambda
             { plKey = (anModKey ana, "")
@@ -1281,18 +1346,26 @@ analyzeDeferredExpr ana e = do
             }))
           [] Forced Later)
 
--- | A deferred block that captures a mutable binding would freeze the cell the
---   binding held when the block was made, while the interpreter's thunk
---   re-reads the binding when it is forced.  The two differ as soon as the
---   binding is assigned in between, so the declaration stays with the
---   interpreter.  A rebinding's right-hand side is the exception: its
---   environment pins the old cell on purpose, and 'anFixed' says which name.
-refuseMutCapture :: Ana -> [Text] -> Either Text ()
-refuseMutCapture ana caps =
-  if Set.null (Set.intersection (Set.fromList caps)
-                (anMut ana `Set.difference` anFixed ana))
-    then pure ()
-    else Left "a deferred block that captures a mutable binding"
+-- | The right-hand side of an assignment.  The interpreter builds the new
+--   cell in an environment that pins the assigned name to the cell it held
+--   *before* the assignment, so `x := + x 1` reads the old value.  Compiled
+--   code pins the name the same way: the block takes a fork of the binding's
+--   box as its parameter, and the fork keeps naming the old cell after the
+--   assignment points the binding at the new one.
+analyzeRebindRhs :: Ana -> Text -> IR.TypedExpr -> Either Text PlanExpr
+analyzeRebindRhs ana name e = do
+  body <- analyzeBlock ana Forced ([], e)
+  let args = [name]
+      free = Set.difference (freePlanBlock body) (Set.fromList args)
+      caps = Set.toList (Set.intersection free (anLocals ana))
+  pure (PEApply (IR.teSpan e)
+          (PELambda (PlanLambda
+            { plKey = (anModKey ana, "")
+            , plArgs = args
+            , plBody = body
+            , plCaps = caps
+            }))
+          [PEForkVar name] Forced Later)
 
 -- | A lambda becomes a block with one parameter and the free cells of its
 --   body as captures.  The body runs in a forced position, as a function body
@@ -1311,7 +1384,6 @@ analyzeLambda ana lam
                             Forced lam.lBlock
       let free = Set.delete lam.lArg (freePlanBlock body)
           caps = Set.toList (Set.intersection free outer)
-      refuseMutCapture ana caps
       pure (PELambda (PlanLambda
         { plKey = (anModKey ana, "")
         , plArgs = [lam.lArg]
@@ -1428,7 +1500,6 @@ planHandlerBlock ana outer args body = do
                           Forced body
   let free = Set.difference (freePlanBlock planned) (Set.fromList args)
       caps = Set.intersection free outer
-  refuseMutCapture ana (Set.toList caps)
   pure ( PlanLambda
     { plKey = (anModKey ana, "")
     , plArgs = args
@@ -1477,6 +1548,7 @@ freePlanExpr = \case
   PEConst _ -> Set.empty
   PELocal n -> Set.singleton n
   PELocalVar n -> Set.singleton n
+  PEForkVar n -> Set.singleton n
   PEValue _ -> Set.empty
   PECall _ _ args _ _ -> Set.unions (map freePlanExpr args)
   PEApply _ headExpr args _ _ ->
@@ -1679,6 +1751,7 @@ mayDefer :: Ana -> PlanExpr -> Bool
 mayDefer ana = \case
   PELocal n -> Set.member n ana.anDeferred
   PELocalVar n -> Set.member n ana.anDeferred
+  PEForkVar _ -> False
   PEValue _ -> False
   PECall _ _ _ _ Later -> True
   PECall _ _ _ _ Now -> False
@@ -2012,6 +2085,7 @@ exprCall = \case
   PEConst _ -> False
   PELocal _ -> False
   PELocalVar _ -> False
+  PEForkVar _ -> False
   PEValue _ -> False
   PECall _ _ args _ _ -> any exprCall args
   PEApply _ _ _ _ _ -> True
@@ -2071,6 +2145,7 @@ valueTargetsIn (PlanBlock stats final) =
       PEConst _ -> []
       PELocal _ -> []
       PELocalVar _ -> []
+      PEForkVar _ -> []
       PEValue (ValueImport key) -> [TImported key]
       PEValue (ValueNative key arity) -> [TNative key NValue arity]
       PECall _ _ args _ _ -> concatMap exprTargets args
@@ -2101,6 +2176,7 @@ exprTargets = \case
   PEConst _ -> []
   PELocal _ -> []
   PELocalVar _ -> []
+  PEForkVar _ -> []
   PEValue _ -> []
   PECall _ t args _ _ -> t : concatMap exprTargets args
   PEApply _ headExpr args _ _ ->
@@ -2213,6 +2289,7 @@ exprEdges = \case
   PEConst _ -> []
   PELocal _ -> []
   PELocalVar _ -> []
+  PEForkVar _ -> []
   PEValue _ -> []
   PECall _ t args f d -> (t, f, d) : concatMap exprEdges args
   PEApply _ headExpr args _ _ ->
@@ -2301,11 +2378,6 @@ withSpan sp action cg = do
 newLabel :: CG -> (Int, CG)
 newLabel cg = (cg.cgNextLabel, cg { cgNextLabel = cg.cgNextLabel + 1 })
 
-slotFor :: Text -> CG -> Either Text Int
-slotFor name cg = case Map.lookup name cg.cgSlots of
-  Just i -> Right i
-  Nothing -> Left ("no slot for " <> name)
-
 -- | The frame slot a captured cell already occupies: a local slot is itself,
 --   and a capture of the current block follows the block's parameters.
 captureSlot :: Text -> CG -> Either Text Word32
@@ -2390,6 +2462,7 @@ numberExpr modKey n = \case
   PEConst c -> (PEConst c, [], n)
   PELocal name -> (PELocal name, [], n)
   PELocalVar name -> (PELocalVar name, [], n)
+  PEForkVar name -> (PEForkVar name, [], n)
   PEValue ref -> (PEValue ref, [], n)
   PECall sp target args ctx form ->
     let (args', lams, n') = numberExprs modKey n args
@@ -2536,14 +2609,12 @@ genStat cg = \case
     cg' <- genExpr rhs cg
     let (slot, cg'') = bindSlot name cg'
     pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'')
-  -- An assignment gives the binding a new cell and leaves the old one to the
-  -- aliases that already hold it, exactly as the interpreter redirects the
-  -- environment binding.  @STOREVAR@ is the @EvRebind@ the interpreter logs.
-  PlanRebind name rhs -> do
-    cg' <- genExpr rhs cg
-    slot <- slotFor name cg'
-    pure (emitOp OpStoreVar [OWord (fromIntegral slot)]
-            (emitOp OpFresh [] cg'))
+  -- An assignment points the binding's box at the cell its right-hand side
+  -- made, which leaves the old cell to the aliases that already hold it,
+  -- exactly as the interpreter redirects the environment binding.  The box
+  -- stays where it is, so a closure that captured it sees the assignment.
+  -- @STOREVAR@ is the @EvRebind@ the interpreter logs.
+  PlanRebind name rhs -> genExpr rhs cg >>= storeVar name
   PlanExprStat e -> do
     cg' <- genExpr e cg
     pure (emitOp OpPop [] cg')
@@ -2582,6 +2653,7 @@ genExpr = \case
   PEConst c -> \cg -> pure (emitOp OpConst [OConst c] cg)
   PELocal n -> loadVar n
   PELocalVar n -> loadVarVar n
+  PEForkVar n -> forkVar n
   PEValue (ValueImport key) -> \cg ->
     pure (emitOpF closureValueFlag OpClosure [OImport key, OWord 0] cg)
   PEValue (ValueNative key _) -> \cg ->
@@ -2849,18 +2921,36 @@ loadVar name cg
       pure (emitOp OpLoadCap [OWord 0, OWord (fromIntegral i)] cg)
   | otherwise = Left ("no slot or capture for " <> name)
 
--- | A read of a mutable binding, which the machine counts.  A capture is only
---   planned where the cell the capture holds is the binding the interpreter
---   would read, which is the right-hand side of an assignment to that very
---   name; a lambda that closes over a mutable binding any other way is refused
---   before code generation, because the interpreter re-reads the binding when
---   the thunk is forced and a captured cell would keep the older value.
+-- | A read of a mutable binding, which the machine counts.  The cell a slot or
+--   a capture holds is the binding's box, and the machine pushes the cell the
+--   box names.
 loadVarVar :: Text -> CG -> Either Text CG
 loadVarVar name cg
   | Just i <- Map.lookup name cg.cgSlots =
       pure (emitOp OpLoadVar [OWord (fromIntegral i)] cg)
   | Just i <- Map.lookup name cg.cgCaps =
       pure (emitOp OpLoadCapVar [OWord 0, OWord (fromIntegral i)] cg)
+  | otherwise = Left ("no slot or capture for " <> name)
+
+-- | Give a mutable binding a new cell.  The box stays in the slot or in the
+--   capture vector, so every holder of it follows the assignment.
+storeVar :: Text -> CG -> Either Text CG
+storeVar name cg
+  | Just i <- Map.lookup name cg.cgSlots =
+      pure (emitOp OpStoreVar [OWord (fromIntegral i)] cg)
+  | Just i <- Map.lookup name cg.cgCaps =
+      pure (emitOp OpStoreCapVar [OWord 0, OWord (fromIntegral i)] cg)
+  | otherwise = Left ("no slot or capture for " <> name)
+
+-- | A copy of a mutable binding's box, which the machine fills as a block
+--   parameter: the block then reads the cell the binding held when the copy
+--   was made, whatever the binding does afterwards.
+forkVar :: Text -> CG -> Either Text CG
+forkVar name cg
+  | Just i <- Map.lookup name cg.cgSlots =
+      pure (emitOp OpForkVar [OWord (fromIntegral i)] cg)
+  | Just i <- Map.lookup name cg.cgCaps =
+      pure (emitOp OpForkCapVar [OWord 0, OWord (fromIntegral i)] cg)
   | otherwise = Left ("no slot or capture for " <> name)
 
 -- | Emit a call.  A local callee is pushed as a block reference; an imported
@@ -3099,6 +3189,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PEConst _ -> []
       PELocal _ -> []
       PELocalVar _ -> []
+      PEForkVar _ -> []
       PEValue _ -> []
       PECall _ _ args _ _ -> concatMap constsExpr args
       PEApply _ headExpr args _ _ ->
@@ -3145,6 +3236,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PEConst _ -> []
       PELocal _ -> []
       PELocalVar _ -> []
+      PEForkVar _ -> []
       PEValue _ -> []
       PECall _ _ args _ _ -> concatMap exprRefs args
       PEApply _ headExpr args _ _ -> concatMap exprRefs (headExpr : args)
