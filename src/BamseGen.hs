@@ -846,6 +846,11 @@ analyzeExprNow ana ctx = \case
           pure (PEValue (ValueImport (anOwnKey ana, n)))
       | Map.member n (anOwnFuns ana) ->
           pure (PEValue (ValueImport (anOwnKey ana, n)))
+      -- A qualified spelling is a binding of its own: the checker and the
+      -- interpreter copy the binding the local name denotes, so the plan
+      -- resolves that local name instead of looking the spelling up as one.
+      | Just alias <- Map.lookup n (anQualified ana) ->
+          analyzeExprNow ana ctx (IR.TEXVar (M.qaLocal alias) typ)
       | Just _ <- Map.lookup n (anImports ana) -> do
           -- An imported declaration or a native used as a value.  Both live in
           -- the interpreter's environment, so the machine can name the binding
