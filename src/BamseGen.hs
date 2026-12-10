@@ -90,7 +90,7 @@ import qualified Module as M
 import qualified TypedIR as IR
 import qualified Types
 import Ilyn (enumNamesOf)
-import Interpreter (builtinOpArity)
+import Interpreter (builtinOpArity, freeVars)
 import Resume (ResumeInfo(..))
 import Span (Span, noSpan, isNoSpan)
 import qualified Span as S
@@ -296,9 +296,34 @@ data PlanStat
   --   of the spine as it was before the write, then replaces the field's cell
   --   in the real record.  The plan carries the base name for diagnostics,
   --   whether the base binding is `var` (the read counts and the copy is a
-  --   box), the receiver plan, the field names in order, and the block.
-  | PlanPathRebind Text Bool PlanExpr [Text] PlanLambda
+  --   box), the receiver plan, the field names in order, and the block.  The
+  --   span is the statement's, because a write the snapshot froze is refused
+  --   there and the interpreter reports it at the statement.
+  | PlanPathRebind Span Text Bool PlanExpr [Text] PlanLambda
+  -- | @imm x = e@: a snapshot of the cells the right-hand side closes over, or
+  --   of the value it made.  The binding's cell is the snapshot itself, so no
+  --   @FRESH@ stands in front of it.  The span is the statement's, which is
+  --   where the interpreter reports a snapshot that cannot be taken.
+  | PlanImmBind Span Text PlanImm
   | PlanExprStat PlanExpr
+
+-- | The two shapes an @imm@ binding compiles to.  'ImmLazy' is the
+--   interpreter's thunk over a frozen environment: a zero-argument block whose
+--   captured cells are frozen, called on the first force.  'ImmEager' is a
+--   value the right-hand side made where the binding stands; the checker
+--   allows it only when that value is not a function that would allocate a
+--   `var` field on a later call, so copying it is what the interpreter does.
+data PlanImm
+  = ImmLazy PlanLambda
+  | ImmEager PlanExpr
+
+-- | The expression a snapshot contributes to the plan traversals.  A lazy one
+--   is shaped like a lambda: the creation site supplies its captures, and
+--   nothing inside the block reads an outer name directly.
+immExpr :: PlanImm -> PlanExpr
+immExpr = \case
+  ImmLazy lam -> PELambda lam
+  ImmEager e -> e
 
 -- | When the interpreter evaluates an expression's value.
 --
@@ -620,9 +645,10 @@ data Ana = Ana
     --   so the name still means the old cell; assigning it from inside would
     --   write the fork instead of the binding, and the analysis refuses that.
   , anFixed    :: Set Text
-    -- | The hidden type parameters of the function being planned.  They are
-    --   locals like a value parameter, but a `with [T]` that names one passes
-    --   its cell as the type argument instead of writing a canonical text.
+    -- | The hidden type parameters of the function or lambda being planned.
+    --   They are locals like a value parameter, but a `with [T]` that names
+    --   one passes its cell as the type argument instead of writing a
+    --   canonical text.
   , anHidden   :: Set Text
   , anPure     :: Set (Text, Text)
     -- | Operations declared by the effects of this unit, by the name a use
@@ -779,6 +805,26 @@ supportedTyp = \case
   Types.TEnum _ _ -> True
   _ -> False
 
+-- | The constructors of this unit that allocate a `var` field.  The
+--   interpreter keeps the same set in its state; a snapshot cannot freeze a
+--   thunk whose expression applies one, because the constructor is a native
+--   whose code freezing cannot rewrite, so 'bindImm' builds the value first
+--   and copies that instead.
+immVarCtors :: Ana -> Set Text
+immVarCtors ana = Set.fromList
+  [ Types.enumCaseName c
+  | def <- Map.elems (anCtors ana)
+  , c <- Types.enumCases def
+  , any (\(m, _, _) -> m == Types.Var) (Types.enumCaseFields c)
+  ]
+
+-- | Does the right-hand side mention a constructor with a `var` field?  The
+--   interpreter asks exactly this of the expression's free names, so the
+--   compiled snapshot takes the eager shape on the same programs.
+immEager :: Ana -> IR.TypedExpr -> Bool
+immEager ana e =
+  not (Set.null (Set.intersection (immVarCtors ana) (freeVars e)))
+
 analyzeBlock :: Ana -> Forcedness -> IR.Block -> Either Text PlanBlock
 analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
   where
@@ -805,14 +851,44 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
                         -- a deferred computation like any other.
                         , anDeferred = Set.insert n ana.anDeferred }
         go inner rest (PlanVarBind n plan : acc)
-      IR.Bind m n e
-        -- An @imm@ binding copies the thunk and its environment; a compiled
-        -- binding would keep the cell itself, so two readers would share one
-        -- force where the interpreter runs the effect twice.  The snapshot
-        -- that would make the copy is a later stage (Q31 ii), so the
-        -- declaration stays with the interpreter.
-        | m == Types.Imm -> Left "an imm binding"
-        | otherwise -> do
+      IR.Bind Types.Imm n e -> do
+        -- The interpreter copies the values the right-hand side closes over:
+        -- 'bindImm' snapshots the free cells of its thunk, unless the
+        -- right-hand side applies a constructor with a `var` field, whose
+        -- native code freezing cannot rewrite, in which case it builds the
+        -- value first and copies that.  The machine does the same with one
+        -- @FREEZE@: the lazy form freezes the captured cells and defers a
+        -- block of the right-hand side; the eager form evaluates the value
+        -- where the binding stands and copies it.  An @imm@ is not recursive,
+        -- so the name is not in scope in the right-hand side.
+        plan <- if immEager ana e
+          then ImmEager <$> analyzeExpr ana Forced e
+          else do
+            body <- analyzeBlock ana Forced ([], e)
+            let free = freePlanBlock body
+                caps = Set.toList (Set.intersection free (anLocals ana))
+            pure (ImmLazy PlanLambda
+              { plKey = (anModKey ana, "")
+              , plArgs = []
+              , plBody = body
+              , plCaps = caps
+              })
+        -- The snapshot holds a value: a lazy one is a delayed computation, so
+        -- a strict position may not force it, exactly as a deferred `val`.
+        let deferred = case plan of
+              ImmLazy _ -> True
+              ImmEager rhs -> mayDefer ana rhs
+        go ana { anLocals = Set.insert n ana.anLocals
+               , anDeferred = if deferred
+                   then Set.insert n ana.anDeferred
+                   else ana.anDeferred
+               , anMut = Set.delete n ana.anMut
+               , anFixed = Set.delete n ana.anFixed }
+           rest (PlanImmBind (IR.tStatSpan st) n plan : acc)
+      -- The remaining binding is a `val`: the interpreter gives it a thunk of
+      -- its own, and the compiled binding puts a `FRESH` cell in front of the
+      -- right-hand side's cell to match.
+      IR.Bind Types.Val n e -> do
             -- A binding's right-hand side is a thunk in the interpreter.  It
             -- stays 'Delayed' in a forced or delayed block: creating the cell
             -- has no effect, and the call inside it is not performed until
@@ -901,8 +977,12 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
               _ -> do
                 let baseVar = Set.member n (anMut ana)
                 rhs <- analyzePathRebindRhs baseVar ana n e
-                let recv = if baseVar then PELocalVar n else PELocal n
-                go ana rest (PlanPathRebind n baseVar recv path rhs : acc)
+                -- The receiver is the binding's cell, not the value it holds:
+                -- a mutable binding's slot holds its box, and the machine
+                -- decides at run time whether naming the record counts a read
+                -- and whether the right-hand side gets a copy of the box.
+                go ana rest (PlanPathRebind (IR.tStatSpan st) n baseVar
+                              (PELocal n) path rhs : acc)
       IR.Rebind _ _ _ -> Left "a rebind"
 
 -- | The position of a binding's right-hand side inside a block of this
@@ -1005,6 +1085,15 @@ bareMutLocal ana = \case
   IR.TEXVar n _ -> Set.member n (anMut ana)
   _ -> False
 
+-- | The position of an argument of an application whose closure is built where
+--   the plan stands.  A bare mutable local is an atom the interpreter
+--   evaluates there ('delayArg'), so its read happens there too; every other
+--   argument stays a cell.  A strict position keeps the delayed form, because
+--   the read itself is an effect the strict position may not perform early.
+argumentPlan :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
+argumentPlan ana ctx e = analyzeExpr ana
+  (if ctx /= Strict && bareMutLocal ana e then Forced else Delayed) e
+
 -- | Plan an expression the interpreter leaves in a cell until something
 --   forces it.  Compiled code evaluates such an expression where it stands
 --   only when that is safe; when the eager plan would force a cell the
@@ -1083,7 +1172,8 @@ readsNowStat = \case
   PlanVarBind _ e -> readsNow e
   PlanLetBind _ e -> readsNow e
   PlanRebind _ e -> readsNow e
-  PlanPathRebind _ _ recv _ _ -> readsNow recv
+  PlanPathRebind _ _ _ recv _ _ -> readsNow recv
+  PlanImmBind _ _ plan -> readsNow (immExpr plan)
   PlanExprStat e -> readsNow e
 
 analyzeExprNow :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
@@ -1109,7 +1199,9 @@ analyzeExprNow ana ctx = \case
         pure (PETypeApp (IR.teSpan e) body texts)
   -- `with` on a value that is not a name: an ordinary polymorphic expression
   -- erases its arguments, and the only passing values are natives, imports
-  -- and local cells, which are names.
+  -- and local cells, which are names.  The checker never wraps a lambda here:
+  -- a type-directed lambda's type does not quantify its parameters, so only a
+  -- name can carry the `with`.
   IR.TEWith _ _ True -> Left "a type-directed call through a value"
   IR.TEWith e _ False -> analyzeExpr ana ctx e
   e@(IR.TEXVar n typ) -> case () of
@@ -1543,25 +1635,42 @@ analyzePathRebindRhs baseVar ana name e = do
 --   body as captures.  The body runs in a forced position, as a function body
 --   does, so an operation or a call there is emitted the way it is in any
 --   other body.
+--
+--   A type-directed lambda consumes its type parameters as leading hidden
+--   parameters first, exactly as a declared function does: the closure is a
+--   @VTypeApp@ away from being applied, and the application feeds one
+--   representation per parameter before the value argument.  The body sees
+--   each parameter as a local binding, and a `with [T]` that names one passes
+--   that cell instead of a canonical text, so the body reads the same
+--   representation the interpreter binds.
 analyzeLambda :: Ana -> IR.Lambda -> Either Text PlanExpr
 analyzeLambda ana lam
-  | lam.lTypeDirected || not (null lam.lTvars) =
-      Left "a type-directed lambda"
+  -- A slot is addressed by name, so a value parameter may not reuse the
+  -- spelling of one of the lambda's type parameters.
+  | length (nub (tvars <> [lam.lArg])) /= length tvars + 1 =
+      Left "a parameter that shadows a type parameter"
   | otherwise = do
       let outer = ana.anLocals
           shadowed = Set.delete lam.lArg (anMut ana)
-      body <- analyzeBlock ana { anLocals = Set.insert lam.lArg outer
-                               , anMut = shadowed
-                               , anFixed = Set.delete lam.lArg (anFixed ana) }
-                            Forced lam.lBlock
-      let free = Set.delete lam.lArg (freePlanBlock body)
+          inner = ana
+            { anLocals = Set.union (Set.fromList (lam.lArg : tvars)) outer
+            , anMut = shadowed
+            , anFixed = Set.delete lam.lArg (anFixed ana)
+            , anHidden = Set.union (Set.fromList tvars) (anHidden ana)
+            }
+      body <- analyzeBlock inner Forced lam.lBlock
+      let free = freePlanBlock body
+            `Set.difference` Set.fromList (lam.lArg : tvars)
           caps = Set.toList (Set.intersection free outer)
       pure (PELambda (PlanLambda
         { plKey = (anModKey ana, "")
-        , plArgs = [lam.lArg]
+        , plArgs = tvars <> [lam.lArg]
         , plBody = body
         , plCaps = caps
         }))
+  where
+    typed = lam.lTypeDirected && not (null lam.lTvars)
+    tvars = [ Types.tasteName t | t <- lam.lTvars, typed ]
 
 -- | An @under … handle@ expression.  Every component is a block of its own,
 --   and they share one capture vector: the body, the clauses and the @then@
@@ -1700,9 +1809,13 @@ freePlanBlock (PlanBlock stats final) = go Set.empty stats
       PlanRebind _ e -> Set.union (freePlanExpr e) (go bound rest)
       -- The block closes over the names it captures and takes the base name as
       -- its parameter, so nothing in it is free except those captures.
-      PlanPathRebind _ _ recv _ lam ->
+      PlanPathRebind _ _ _ recv _ lam ->
         Set.union (freePlanExpr recv)
                   (Set.union (freePlanExpr (PELambda lam)) (go bound rest))
+      -- An `imm` is not recursive, so the right-hand side is planned outside
+      -- the name: a mention of it there is an outer binding and stays free.
+      PlanImmBind _ n plan ->
+        Set.union (freePlanExpr (immExpr plan)) (go (Set.insert n bound) rest)
       PlanExprStat e ->
         Set.union (Set.difference (freePlanExpr e) bound) (go bound rest)
 
@@ -1782,9 +1895,23 @@ analyzeCall ana ctx expr =
           headPlan <- localPlan ana ctx n
           analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
       | Just def <- Map.lookup n (anCtors ana) ->
-          if length args == length (caseFieldsOf def n)
-            then analyzeConstructor ana expr def n args
-            else Left "a constructor applied to the wrong number of fields"
+          let fields = length (caseFieldsOf def n)
+          in case compare (length args) fields of
+            EQ -> analyzeConstructor ana expr def n args
+            LT -> do
+              -- Fewer fields than the case takes is a partial application:
+              -- the interpreter's constructor value is a @VPartial@, and
+              -- applying it stores the arguments it has.  The machine names
+              -- that same binding and calls it, so the value is the one the
+              -- interpreter would build.  A bare mutable local is read where
+              -- the application stands, as 'delayArg' does; if that read has
+              -- to wait for a force, the enclosing delayed position turns the
+              -- whole application into a block, so the argument is the
+              -- binding's own cell rather than a wrapper around it.
+              plans <- mapM (argumentPlan ana ctx) args
+              pure (PECall (IR.teSpan expr) (TImported (anOwnKey ana, n))
+                      plans Forced Now)
+            GT -> Left "a constructor applied to the wrong number of fields"
       | otherwise -> do
           (target, arity) <- resolveCall ana n typ
           let argc = length args
@@ -1839,7 +1966,12 @@ analyzePartial ana sp headSp ctx target args = case target of
                        (operationScopeFor ana (snd key))) plans ctx
       (case ctx of Forced -> Now; _ -> Later))
   _ -> do
-    plans <- mapM (analyzeExpr ana Delayed) args
+    -- Building the closure evaluates its arguments the way 'delayArg' does:
+    -- an atom where the application stands, everything else as a cell.  A
+    -- bare mutable local read has to happen where the interpreter reads it;
+    -- when that is a later force, the enclosing delayed position defers the
+    -- whole application instead of wrapping the argument alone.
+    plans <- mapM (argumentPlan ana ctx) args
     pure (PECall sp target plans Forced Now)
 
 -- | A saturated application, planned by the position it stands in.
@@ -2311,7 +2443,10 @@ hasValueCall (PlanBlock stats final) =
       PlanRebind _ e -> exprCall e
       -- The write is observable, and the block may perform any call the
       -- interpreter would run when the new cell is forced.
-      PlanPathRebind _ _ _ _ _ -> True
+      PlanPathRebind _ _ _ _ _ _ -> True
+      -- A lazy snapshot runs its block on the first force, not now; the eager
+      -- form evaluates its value where the binding stands.
+      PlanImmBind _ _ plan -> exprCall (immExpr plan)
       PlanExprStat e -> exprCall e
 
 exprCall :: PlanExpr -> Bool
@@ -2349,7 +2484,8 @@ exprCall = \case
                  PlanVarBind _ e -> exprCall e
                  PlanLetBind _ e -> exprCall e
                  PlanRebind _ e -> exprCall e
-                 PlanPathRebind _ _ _ _ _ -> True
+                 PlanPathRebind _ _ _ _ _ _ -> True
+                 PlanImmBind _ _ plan -> exprCall (immExpr plan)
                  PlanExprStat e -> exprCall e) stats
             || exprCall final
         clauseCalls :: PlanMatchClause -> Bool
@@ -2365,8 +2501,9 @@ targetsIn (PlanBlock stats final) =
       PlanVarBind _ e -> exprTargets e
       PlanLetBind _ e -> exprTargets e
       PlanRebind _ e -> exprTargets e
-      PlanPathRebind _ _ recv _ lam ->
+      PlanPathRebind _ _ _ recv _ lam ->
         exprTargets recv <> exprTargets (PELambda lam)
+      PlanImmBind _ _ plan -> exprTargets (immExpr plan)
       PlanExprStat e -> exprTargets e
 
 -- | The declarations a block mentions as values.  They are not calls, so they
@@ -2381,8 +2518,9 @@ valueTargetsIn (PlanBlock stats final) =
       PlanVarBind _ e -> exprTargets e
       PlanLetBind _ e -> exprTargets e
       PlanRebind _ e -> exprTargets e
-      PlanPathRebind _ _ recv _ lam ->
+      PlanPathRebind _ _ _ recv _ lam ->
         exprTargets recv <> exprTargets (PELambda lam)
+      PlanImmBind _ _ plan -> exprTargets (immExpr plan)
       PlanExprStat e -> exprTargets e
     exprTargets = \case
       PEConst _ -> []
@@ -2531,8 +2669,9 @@ targetsWithPos (PlanBlock stats final) =
       PlanVarBind _ e -> exprEdges e
       PlanLetBind _ e -> exprEdges e
       PlanRebind _ e -> exprEdges e
-      PlanPathRebind _ _ recv _ lam ->
+      PlanPathRebind _ _ _ recv _ lam ->
         exprEdges recv <> exprEdges (PELambda lam)
+      PlanImmBind _ _ plan -> exprEdges (immExpr plan)
       PlanExprStat e -> exprEdges e
 
 exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
@@ -2706,10 +2845,18 @@ numberBlock modKey n0 (PlanBlock stats final) =
       PlanRebind name e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanRebind name e'], ls <> ls', n')
-      PlanPathRebind name baseVar recv path lam ->
+      PlanPathRebind sp name baseVar recv path lam ->
         let (recv', ls1, n1) = numberExpr modKey n recv
             (lam', ls2, n2) = numberLambda modKey n1 lam
-        in (ss <> [PlanPathRebind name baseVar recv' path lam'], ls <> ls1 <> ls2, n2)
+        in (ss <> [PlanPathRebind sp name baseVar recv' path lam']
+             , ls <> ls1 <> ls2, n2)
+      PlanImmBind sp name plan -> case plan of
+        ImmLazy lam ->
+          let (lam', ls', n') = numberLambda modKey n lam
+          in (ss <> [PlanImmBind sp name (ImmLazy lam')], ls <> ls', n')
+        ImmEager e ->
+          let (e', ls', n') = numberExpr modKey n e
+          in (ss <> [PlanImmBind sp name (ImmEager e')], ls <> ls', n')
       PlanExprStat e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanExprStat e'], ls <> ls', n')
@@ -2881,14 +3028,35 @@ genStat cg = \case
   -- right-hand side as a block.  @FIELDSET@ pops the block, walks the path,
   -- builds the old spine for it, and writes the field's new cell.  A write is
   -- a statement, so the instruction leaves nothing on the stack.
-  PlanPathRebind name baseVar recv path lam -> do
+  PlanPathRebind sp name baseVar recv path lam -> do
     cg1 <- genExpr recv cg
     cg2 <- foldM (\c s -> pure (emitOp OpConst [OConst (GString s)] c)) cg1
             (name : path)
     cg3 <- genExpr (PELambda lam) cg2
-    pure (emitOp OpFieldSet
+    -- The statement's position is on the write itself: a field the snapshot
+    -- froze is refused here, and the interpreter reports that at the statement.
+    withSpan sp (\cg' -> pure (emitOp OpFieldSet
       [ OWord (fromIntegral (length path))
-      , OWord (if baseVar then 1 else 0) ] cg3)
+      , OWord (if baseVar then 1 else 0) ] cg')) cg3
+  -- A snapshot: the lazy form freezes the captured cells and hands out the
+  -- deferred call; the eager form copies the value the right-hand side made.
+  -- Either way the binding's cell is the snapshot itself.
+  PlanImmBind sp name plan -> do
+    cg1 <- case plan of
+      ImmLazy lam -> do
+        cg0 <- foldM (\c n -> loadVar n c) cg lam.plCaps
+        -- The position is on the `FREEZE` itself: freezing a capture the
+        -- snapshot cannot take (a `resume` continuation) is reported there,
+        -- and the deferred call remembers the same position.
+        withSpan sp (\cg' -> pure (emitOp OpFreeze
+          [ OBlock lam.plKey
+          , OWord (fromIntegral (length lam.plCaps)) ] cg')) cg0
+      ImmEager rhs -> do
+        cg0 <- genExpr rhs cg
+        withSpan sp (\cg' -> pure
+          (emitOpF 2 OpFreeze [OWord 0, OWord 0] cg')) cg0
+    let (slot, cg2) = bindSlot name cg1
+    pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg2)
   PlanExprStat e -> do
     cg' <- genExpr e cg
     pure (emitOp OpPop [] cg')
@@ -3488,9 +3656,10 @@ constsOf = concatMap (constsBlock . pfBody)
       PlanVarBind _ e -> constsExpr e
       PlanLetBind _ e -> constsExpr e
       PlanRebind _ e -> constsExpr e
-      PlanPathRebind name _ recv path lam ->
+      PlanPathRebind _ name _ recv path lam ->
         GString name : map GString path
           <> constsExpr recv <> constsExpr (PELambda lam)
+      PlanImmBind _ _ plan -> constsExpr (immExpr plan)
       PlanExprStat e -> constsExpr e
     patternConsts = \case
       PPConst (GString s) -> [GString s]
@@ -3550,8 +3719,9 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PlanVarBind _ e -> exprRefs e
       PlanLetBind _ e -> exprRefs e
       PlanRebind _ e -> exprRefs e
-      PlanPathRebind _ _ recv _ lam ->
+      PlanPathRebind _ _ _ recv _ lam ->
         exprRefs recv <> exprRefs (PELambda lam)
+      PlanImmBind _ _ plan -> exprRefs (immExpr plan)
       PlanExprStat e -> exprRefs e
     exprRefs = \case
       PEConst _ -> []

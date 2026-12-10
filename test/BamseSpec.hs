@@ -136,6 +136,7 @@ opcodeArchive = Archive
       , OpNativeValue, OpFresh, OpSelfClosure
       , OpLoadVar, OpLoadCapVar, OpStoreVar, OpFreshVar
       , OpStoreCapVar, OpForkVar, OpForkCapVar, OpOperationValue
+      , OpFreeze
       ]
 
     insn :: Opcode -> [Word32] -> Instruction
@@ -190,6 +191,7 @@ opcodeArchive = Archive
       , [0]
       , [0, 0]
       , [0]
+      , [0, 0]
       ]
 
 bamseSpec :: Spec
@@ -213,6 +215,7 @@ bamseSpec = do
           , ("LOADVAR", 1), ("LOADCAPVAR", 2), ("STOREVAR", 1)
           , ("FRESHVAR", 0), ("STORECAPVAR", 2)
           , ("FORKVAR", 1), ("FORKCAPVAR", 2), ("OPVALUE", 1)
+          , ("FREEZE", 2)
           ]
 
     it "maps every opcode to its own byte and back" $ do

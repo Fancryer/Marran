@@ -558,6 +558,11 @@ rebaseInstruction off resolutions insn =
       OpNative -> if i == 0 then w + oNative off else w
       OpNativeValue -> if i == 0 then w + oNative off else w
       OpSelfClosure -> if i == 0 then w + oBlock off else w
+      -- A value freeze names no block; a lazy one names the block it runs, so
+      -- only that operand is a block reference and shift it with the unit.
+      OpFreeze
+        | instrFlags insn .&. 2 /= 0 -> w
+        | otherwise -> if i == 0 then w + oBlock off else w
       OpTypeApp -> w + oTuple off
       _ -> w
 

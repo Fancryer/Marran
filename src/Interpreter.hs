@@ -22,7 +22,12 @@ module Interpreter
   , BlockClosure(..)
   , useUtf8Streams, runTop, programMainSpan, reportProgramEvents
   , alloc, applyValue, readCell, writeCell, forceValue, whnfAddr, rtError
-  , deferApply, freezeCell
+  , deferApply, freezeCell, freezeArgument, freezeCapture
+  -- | Run a snapshot copy with a memo of its own.  @bindImm@ and @freezeCell@
+  --   share one table per snapshot so the copy keeps the graph's sharing and
+  --   terminates on a cycle; a compiled @FREEZE@ does the same by clearing the
+  --   table around the copies it makes.
+  , withFreshFreezeMemo
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
@@ -32,6 +37,11 @@ module Interpreter
   --   records for the instruction it is executing.
   , currentSpan, setCurrentSpan, atSpan
   , evalProgram, findBindingEnvMaybe
+  -- | The names an expression reads from its environment.  A compiled @imm@
+  --   binding asks the same question the interpreter's @bindImm@ asks -- does
+  --   the right-hand side mention a constructor with a `var` field -- so the
+  --   two engines choose the same shape for a snapshot.
+  , freeVars
   -- The dispatcher TROLL shares with the interpreter: an operation performed
   -- by compiled code searches the same handler stack and builds the same
   -- closure the interpreter's own name lookup returns.
@@ -246,7 +256,7 @@ deferApply args run = do
   alloc (VDefer (Defer (run args) (copy sp) sp))
   where
     copy sp = do
-      args' <- mapM freezeCell args
+      args' <- mapM freezeArgument args
       pure (Defer (run args') (copy sp) sp)
 
 -- | A closure whose code is a block of the BAMSE image rather than a typed
@@ -265,7 +275,12 @@ data BlockClosure = BlockClosure
   , bcArity :: Int
   , bcArgs  :: [Address]
   , bcCaps  :: [Address]
-  , bcRun   :: [Address] -> [Address] -> Interp Address
+    -- | Whether the copy is part of a snapshot.  The interpreter rewrites the
+    --   code of a frozen closure; the machine keeps one plan per block, so the
+    --   bit travels with the closure and makes its frames run the frozen
+    --   rules (no stores, no creations, no reads of captured `var`s).
+  , bcFrozen :: Bool
+  , bcRun   :: Bool -> [Address] -> [Address] -> Interp Address
   }
 
 -- | Feed one argument to a compiled closure.  Before the arity is reached the
@@ -279,7 +294,7 @@ applyBlockClosure bc argAddr = do
   if length ready < bcArity bc
     then alloc (VBlockClosure bc { bcArgs = ready })
     else do
-      result <- bcRun bc ready (bcCaps bc)
+      result <- bcRun bc (bcFrozen bc) ready (bcCaps bc)
       foldM applyValue result rest
 
 -- | Значения во время выполнения
@@ -4188,6 +4203,18 @@ freezeCode env' = \case
 -- | Замороженная копия ячейки (модель: freezeV). Копирование транзитивно: данные,
 --  thunk'и и код замыканий, достижимые по свободным переменным. Общая таблица
 --  sFreezeMemo сохраняет разделение и обрывает циклы (рекурсия функций).
+-- | Run a copy with a fresh memo, then put the outer one back.  The copy a
+--   snapshot makes has a table of its own: two occurrences of one cell in the
+--   snapshot share the copy, a cycle terminates, and a snapshot taken while
+--   another copy runs starts fresh.
+withFreshFreezeMemo :: Interp a -> Interp a
+withFreshFreezeMemo act = do
+  saved <- gets sFreezeMemo
+  modify $ \st -> st {sFreezeMemo = IM.empty}
+  result <- act
+  modify $ \st -> st {sFreezeMemo = saved}
+  pure result
+
 freezeCell :: Address -> Interp Address
 freezeCell a = do
   memo <- gets sFreezeMemo
@@ -4292,12 +4319,17 @@ freezeCell a = do
           pure a'
         -- A compiled closure keeps its block, but the argument prefix and the
         -- captured cells are values of the snapshot, so each is frozen and the
-        -- copy runs the same block with the copies.
+        -- copy runs the same block with the copies.  A captured `var` binding
+        -- is a box in the machine; a snapshot binds the name as a `val`, so
+        -- the box is counted once and replaced by the frozen cell it names.
+        -- The copy carries the frozen bit so the block's stores and creations
+        -- become the reads and drops the interpreter's frozen code performs.
         VBlockClosure bc -> do
           a' <- placeholder
-          args' <- mapM freezeCell (bcArgs bc)
-          caps' <- mapM freezeCell (bcCaps bc)
-          setCell a' (VBlockClosure bc { bcArgs = args', bcCaps = caps' })
+          args' <- mapM freezeArgument (bcArgs bc)
+          caps' <- mapM freezeCapture (bcCaps bc)
+          setCell a' (VBlockClosure bc {
+            bcArgs = args', bcCaps = caps', bcFrozen = True })
           pure a'
         -- @f with [T]@ is a function waiting for its type arguments; the
         -- target is a real value the snapshot has to copy.
@@ -4329,6 +4361,30 @@ freezeCell a = do
       remember a a'
       pure a'
     setCell x val = writeCell x val
+
+-- | Freeze a value a snapshot reached as a value rather than as a binding.
+--   The machine wraps a @val@ binding in a forwarding cell of its own; the
+--   interpreter's binding holds the value directly, so a snapshot copies what
+--   the cell forwards to.
+freezeArgument :: Address -> Interp Address
+freezeArgument a = readCell a >>= \case
+  VIndirect target -> freezeCell target
+  VVarBox target -> freezeCell target
+  _ -> freezeCell a
+
+-- | Freeze one free variable of a snapshot.  This is the machine's form of
+--   'snapshotEnv': a `var` binding is a box, and the interpreter counts one
+--   snapshot read for it and then copies the cell the box names.  The copy is
+--   a plain cell, because the frozen environment binds the name as a `val`.
+freezeCapture :: Address -> Interp Address
+freezeCapture a = readCell a >>= \case
+  VVarBox target -> do
+    logEvent EvSnapRead
+    freezeArgument target
+  -- A `val` binding's cell is a forwarding cell in the machine; the value the
+  -- interpreter's environment binds is what a snapshot copies, so the copy
+  -- follows the forwarding rather than freezing the forwarder.
+  _ -> freezeArgument a
 
 -- | Модель (S-Rebind): привязка перенаправляется в том окружении, где она
 --  объявлена, на новую ленивую ячейку; правая часть видит старую привязку.

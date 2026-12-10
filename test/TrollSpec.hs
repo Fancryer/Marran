@@ -196,6 +196,24 @@ programs =
       , "  sayn (try {u = read_as with [Int] 'oops'} {e = slen e});"
       , "  ()"
       ])
+  -- A type-directed lambda is a declared function in miniature: its type
+  -- parameters are leading hidden slots, so a `with [Int]` on the name feeds
+  -- the representation before the value argument.  An `imm` copy freezes the
+  -- cells the lambda closes over, and two readers run the body separately.
+  , ("typed-lambda", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output; Error} () ="
+      , "  imm read = {[T] (s String) : T = parse with [T] s};"
+      , "  sayn (read with [Int] '42');"
+      , "  sayn (read with [Float] '2.5');"
+      , "  sayn (read with [Int] '7');"
+      , "  val ident = {[T] (x T) : T = x};"
+      , "  sayn (ident with [Boolean] true);"
+      , "  sayn (ident with [String] 'hi');"
+      , "  ()"
+      ])
   , ("calls", T.unlines
       [ "module Main"
       , "import @native"

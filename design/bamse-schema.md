@@ -402,6 +402,7 @@ when the declaration stays interpreted.
 | `2d` | `FORKVAR` | slot | push a copy of a mutable local's box, naming the same cell, silently |
 | `2e` | `FORKCAPVAR` | depth, index | the same for a captured mutable binding |
 | `2f` | `OPVALUE` | op ref32 | push the interpreter's value for the effect operation; bit 1 `lexical` starts the lookup in the handler's environment |
+| `30` | `FREEZE` | block ref32, n captures | pop n captured cells and push the frozen deferred call of the block, or with bit 1 `value`, pop a value and push its snapshot |
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
@@ -528,18 +529,45 @@ increment that needs it.
 `FIELDSET` is the write `r@a@b := e`.  The stack carries the receiver, the base
 name, the path names and the right-hand side as a block, and the operands say
 how many path segments there are and whether the base binding is `var`.  The
-machine walks the names through the record environments, forcing each record as
-the interpreter's walk does and counting an intermediate `var` field as a read;
-the assigning name itself is not read, and a `var` base is the `LOADVAR` that
-put the receiver on the stack, so it is counted once.  It then copies the spine
-innermost first, giving the right-hand side a shallow copy whose assigned field
-is the cell about to be replaced, runs that block only when something forces
-it -- a write is a statement, and the interpreter's rebind is not forced
-either -- and replaces the field's cell in the real record, logging `EvRebind`.
-The instruction leaves nothing on the stack.  The write needs no
-instruction-index operand because the field order of a record built by either
-engine is the environment's name map, and the copy has to preserve the names
-the right-hand side reads.
+receiver is the binding's *cell*: for a mutable binding the slot holds its box,
+so the machine can inspect the cell, count the read of the base name once (the
+interpreter's `rebindPath` does the same), and hand the right-hand side a copy
+of the box.  The machine walks the names through the record environments,
+forcing each record as the interpreter's walk does and counting an intermediate
+`var` field as a read.  It then copies the spine innermost first, giving the
+right-hand side a shallow copy whose assigned field is the cell about to be
+replaced, runs that block only when something forces it -- a write is a
+statement, and the interpreter's rebind is not forced either -- and replaces
+the field's cell in the real record, logging `EvRebind`.  The instruction
+leaves nothing on the stack.  The write needs no instruction-index operand
+because the field order of a record built by either engine is the environment's
+name map, and the copy has to preserve the names the right-hand side reads.  A
+`FIELDSET` in a frozen frame does not walk or write: the right-hand side is
+evaluated in the frozen frame and dropped, which is the interpreter's frozen
+form of the statement, and the base read is not counted.
+
+`FREEZE` makes the snapshot an `imm` binding is.  Without flag bit 1 the
+operands name the block of the right-hand side and the number of captured
+cells; the machine freezes those cells the way the interpreter's `snapshotEnv`
+does -- a mutable binding's box counts one `EvSnapRead` and is replaced by a
+frozen plain cell -- and pushes a deferred call of the block: the block runs
+when the snapshot is forced, with a *frozen* frame.  With bit 1 (`value`) the
+operands are zero, the top value is copied in place, and the pushed value is
+the snapshot of an already-built value; this is the eager form, used when the
+right-hand side applies a constructor whose case has a `var` field, because
+that constructor cannot be frozen and must be applied before the copy instead.
+All copies of one instruction share one memo, so the snapshot preserves sharing
+and terminates on a cycle.
+
+A frozen frame is the interpreter's frozen code: a `var` statement allocates a
+plain cell instead of a box and logs no `EvCreate`, a store evaluates its
+right-hand side and drops it without logging `EvRebind`, a record literal maps
+its `var` fields to `val` and logs no `EvCreate`, and a closure, delayed call
+or handler block created there carries the bit.  A read of a captured `var`
+name still counts when the cell it reaches is a box: a `let` pattern is not
+rewritten by `freeze`, so its name keeps its box even in frozen code, exactly
+as in the interpreter.  A snapshot that reaches a `resume` continuation is
+refused with the interpreter's message, at the instruction's position.
 
 A record with an `imm` field is not constructed yet: the snapshot that field
 introduces is a later stage.  A match over an enumeration reaches a field

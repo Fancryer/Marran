@@ -258,11 +258,17 @@ The same rule gives the `var` identity of Q12 (b): interpreted and compiled
 code must reach the same cell, whether the name is resolved by `TextMap` or by
 `(depth, index)`.
 
-`imm` is whole-run escalation in `0.2.9.0` (A3 i): if a snapshot meets a
-`VEngineRef`, the run continues on the interpreter.  The fallback is silent in
-a normal run, so the byte-identical comparison holds; `build` lists the
-declarations it did not compile and `--vm-trace` reports a runtime escalation
-(AO1).  The Q31 (ii) code-identity snapshot stays the later implementation.
+`imm` is compiled since round 4 (E1): `FREEZE` copies the captured graph with
+one memo and pushes a deferred call whose frame is *frozen*.  A frozen frame
+evaluates a store's right-hand side and drops the store, creates plain cells
+instead of boxes, maps a record literal's `var` fields to `val`, and stamps the
+bit on every closure, delayed call and handler block it creates; a snapshot
+that reaches a `resume` continuation is refused where the interpreter refuses
+it.  The eager form copies a value the right-hand side has already built, which
+is what the interpreter does when the right-hand side applies a constructor
+with a `var` field.  No `imm` declaration falls back any more; `build` still
+lists a declaration that uses a construct outside the subset, and `--vm-trace`
+reports the per-declaration fallback (AO1).
 
 A call the generator cannot see -- one to a declaration of another unit -- is
 the reason the delayed form exists, and the form covers every call in a
@@ -284,10 +290,9 @@ every argument the action closes over are frozen, and the copy runs the call on
 the copies, so each reader runs the effect separately as in the interpreter.
 That is why a compiled declaration may hand a deferred cell to an interpreted
 one that binds it with `imm`; the copied call is a new cell, not the original.
-An `imm` binding inside a compiled declaration still stays with the
-interpreter, because the compiled form of a binding is the cell itself and has
-no snapshot; the Q31 (ii) code-identity snapshot is the later implementation of
-that.
+A compiled `imm` binding is the same copy: `FREEZE` freezes the captures and
+the binding's slot holds the deferred call, or the copied value in the eager
+form, so two readers run the right-hand side separately as in the interpreter.
 
 The delayed form is correct exactly where the interpreter itself would postpone
 the call: a binding's right-hand side, an argument of a call the interpreter

@@ -202,6 +202,14 @@ falls back to the interpreter for the declaration that uses it.  The first
 option is preferable; the fallback is acceptable if it is explicit, tested and
 does not silently change sharing or effects.
 
+**Implemented in `0.2.9.0` as `FREEZE`** (round 4, E1; see
+`design/vm-bamse-round2.md` §11 and `design/bamse-schema.md` §4.8).  The
+instruction copies the captured cells with a memo and hands out a deferred call
+that runs in a frozen frame; stores and creations in that frame are dropped or
+turned into plain cells, exactly as the interpreter's `freeze` rewrites them.
+The eager form copies a value the right-hand side built, for the constructor
+case the checker admits.  A snapshot that reaches `resume` is refused.
+
 ## 6. Acceptance
 
 `0.2.9.0` is accepted when all of these hold:
@@ -225,7 +233,7 @@ does not silently change sharing or effects.
 |---|---|---|---|
 | V1 | What is the first BAMSE instruction set? | (a) a small closed set listed in §4; (b) a direct encoding of TypedIR nodes.  (a) is more work in the compiler but gives a stable format; (b) is faster to ship but makes the archive a serialized AST. | **(a)** |
 | V2 | Is `0.2.9.0` a whole-program VM or a selective one? | Whole-program is cleaner; selective keeps the interpreter for unsupported constructs and ships sooner.  The fallback must be visible in the report. | **whole-program** |
-| V3 | How is `imm` handled? | `freeze(env)` primitive, or interpreter fallback for declarations that use `imm`. | **interpreter fallback** now; test a `freeze` primitive in a later release if it is the bottleneck |
+| V3 | How is `imm` handled? | `freeze(env)` primitive, or interpreter fallback for declarations that use `imm`. | **`FREEZE`** primitive; revised 2026-12-10 by round 4 E1 (`design/vm-bamse-round2.md` §11).  The earlier "interpreter fallback now" is superseded |
 | V4 | Does TROLL become the default in `0.2.9.0`, or is it behind a flag while the interpreter stays default? | Default is the honest test; a flag is safer for users and keeps the release reversible. | **TROLL default** in `0.2.9.0` |
 | V5 | How much of the `Value` representation changes in `0.2.9.0`? | Keeping it as-is is the lowest-risk path; unboxing integers and flattening arrays is where the speed is, but it is also where the differential bugs live. | **as-is** |
 | V6 | Where does the BAMSE archive live in the build? | `marr.ilyn`-style sidecar, or a section inside the existing interface bundle.  This affects Mörkö and the LSP cache. | **`marr.ilyn`-style sidecar** |

@@ -51,7 +51,8 @@ import Bamse
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findBindingEnv, findStackOperation
-  , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
+  , forceValue, freezeArgument, freezeCapture, freezeCell, freshHandlerId, getEnv
+  , makeEffectClosure, withFreshFreezeMemo
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
   , HandlerFrame(..), getHandlerStack, setHandlerStack
@@ -102,6 +103,12 @@ data Frame = Frame
   , frStack :: [Item]
     -- | Where the callee resumes; 'Nothing' for the outermost frame.
   , frRet   :: Maybe Ret
+    -- | Whether this frame runs the code of a snapshot.  The interpreter
+    --   freezes a snapshot by rewriting the code it copied: a store becomes an
+    --   expression whose right-hand side is evaluated and dropped, and a `var`
+    --   binding becomes a `val` one.  The machine keeps one plan per block, so
+    --   the copy carries this bit and the instructions below read it.
+  , frFrozen :: Bool
   }
 
 data Runtime = Runtime
@@ -173,6 +180,7 @@ runArchiveWith traced root fallbacks arc = do
         , frSlots = slots
         , frStack = []
         , frRet = Nothing
+        , frFrozen = False
         }
   exec rt [frame] >>= \case
     ExecTop value -> pure value
@@ -212,13 +220,15 @@ runArchiveWith traced root fallbacks arc = do
 --   compiled block: the machine runs until the block returns, then hands the
 --   address back instead of unwinding to the program's entry frame.
 runBlock :: Runtime -> Int -> [Address] -> Interp Address
-runBlock rt blk args = runBlockWith rt blk args []
+runBlock rt blk args = runBlockWith rt False blk args []
 
 -- | 'runBlock' with the captures of a compiled closure.  The frame's slots are
 --   the arguments, then the captured cells, which is the layout @LOADCAP@
---   addresses.
-runBlockWith :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
-runBlockWith rt blk args caps = do
+--   addresses.  The flag says whether the block is the code of a snapshot; a
+--   host call ('runBlock') never is, while a frozen closure or a frozen
+--   deferred call runs its block with it set.
+runBlockWith :: Runtime -> Bool -> Int -> [Address] -> [Address] -> Interp Address
+runBlockWith rt frozen blk args caps = do
   block <- blockAt rt blk
   unless (length args == fromIntegral (blockArity block)) $
     vmError "a thunk does not match the block's arity"
@@ -231,6 +241,7 @@ runBlockWith rt blk args caps = do
             (zip [0 ..] args <> zip [fromIntegral (blockArity block) ..] caps)
         , frStack = []
         , frRet = Just RetHost
+        , frFrozen = frozen
         }
   exec rt [frame] >>= \case
     ExecHost result -> pure result
@@ -249,6 +260,7 @@ exec rt (fr : rest) = do
       op i = ops !! i
       delayed = instrFlags insn .&. 1 /= 0
       lexical = instrFlags insn .&. 2 /= 0
+      frozen = frFrozen fr
       advance fr' = exec rt (fr' { frPc = frPc fr + 1 } : rest)
       advanceTo pc fr' = exec rt (fr' { frPc = fromIntegral pc } : rest)
   case instrOpcode insn of
@@ -341,13 +353,13 @@ exec rt (fr : rest) = do
       (callee, fr2) <- popItem fr1
       if delayed
         then do
-          cell <- deferCall rt callee args
+          cell <- deferCall rt frozen callee args
           exec rt (push (IValue cell) fr2 { frPc = cont } : rest)
         else case callee of
           IBlock blk ->
-            enterBlockCall rt blk [] args argc cont fr2 rest
+            enterBlockCall rt frozen blk [] args argc cont fr2 rest
           IClosure blk caps ->
-            enterBlockCall rt blk caps args argc cont fr2 rest
+            enterBlockCall rt frozen blk caps args argc cont fr2 rest
           IValue fun -> do
             result <- foldM applyValue fun args
             exec rt (push (IValue result) fr2 { frPc = cont } : rest)
@@ -358,11 +370,12 @@ exec rt (fr : rest) = do
       (callee, _fr2) <- popItem fr1
       if delayed
         then do
-          cell <- deferCall rt callee args
+          cell <- deferCall rt frozen callee args
           retire rt rest cell (frRet fr)
         else case callee of
-          IBlock blk -> leaveBlockCall rt blk [] args argc (frRet fr) rest
-          IClosure blk caps -> leaveBlockCall rt blk caps args argc (frRet fr) rest
+          IBlock blk -> leaveBlockCall rt frozen blk [] args argc (frRet fr) rest
+          IClosure blk caps ->
+            leaveBlockCall rt frozen blk caps args argc (frRet fr) rest
           IValue fun -> do
             result <- foldM applyValue fun args
             retire rt rest result (frRet fr)
@@ -399,47 +412,64 @@ exec rt (fr : rest) = do
       -- to a cell that already exists, and the interpreter counts no creation
       -- there, so its box carries the quiet flag.
       (a, fr') <- popValue rt fr
-      box <- alloc (VVarBox a)
-      when (instrFlags insn .&. 2 == 0) $ logEvent EvCreate
-      advance (push (IValue box) fr')
+      if frozen
+        then do
+          -- A frozen block's `var` statement is a `val` in the interpreter:
+          -- there is no box to assign through and no `EvCreate`, and a read
+          -- finds a plain cell, which is why it logs nothing.  A `let`
+          -- pattern is not rewritten by `freeze`, so its name keeps the
+          -- mutable binding and the quiet box.
+          if instrFlags insn .&. 2 == 0
+            then do
+              cell <- alloc (VIndirect a)
+              advance (push (IValue cell) fr')
+            else do
+              box <- alloc (VVarBox a)
+              advance (push (IValue box) fr')
+        else do
+          box <- alloc (VVarBox a)
+          when (instrFlags insn .&. 2 == 0) $ logEvent EvCreate
+          advance (push (IValue box) fr')
 
     OpLoadVar -> do
-      box <- bindingBox "LOADVAR" (frSlots fr) (op 0)
-      target <- boxTarget "LOADVAR" box
-      logEvent EvRead
-      advance (push (IValue target) fr)
+      cell <- bindingBox "LOADVAR" (frSlots fr) (op 0)
+      item <- readMutable cell
+      advance (push item fr)
 
     OpLoadCapVar -> do
-      box <- captureBox "LOADCAPVAR" rt fr (op 0) (op 1)
-      target <- boxTarget "LOADCAPVAR" box
-      logEvent EvRead
-      advance (push (IValue target) fr)
+      cell <- captureBox "LOADCAPVAR" rt fr (op 0) (op 1)
+      item <- readMutable cell
+      advance (push item fr)
 
     OpStoreVar -> do
       (a, fr') <- popValue rt fr
       box <- bindingBox "STOREVAR" (frSlots fr') (op 0)
-      setBoxTarget box a
-      logEvent EvRebind
+      if frozen
+        then discardStore a
+        else do
+          setBoxTarget box a
+          logEvent EvRebind
       advance fr'
 
     OpStoreCapVar -> do
       (a, fr') <- popValue rt fr
       box <- captureBox "STORECAPVAR" rt fr' (op 0) (op 1)
-      setBoxTarget box a
-      logEvent EvRebind
+      if frozen
+        then discardStore a
+        else do
+          setBoxTarget box a
+          logEvent EvRebind
       advance fr'
 
     OpForkVar -> do
-      box <- bindingBox "FORKVAR" (frSlots fr) (op 0)
-      target <- boxTarget "FORKVAR" box
-      fork <- alloc (VVarBox target)
-      advance (push (IValue fork) fr)
+      cell <- bindingBox "FORKVAR" (frSlots fr) (op 0)
+      item <- readFork cell
+      advance (push item fr)
 
     OpForkCapVar -> do
-      box <- captureBox "FORKCAPVAR" rt fr (op 0) (op 1)
-      target <- boxTarget "FORKCAPVAR" box
-      fork <- alloc (VVarBox target)
-      advance (push (IValue fork) fr)
+      cell <- captureBox "FORKCAPVAR" rt fr (op 0) (op 1)
+      item <- readFork cell
+      advance (push item fr)
 
     OpSelfClosure -> do
       -- The recursive binding's own cell is allocated before the block, so the
@@ -462,10 +492,10 @@ exec rt (fr : rest) = do
         -- right-hand side and a self-read inside it reaches the cell that is
         -- still being forced -- the interpreter's blackhole.
         True -> do
-          thunk <- deferBlockCall rt blk caps []
+          thunk <- deferBlockCall rt frozen blk caps []
           writeCell cell (VIndirect thunk)
         False -> do
-          closure <- mkBlockClosure rt blk caps []
+          closure <- mkBlockClosure rt frozen blk caps []
           writeCell cell (VIndirect closure)
       advance (push (IValue cell) fr')
 
@@ -495,6 +525,29 @@ exec rt (fr : rest) = do
       env <- if lexical then currentEnv else pure (rtRoot rt)
       (_, _, value) <- findBindingEnv env name
       advance (push (IValue value) fr)
+
+    OpFreeze -> do
+      if instrFlags insn .&. 2 /= 0
+        then do
+          -- The eager form: the interpreter builds the value where the `imm`
+          -- stands and snapshots what it built, so the snapshot log is per
+          -- copied `var` field and the right-hand side's own reads happened
+          -- in the live frame.  The value may be reached through the
+          -- forwarding cell a `val` binding keeps.
+          (a, fr') <- popValue rt fr
+          a' <- withFreshFreezeMemo (freezeArgument a)
+          advance (push (IValue a') fr')
+        else do
+          -- The lazy form: freeze the captured cells exactly as `snapshotEnv`
+          -- does -- one table for the whole copy, a mutable binding's box
+          -- counted and replaced by the frozen cell it names -- then make the
+          -- deferred call that runs the block in a frozen frame.
+          let blk = fromIntegral (op 0)
+              n = fromIntegral (op 1)
+          (captures, fr') <- popValues rt n fr
+          caps <- withFreshFreezeMemo (mapM freezeCapture captures)
+          cell <- deferBlockCall rt True blk caps []
+          advance (push (IValue cell) fr')
 
     OpPerform -> do
       let argc = fromIntegral (op 1)
@@ -527,7 +580,7 @@ exec rt (fr : rest) = do
           -- because a deferred handler installs over the stack it is forced
           -- under, exactly as the interpreter's thunk does.
           eff = ECons effName []
-          runHandler cs = do
+          runHandler handlerFrozen cs = do
             kstack0 <- getHandlerStack
             handlerId <- freshHandlerId
             -- The body and the clauses run with the handler's operations bound
@@ -547,7 +600,7 @@ exec rt (fr : rest) = do
                     -- `then` runs after the handler is gone, so it must not
                     -- see the operations this handler was providing.
                     setCurrentEnv outer
-                    addr <- runBlockWith rt thenBlk [value] cs
+                    addr <- runBlockWith rt handlerFrozen thenBlk [value] cs
                     addr' <- whnfAddr addr
                     finish addr'
                   runClause arity blk resumes args k = do
@@ -564,7 +617,7 @@ exec rt (fr : rest) = do
                         pure (Just cid, [addr])
                       else pure (Nothing, [])
                     setCurrentEnv opsEnv
-                    addr <- runBlockWith rt blk (args <> extra) cs
+                    addr <- runBlockWith rt handlerFrozen blk (args <> extra) cs
                     addr' <- whnfAddr addr
                     -- A clause returns into the environment of the operation
                     -- call site, as `makeClause` does before it finishes.
@@ -596,13 +649,24 @@ exec rt (fr : rest) = do
               -- is gone.  Its names are the handler's operations over the
               -- environment the handler was installed in.
               setCurrentEnv opsEnv
-              bodyAddr <- runBlockWith rt bodyBlk [] cs
+              bodyAddr <- runBlockWith rt handlerFrozen bodyBlk [] cs
               bodyAddr' <- whnfAddr bodyAddr
               finishWithThen bodyAddr'
               pure bodyAddr'
       result <- if delayed
-        then deferApply caps runHandler
-        else runHandler caps
+        then do
+          -- A handler installed from a delayed position is a thunk in the
+          -- interpreter, and a snapshot of that thunk freezes the handler's
+          -- captures and makes the body run the frozen rules.  The copy
+          -- therefore carries the frozen bit itself instead of reusing the
+          -- action, which is what @deferApply@ does for a native.
+          sp <- currentSpan
+          let copy = do
+                caps' <- mapM freezeCapture caps
+                pure (Defer (runHandler True caps') copy sp)
+          cell <- alloc (VDefer (Defer (runHandler frozen caps) copy sp))
+          pure cell
+        else runHandler frozen caps
       exec rt (push (IValue result) fr { frPc = cont } : rest)
 
     OpArray -> do
@@ -631,18 +695,26 @@ exec rt (fr : rest) = do
       layout <- layoutAt rt (op 0)
       case layout of
         CtorRecord props -> do
+          -- `freeze` rewrites a record literal's `var` fields to `val`, so a
+          -- literal built by frozen code creates nothing, and a read of a
+          -- field is not counted.  A literal built by ordinary code keeps the
+          -- mutabilities the source wrote, and one `EvCreate` per literal.
+          let mutOf p = if frozen then freezeMutability (trpMut p) else trpMut p
           eid <- newEnv Env
             { bindings = Map.fromList
-                [ (trpName p, (trpMut p, a)) | (p, a) <- zip props values ]
+                [ (trpName p, (mutOf p, a)) | (p, a) <- zip props values ]
             , parent = Nothing
             }
-          -- A literal with a `var` field creates the cell that field's name
-          -- will keep, and the interpreter counts one creation per literal
-          -- that has one, however many fields it has.
-          when (any ((== Var) . trpMut) props) $ logEvent EvCreate
+          when (not frozen && any ((== Var) . trpMut) props) $ logEvent EvCreate
           a <- alloc (VRecord eid)
           advance (push (IValue a) fr')
         CtorEnum name muts -> do
+          -- A constructor is a native whose code `freeze` cannot rewrite: the
+          -- fields keep the mutability the declaration gives them, even in
+          -- frozen code.  (The interpreter's constructor allocates nothing,
+          -- so this is the same value in both frames; a `var` field a frozen
+          -- value still holds is why the type of a frozen value keeps the
+          -- field's cell.)
           when (length muts /= fields) $
             vmError "an enum case does not match its layout"
           a <- alloc (VEnum name (zip muts values))
@@ -662,10 +734,15 @@ exec rt (fr : rest) = do
         VRecord eid -> do
           env <- getEnv eid
           case drop index (Map.elems env.bindings) of
-            ((_, a) : _) -> do
+            ((fieldMut, a) : _) -> do
               -- The read is counted where the interpreter counts it: after
-              -- the receiver is forced and the field is found.
-              when (op 1 /= 0) $ logEvent EvRead
+              -- the receiver is forced and the field is found, and only
+              -- when the field the record holds right now is `var`.  The
+              -- operand says whether the source read is one that may count
+              -- at all; a frozen copy turned the field into a `val`, and the
+              -- interpreter's read is not counted then, so the value's own
+              -- mutability decides.
+              when (op 1 /= 0 && fieldMut == Var) $ logEvent EvRead
               advance (push (IValue a) fr')
             [] -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
@@ -685,32 +762,54 @@ exec rt (fr : rest) = do
       base <- textOfCell baseCell
       path <- mapM textOfCell pathCells
       let lhs = T.concat (base : map ("@" <>) path)
-      -- Naming the record counts one read when the base binding is `var`, and
-      -- the receiver on the stack is that read already: it came from
-      -- @LOADVAR@, which logs it.  So the walk adds only an intermediate
-      -- `var` field, exactly as the interpreter's walk does, and the assigned
-      -- field is not read at all.
-      levels <- walkPath lhs base recv path
-      case reverse levels of
-        [] -> vmError "internal error: an assignment path is empty"
-        (targetEnv, targetField, targetMut, _) : _ -> do
-          when (targetMut /= Var) $
-            vmError $ T.concat [
-                "cannot assign to `", lhs, "`: the field `", targetField,
-                "` is bound with `", T.pack (show targetMut), "`, not `var`"
-              ]
-          -- The new cell is built before the write, over the spine as it was:
-          -- the right-hand side reads the old values through the copies.
-          outer <- buildSpine Nothing (reverse levels)
-          arg <- if baseVar then alloc (VVarBox outer) else pure outer
-          cell <- deferCall rt callee [arg]
-          _ <- modifyEnv targetEnv $ \env ->
-            env {bindings = Map.insert targetField (Var, cell) env.bindings}
-          logEvent EvRebind
-          -- An assignment is a statement: its value is dropped unforced, as
-          -- the interpreter's rebind is, so a right-hand side that nothing
-          -- forces never runs.
+      -- The receiver is the binding's cell: an immutable binding's slot holds
+      -- its value, a mutable one's holds its box.  Naming the record counts
+      -- one read exactly when that cell is a box -- the interpreter's
+      -- @rebindPath@ does the same with the binding's mutability -- and the
+      -- read belongs to the statement.  A snapshot drops the statement
+      -- altogether, so it does not count that read; it only runs the
+      -- right-hand side in a frozen frame and forgets the result.
+      v <- readCell recv
+      let (target, boxed) = case v of
+            VVarBox t | baseVar -> (t, True)
+            _ -> (recv, False)
+      when (boxed && not frozen) $ logEvent EvRead
+      let argFor outer =
+            if boxed then alloc (VVarBox outer) else pure outer
+      if frozen
+        then do
+          -- An assignment in a snapshot is the interpreter's frozen
+          -- `Expr (freeze t)`: the path is not walked, the field is not
+          -- written, and the right-hand side is evaluated in the frozen frame
+          -- and dropped.  The base keeps the value it had, so the block gets
+          -- the receiver itself rather than a copy of the spine.
+          arg <- argFor target
+          cell <- deferCall rt True callee [arg]
+          _ <- whnfAddr cell
           advance fr4
+        else do
+          levels <- walkPath lhs base target path
+          case reverse levels of
+            [] -> vmError "internal error: an assignment path is empty"
+            (targetEnv, targetField, targetMut, _) : _ -> do
+              when (targetMut /= Var) $
+                vmError $ T.concat [
+                    "cannot assign to `", lhs, "`: the field `", targetField,
+                    "` is bound with `", T.pack (show targetMut), "`, not `var`"
+                  ]
+              -- The new cell is built before the write, over the spine as it
+              -- was: the right-hand side reads the old values through the
+              -- copies.
+              outer <- buildSpine Nothing (reverse levels)
+              arg <- argFor outer
+              cell <- deferCall rt False callee [arg]
+              _ <- modifyEnv targetEnv $ \env ->
+                env {bindings = Map.insert targetField (Var, cell) env.bindings}
+              logEvent EvRebind
+              -- An assignment is a statement: its value is dropped unforced,
+              -- as the interpreter's rebind is, so a right-hand side that
+              -- nothing forces never runs.
+              advance fr4
 
     -- Forcing the top is what a `match` does to its subject before it looks
     -- at any clause: the interpreter normalises the subject where the match
@@ -806,10 +905,10 @@ exec rt (fr : rest) = do
 --   the result exactly like a thunk.  A snapshot copies the cell -- the callee
 --   and every argument are frozen -- so the copy runs the call on its own, as
 --   the interpreter's copy of a thunk does.
-deferCall :: Runtime -> Item -> [Address] -> Interp Address
-deferCall rt callee args = case callee of
-  IBlock blk -> deferBlockCall rt blk [] args
-  IClosure blk caps -> deferBlockCall rt blk caps args
+deferCall :: Runtime -> Bool -> Item -> [Address] -> Interp Address
+deferCall rt frozen callee args = case callee of
+  IBlock blk -> deferBlockCall rt frozen blk [] args
+  IClosure blk caps -> deferBlockCall rt frozen blk caps args
   IValue fun -> deferApplyValue fun args
 
 -- | The delayed form of a compiled call.  A full argument list runs the block
@@ -818,24 +917,27 @@ deferCall rt callee args = case callee of
 --   snapshot freezes them as well as the arguments and runs the copy on the
 --   copies: a captured deferred cell is then a new cell per reader, exactly as
 --   the interpreter's copied environment is.
-deferBlockCall :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
-deferBlockCall rt blk caps args = do
+deferBlockCall :: Runtime -> Bool -> Int -> [Address] -> [Address] -> Interp Address
+deferBlockCall rt frozen blk caps args = do
   -- The cell remembers the call's position, so a failure raised when the
   -- value is forced names the call, not whatever instruction happened to
   -- force it.
   sp <- currentSpan
   block <- blockAt rt blk
   let arity = fromIntegral (blockArity block)
-      run as cs
-        | length as == arity = atSpan sp (runBlockWith rt blk as cs)
+      run frz as cs
+        | length as == arity = atSpan sp (runBlockWith rt frz blk as cs)
         | otherwise = atSpan sp $ do
-            cell <- mkBlockClosure rt blk cs []
+            cell <- mkBlockClosure rt frz blk cs []
             foldM applyValue cell as
+      -- A snapshot copies the delayed call: the arguments and the captures are
+      -- frozen, and the copy runs with the frozen bit, as the interpreter's
+      -- copy of a thunk runs the frozen expression.
       copy = do
-        as <- mapM freezeCell args
-        cs <- mapM freezeCell caps
-        pure (Defer (run as cs) copy sp)
-  alloc (VDefer (Defer (run args caps) copy sp))
+        as <- mapM freezeArgument args
+        cs <- mapM freezeCapture caps
+        pure (Defer (run True as cs) copy sp)
+  alloc (VDefer (Defer (run frozen args caps) copy sp))
 
 -- | The same for a callee the machine holds as an address: a native, an
 --   operation, or a closure the linker bound across the boundary.
@@ -850,8 +952,8 @@ deferApplyValue fun args = do
 --   arity; a disagreement means the generator and the block table do not
 --   describe the same function.  The captures fill the slots after the
 --   arguments, which is the layout @LOADCAP@ addresses.
-newFrame :: Runtime -> Int -> [Address] -> [Address] -> Maybe Ret -> Interp Frame
-newFrame rt blk args caps ret = do
+newFrame :: Runtime -> Bool -> Int -> [Address] -> [Address] -> Maybe Ret -> Interp Frame
+newFrame rt frozen blk args caps ret = do
   block <- blockAt rt blk
   let arity = fromIntegral (blockArity block)
   unless (length args == arity) $
@@ -865,13 +967,14 @@ newFrame rt blk args caps ret = do
         (zip [0 ..] args <> zip [arity ..] caps)
     , frStack = []
     , frRet = ret
+    , frFrozen = frozen
     }
 
 -- | Box a compiled callee that is leaving the operand stack.  Captures and
 --   the arguments of a partial application are addresses, so a snapshot can
 --   freeze them, exactly as it freezes the arguments of a native partial.
-mkBlockClosure :: Runtime -> Int -> [Address] -> [Address] -> Interp Address
-mkBlockClosure rt blk caps args = do
+mkBlockClosure :: Runtime -> Bool -> Int -> [Address] -> [Address] -> Interp Address
+mkBlockClosure rt frozen blk caps args = do
   block <- blockAt rt blk
   name <- stringAt rt (blockName block)
   alloc (VBlockClosure BlockClosure
@@ -879,31 +982,32 @@ mkBlockClosure rt blk caps args = do
     , bcArity = fromIntegral (blockArity block)
     , bcArgs = args
     , bcCaps = caps
-    , bcRun = \allArgs caps' -> runBlockWith rt blk allArgs caps'
+    , bcFrozen = frozen
+    , bcRun = \frz allArgs caps' -> runBlockWith rt frz blk allArgs caps'
     })
 
 -- | Enter a compiled callee in a non-tail position.  Filling its arity runs
 --   the block; fewer arguments build a partial value, which is what the
 --   interpreter's curried application leaves behind.
 enterBlockCall ::
-     Runtime -> Int -> [Address] -> [Address] -> Int -> Int -> Frame -> [Frame]
-  -> Interp Outcome
-enterBlockCall rt blk caps args argc cont caller rest = do
+     Runtime -> Bool -> Int -> [Address] -> [Address] -> Int -> Int -> Frame
+  -> [Frame] -> Interp Outcome
+enterBlockCall rt frozen blk caps args argc cont caller rest = do
   block <- blockAt rt blk
   let arity = fromIntegral (blockArity block)
   if argc == arity
     then do
-      calleeFrame <- newFrame rt blk args caps (Just (RetFrame cont))
+      calleeFrame <- newFrame rt frozen blk args caps (Just (RetFrame cont))
       exec rt (calleeFrame : caller : rest)
     else if argc < arity
       then do
-        cell <- mkBlockClosure rt blk caps args
+        cell <- mkBlockClosure rt frozen blk caps args
         exec rt (push (IValue cell) caller { frPc = cont } : rest)
       else do
         -- Over-application: the block returns a function value, and the
         -- arguments beyond its arity are applied to that value, one at a time,
         -- as the interpreter's curried application does.
-        cell <- mkBlockClosure rt blk caps []
+        cell <- mkBlockClosure rt frozen blk caps []
         result <- foldM applyValue cell args
         exec rt (push (IValue result) caller { frPc = cont } : rest)
 
@@ -911,21 +1015,21 @@ enterBlockCall rt blk caps args argc cont caller rest = do
 --   call does not grow the stack.  A partial has no call to make and is the
 --   result.
 leaveBlockCall ::
-     Runtime -> Int -> [Address] -> [Address] -> Int -> Maybe Ret -> [Frame]
-  -> Interp Outcome
-leaveBlockCall rt blk caps args argc ret rest = do
+     Runtime -> Bool -> Int -> [Address] -> [Address] -> Int -> Maybe Ret
+  -> [Frame] -> Interp Outcome
+leaveBlockCall rt frozen blk caps args argc ret rest = do
   block <- blockAt rt blk
   let arity = fromIntegral (blockArity block)
   if argc == arity
     then do
-      calleeFrame <- newFrame rt blk args caps ret
+      calleeFrame <- newFrame rt frozen blk args caps ret
       exec rt (calleeFrame : rest)
     else if argc < arity
       then do
-        cell <- mkBlockClosure rt blk caps args
+        cell <- mkBlockClosure rt frozen blk caps args
         retire rt rest cell ret
       else do
-        cell <- mkBlockClosure rt blk caps []
+        cell <- mkBlockClosure rt frozen blk caps []
         result <- foldM applyValue cell args
         retire rt rest result ret
 
@@ -955,16 +1059,18 @@ popItem fr = case frStack fr of
 popValue :: Runtime -> Frame -> Interp (Address, Frame)
 popValue rt fr = do
   (item, fr') <- popItem fr
-  a <- boxItem rt item
+  a <- boxItem rt (frFrozen fr) item
   pure (a, fr')
 
 -- | A compiled callee that leaves the operand stack becomes a heap value.  A
 --   value the program stores, passes or returns is a closure like any other,
---   while a call that consumes the operand keeps the unboxed form.
-boxItem :: Runtime -> Item -> Interp Address
-boxItem _ (IValue a) = pure a
-boxItem rt (IBlock blk) = mkBlockClosure rt blk [] []
-boxItem rt (IClosure blk caps) = mkBlockClosure rt blk caps []
+--   while a call that consumes the operand keeps the unboxed form.  The
+--   closure carries the frame's frozen bit: a lambda built by frozen code is
+--   part of the snapshot, so applying it later runs the frozen rules.
+boxItem :: Runtime -> Bool -> Item -> Interp Address
+boxItem _ _ (IValue a) = pure a
+boxItem rt frozen (IBlock blk) = mkBlockClosure rt frozen blk [] []
+boxItem rt frozen (IClosure blk caps) = mkBlockClosure rt frozen blk caps []
 
 -- | Pop @n@ arguments.  The stack holds them last-argument-first, so the
 --   popped list is reversed to call order.
@@ -974,7 +1080,7 @@ popValues rt n fr =
   in if length taken < n
        then vmError "the operand stack is too short for the call"
        else do
-         args <- traverse (boxItem rt) taken
+         args <- traverse (boxItem rt (frFrozen fr)) taken
          pure (reverse args, fr { frStack = more })
 
 -- ---------------------------------------------------------------------------
@@ -1411,6 +1517,41 @@ boxTarget who box = readCell box >>= \case
 --   holder of it sees the assignment, as the interpreter's environment does.
 setBoxTarget :: Address -> Address -> Interp ()
 setBoxTarget box target = writeCell box (VVarBox target)
+
+-- | The mutability a snapshot gives a field: a `var` one becomes a `val`,
+--   which is what `freezeMutability` does to the interpreter's types and
+--   values.
+freezeMutability :: Mutability -> Mutability
+freezeMutability = \case Var -> Val; m -> m
+
+-- | Read a name the code compiled as mutable.  The static mutability is the
+--   source's; a frozen copy bound the name as a `val`, so the slot (or the
+--   capture) holds a plain cell and the read is not counted.  A `let`
+--   pattern's name is not rewritten by `freeze`, so it keeps its box and its
+--   read is the one the interpreter logs.
+readMutable :: Address -> Interp Item
+readMutable cell = readCell cell >>= \case
+  VVarBox target -> do
+    logEvent EvRead
+    pure (IValue target)
+  _ -> pure (IValue cell)
+
+-- | An assignment inside frozen code: the interpreter's frozen code turns the
+--   store into an expression, so the right-hand side is evaluated and brought
+--   to weak head normal form, and the binding keeps its value.  The cell is
+--   not a box in that case, and a box that a `let` pattern keeps is never
+--   written either.
+discardStore :: Address -> Interp ()
+discardStore a = () <$ whnfAddr a
+
+-- | The pin a rebinding right-hand side reads: a copy of the binding's box so
+--   that the right-hand side still names the cell the binding had before the
+--   assignment.  Frozen code has no binding to pin, so a plain cell is handed
+--   on as it is and the read is not counted.
+readFork :: Address -> Interp Item
+readFork cell = readCell cell >>= \case
+  VVarBox target -> IValue <$> alloc (VVarBox target)
+  _ -> pure (IValue cell)
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant
 --   whose string is the name the source wrote.

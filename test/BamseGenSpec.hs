@@ -160,11 +160,21 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       , instrFlags i /= 0 ]
       `shouldBe` [(OpCall, 1, 1), (OpCall, 0, 1)]
 
-  -- The interpreter's @imm@ copies the thunk, so two readers run the effect
-  -- twice.  A compiled binding would share one cell, so it must not compile.
-  it "leaves an imm binding to the interpreter" $ do
+  -- The interpreter's @imm@ copies the thunk and the cells it closes over, so
+  -- two readers run the call twice.  The machine freezes the same cells and
+  -- hands out a deferred call of the right-hand side's block: the first force
+  -- runs the copy, and a second reader runs it again.
+  it "compiles an imm binding into a frozen snapshot" $ do
     gen <- generated immBinding
-    map gbName (guBlocks gen) `shouldBe` ["noisy"]
+    map gbName (guBlocks gen) `shouldBe` ["noisy", "main", "<lambda>"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        mainInsns = blockInstructions asm 1
+        lambdaInsns = blockInstructions asm 2
+    [ (instrOpcode i, instrOperands i, instrFlags i)
+      | i <- mainInsns, instrOpcode i == OpFreeze ]
+      `shouldBe` [(OpFreeze, [2, 1], 0)]
+    [ instrOperands i | i <- lambdaInsns, instrOpcode i == OpLoadCap ]
+      `shouldBe` [[0, 0]]
 
   -- A lambda is a block of its own.  Its parameter is the first slot, the
   -- captured cells follow, and the creation site pushes them before @CLOSURE@.
@@ -184,6 +194,19 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       `shouldBe` [[fromIntegral lambdaIdx, 1]]
     [ instrOperands i | i <- lambdaInsns, instrOpcode i == OpLoadCap ]
       `shouldBe` [[0, 0]]
+
+  -- A type-directed lambda takes its type parameters as leading hidden slots,
+  -- exactly as a declared function does, so its block has one parameter per
+  -- type parameter before the value argument and the `with [Int]` that
+  -- supplies one is the ordinary @TYPEAPP@ over the closure.
+  it "gives a type-directed lambda its hidden type parameter slot" $ do
+    gen <- generated typedLambda
+    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>"]
+    map gbArity (guBlocks gen) `shouldBe` [1, 2]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        mainInsns = blockInstructions asm 0
+    [ instrOpcode i | i <- mainInsns, instrOpcode i == OpTypeApp ]
+      `shouldBe` [OpTypeApp]
 
   -- Fewer arguments than the declaration takes build a partial value, not a
   -- call: the callee is pushed as a closure and @CALL@ receives the prefix.
@@ -877,8 +900,9 @@ earlyCondition = T.unlines
   ]
 
 -- | An @imm@ binding is a snapshot in the interpreter: @b@ gets a copy of the
---   thunk, so forcing @a@ and @b@ runs the imported call twice.  A compiled
---   binding has no snapshot and would share the cell.
+--   thunk, so forcing @a@ and @b@ runs the imported call twice.  The compiled
+--   form has to keep that: freezing the captured cells and deferring the
+--   right-hand side gives each reader its own call.
 immBinding :: T.Text
 immBinding = T.unlines
   [ "module Main"
@@ -907,6 +931,18 @@ closures = T.unlines
   , "funct main () : {Output} () ="
   , "  val f = make 10;"
   , "  sayn (f 1)"
+  ]
+
+-- | A type-directed lambda: its own type parameter is a leading hidden slot,
+--   and the `with` that supplies it is the ordinary @TYPEAPP@.
+typedLambda :: T.Text
+typedLambda = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  val read = {[T] (s String) : T = parse with [T] s};"
+  , "  sayn (read with [Int] '42')"
   ]
 
 -- | A call with fewer arguments than the declaration takes is a partial

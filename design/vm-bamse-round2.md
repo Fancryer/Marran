@@ -624,7 +624,7 @@ ordered, and each is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 | beta | loader + core TROLL: constants, locals, calls, tail calls, arithmetic, `sayn`; shared scheduler and fallback for unsupported declarations | straight-line programs equal the interpreter |
 | gamma | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match`, recursion | the subset of the suite that uses no effects |
 | delta | effects/handlers/`resume`, `Error`, `with`/type reps, natives | effect examples equal the interpreter |
-| epsilon | whole stdlib + whole suite + differential runner; `imm` fallback | 793/0 on TROLL where supported, diff runner green |
+| epsilon | whole stdlib + whole suite + differential runner; the §11 constructs compiled | 793/0 on TROLL where supported, diff runner green |
 | zeta | performance pass and report | final `0.2.9.0` |
 
 **Deferred applications (gamma).**  The beta generator refuses a declaration
@@ -989,14 +989,19 @@ staleness check applies to it as well.
 The gate is the whole suite, both halves of it: the program runs of
 `ExamplesSpec`, the guide, the standard library and the import and qualified
 tests, and the VM probes of `TrollSpec` and `StdlibVmSpec`.  At the end of
-epsilon that is 1002 examples and no failures; the list holds 14 program runs,
-and each is a construct the compiled subset still refuses rather than a
-divergence: an `imm` binding and the snapshot it makes, a `resume` captured by
-a snapshot, and a type-directed lambda.  A `var` binding and a plain assignment
-to it are compiled: the frame slot keeps a box naming the cell that holds the
-binding's value, so a closure or a delayed block that captured the box reads
-the binding again when it runs, as the interpreter's shared environment gives
-it.  The machine logs `EvCreate`, `EvRead` and `EvRebind` for the three
+epsilon that is 1004 examples and no failures; the list is empty, and every
+program run of the suite enters a compiled `main`.  An `imm` binding is
+compiled: `FREEZE` freezes the cells the right-hand side closes over and
+defers the block, or copies the value the right-hand side built, and the
+frozen frame evaluates stores and drops them, which is the interpreter's
+`freeze`.  A `resume` captured by a snapshot is refused at the freeze, as the
+interpreter refuses it.  A type-directed lambda takes its type parameters as
+leading hidden slots, so a `with [Int]` on the name that holds it is the
+ordinary `TYPEAPP`.  A `var` binding and a plain assignment to it are
+compiled: the frame slot keeps a box naming the cell that holds the binding's
+value, so a closure or a delayed block that captured the box reads the binding
+again when it runs, as the interpreter's shared environment gives it.  The
+machine logs `EvCreate`, `EvRead` and `EvRebind` for the three
 operations and leaves a replaced cell to whoever already holds it, as the
 interpreter's environment rebinding does.  A refusal is per declaration
 (AO1), so a compiled caller of such a declaration still runs on the machine and
@@ -1425,7 +1430,7 @@ primitive is part of `0.2.9.0`, not a later release.
 | E5 | over-application | **(a) allow.**  `CALL`/`TAILCALL` and `deferBlockCall` already apply the extra arguments to the result; only the generator's `argc > arity` refusal goes. |
 | E6/E7 | operation as a value; ambiguous operation | **(b) resolve by the handler stack at run time.**  A name is read where it stands as a value (`OPVALUE`) and the call that applies it is a `CALL`, so the interpreter's two positions keep their own spans: a lookup failure names the name, and a failure inside the operation names the call.  `PERFORM` carries the name and the search reports "provided by more than one effect" where the interpreter does. |
 | E8 | recursive non-lambda `val` | **(a) deferred self cell.**  Allocate the binding's cell, build a delayed call with that cell in its captures, and fill it; forcing hits the blackhole and reports the interpreter's `E0020`.  This is the general form of `SELFCLOSURE` and also serves `rec` in `0.3.x` (`design/rec-0.3.md`). |
-| E9 | type-directed lambda | **(a) leading hidden slots.**  A `[T]` lambda receives its type parameters as leading hidden parameters, as a declared function does; `PEWith` on a closure passes the canonical type texts into them.  The fixture also needs E1. |
+| E9 | type-directed lambda | **(a) leading hidden slots.**  A `[T]` lambda receives its type parameters as leading hidden parameters, as a declared function does, so its block's arity is the parameters plus the value argument.  A `with [Int]` on a name that holds such a closure is the ordinary `TYPEAPP`, whose `VTypeApp` feeds the representations one at a time before the value argument; a `with [T]` that names an enclosing hidden parameter passes that cell instead of a canonical text, exactly as the name form already did.  The fixture also needs E1.  The checker never writes `with` on a lambda literal: a type-directed lambda's type does not quantify its parameters, so only a name can carry the `with`. |
 
 Consequences:
 
@@ -1439,5 +1444,12 @@ Consequences:
 - `design/bamse-schema.md` gains `FREEZE` and `OPVALUE`, and the full
   `FIELDSET` behaviour, and the epsilon paragraph above is updated as each
   group lands.
+
+Implementation status: E1--E9 are in TROLL and the generator.  The strict list
+is empty; the plain and event differential runners report 50 runs and no
+differences, and `build` leaves no stdlib declaration to the interpreter.  A
+`let` record pattern keeps its live `var` box inside a frozen frame, which is
+why a frozen read of one still counts, as the interpreter's `freeze` leaves the
+pattern's binding alone.
 
 

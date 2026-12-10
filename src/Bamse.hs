@@ -332,6 +332,25 @@ data Opcode
   --   first, then the handler stack.  A name two installed effects provide is
   --   the same ambiguity, reported where the interpreter reports it.
   | OpOperationValue
+  -- | Make the frozen call the interpreter's @imm@ thunk is, or its snapshot
+  --   of an already-built value.
+  --
+  --   Without flag bit 1 the first operand is the block the call runs and the
+  --   second the number of captures; the @n@ cells are frozen the way the
+  --   interpreter's @snapshotEnv@ freezes them, so a mutable binding's box is
+  --   counted as one snapshot read and replaced by the frozen cell it names.
+  --   All the copies of one instruction share one memo, which is how a
+  --   snapshot keeps sharing and terminates on a cycle.  The resulting cell is
+  --   a deferred call: the block runs when the value is forced, with its frame
+  --   frozen.
+  --
+  --   With flag bit 1 (@.value@) the operands are zero and the top value is
+  --   replaced by its snapshot.  This is the eager form: a right-hand side
+  --   that builds a constructor with a @var@ field is built where the @imm@
+  --   stands and the value itself is copied, so a later force cannot allocate
+  --   behind the frozen type.  The copies share one memo, as in the other
+  --   form.
+  | OpFreeze
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -392,6 +411,7 @@ opcodeName = \case
   OpForkVar -> "FORKVAR"
   OpForkCapVar -> "FORKCAPVAR"
   OpOperationValue -> "OPVALUE"
+  OpFreeze -> "FREEZE"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -443,6 +463,7 @@ opcodeOperands = \case
   OpForkVar -> 1
   OpForkCapVar -> 2
   OpOperationValue -> 1
+  OpFreeze -> 2
 
 data Export = Export
   { exportKind   :: Word8
@@ -1061,6 +1082,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
         | instrFlags insn .&. 2 /= 0 -> ".deferred"
       OpOperationValue
         | instrFlags insn .&. 2 /= 0 -> ".lexical"
+      OpFreeze
+        | instrFlags insn .&. 2 /= 0 -> ".value"
       _
         | instrFlags insn .&. 1 /= 0 -> ".delayed"
         | otherwise -> ""
@@ -1104,6 +1127,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpForkCapVar -> ["depth " <> tshow (ops !! 0)
                             , "index " <> tshow (ops !! 1)]
             OpOperationValue -> [ref32 (ops !! 0)]
+            OpFreeze -> [ ref32 (ops !! 0)
+                        , tshow (ops !! 1) <> " captures" ]
             OpSelfClosure -> [ ref32 (ops !! 0)
                              , "captures " <> tshow (ops !! 1)
                              , "self " <> tshow (ops !! 2) ]
@@ -1852,6 +1877,10 @@ validateArchive arc = do
             then unless (instrFlags insn .&. 0xfffd == 0) $
                    Left (BamseError Nothing
                      ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else if op == OpFreeze
+            then unless (instrFlags insn .&. 0xfffc == 0) $
+                   Left (BamseError Nothing
+                     ("instruction has unknown flags " <> tshow (instrFlags insn)))
           else do
             unless (instrFlags insn .&. 0xfffe == 0) $
               Left (BamseError Nothing
@@ -1918,6 +1947,13 @@ validateArchive arc = do
           OpForkVar -> pure ()
           OpForkCapVar -> pure ()
           OpOperationValue -> pure ()
+          -- A value freeze names no block; a lazy one runs the block it names
+          -- when the snapshot is forced.
+          OpFreeze
+            | instrFlags insn .&. 2 /= 0 ->
+                unless (at 0 == 0 && at 1 == 0) $
+                  Left (BamseError Nothing "a value FREEZE takes no block or captures")
+            | otherwise -> blockIndex (at 0)
           OpSelfClosure -> do
             blockIndex (at 0)
             unless (at 2 <= at 1) $
