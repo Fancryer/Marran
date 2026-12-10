@@ -548,6 +548,19 @@ programs =
       , "  sayn ({a = {b = {c = + (+ a b) c}}} 1 2 3);"
       , "  ()"
       ])
+  , ("over-application", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct adder (a Int) : (Int -> Int) = {(b) = + a b}"
+      , ""
+      , "funct go () : Int = adder 1 2"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (adder 3 4);"
+      , "  sayn (go ());"
+      , "  ()"
+      ])
   , ("closure-effect", T.unlines
       [ "module Main"
       , "import @native"
@@ -690,9 +703,12 @@ programs =
       , "  sayn 'end';"
       , "  ()"
       ])
-  -- `main` keeps a mutable field, so it stays with the interpreter, and the
-  -- record it builds crosses into a compiled reader.  The two engines have to
-  -- agree on the layout the interpreter's environment already has.
+  -- A record with a mutable field is a compiled value too: the literal counts
+  -- one creation, a read of the field counts a read, and the write replaces
+  -- the field's cell in the record.  The record it builds also crosses into a
+  -- compiled reader, so both engines have to agree on the layout the
+  -- interpreter's environment already has, and the cell a `var` field names
+  -- has to cross unchanged: the reader sees the write the caller made.
   , ("record-boundary", T.unlines
       [ "module Main"
       , "import @native"
@@ -700,10 +716,14 @@ programs =
       , "funct sum (r : #{val x Int; val y Int}) : Int ="
       , "  + r@x r@y"
       , ""
+      , "funct twice (c #{var n Int}) : {Read} Int ="
+      , "  + c@n c@n"
+      , ""
       , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
       , "  var c = #{var n = 0};"
       , "  c@n := + c@n 1;"
       , "  sayn c@n;"
+      , "  sayn (twice c);"
       , "  sayn (sum #{val x = 1; val y = 2});"
       , "  sayn (sum #{val y = 9; val x = 4})"
       ])

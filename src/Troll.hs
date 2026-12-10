@@ -52,7 +52,7 @@ import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findStackOperation
   , forceValue, freezeCell, freshHandlerId, getEnv, makeEffectClosure
-  , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, readCell, rtError
+  , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
@@ -394,10 +394,12 @@ exec rt (fr : rest) = do
       -- A `var` binding: the cell the interpreter allocates for it is the one
       -- the binding's box names, and creating it is the event the interpreter
       -- counts.  The slot keeps the box, so an assignment can give the binding
-      -- a new cell without moving the binding.
+      -- a new cell without moving the binding.  A record pattern binds a name
+      -- to a cell that already exists, and the interpreter counts no creation
+      -- there, so its box carries the quiet flag.
       (a, fr') <- popValue rt fr
       box <- alloc (VVarBox a)
-      logEvent EvCreate
+      when (instrFlags insn .&. 2 == 0) $ logEvent EvCreate
       advance (push (IValue box) fr')
 
     OpLoadVar -> do
@@ -592,6 +594,10 @@ exec rt (fr : rest) = do
                 [ (trpName p, (trpMut p, a)) | (p, a) <- zip props values ]
             , parent = Nothing
             }
+          -- A literal with a `var` field creates the cell that field's name
+          -- will keep, and the interpreter counts one creation per literal
+          -- that has one, however many fields it has.
+          when (any ((== Var) . trpMut) props) $ logEvent EvCreate
           a <- alloc (VRecord eid)
           advance (push (IValue a) fr')
         CtorEnum name muts -> do
@@ -602,8 +608,10 @@ exec rt (fr : rest) = do
 
     -- A field read: the receiver is forced to weak head normal form, then the
     -- field's cell is handed on unforced, exactly as the interpreter's
-    -- @PropAccess@ does.  The operand is the canonical sorted index, which is
-    -- also the order of the environment's map.
+    -- @PropAccess@ does.  The operands are the canonical sorted index, which
+    -- is also the order of the environment's map, and the field's mutability:
+    -- reading a `var` field logs the interpreter's @EvRead@, while a `let`
+    -- pattern reading a field logs nothing and passes 0.
     OpFieldGet -> do
       let index = fromIntegral (op 0)
       (receiver, fr') <- popValue rt fr
@@ -612,9 +620,55 @@ exec rt (fr : rest) = do
         VRecord eid -> do
           env <- getEnv eid
           case drop index (Map.elems env.bindings) of
-            ((_, a) : _) -> advance (push (IValue a) fr')
+            ((_, a) : _) -> do
+              -- The read is counted where the interpreter counts it: after
+              -- the receiver is forced and the field is found.
+              when (op 1 /= 0) $ logEvent EvRead
+              advance (push (IValue a) fr')
             [] -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
+
+    -- @r@a@b := e@.  The operands are the path length and whether the base
+    -- name is mutable; the stack carries the receiver, the base name and the
+    -- path as string cells, and the right-hand side as a block.  The walk is
+    -- the interpreter's: every record is forced, an intermediate `var` field
+    -- is a read, and the assigned field must be `var`.
+    OpFieldSet -> do
+      let n = fromIntegral (op 0)
+          baseVar = op 1 /= 0
+      (callee, fr1) <- popItem fr
+      (pathCells, fr2) <- popValues rt n fr1
+      (baseCell, fr3) <- popValue rt fr2
+      (recv, fr4) <- popValue rt fr3
+      base <- textOfCell baseCell
+      path <- mapM textOfCell pathCells
+      let lhs = T.concat (base : map ("@" <>) path)
+      -- Naming the record counts one read when the base binding is `var`, and
+      -- the receiver on the stack is that read already: it came from
+      -- @LOADVAR@, which logs it.  So the walk adds only an intermediate
+      -- `var` field, exactly as the interpreter's walk does, and the assigned
+      -- field is not read at all.
+      levels <- walkPath lhs base recv path
+      case reverse levels of
+        [] -> vmError "internal error: an assignment path is empty"
+        (targetEnv, targetField, targetMut, _) : _ -> do
+          when (targetMut /= Var) $
+            vmError $ T.concat [
+                "cannot assign to `", lhs, "`: the field `", targetField,
+                "` is bound with `", T.pack (show targetMut), "`, not `var`"
+              ]
+          -- The new cell is built before the write, over the spine as it was:
+          -- the right-hand side reads the old values through the copies.
+          outer <- buildSpine Nothing (reverse levels)
+          arg <- if baseVar then alloc (VVarBox outer) else pure outer
+          cell <- deferCall rt callee [arg]
+          _ <- modifyEnv targetEnv $ \env ->
+            env {bindings = Map.insert targetField (Var, cell) env.bindings}
+          logEvent EvRebind
+          -- An assignment is a statement: its value is dropped unforced, as
+          -- the interpreter's rebind is, so a right-hand side that nothing
+          -- forces never runs.
+          advance fr4
 
     -- Forcing the top is what a `match` does to its subject before it looks
     -- at any clause: the interpreter normalises the subject where the match
@@ -1165,6 +1219,62 @@ describe = \case
   VRecord _ -> "a Record"
   VEnum n _ -> "the enum case " <> n
   _ -> "an internal value"
+
+-- | The text a @FIELDSET@ walked: a base name or one path segment.
+textOfCell :: Address -> Interp Text
+textOfCell a = readCell a >>= \case
+  VString s -> pure s
+  other -> vmError ("FIELDSET expected a field name; it got " <> describe other)
+
+-- | The records a path walks, outermost first, with the field each level
+--   takes, that field's mutability and its current cell.  This is the
+--   interpreter's walk, including its messages: every record is forced, an
+--   intermediate `var` field is a read, and the assigned field is not.
+walkPath ::
+     Text -> Text -> Address -> [Text]
+  -> Interp [(EnvId, Text, Mutability, Address)]
+walkPath lhs base = go
+  where
+    go recv path = case path of
+      [] -> vmError "internal error: an empty assignment path"
+      (field : rest) -> do
+        recv' <- whnfAddr recv
+        v <- readCell recv'
+        case v of
+          VRecord eid -> do
+            env <- getEnv eid
+            case Map.lookup field env.bindings of
+              Nothing -> vmError $ T.concat [
+                  "the record at `", base, "` has no field `", field,
+                  "`, so `", lhs, "` cannot be assigned"
+                ]
+              Just (fm, fa) -> case rest of
+                [] -> pure [(eid, field, fm, fa)]
+                _ -> do
+                  when (fm == Var) $ logEvent EvRead
+                  ((eid, field, fm, fa) :) <$> go fa rest
+          other -> vmError $ T.concat [
+              "cannot assign to `", lhs, "`: ",
+              describe other, " is not a record, so it has no field `",
+              field, "`"
+            ]
+
+-- | Shallow copies of the spine, innermost first, each one's path field
+--   pointing at the copy below it.  The innermost keeps the assigned field's
+--   old cell, which is what the right-hand side must read.
+buildSpine :: Maybe Address -> [(EnvId, Text, Mutability, Address)] -> Interp Address
+buildSpine _ [] = vmError "internal error: an assignment path is empty"
+buildSpine inner ((eid, field, fm, _) : rest) = do
+  env <- getEnv eid
+  let bindings' = case inner of
+        -- The innermost copy keeps the assigned field's old cell.
+        Nothing -> env.bindings
+        Just a -> Map.insert field (fm, a) env.bindings
+  eid' <- newEnv Env {bindings = bindings', parent = Nothing}
+  addr <- alloc (VRecord eid')
+  case rest of
+    [] -> pure addr
+    _ -> buildSpine (Just addr) rest
 
 clearBits :: Word32 -> Word32
 clearBits w = w .&. 0x3fffffff

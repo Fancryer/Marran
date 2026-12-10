@@ -290,6 +290,14 @@ data PlanStat
   --   so an alias made before the assignment keeps reading the old value,
   --   exactly as the interpreter's environment left it.
   | PlanRebind Text PlanExpr
+  -- | @r@a@b := e@: the write lands in the record the path reaches, and the
+  --   right-hand side is a deferred call of a block that takes the base name
+  --   as its parameter.  The machine walks the path, gives that block a copy
+  --   of the spine as it was before the write, then replaces the field's cell
+  --   in the real record.  The plan carries the base name for diagnostics,
+  --   whether the base binding is `var` (the read counts and the copy is a
+  --   box), the receiver plan, the field names in order, and the block.
+  | PlanPathRebind Text Bool PlanExpr [Text] PlanLambda
   | PlanExprStat PlanExpr
 
 -- | When the interpreter evaluates an expression's value.
@@ -335,6 +343,12 @@ data ValueRef
 --   address the machine pushes is the one the interpreter bound.
 closureValueFlag :: Word16
 closureValueFlag = 2
+
+-- | @FRESHVAR@'s flag: make the box without the @EvCreate@ a `var` statement
+--   logs.  A record pattern binds a name to a cell that already exists, and
+--   the interpreter counts no creation there.
+quietBoxFlag :: Word16
+quietBoxFlag = 2
 
 data PlanExpr
   = PEConst GConst
@@ -390,9 +404,10 @@ data PlanExpr
   --   each field.  The fields are planned in canonical sorted order, which is
   --   the order the machine builds the record's environment in.
   | PEConstruct GConst [PlanExpr]
-  -- | A field read.  The operand is the field's index in the canonical sorted
-  --   order of the receiver's record type, as @FIELDGET@ expects.
-  | PEFieldGet Int PlanExpr
+  -- | A field read.  The operands are the field's index in the canonical
+  --   sorted order of the receiver's record type and the field's mutability:
+  --   reading a `var` field logs the `EvRead` the interpreter logs.
+  | PEFieldGet Int Types.Mutability PlanExpr
   -- | A @match@: the subject, and the clauses in the order the checker saw
   --   them.  The subject is forced where the match stands, and a clause's
   --   bindings are cells of the frame, so the body reads them as locals.
@@ -418,19 +433,34 @@ data PlanAlternative = PlanAlternative
 
 -- | The pattern of a compiled @let@.  A pair is destructured by
 --   @PAIRGET@: the subject is forced once and each component is bound as the
---   cell the pair holds, so a component stays as lazy as it was.  A name
---   binds the cell of the right-hand side itself, without a fresh cell.
+--   cell the pair holds, so a component stays as lazy as it was.  A record is
+--   destructured by @FIELDGET@ the same way, one component per canonical field
+--   index; a field may be bound directly or matched by a nested pattern.  A
+--   name binds the cell of the right-hand side itself, without a fresh cell,
+--   and keeps the mutability the pattern gives it.
 data PlanLetPattern
-  = PLPName Text
+  = PLPName Types.Mutability Text
   | PLPWild
   | PLPPair PlanLetPattern PlanLetPattern
+  | PLPRecord [(Int, PlanLetPattern)]
   deriving (Eq, Show)
 
 planLetNames :: PlanLetPattern -> [Text]
 planLetNames = \case
-  PLPName n -> [n]
+  PLPName _ n -> [n]
   PLPWild -> []
   PLPPair l r -> planLetNames l <> planLetNames r
+  PLPRecord fs -> concatMap (planLetNames . snd) fs
+
+-- | The names a pattern binds with @var@.  A record pattern is the only place
+--   a @let@ can introduce one; the body reads and assigns it like any other
+--   mutable local.
+planLetMut :: PlanLetPattern -> [Text]
+planLetMut = \case
+  PLPName m n -> [ n | m == Types.Var ]
+  PLPWild -> []
+  PLPPair l r -> planLetMut l <> planLetMut r
+  PLPRecord fs -> concatMap (planLetMut . snd) fs
 
 -- | What a compiled pattern tests.
 --
@@ -685,12 +715,13 @@ supportedTyp = \case
   Types.TArray t _ -> supportedTyp t
   Types.TPair l r _ -> supportedTyp l && supportedTyp r
   -- A record is an environment of cells.  The machine builds one from the
-  -- values of a literal and reads a field by its canonical index, so a
-  -- @val@ field of a supported type is enough.  A @var@ or @imm@ field
-  -- carries state or a snapshot, which is a later stage, so a record that has
-  -- one stays with the interpreter.
+  -- values of a literal and reads a field by its canonical index, so a field
+  -- of a supported type is enough, and a @var@ one is the cell a read and a
+  -- write share, which both engines address the same way.  An @imm@ field
+  -- carries a snapshot, which is a later stage, so a record that has one
+  -- stays with the interpreter.
   Types.TRecord props _ ->
-    all (\(Types.TRecordProp mut _ t) -> mut == Types.Val && supportedTyp t)
+    all (\(Types.TRecordProp mut _ t) -> mut /= Types.Imm && supportedTyp t)
         props
   -- An enumeration is one address carrying its constructor and the cells of
   -- its fields; the machine builds and passes it without looking inside, so
@@ -788,24 +819,24 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
         -- compiled code runs it at binding time, so it must be pure.
         plan <- analyzeExpr ana (stmtCtx ctx) e
         go ana rest (PlanExprStat plan : acc)
-      IR.Rebind n [] e
-        -- The name a right-hand side pins cannot be assigned from inside it:
-        -- the fork the block reads keeps naming the old cell, so a write
-        -- through it would land in the fork and not in the binding.  The
-        -- interpreter's thunk would reach the binding itself, so the
-        -- declaration stays with the interpreter.
+      IR.Rebind n path e
         | Set.member n (anFixed ana) ->
             Left "an assignment to a binding inside its own right-hand side"
-        | Set.member n (anMut ana) -> do
-            -- The assignment's right-hand side is the binding's new thunk, and
-            -- it reads the *old* cell: the interpreter evaluates it in an
-            -- environment that binds the name to the cell the binding held
-            -- before the assignment.  It is a delayed block for the same
-            -- reason a `var` right-hand side is, and `anFixed` says that the
-            -- name it pins must not be assigned from inside.
-            plan <- analyzeRebindRhs
-                      ana { anFixed = Set.insert n ana.anFixed } n e
-            go ana rest (PlanRebind n plan : acc)
+        | Set.member n (anLocals ana) -> do
+            -- The write is a statement either way.  A plain name redirects the
+            -- binding's box; a path reaches a record and replaces the field's
+            -- cell in it.  The right-hand side is delayed in both cases.
+            case path of
+              [] | Set.member n (anMut ana) -> do
+                rhs <- analyzeRebindRhs
+                         ana { anFixed = Set.insert n ana.anFixed } n e
+                go ana rest (PlanRebind n rhs : acc)
+              [] -> Left "an assignment to a binding that is not `var`"
+              _ -> do
+                let baseVar = Set.member n (anMut ana)
+                rhs <- analyzePathRebindRhs baseVar ana n e
+                let recv = if baseVar then PELocalVar n else PELocal n
+                go ana rest (PlanPathRebind n baseVar recv path rhs : acc)
       IR.Rebind _ _ _ -> Left "a rebind"
 
 -- | The position of a binding's right-hand side inside a block of this
@@ -967,7 +998,7 @@ readsNow = \case
   PEArray es -> Set.unions (map readsNow es)
   PEPair l r -> Set.union (readsNow l) (readsNow r)
   PEConstruct _ es -> Set.unions (map readsNow es)
-  PEFieldGet _ e -> readsNow e
+  PEFieldGet _ _ e -> readsNow e
   PEMatch subject clauses -> Set.unions
     ( readsNow subject :
       [ maybe Set.empty readsNow c.pmcGuard `Set.union` readsNowBlock c.pmcBody
@@ -984,6 +1015,7 @@ readsNowStat = \case
   PlanVarBind _ e -> readsNow e
   PlanLetBind _ e -> readsNow e
   PlanRebind _ e -> readsNow e
+  PlanPathRebind _ _ recv _ _ -> readsNow recv
   PlanExprStat e -> readsNow e
 
 analyzeExprNow :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
@@ -1093,10 +1125,9 @@ analyzeExprNow ana ctx = \case
              | (i, p) <- zip [0 ..] (sortOn Types.tName props)
              , Types.tName p == field
              ] of
-          (i, p) : _
-            | Types.tMut p == Types.Val ->
-                PEFieldGet i <$> analyzeExpr ana (strictCtx ctx) recv
-            | otherwise -> Left "a field that is not a value"
+          (i, p) : _ ->
+            PEFieldGet i (Types.tMut p)
+              <$> analyzeExpr ana (strictCtx ctx) recv
           [] -> Left ("a field the record type does not have: " <> field)
       _ -> Left "a field read of a value that is not a record"
   -- A `match` forces the subject where it stands, so the subject is planned
@@ -1133,7 +1164,7 @@ analyzeLet ana ctx pat bound body = case pat of
       PELambda lam
         | Just idx <- elemIndex n (plCaps lam) -> do
             bodyPlan <- analyzeExpr inner ctx body
-            pure (PELet (PLPName n) (PESelfLambda lam idx) bodyPlan
+            pure (PELet (PLPName Types.Val n) (PESelfLambda lam idx) bodyPlan
                     (mayDefer inner bodyPlan))
       -- The interpreter makes this form a thunk even when the right-hand side
       -- never names the binding, so the binding is a cell of its own.  The
@@ -1143,9 +1174,10 @@ analyzeLet ana ctx pat bound body = case pat of
       _ -> Left "an annotated let that does not bind itself"
   Types.LPParam (Types.LambdaParam n Nothing) -> do
     boundPlan <- analyzeExpr ana Forced bound
-    pureLet ana (PLPName n) boundPlan
+    pureLet ana (PLPName Types.Val n) boundPlan
   Types.LPATom atom -> do
-    patPlan <- planLetPattern atom
+    boundTyp <- IR.typeOfTypedExpr bound
+    patPlan <- planLetPattern boundTyp atom
     boundPlan <- analyzeExpr ana Forced bound
     pureLet ana patPlan boundPlan
   where
@@ -1158,7 +1190,8 @@ analyzeLet ana ctx pat bound body = case pat of
           names = Set.fromList (planLetNames patPlan)
           inner = env
             { anLocals = Set.union names env.anLocals
-            , anMut = anMut env `Set.difference` names
+            , anMut = Set.union (Set.fromList (planLetMut patPlan))
+                       (anMut env `Set.difference` names)
             , anFixed = anFixed env `Set.difference` names
             , anDeferred = if boundDefers
                 then Set.union names env.anDeferred
@@ -1167,29 +1200,51 @@ analyzeLet ana ctx pat bound body = case pat of
       bodyPlan <- analyzeExpr inner ctx body
       pure (PELet patPlan boundPlan bodyPlan (mayDefer inner bodyPlan))
 
--- | The pattern of a compiled @let@.  Records, which need the field indices
---   of the receiver's type, stay with the interpreter for now.
-planLetPattern :: Types.AtomLetPattern -> Either Text PlanLetPattern
-planLetPattern = \case
+-- | The pattern of a compiled @let@.  The subject's type names the fields, so
+--   a record pattern is compiled to the canonical indices of its fields: the
+--   machine reads a record's fields in sorted-name order, which is the order
+--   the plan's index counts.  A field with a nested pattern is forced only by
+--   that pattern, exactly as 'needsValue' forces it in the interpreter.
+planLetPattern :: Types.Typ -> Types.AtomLetPattern -> Either Text PlanLetPattern
+planLetPattern typ = \case
   Types.ALPUnderscore -> pure PLPWild
   Types.ALPNil -> pure PLPWild
-  Types.ALPPair l r -> PLPPair <$> planAtomLet l <*> planAtomLet r
-  Types.ALPRecord _ -> Left "a record let pattern"
+  Types.ALPPair l r -> case typ of
+    Types.TPair lt rt _ -> PLPPair <$> planAtomLet lt l <*> planAtomLet rt r
+    _ -> Left "a pair pattern for a value that is not a pair"
+  Types.ALPRecord props -> case typ of
+    Types.TRecord fields _ -> PLPRecord <$> mapM (planField fields) props
+    _ -> Left "a record pattern for a value that is not a record"
 
-planAtomLet :: Types.LetPattern -> Either Text PlanLetPattern
-planAtomLet = \case
-  Types.LPParam (Types.LambdaParam n _) -> pure (PLPName n)
-  Types.LPATom atom -> planLetPattern atom
+-- | One property of a record pattern.  The name is the field's, and its
+--   mutability is the pattern's; the checker has already made both agree with
+--   the record's own property.  A nested pattern replaces the plain name.
+planField ::
+     [Types.TRecordProp] -> Types.LetPatternRecordProp
+  -> Either Text (Int, PlanLetPattern)
+planField fields (Types.LetPatternRecordProp m (Types.LambdaParam n _) nested) =
+  case [ (i, p)
+       | (i, p) <- zip [0 ..] (sortOn Types.tName fields)
+       , Types.tName p == n
+       ] of
+    (i, field) : _ -> case nested of
+      Nothing -> pure (i, PLPName m n)
+      Just sub -> do
+        subPlan <- planAtomLet field.tTyp (Types.LPATom sub)
+        pure (i, subPlan)
+    [] -> Left ("a field the record type does not have: " <> n)
+
+planAtomLet :: Types.Typ -> Types.LetPattern -> Either Text PlanLetPattern
+planAtomLet typ = \case
+  Types.LPParam (Types.LambdaParam n _) -> pure (PLPName Types.Val n)
+  Types.LPATom atom -> planLetPattern typ atom
 
 -- | Plan a record literal.  The type of the literal is interned as the
 --   @TYPE@ entry the constructor points at, and the fields are put in the
 --   canonical sorted order so their indices are the ones @FIELDGET@ uses.
 analyzeRecord ::
      Ana -> IR.TypedExpr -> [IR.TERecordProp] -> Either Text PlanExpr
-analyzeRecord ana _expr props
-  | any ((/= Types.Val) . IR.terMut) props =
-      Left "a record with a mutable field"
-  | otherwise = do
+analyzeRecord ana _expr props = do
       -- The layout is the record's field list, not the literal's inferred row:
       -- building the record allocates its cells and performs no effect, and
       -- the row the checker gives a literal is a fresh variable on every
@@ -1367,6 +1422,30 @@ analyzeRebindRhs ana name e = do
             }))
           [PEForkVar name] Forced Later)
 
+-- | The right-hand side of a path assignment.  The interpreter builds the new
+--   cell in an environment that binds the base name to a copy of the record
+--   spine as it was *before* the write, so `r@a := + r@a 1` reads the old
+--   value.  Compiled code passes the same copy to this block as its parameter.
+--   The copy keeps the base binding's mutability: a `var` base is a box the
+--   block may read (counting the read) and assign, exactly as the interpreter's
+--   inner environment has it.
+analyzePathRebindRhs ::
+     Bool -> Ana -> Text -> IR.TypedExpr -> Either Text PlanLambda
+analyzePathRebindRhs baseVar ana name e = do
+  let inner = if baseVar
+                then ana { anMut = Set.insert name ana.anMut }
+                else ana
+  body <- analyzeBlock inner Forced ([], e)
+  let args = [name]
+      free = Set.difference (freePlanBlock body) (Set.fromList args)
+      caps = Set.toList (Set.intersection free (anLocals ana))
+  pure PlanLambda
+    { plKey = (anModKey ana, "")
+    , plArgs = args
+    , plBody = body
+    , plCaps = caps
+    }
+
 -- | A lambda becomes a block with one parameter and the free cells of its
 --   body as captures.  The body runs in a forced position, as a function body
 --   does, so an operation or a call there is emitted the way it is in any
@@ -1526,6 +1605,11 @@ freePlanBlock (PlanBlock stats final) = go Set.empty stats
         Set.union (Set.difference (freePlanExpr e) bound)
                   (go (Set.insert n bound) rest)
       PlanRebind _ e -> Set.union (freePlanExpr e) (go bound rest)
+      -- The block closes over the names it captures and takes the base name as
+      -- its parameter, so nothing in it is free except those captures.
+      PlanPathRebind _ _ recv _ lam ->
+        Set.union (freePlanExpr recv)
+                  (Set.union (freePlanExpr (PELambda lam)) (go bound rest))
       PlanExprStat e ->
         Set.union (Set.difference (freePlanExpr e) bound) (go bound rest)
 
@@ -1560,7 +1644,7 @@ freePlanExpr = \case
   PEArray es -> Set.unions (map freePlanExpr es)
   PEPair l r -> Set.union (freePlanExpr l) (freePlanExpr r)
   PEConstruct _ es -> Set.unions (map freePlanExpr es)
-  PEFieldGet _ e -> freePlanExpr e
+  PEFieldGet _ _ e -> freePlanExpr e
   -- A clause's pattern bindings are its own: the body reads them as locals,
   -- so they are not free, while everything else the guard and the body name
   -- comes from outside.
@@ -1610,9 +1694,12 @@ analyzeCall ana ctx expr =
           let argc = length args
           if argc < arity
             then analyzePartial ana (IR.teSpan expr) ctx target args
-            else if argc == arity
-              then analyzeSaturated ana (IR.teSpan expr) ctx target args
-              else Left "an over-applied function"
+            else
+              -- A saturated or over-applied call.  The machine's @CALL@ and
+              -- @TAILCALL@ apply the arguments beyond the callee's arity to
+              -- its result, one at a time, exactly as the interpreter's
+              -- curried application does, so both are the same plan.
+              analyzeSaturated ana (IR.teSpan expr) ctx target arity args
     (headExpr, args) -> do
       headPlan <- analyzeExpr ana ctx headExpr
       analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
@@ -1652,9 +1739,9 @@ analyzePartial ana sp _ctx target args = case target of
 
 -- | A saturated application, planned by the position it stands in.
 analyzeSaturated ::
-     Ana -> Span -> Forcedness -> CallTarget -> [IR.TypedExpr]
+     Ana -> Span -> Forcedness -> CallTarget -> Int -> [IR.TypedExpr]
   -> Either Text PlanExpr
-analyzeSaturated ana sp ctx target args = do
+analyzeSaturated ana sp ctx target arity args = do
   (form, plans) <- case (target, ctx) of
     -- A strict position runs before the interpreter would, so nothing
     -- observable may happen there: the call is performed now and only
@@ -1708,10 +1795,13 @@ analyzeSaturated ana sp ctx target args = do
       -- caller passed may be taken apart here, and a call in the argument runs
       -- its effect now, which is where the interpreter's force of the same
       -- argument runs it.  An argument the callee may ignore stays a delayed
-      -- cell.
+      -- cell.  An argument beyond the callee's arity is applied to its result,
+      -- so only the result's own closure decides when to read it: it is a
+      -- delayed cell, except that a bare mutable local is read where the
+      -- application stands, as 'delayArg' does.
       plans <- mapM
         (\(i, a) -> analyzeExpr ana
-            (if forcesArgument target i || bareMutLocal ana a
+            (if (i < arity && forcesArgument target i) || bareMutLocal ana a
                then Forced else Delayed) a)
         (zip [0 ..] args)
       pure (Now, plans)
@@ -1759,7 +1849,7 @@ mayDefer ana = \case
   PEArray es -> any (mayDefer ana) es
   PEPair l r -> mayDefer ana l || mayDefer ana r
   PEConstruct _ es -> any (mayDefer ana) es
-  PEFieldGet _ e -> mayDefer ana e
+  PEFieldGet _ _ e -> mayDefer ana e
   -- The value of a match is the value of the clause that accepted the
   -- subject, and a guard is a pure condition, so only the bodies can hand on
   -- an unevaluated computation.
@@ -2064,6 +2154,9 @@ hasValueCall (PlanBlock stats final) =
       PlanVarBind _ e -> exprCall e
       PlanLetBind _ e -> exprCall e
       PlanRebind _ e -> exprCall e
+      -- The write is observable, and the block may perform any call the
+      -- interpreter would run when the new cell is forced.
+      PlanPathRebind _ _ _ _ _ -> True
       PlanExprStat e -> exprCall e
 
 exprCall :: PlanExpr -> Bool
@@ -2088,7 +2181,7 @@ exprCall = \case
   PEArray es -> any exprCall es
   PEPair l r -> exprCall l || exprCall r
   PEConstruct _ es -> any exprCall es
-  PEFieldGet _ e -> exprCall e
+  PEFieldGet _ _ e -> exprCall e
   PEMatch subject clauses ->
     let blockCalls :: PlanBlock -> Bool
         blockCalls (PlanBlock stats final) =
@@ -2097,6 +2190,7 @@ exprCall = \case
                  PlanVarBind _ e -> exprCall e
                  PlanLetBind _ e -> exprCall e
                  PlanRebind _ e -> exprCall e
+                 PlanPathRebind _ _ _ _ _ -> True
                  PlanExprStat e -> exprCall e) stats
             || exprCall final
         clauseCalls :: PlanMatchClause -> Bool
@@ -2112,6 +2206,8 @@ targetsIn (PlanBlock stats final) =
       PlanVarBind _ e -> exprTargets e
       PlanLetBind _ e -> exprTargets e
       PlanRebind _ e -> exprTargets e
+      PlanPathRebind _ _ recv _ lam ->
+        exprTargets recv <> exprTargets (PELambda lam)
       PlanExprStat e -> exprTargets e
 
 -- | The declarations a block mentions as values.  They are not calls, so they
@@ -2126,6 +2222,8 @@ valueTargetsIn (PlanBlock stats final) =
       PlanVarBind _ e -> exprTargets e
       PlanLetBind _ e -> exprTargets e
       PlanRebind _ e -> exprTargets e
+      PlanPathRebind _ _ recv _ lam ->
+        exprTargets recv <> exprTargets (PELambda lam)
       PlanExprStat e -> exprTargets e
     exprTargets = \case
       PEConst _ -> []
@@ -2151,7 +2249,7 @@ valueTargetsIn (PlanBlock stats final) =
       PEArray es -> concatMap exprTargets es
       PEPair l r -> exprTargets l <> exprTargets r
       PEConstruct _ es -> concatMap exprTargets es
-      PEFieldGet _ e -> exprTargets e
+      PEFieldGet _ _ e -> exprTargets e
       PEMatch subject clauses ->
         exprTargets subject
           <> concatMap (\c -> maybe [] exprTargets c.pmcGuard
@@ -2180,7 +2278,7 @@ exprTargets = \case
   PEArray es -> concatMap exprTargets es
   PEPair l r -> exprTargets l <> exprTargets r
   PEConstruct _ es -> concatMap exprTargets es
-  PEFieldGet _ e -> exprTargets e
+  PEFieldGet _ _ e -> exprTargets e
   PEMatch subject clauses ->
     exprTargets subject
       <> concatMap (\c -> maybe [] exprTargets c.pmcGuard <> targetsIn c.pmcBody)
@@ -2268,6 +2366,8 @@ targetsWithPos (PlanBlock stats final) =
       PlanVarBind _ e -> exprEdges e
       PlanLetBind _ e -> exprEdges e
       PlanRebind _ e -> exprEdges e
+      PlanPathRebind _ _ recv _ lam ->
+        exprEdges recv <> exprEdges (PELambda lam)
       PlanExprStat e -> exprEdges e
 
 exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
@@ -2295,7 +2395,7 @@ exprEdges = \case
   PEArray es -> concatMap exprEdges es
   PEPair l r -> exprEdges l <> exprEdges r
   PEConstruct _ es -> concatMap exprEdges es
-  PEFieldGet _ e -> exprEdges e
+  PEFieldGet _ _ e -> exprEdges e
   PEMatch subject clauses ->
     exprEdges subject
       <> concatMap (\c -> maybe [] exprEdges c.pmcGuard
@@ -2439,6 +2539,10 @@ numberBlock modKey n0 (PlanBlock stats final) =
       PlanRebind name e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanRebind name e'], ls <> ls', n')
+      PlanPathRebind name baseVar recv path lam ->
+        let (recv', ls1, n1) = numberExpr modKey n recv
+            (lam', ls2, n2) = numberLambda modKey n1 lam
+        in (ss <> [PlanPathRebind name baseVar recv' path lam'], ls <> ls1 <> ls2, n2)
       PlanExprStat e ->
         let (e', ls', n') = numberExpr modKey n e
         in (ss <> [PlanExprStat e'], ls <> ls', n')
@@ -2499,9 +2603,9 @@ numberExpr modKey n = \case
   PEConstruct ctor es ->
     let (es', lams, n') = numberExprs modKey n es
     in (PEConstruct ctor es', lams, n')
-  PEFieldGet i e ->
+  PEFieldGet i m e ->
     let (e', lams, n') = numberExpr modKey n e
-    in (PEFieldGet i e', lams, n')
+    in (PEFieldGet i m e', lams, n')
   PEMatch subject clauses ->
     let (subject', lams0, n0) = numberExpr modKey n subject
         step (cs, ls, k) c =
@@ -2601,6 +2705,19 @@ genStat cg = \case
   -- stays where it is, so a closure that captured it sees the assignment.
   -- @STOREVAR@ is the @EvRebind@ the interpreter logs.
   PlanRebind name rhs -> genExpr rhs cg >>= storeVar name
+  -- @r@a@b := e@.  The stack carries the receiver, the base name and the path
+  -- (as string cells, so the machine can walk the record by name), and the
+  -- right-hand side as a block.  @FIELDSET@ pops the block, walks the path,
+  -- builds the old spine for it, and writes the field's new cell.  A write is
+  -- a statement, so the instruction leaves nothing on the stack.
+  PlanPathRebind name baseVar recv path lam -> do
+    cg1 <- genExpr recv cg
+    cg2 <- foldM (\c s -> pure (emitOp OpConst [OConst (GString s)] c)) cg1
+            (name : path)
+    cg3 <- genExpr (PELambda lam) cg2
+    pure (emitOp OpFieldSet
+      [ OWord (fromIntegral (length path))
+      , OWord (if baseVar then 1 else 0) ] cg3)
   PlanExprStat e -> do
     cg' <- genExpr e cg
     pure (emitOp OpPop [] cg')
@@ -2713,9 +2830,10 @@ genExpr = \case
     cg1 <- foldM (\cg e -> genExpr e cg) cg0 fields
     pure (emitOp OpConstruct
       [OConst ctor, OWord (fromIntegral (length fields))] cg1)
-  PEFieldGet i e -> \cg0 -> do
+  PEFieldGet i m e -> \cg0 -> do
     cg1 <- genExpr e cg0
-    pure (emitOp OpFieldGet [OWord (fromIntegral i)] cg1)
+    pure (emitOp OpFieldGet
+      [OWord (fromIntegral i), OWord (fromIntegral (mutabilityByte m))] cg1)
   PETypeApp _ e texts -> \cg0 -> do
     cg1 <- genExpr e cg0
     pure (emitOp OpTypeApp [OTypeArgs texts] cg1)
@@ -2734,9 +2852,17 @@ genLet pat bound body cg0 = do
   pure cg3 { cgSlots = saved }
   where
     destructure p cg = case p of
-      PLPName n ->
+      PLPName m n ->
         let (slot, cg') = bindSlot n cg
-        in pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg')
+            -- A record pattern's `var` name keeps the cell the record holds:
+            -- the box stands in front of that cell, so a read is the counted
+            -- read and an assignment moves the box.  The cell already exists,
+            -- so this is not the `EvCreate` a `var` statement logs.  The box
+            -- is made before the slot stores it.
+            cg'' = case m of
+              Types.Var -> emitOpF quietBoxFlag OpFreshVar [] cg'
+              _ -> cg'
+        in pure (emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'')
       -- A wildcard keeps the cell without forcing it: the interpreter reads
       -- the address and matches nothing, so a component that is still a thunk
       -- does not run.  The slot is never read; it only keeps the value off the
@@ -2752,11 +2878,26 @@ genLet pat bound body cg0 = do
             cg'' = emitOp OpStoreLocal [OWord (fromIntegral slot)] cg'
         cgL <- component cg'' slot 0 l
         component cgL slot 1 r
+      PLPRecord fields -> do
+        -- The interpreter forces the record once before it looks at any
+        -- field; `FIELDGET` would force it anyway, but doing it here keeps the
+        -- order even when the first field is a wildcard.
+        let (slot, cg') = freshSlot cg
+            cg'' = emitOp OpStoreLocal [OWord (fromIntegral slot)]
+                     (emitOp OpForce [] cg')
+        foldM (field slot) cg'' fields
     -- A component leaves its own cell on the stack, and the nested pattern
     -- consumes it: a name stores that cell, a pair destructures it again, and
     -- a wildcard drops it unforced.
     component cg slot i p =
       destructure p (emitOp OpPairGet [OWord (fromIntegral i)]
+        (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
+    -- A pattern reads a field without counting a read, even when the field
+    -- is `var`: the interpreter's @matchPattern@ takes the cell directly, so
+    -- the second operand is 0.  The name then binds the cell the field
+    -- already has, which is still what the pattern promises.
+    field slot cg (i, p) =
+      destructure p (emitOp OpFieldGet [OWord (fromIntegral i), OWord 0]
         (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
 
 -- | A slot that holds a pattern's intermediate value.  It has no name: the
@@ -3160,6 +3301,9 @@ constsOf = concatMap (constsBlock . pfBody)
       PlanVarBind _ e -> constsExpr e
       PlanLetBind _ e -> constsExpr e
       PlanRebind _ e -> constsExpr e
+      PlanPathRebind name _ recv path lam ->
+        GString name : map GString path
+          <> constsExpr recv <> constsExpr (PELambda lam)
       PlanExprStat e -> constsExpr e
     patternConsts = \case
       PPConst (GString s) -> [GString s]
@@ -3193,7 +3337,7 @@ constsOf = concatMap (constsBlock . pfBody)
       PEArray es -> concatMap constsExpr es
       PEPair l r -> constsExpr l <> constsExpr r
       PEConstruct ctor es -> ctor : concatMap constsExpr es
-      PEFieldGet _ e -> constsExpr e
+      PEFieldGet _ _ e -> constsExpr e
       -- A test names the case it accepts as a string constant, and a literal
       -- pattern is a constant of its own kind; both have to reach the string
       -- and constant tables even though no expression writes them.
@@ -3217,6 +3361,8 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PlanVarBind _ e -> exprRefs e
       PlanLetBind _ e -> exprRefs e
       PlanRebind _ e -> exprRefs e
+      PlanPathRebind _ _ recv _ lam ->
+        exprRefs recv <> exprRefs (PELambda lam)
       PlanExprStat e -> exprRefs e
     exprRefs = \case
       PEConst _ -> []
@@ -3239,7 +3385,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PEArray es -> concatMap exprRefs es
       PEPair l r -> exprRefs l <> exprRefs r
       PEConstruct _ es -> concatMap exprRefs es
-      PEFieldGet _ e -> exprRefs e
+      PEFieldGet _ _ e -> exprRefs e
       PEMatch subject clauses ->
         exprRefs subject <> concatMap clauseRefs clauses
     clauseRefs c =

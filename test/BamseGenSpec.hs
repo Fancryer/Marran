@@ -246,7 +246,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     [ instrFlags i | i <- sumInsns, instrOpcode i == OpFieldGet ]
       `shouldBe` [0, 0]
     [ instrOperands i | i <- sumInsns, instrOpcode i == OpFieldGet ]
-      `shouldBe` [[0], [1]]
+      `shouldBe` [[0, 0], [1, 0]]
     -- The entry decodes back to the layout the constructor needs: the same
     -- field names, in the same order, with the mutability the constant holds.
     case auTypes asm of

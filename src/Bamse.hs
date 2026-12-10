@@ -405,8 +405,8 @@ opcodeOperands = \case
   OpTailCall -> 1
   OpReturn -> 0
   OpConstruct -> 2
-  OpFieldGet -> 1
-  OpFieldSet -> 1
+  OpFieldGet -> 2
+  OpFieldSet -> 2
   OpMatch -> 1
   OpRaise -> 0
   OpPerform -> 2
@@ -1068,8 +1068,10 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
             OpCall -> [tshow (ops !! 0) <> " args", continuation (ops !! 1)]
             OpTailCall -> [tshow (ops !! 0) <> " args"]
             OpConstruct -> [constRef (ops !! 0), tshow (ops !! 1) <> " fields"]
-            OpFieldGet -> ["field " <> tshow (ops !! 0)]
-            OpFieldSet -> ["field " <> tshow (ops !! 0)]
+            OpFieldGet -> ["field " <> tshow (ops !! 0)
+                          , mutText (fromIntegral (ops !! 1))]
+            OpFieldSet -> ["path length " <> tshow (ops !! 0)
+                          , "base " <> mutText (fromIntegral (ops !! 1))]
             OpMatch -> ["pattern #" <> tshow (ops !! 0)]
             OpPerform -> [ref32 (ops !! 0), tshow (ops !! 1) <> " args"]
             OpHandle -> ["handler #" <> tshow (ops !! 0)
@@ -1817,12 +1819,16 @@ validateArchive arc = do
           ops = instrOperands insn
           at i = ops !! i
       in do
-        -- Bit 1 is CLOSURE's `value` flag; bit 0 is the delayed flag of the
-        -- instructions that have a deferred form.
+        -- Bit 1 is CLOSURE's `value` flag and FRESHVAR's `quiet` flag; bit 0 is
+        -- the delayed flag of the instructions that have a deferred form.
         if op == OpClosure
           then unless (instrFlags insn .&. 0xfffd == 0) $
                  Left (BamseError Nothing
                    ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else if op == OpFreshVar
+            then unless (instrFlags insn .&. 0xfffd == 0) $
+                   Left (BamseError Nothing
+                     ("instruction has unknown flags " <> tshow (instrFlags insn)))
           else do
             unless (instrFlags insn .&. 0xfffe == 0) $
               Left (BamseError Nothing
@@ -1850,6 +1856,12 @@ validateArchive arc = do
               then pure ()
               else checkTarget cont
           OpConstruct -> constantIndex (at 0)
+          -- The second operand of a field read is the field's mutability: a
+          -- `var` one makes the machine log the read the interpreter logs.
+          -- A field write carries the same byte for its base flag, and the
+          -- path length that precedes it is a count, not an index.
+          OpFieldGet -> checkMutability (at 1)
+          OpFieldSet -> checkMutability (at 1)
           OpMatch -> unless (fromIntegral (at 0) < patternCount) $
             Left (BamseError Nothing "pattern index is outside PAT")
           OpCase -> do
@@ -1891,3 +1903,5 @@ validateArchive arc = do
       where
         checkTarget t = unless (fromIntegral t < count) $
           Left (BamseError Nothing "jump target is outside CODE")
+        checkMutability m = unless (m <= fromIntegral mutImm) $
+          Left (BamseError Nothing "field mutability is invalid")

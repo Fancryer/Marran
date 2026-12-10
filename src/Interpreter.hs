@@ -26,7 +26,7 @@ module Interpreter
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
-  , currentEnv, setCurrentEnv, getEnv, newEnv
+  , currentEnv, setCurrentEnv, getEnv, newEnv, modifyEnv
   -- | The position a diagnostic raised right now reports.  The interpreter
   --   moves it with 'atSpan'; the machine moves it from the span the archive
   --   records for the instruction it is executing.

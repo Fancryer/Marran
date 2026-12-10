@@ -328,7 +328,9 @@ call with pure operands keeps the eager form.  A reader rejects any other flag
 bit, and a flag on any other opcode, with `E0024`.  `CLOSURE` owns bit 1,
 `value`: the closure names a declaration the interpreter bound once and pushes
 that binding instead of a block of the unit, so every mention of the name is
-the same address and `===` agrees with a fully interpreted run.  The linker
+the same address and `===` agrees with a fully interpreted run.  `FRESHVAR`
+owns bit 1 too, `quiet`: the box it makes is an alias of a cell that already
+exists, so no creation is counted.  The linker
 keeps such an import an import even when the declaration was compiled.  The
 delayed form allocates
 a `VDefer` cell instead of performing the call, so a `val` bound to such a call
@@ -364,8 +366,8 @@ when the declaration stays interpreted.
 | `0f` | `TAILCALL` | n | tail call with the caller's continuation |
 | `10` | `RETURN` | — | apply the current continuation |
 | `11` | `CONSTRUCT` | ctor const, n | pop n fields, push the value |
-| `12` | `FIELDGET` | field | pop a record or enum, push the field |
-| `13` | `FIELDSET` | field | pop a value and a record, write the field |
+| `12` | `FIELDGET` | field, mutability | pop a record or enum, push the field, counting a `var` read |
+| `13` | `FIELDSET` | path length, base `var` flag | pop the right-hand side block, the path and base names, and a record, and write the field |
 | `14` | `MATCH` | pattern | set the pattern id for diagnostics |
 | `15` | `RAISE` | — | pop the message and perform `Error.error` |
 | `16` | `PERFORM` | op ref32, n | perform an effect operation |
@@ -414,7 +416,11 @@ again whenever it runs.  That is what the interpreter gives them: its thunks
 and closures hold the shared environment, not a cell.
 
 `FRESHVAR` makes the box of a binding, naming the cell its right-hand side
-made, and logs `EvCreate`.  `LOADVAR` and `LOADCAPVAR` push the cell the box
+made, and logs `EvCreate` unless its `quiet` flag (bit 1) is set.  A `let`
+record pattern binds a `var` name to the cell the record already holds, and the
+interpreter logs no creation there, so that box carries the flag; the box still
+stands in front of the cell, because assigning the name moves the pattern's
+binding and not the field.  `LOADVAR` and `LOADCAPVAR` push the cell the box
 names and log `EvRead`, so the counters of a compiled program are the
 interpreter's; a box never reaches a program, because a read always yields the
 cell it names.  `STOREVAR` and `STORECAPVAR` point the box at the cell the
@@ -480,8 +486,12 @@ and the fields are pushed in its canonical sorted order; the environment is the
 one a value of that type has, not a second layout, and a record built by either
 engine is read by the other.  `FIELDGET` forces the receiver to weak head
 normal form, as a field read does, and pushes the field's cell without forcing
-it.  The operand is the field's index in the canonical sorted order, which is
-also the interpreter's `Env` map order, so the read needs no name operand.  A
+it.  The first operand is the field's index in the canonical sorted order,
+which is also the interpreter's `Env` map order, so the read needs no name
+operand; the second is the field's mutability, and a `var` field logs the
+`EvRead` the interpreter logs.  A pattern reads a field with a zero there,
+because the interpreter's pattern matching takes the cell without counting a
+read.  A
 literal field is a thunk in the interpreter, so the generator plans it in a
 delayed position: a pure call stays eager, an impure one takes the deferred
 form and runs when the field is forced, and reading one field does not run
@@ -501,9 +511,24 @@ because the interpreter's constructor logs none either.  `FIELDGET` on an enum
 is not emitted yet: a field is only reached through a pattern, so `match` is the
 increment that needs it.
 
-A record with a `var` or `imm` field is not constructed yet: `CONSTRUCT` would
-have to log the interpreter's `EvCreate` and `EvRead` for a mutable field, and
-`FIELDSET` is not emitted at all.  A match over an enumeration reaches a field
+`FIELDSET` is the write `r@a@b := e`.  The stack carries the receiver, the base
+name, the path names and the right-hand side as a block, and the operands say
+how many path segments there are and whether the base binding is `var`.  The
+machine walks the names through the record environments, forcing each record as
+the interpreter's walk does and counting an intermediate `var` field as a read;
+the assigning name itself is not read, and a `var` base is the `LOADVAR` that
+put the receiver on the stack, so it is counted once.  It then copies the spine
+innermost first, giving the right-hand side a shallow copy whose assigned field
+is the cell about to be replaced, runs that block only when something forces
+it -- a write is a statement, and the interpreter's rebind is not forced
+either -- and replaces the field's cell in the real record, logging `EvRebind`.
+The instruction leaves nothing on the stack.  The write needs no
+instruction-index operand because the field order of a record built by either
+engine is the environment's name map, and the copy has to preserve the names
+the right-hand side reads.
+
+A record with an `imm` field is not constructed yet: the snapshot that field
+introduces is a later stage.  A match over an enumeration reaches a field
 through `CASEFIELD`, and `val` and cast patterns are not compiled, so such a
 declaration is not compiled and is listed by `build` (AO1).  The numbers are
 append-only.  This is the same staging as the stage ladder in
@@ -517,8 +542,8 @@ unknown opcode with `E0024`.
 
 Every operation on a `var` cell logs the same `EvRead`, `EvRebind`, `EvCreate`
 and `EvSnapRead` events as the interpreter (AB4), whichever opcode touches it;
-in particular `CONSTRUCT` allocates the cells of `var` fields and `FIELDSET`
-rebinds one.
+in particular `CONSTRUCT` allocates the cells of `var` fields, logging one
+`EvCreate` per literal that has any, and `FIELDSET` rebinds one.
 
 ### 4.9 `SYM ` and `GLOB`
 

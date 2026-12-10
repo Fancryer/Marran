@@ -141,7 +141,6 @@ opcodeArchive = Archive
     insn :: Opcode -> [Word32] -> Instruction
     insn op = Instruction op 0
 
-    operandLists :: [[Word32]]
     operandLists =
       [ []
       , [0]
@@ -161,8 +160,8 @@ opcodeArchive = Archive
       , [0]
       , []
       , [0, 0]
-      , [0]
-      , [0]
+      , [0, 0]
+      , [0, 0]
       , [0]
       , []
       , [0, 0]
@@ -191,6 +190,7 @@ opcodeArchive = Archive
       , [0]
       , [0, 0]
       ]
+
 bamseSpec :: Spec
 bamseSpec = do
   describe "BAMSE encoding" $ do
@@ -203,7 +203,7 @@ bamseSpec = do
           , ("POP", 0), ("DUP", 0), ("SWAP", 0), ("JUMP", 1)
           , ("JUMPIF", 1), ("JUMPIFNOT", 1), ("CLOSURE", 2), ("CALL", 2)
           , ("TAILCALL", 1), ("RETURN", 0), ("CONSTRUCT", 2)
-          , ("FIELDGET", 1), ("FIELDSET", 1), ("MATCH", 1), ("RAISE", 0)
+          , ("FIELDGET", 2), ("FIELDSET", 2), ("MATCH", 1), ("RAISE", 0)
           , ("PERFORM", 2), ("HANDLE", 3), ("RESUME", 0), ("NATIVE", 2)
           , ("FORCE", 0), ("TYPEAPP", 1), ("ARRAY", 1), ("PAIR", 0)
           , ("CASE", 3), ("TESTCONST", 2), ("CASEFIELD", 1), ("PAIRGET", 1)
