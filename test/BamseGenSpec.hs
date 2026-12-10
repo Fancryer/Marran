@@ -152,7 +152,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   -- of it, so the condition runs when the variable is forced.
   it "defers a binding whose condition would force a deferred cell" $ do
     gen <- generated earlyCondition
-    map gbName (guBlocks gen) `shouldBe` ["noisyBool", "main", "<lambda>0"]
+    map gbName (guBlocks gen) `shouldBe` ["noisyBool", "main", "<lambda>"]
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         mainInsns = blockInstructions asm 1
     [ (instrOpcode i, head (instrOperands i), instrFlags i)
@@ -170,10 +170,9 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   -- captured cells follow, and the creation site pushes them before @CLOSURE@.
   it "compiles a lambda into a block with its captures" $ do
     gen <- generated closures
-    map gbName (guBlocks gen) `shouldBe` ["make", "main", "<lambda>0"]
-    let lambdas = [ b | b <- guBlocks gen, gbName b == "<lambda>0" ]
-    map gbArity lambdas `shouldBe` [1]
-    map gbFreeVars lambdas `shouldBe` [1]
+    map gbName (guBlocks gen) `shouldBe` ["make", "main", "<lambda>"]
+    map gbArity [last (guBlocks gen)] `shouldBe` [1]
+    map gbFreeVars [last (guBlocks gen)] `shouldBe` [1]
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         lambdaIdx = length (guBlocks gen) - 1
     blockFreeVars (auBlocks asm !! lambdaIdx) `shouldBe` 1
@@ -516,7 +515,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   -- and the statement runs when the variable is forced.
   it "defers a parse in a strict position" $ do
     gen <- generated strictParse
-    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>0"]
+    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>"]
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         thunkInsns = blockInstructions asm 1
     [ instrOpcode i | i <- thunkInsns, instrOpcode i == OpNative ]
@@ -555,7 +554,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   -- runs on the first force.
   it "defers a division in a strict position" $ do
     gen <- generated strictDivision
-    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>0"]
+    map gbName (guBlocks gen) `shouldBe` ["main", "<lambda>"]
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         thunkInsns = blockInstructions asm 1
     [ instrOpcode i | i <- thunkInsns, instrOpcode i == OpNative ]

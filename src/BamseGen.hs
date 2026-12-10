@@ -2285,7 +2285,10 @@ genLambda ownKey compiled pl = do
   cg <- genTail pl.plBody cg0
   pure GBlock
     { gbKey = pl.plKey
-    , gbName = snd pl.plKey
+    -- A lambda has no name, and the interpreter prints one as `<lambda>`.
+    -- The key keeps the number that tells two blocks apart; the name the
+    -- archive carries is what a printed closure reads.
+    , gbName = "<lambda>"
     , gbArity = arity
     , gbFreeVars = length pl.plCaps
     , gbSlots = cg.cgNext
