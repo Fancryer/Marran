@@ -36,7 +36,7 @@ Hello, world!
 (done)
 ```
 
-`(done)` is printed by the `0.2.5` command after a successful run; it marks the
+`(done)` is printed by `marran-exe run` after a successful run; it marks the
 end of the command, not of the program's output.  The guide's examples are
 checked against the program's own lines only.
 

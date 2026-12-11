@@ -51,12 +51,11 @@ one mutable field; `c@n := + c@n 1` assigns through the path.  The output
 state, `main`'s row includes `Cell`, just as it did for a closure that
 captures state.
 
-A whole record with a `var` field is not a useful thing to print in `0.2.5`:
-its field is a cell rather than a value, and the renderer shows the pending
-cell.  Select the field first, or build a plain record from the values you
-want to show:
+A record with a `var` field prints like any other record: each field keeps its
+marker and the renderer shows the value the cell holds at that moment.
 
 ```marr
+sayn c;                //| #{var n = 1}
 sayn #{val n = c@n};   //| #{val n = 1}
 ```
 

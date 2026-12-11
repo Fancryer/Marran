@@ -69,9 +69,9 @@ left-to-right accumulator; `foldr` matches a recursive definition that
 consumes the head first.
 
 On an empty array, `any` is `false` and `all` is `true`, as in the usual
-quantifier convention.  They apply the predicate to every element in `0.2.5`,
-so a predicate with an effect is charged for every element rather than
-stopping at the first answer.
+quantifier convention.  Both stop as soon as the answer is known -- `any`
+after the first `true`, `all` after the first `false` -- so a predicate with
+an effect runs only for the elements up to that point.
 
 ## 4. Indexing and bounds
 

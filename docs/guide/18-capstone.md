@@ -117,4 +117,4 @@ what the program can do, and a handler removes exactly the effect it handles.
 
 The guide ends here, but the repository's `app/marr` directory has further
 examples, and the test suite runs them all.  Reading a program and running it
-is the fastest way to see how a feature behaves in `0.2.5`.
+is the fastest way to see how a feature behaves in this release.

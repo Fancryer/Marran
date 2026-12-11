@@ -16,4 +16,5 @@ funct main () : {Output; Var; Read; Rebind; Cell} () =
   var c = #{var n = 0};
   c@n := + c@n 1;
   sayn c@n;
+  sayn c;
   sayn #{val n = c@n}
