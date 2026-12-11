@@ -10,10 +10,15 @@ and this project adheres to the
 
 The fifth stage of the `0.2.9.0` series.  The compiled subset now covers the
 whole suite: `Strict.uncompiled` is empty, so every program the tests run
-enters a compiled `main`, and `build` leaves no standard-library declaration
-to the interpreter.  The plain and event differential runners report 50 runs
-each with no differences.  The version banner and the `compilerVersion` of
-`ilyn` and BAMSE artifacts are `0.2.9.0-epsilon`.
+enters a compiled `main`, and a program whose `main` cannot be compiled fails
+its test instead of running interpreted.  What `build` still lists as
+interpreted is a declaration with no code of its own (`type`, `enum`), an
+enum's constructor name, or a name a unit takes in by `import`; a function body
+of the standard library compiles.  The boundary those names cross is the one
+Q30 (c) allows, and the differential runners keep it byte-exact.  The plain and
+event differential runners report 50 runs each with no differences.  The
+version banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are
+`0.2.9.0-epsilon`.
 
 - An `imm` binding compiles.  `FREEZE` copies the graph the right-hand side
   closes over with one memo, so a snapshot keeps the interpreter's sharing and
