@@ -624,7 +624,7 @@ ordered, and each is tagged with the next Greek letter (`v0.2.9.0-alpha`,
 | beta | loader + core TROLL: constants, locals, calls, tail calls, arithmetic, `sayn`; shared scheduler and fallback for unsupported declarations | straight-line programs equal the interpreter |
 | gamma | laziness (thunks/update), closures, currying/partials, arrays/pairs/enums/records, `match`, recursion | the subset of the suite that uses no effects |
 | delta | effects/handlers/`resume`, `Error`, `with`/type reps, natives | effect examples equal the interpreter |
-| epsilon | whole stdlib + whole suite + differential runner; the §11 constructs compiled | 793/0 on TROLL where supported, diff runner green |
+| epsilon | whole stdlib + whole suite + differential runner; the §11 constructs compiled | the whole suite (1004 examples) green on TROLL with `Strict.uncompiled` empty; both differential runners green |
 | zeta | performance pass and report | final `0.2.9.0` |
 
 **Deferred applications (gamma).**  The beta generator refuses a declaration

@@ -6,6 +6,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.0-epsilon - 2026-12-11
+
+The fifth stage of the `0.2.9.0` series.  The compiled subset now covers the
+whole suite: `Strict.uncompiled` is empty, so every program the tests run
+enters a compiled `main`, and `build` leaves no standard-library declaration
+to the interpreter.  The plain and event differential runners report 50 runs
+each with no differences.  The version banner and the `compilerVersion` of
+`ilyn` and BAMSE artifacts are `0.2.9.0-epsilon`.
+
+- An `imm` binding compiles.  `FREEZE` copies the graph the right-hand side
+  closes over with one memo, so a snapshot keeps the interpreter's sharing and
+  terminates on a cycle; a copied `var` field becomes `val`, and the resulting
+  cell is a deferred call of a block whose frame is frozen.  A frozen frame
+  evaluates a store's right-hand side and drops the store, so the copy is the
+  interpreter's.  A right-hand side that applies an enumeration case with a
+  `var` field is eager: the value is built where the `imm` stands and the value
+  itself is copied, so a later force cannot allocate behind the frozen type; a
+  record literal stays lazy and is built in the frozen frame.  A snapshot that
+  reaches `resume` is refused, as the interpreter refuses it.
+- A record literal may carry `var` fields, and `r@a := e` compiles.  `FIELDSET`
+  copies the spine from the outside in, pins the right-hand side to the
+  environment before the write and replaces the binding in the record's
+  environment.  A write through a `val` record is allowed, because the
+  mutability of the name and of the field are different things; a non-`var`
+  field keeps the interpreter's "not `var`" message, and reading a `var` field
+  logs the same `EvRead`.
+- A `let` with a record pattern compiles: the subject is forced once, each name
+  binds the field's cell by its canonical index, the field's mutability is kept,
+  and a nested pattern recurses.
+- `resume` compiles in any position, not only as the tail of its clause.  Both
+  engines treat it as a transfer of control: evaluating it, including inside the
+  value a clause returns, passes control to the operation's continuation, and
+  the rest of the clause does not run; the clause value is computed before it
+  becomes the resumption.  This is the rule `docs/guide/15-handlers.md` §5
+  states, and the delta stage's tail-only restriction is gone.
+- An over-application compiles.  `CALL`, `TAILCALL` and the deferred form
+  already apply the extra arguments to the result, so only the generator's
+  refusal goes.
+- An operation used as a value is read where it stands (`OPVALUE`), and the
+  application that consumes it is an ordinary `CALL`, so a lookup failure names
+  the name and a failure inside the operation names the call, as the
+  interpreter's two positions do.  An operation name that more than one effect
+  declares is no longer refused at build time: `PERFORM` carries the name and
+  the search reports "provided by more than one effect" where two handlers on
+  the stack provide it.
+- A recursive `val` whose right-hand side is not a lambda compiles as a
+  deferred self cell; forcing it before the cell is filled hits the blackhole
+  and reports the interpreter's `E0020`.
+- A type-directed lambda compiles.  `{[T] ...}` receives its type parameters as
+  leading hidden slots of its block, so `TYPEAPP` on a name that holds the
+  closure feeds the representations one at a time before the value argument,
+  and a `with [T]` that names an enclosing hidden parameter passes that cell
+  instead of a canonical text.
+- The archive gains `FREEZE` and `OPVALUE`, and `FIELDSET` is complete; no
+  other opcode is added.
+
 ## 0.2.9.0-delta - 2026-12-08
 
 The fourth stage of the `0.2.9.0` series.  It adds no syntax, no typing rule
