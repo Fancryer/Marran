@@ -380,8 +380,13 @@ it outside drift.  The numbers and the outcome of every item go into
 list — is closed without code: an install costs 2–3 µs, `events` installs a
 handler 0.7–1 % of its CPU time, and the abort escape keeps the body a
 sub-computation, so the variant cannot remove the nesting it was meant to
-remove (`design/vm-0.2.9.4-handlers.md`).  The next item is the
-per-instruction frame copy and the operand-stack allocation.
+remove (`design/vm-0.2.9.4-handlers.md`).  The second item — the
+per-instruction frame copy — is kept: the running frame's program counter and
+operand stack became loop arguments, allocation on the `spin` probe fell from
+620 B to 584 B per instruction, and `grep` (+5.7 % on `small`), `weblog`
+(+6.8 %) and `events` (+5.3 %) got faster with no other row moving outside
+drift (`design/vm-0.2.9.4-frames.md`).  The next item is `frSlots` as an
+`IntMap`.
 
 TUI, concurrency and graphics are not part of the 0.2 line any more.  They
 need Mörkö, and graphics needs FFI, but keeping them here would put the VM

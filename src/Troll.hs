@@ -260,44 +260,54 @@ runBlockWith rt frozen blk args caps = do
 --   'fast' and re-enter the monad only when they reach one that does.  A
 --   traced run keeps the old path so that the trace still lists every
 --   instruction.
+--
+--   The loop carries the running frame's program counter and operand stack as
+--   arguments of its own.  They used to live in the frame, so every
+--   instruction copied a six-field record before it did anything; a frame now
+--   gets those fields written only when it is suspended, which is what a call,
+--   a return and a host entry do.  A frame in the rest of the stack therefore
+--   always has both, and the running frame's own copy of them is stale.
 exec :: Runtime -> [Frame] -> Interp Outcome
-exec rt = fast
+exec rt (fr : rest) = execAt rt (frPc fr) fr (frStack fr) rest
+exec _ [] = vmError "the machine stopped with no frame"
+
+-- | One instruction, with the running frame unpacked into @pc@ and @stack@.
+execAt :: Runtime -> Int -> Frame -> [Item] -> [Frame] -> Interp Outcome
+execAt rt = fast
   where
-    fast [] = vmError "the machine stopped with no frame"
-    fast (fr : rest)
-      | rtTrace rt = execSlow rt (fr : rest)
-      | pc < 0 || pc >= V.length code = execSlow rt (fr : rest)
+    fast pc fr stack rest
+      | rtTrace rt = execSlow rt pc fr stack rest
+      | pc < 0 || pc >= V.length code = execSlow rt pc fr stack rest
       | otherwise =
           let insn = code V.! pc
               ops = instrOperands insn
-              next fr' = fr' { frPc = pc + 1 }
-              pushItem item = fast (next fr { frStack = item : frStack fr } : rest)
+              pushItem item = fast (pc + 1) fr (item : stack) rest
           in case instrOpcode insn of
-            OpNop -> fast (next fr : rest)
-            OpMatch -> fast (next fr : rest)
-            OpDup -> case frStack fr of
+            OpNop -> fast (pc + 1) fr stack rest
+            OpMatch -> fast (pc + 1) fr stack rest
+            OpDup -> case stack of
               (item : _) -> pushItem item
-              [] -> execSlow rt (fr : rest)
-            OpSwap -> case frStack fr of
-              (x : y : more) ->
-                fast (next fr { frStack = y : x : more } : rest)
-              _ -> execSlow rt (fr : rest)
+              [] -> execSlow rt pc fr stack rest
+            OpSwap -> case stack of
+              (x : y : more) -> fast (pc + 1) fr (y : x : more) rest
+              _ -> execSlow rt pc fr stack rest
             OpJump -> case ops of
               (target : _) ->
-                fast (fr { frPc = fromIntegral target } : rest)
-              [] -> execSlow rt (fr : rest)
+                fast (fromIntegral target) fr stack rest
+              [] -> execSlow rt pc fr stack rest
             OpLoadLocal -> case ops of
               (slot : _) ->
                 case IntMap.lookup (fromIntegral slot) (frSlots fr) of
                   Just a -> pushItem (IValue a)
-                  Nothing -> execSlow rt (fr : rest)
-              [] -> execSlow rt (fr : rest)
-            OpStoreLocal -> case (ops, frStack fr) of
+                  Nothing -> execSlow rt pc fr stack rest
+              [] -> execSlow rt pc fr stack rest
+            OpStoreLocal -> case (ops, stack) of
               ((slot : _), IValue a : more) ->
-                fast (next fr { frStack = more
-                              , frSlots = IntMap.insert (fromIntegral slot) a
-                                            (frSlots fr) } : rest)
-              _ -> execSlow rt (fr : rest)
+                fast (pc + 1)
+                     fr { frSlots = IntMap.insert (fromIntegral slot) a (frSlots fr) }
+                     more
+                     rest
+              _ -> execSlow rt pc fr stack rest
             -- A capture sits after the arguments, so its slot is the block's
             -- arity plus the index the instruction names.  A depth the subset
             -- does not compile, or a block that is not there, is left to the
@@ -310,9 +320,9 @@ exec rt = fast
                            (fromIntegral (blockArity block) + fromIntegral index)
                            (frSlots fr) of
                       Just a -> pushItem (IValue a)
-                      Nothing -> execSlow rt (fr : rest)
-                  Nothing -> execSlow rt (fr : rest)
-              _ -> execSlow rt (fr : rest)
+                      Nothing -> execSlow rt pc fr stack rest
+                  Nothing -> execSlow rt pc fr stack rest
+              _ -> execSlow rt pc fr stack rest
             -- A closure that captures nothing is a block index or, for an
             -- imported function, the one interpreted binding the linker made,
             -- and both are already in the image: no cell is allocated.
@@ -322,14 +332,14 @@ exec rt = fast
                     let i = fromIntegral (blk .&. 0x7fffffff)
                     in case rtFallbacks rt V.!? i of
                          Just (Just a) -> pushItem (IValue a)
-                         _ -> execSlow rt (fr : rest)
+                         _ -> execSlow rt pc fr stack rest
                 | otherwise ->
                     let idx = fromIntegral blk
                     in case rtBlocks rt V.!? idx of
                          Just block | blockFreeVars block == 0 ->
                            pushItem (IBlock idx)
-                         _ -> execSlow rt (fr : rest)
-              _ -> execSlow rt (fr : rest)
+                         _ -> execSlow rt pc fr stack rest
+              _ -> execSlow rt pc fr stack rest
             -- A call whose callee is a block and whose arguments are already
             -- addresses builds the callee's frame and enters it here.  The
             -- arity check, the boxing of a compiled callee and the
@@ -339,39 +349,40 @@ exec rt = fast
               (argcW : contW : _)
                 | not delayed
                 , contW .&. 0x40000000 == 0
-                , Just (args, more1) <- valuesOf (fromIntegral argcW) (frStack fr)
+                , Just (args, more1) <- valuesOf (fromIntegral argcW) stack
                 , (callee : more2) <- more1
                 , Just (blk, caps) <- calleeOf callee
                 , let cont = fromIntegral (clearBits contW)
                 , Just calleeFrame <-
                     frameFor frozen blk caps args (Just (RetFrame cont))
-                -> fast (calleeFrame : fr { frStack = more2 } : rest)
-              _ -> execSlow rt (fr : rest)
+                -> fast (frPc calleeFrame)
+                        calleeFrame
+                        []
+                        (fr { frPc = cont, frStack = more2 } : rest)
+              _ -> execSlow rt pc fr stack rest
             OpTailCall -> case ops of
               (argcW : _)
                 | not delayed
-                , Just (args, more1) <- valuesOf (fromIntegral argcW) (frStack fr)
+                , Just (args, more1) <- valuesOf (fromIntegral argcW) stack
                 , (callee : _) <- more1
                 , Just (blk, caps) <- calleeOf callee
                 , Just calleeFrame <- frameFor frozen blk caps args (frRet fr)
-                -> fast (calleeFrame : rest)
-              _ -> execSlow rt (fr : rest)
+                -> fast (frPc calleeFrame) calleeFrame [] rest
+              _ -> execSlow rt pc fr stack rest
             -- A return to the host or to a caller frame needs no monadic work
             -- either; the entry frame's result is forced, so that one is left
             -- to the slow path.
-            OpReturn -> case frStack fr of
+            OpReturn -> case stack of
               (IValue a : _) -> case frRet fr of
                 Just RetHost -> pure (ExecHost a)
                 Just (RetFrame back) -> case rest of
                   (caller : more) ->
-                    fast (caller { frPc = back
-                                 , frStack = IValue a : frStack caller } : more)
-                  [] -> execSlow rt (fr : rest)
-                Nothing -> execSlow rt (fr : rest)
-              _ -> execSlow rt (fr : rest)
-            _ -> execSlow rt (fr : rest)
+                    fast back caller (IValue a : frStack caller) more
+                  [] -> execSlow rt pc fr stack rest
+                Nothing -> execSlow rt pc fr stack rest
+              _ -> execSlow rt pc fr stack rest
+            _ -> execSlow rt pc fr stack rest
       where
-        pc = frPc fr
         code = rtCode rt
         delayed = instrFlags (code V.! pc) .&. 1 /= 0
         frozen = frFrozen fr
@@ -414,38 +425,38 @@ exec rt = fast
 
 -- | The monadic form: every instruction, with its position set, its trace
 --   line and the full set of operations.
-execSlow :: Runtime -> [Frame] -> Interp Outcome
-execSlow rt (fr : rest) = do
-  insn <- codeAt rt (frPc fr)
-  setSpanAt rt (frPc fr)
-  when (rtTrace rt) $ traceInstruction (frPc fr) insn
+execSlow :: Runtime -> Int -> Frame -> [Item] -> [Frame] -> Interp Outcome
+execSlow rt pc fr stack rest = do
+  insn <- codeAt rt pc
+  setSpanAt rt pc
+  when (rtTrace rt) $ traceInstruction pc insn
   let ops = instrOperands insn
       op i = ops !! i
       delayed = instrFlags insn .&. 1 /= 0
       lexical = instrFlags insn .&. 2 /= 0
       frozen = frFrozen fr
-      advance fr' = exec rt (fr' { frPc = frPc fr + 1 } : rest)
-      advanceTo pc fr' = exec rt (fr' { frPc = fromIntegral pc } : rest)
+      advance fr' stack' = execAt rt (pc + 1) fr' stack' rest
+      advanceTo target fr' stack' = execAt rt (fromIntegral target) fr' stack' rest
       -- The fused integer primitives.  'forceIntArg' is the native's own
       -- argument reader: same left-to-right forcing, same blackhole, same
       -- message.  The result is a fresh cell, exactly as `alloc` in the
       -- native body makes it.
       intPrim :: Text -> (Integer -> Integer -> Value) -> Interp Outcome
       intPrim name f = do
-        (args, fr') <- popValues rt 2 fr
+        (args, stack') <- popValuesAt rt 2 fr stack
         case args of
           [a, b] -> do
             x <- forceIntArg name a
             y <- forceIntArg name b
             result <- alloc (f x y)
-            advance (push (IValue result) fr')
+            advance fr (IValue result : stack')
           _ -> vmError "an integer instruction popped the wrong number of arguments"
   case instrOpcode insn of
-    OpNop -> advance fr
+    OpNop -> advance fr stack
 
     OpConst -> do
       v <- constantAt rt (op 0)
-      advance (push (IValue v) fr)
+      advance fr (IValue v : stack)
 
     OpLoadCap -> do
       let depth = op 0
@@ -456,60 +467,60 @@ execSlow rt (fr : rest) = do
           block <- blockAt rt (frBlock fr)
           let slot = fromIntegral (blockArity block) + fromIntegral index
           case IntMap.lookup slot (frSlots fr) of
-            Just a -> advance (push (IValue a) fr)
+            Just a -> advance fr (IValue a : stack)
             Nothing -> vmError "LOADCAP read a capture that has no value"
 
     OpLoadLocal ->
       case IntMap.lookup (fromIntegral (op 0)) (frSlots fr) of
-        Just a -> advance (push (IValue a) fr)
+        Just a -> advance fr (IValue a : stack)
         Nothing -> vmError "LOADLOCAL read a slot that has no value"
 
     OpStoreLocal -> do
-      (a, fr') <- popValue rt fr
-      advance fr' { frSlots = IntMap.insert (fromIntegral (op 0)) a (frSlots fr') }
+      (a, stack') <- popValueAt rt fr stack
+      advance fr { frSlots = IntMap.insert (fromIntegral (op 0)) a (frSlots fr) } stack'
 
     OpPop -> do
-      (a, fr') <- popValue rt fr
+      (a, stack') <- popValueAt rt fr stack
       -- A statement is evaluated to weak head normal form in the interpreter
       -- (S-Expr).  Dropping the value unforced would lose the effect of a
       -- delayed call that the statement was written for, and the two engines
       -- would print different things.
       _ <- whnfAddr a
-      advance fr'
+      advance fr stack'
 
-    OpDup -> case frStack fr of
-      (item : _) -> advance (push item fr)
+    OpDup -> case stack of
+      (item : _) -> advance fr (item : stack)
       [] -> vmError "DUP on an empty stack"
 
-    OpSwap -> case frStack fr of
-      (x : y : more) -> advance fr { frStack = y : x : more }
+    OpSwap -> case stack of
+      (x : y : more) -> advance fr (y : x : more)
       _ -> vmError "SWAP needs two operands"
 
-    OpJump -> advanceTo (op 0) fr
+    OpJump -> advanceTo (op 0) fr stack
 
     OpJumpIf -> do
-      (a, fr') <- popValue rt fr
+      (a, stack') <- popValueAt rt fr stack
       forceBoolean a >>= \case
-        True -> advanceTo (op 0) fr'
-        False -> advance fr'
+        True -> advanceTo (op 0) fr stack'
+        False -> advance fr stack'
 
     OpJumpIfNot -> do
-      (a, fr') <- popValue rt fr
+      (a, stack') <- popValueAt rt fr stack
       forceBoolean a >>= \case
-        True -> advance fr'
-        False -> advanceTo (op 0) fr'
+        True -> advance fr stack'
+        False -> advanceTo (op 0) fr stack'
 
     OpClosure -> do
       let blk = op 0
           n = fromIntegral (op 1)
-      (captures, fr') <- popValues rt n fr
+      (captures, stack') <- popValuesAt rt n fr stack
       if blk .&. 0x80000000 /= 0
         then do
           when (n /= 0) $
             vmError "an imported closure cannot carry captures"
           let i = fromIntegral (blk .&. 0x7fffffff)
           case rtFallbacks rt V.!? i of
-            Just (Just a) -> advance (push (IValue a) fr')
+            Just (Just a) -> advance fr (IValue a : stack')
             Just Nothing -> vmError "the imported block is not a function"
             Nothing -> vmError "an import index is out of range"
         else do
@@ -518,33 +529,33 @@ execSlow rt (fr : rest) = do
           unless (n == fromIntegral (blockFreeVars block)) $
             vmError "a closure does not match the block's captures"
           if n == 0
-            then advance (push (IBlock idx) fr')
-            else advance (push (IClosure idx captures) fr')
+            then advance fr (IBlock idx : stack')
+            else advance fr (IClosure idx captures : stack')
 
     OpCall -> do
       let argc = fromIntegral (op 0)
           cont = fromIntegral (clearBits (op 1))
       when (op 1 .&. 0x40000000 /= 0) $
         vmError "a computed continuation is outside the compiled subset"
-      (args, fr1) <- popValues rt argc fr
-      (callee, fr2) <- popItem fr1
+      (args, stack1) <- popValuesAt rt argc fr stack
+      (callee, stack2) <- popItemAt stack1
       if delayed
         then do
           cell <- deferCall rt frozen callee args
-          exec rt (push (IValue cell) fr2 { frPc = cont } : rest)
+          execAt rt cont fr (IValue cell : stack2) rest
         else case callee of
           IBlock blk ->
-            enterBlockCall rt frozen blk [] args argc cont fr2 rest
+            enterBlockCall rt frozen blk [] args argc cont fr stack2 rest
           IClosure blk caps ->
-            enterBlockCall rt frozen blk caps args argc cont fr2 rest
+            enterBlockCall rt frozen blk caps args argc cont fr stack2 rest
           IValue fun -> do
             result <- foldM applyValue fun args
-            exec rt (push (IValue result) fr2 { frPc = cont } : rest)
+            execAt rt cont fr (IValue result : stack2) rest
 
     OpTailCall -> do
       let argc = fromIntegral (op 0)
-      (args, fr1) <- popValues rt argc fr
-      (callee, _fr2) <- popItem fr1
+      (args, stack1) <- popValuesAt rt argc fr stack
+      (callee, _stack2) <- popItemAt stack1
       if delayed
         then do
           cell <- deferCall rt frozen callee args
@@ -558,21 +569,21 @@ execSlow rt (fr : rest) = do
             retire rt rest result (frRet fr)
 
     OpReturn -> do
-      (result, _) <- popValue rt fr
+      (result, _) <- popValueAt rt fr stack
       retire rt rest result (frRet fr)
 
     OpNative -> do
       let argc = fromIntegral (op 1)
-      (args, fr') <- popValues rt argc fr
+      (args, stack') <- popValuesAt rt argc fr stack
       if delayed
         then do
           fun <- nativeAt rt (op 0)
           cell <- deferApplyValue fun args
-          exec rt (push (IValue cell) fr' { frPc = frPc fr + 1 } : rest)
+          execAt rt (pc + 1) fr (IValue cell : stack') rest
         else do
           fun <- nativeAt rt (op 0)
           result <- foldM applyValue fun args
-          exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+          execAt rt (pc + 1) fr (IValue result : stack') rest
 
     -- One step where @NATIVE@ does a root lookup, allocates a partial
     -- application and then runs it.  The instruction is only emitted for a
@@ -591,9 +602,9 @@ execSlow rt (fr : rest) = do
     OpFresh -> do
       -- A fresh cell in front of the value: the interpreter makes one per
       -- @val@ binding, and `===` sees the cell, not the value inside it.
-      (a, fr') <- popValue rt fr
+      (a, stack') <- popValueAt rt fr stack
       cell <- alloc (VIndirect a)
-      advance (push (IValue cell) fr')
+      advance fr (IValue cell : stack')
 
     OpFreshVar -> do
       -- A `var` binding: the cell the interpreter allocates for it is the one
@@ -602,7 +613,7 @@ execSlow rt (fr : rest) = do
       -- a new cell without moving the binding.  A record pattern binds a name
       -- to a cell that already exists, and the interpreter counts no creation
       -- there, so its box carries the quiet flag.
-      (a, fr') <- popValue rt fr
+      (a, stack') <- popValueAt rt fr stack
       if frozen
         then do
           -- A frozen block's `var` statement is a `val` in the interpreter:
@@ -613,54 +624,54 @@ execSlow rt (fr : rest) = do
           if instrFlags insn .&. 2 == 0
             then do
               cell <- alloc (VIndirect a)
-              advance (push (IValue cell) fr')
+              advance fr (IValue cell : stack')
             else do
               box <- alloc (VVarBox a)
-              advance (push (IValue box) fr')
+              advance fr (IValue box : stack')
         else do
           box <- alloc (VVarBox a)
           when (instrFlags insn .&. 2 == 0) $ logEvent EvCreate
-          advance (push (IValue box) fr')
+          advance fr (IValue box : stack')
 
     OpLoadVar -> do
       cell <- bindingBox "LOADVAR" (frSlots fr) (op 0)
       item <- readMutable cell
-      advance (push item fr)
+      advance fr (item : stack)
 
     OpLoadCapVar -> do
       cell <- captureBox "LOADCAPVAR" rt fr (op 0) (op 1)
       item <- readMutable cell
-      advance (push item fr)
+      advance fr (item : stack)
 
     OpStoreVar -> do
-      (a, fr') <- popValue rt fr
-      box <- bindingBox "STOREVAR" (frSlots fr') (op 0)
+      (a, stack') <- popValueAt rt fr stack
+      box <- bindingBox "STOREVAR" (frSlots fr) (op 0)
       if frozen
         then discardStore a
         else do
           setBoxTarget box a
           logEvent EvRebind
-      advance fr'
+      advance fr stack'
 
     OpStoreCapVar -> do
-      (a, fr') <- popValue rt fr
-      box <- captureBox "STORECAPVAR" rt fr' (op 0) (op 1)
+      (a, stack') <- popValueAt rt fr stack
+      box <- captureBox "STORECAPVAR" rt fr (op 0) (op 1)
       if frozen
         then discardStore a
         else do
           setBoxTarget box a
           logEvent EvRebind
-      advance fr'
+      advance fr stack'
 
     OpForkVar -> do
       cell <- bindingBox "FORKVAR" (frSlots fr) (op 0)
       item <- readFork cell
-      advance (push item fr)
+      advance fr (item : stack)
 
     OpForkCapVar -> do
       cell <- captureBox "FORKCAPVAR" rt fr (op 0) (op 1)
       item <- readFork cell
-      advance (push item fr)
+      advance fr (item : stack)
 
     OpSelfClosure -> do
       -- The recursive binding's own cell is allocated before the block, so the
@@ -671,7 +682,7 @@ execSlow rt (fr : rest) = do
           n = fromIntegral (op 1)
           self = fromIntegral (op 2)
           deferred = instrFlags insn .&. 2 /= 0
-      (captures, fr') <- popValues rt n fr
+      (captures, stack') <- popValuesAt rt n fr stack
       cell <- alloc VBottom
       -- @n@ is the number of captures besides the self cell; the block's
       -- capture vector is the popped ones with the cell inserted where it
@@ -688,20 +699,20 @@ execSlow rt (fr : rest) = do
         False -> do
           closure <- mkBlockClosure rt frozen blk caps []
           writeCell cell (VIndirect closure)
-      advance (push (IValue cell) fr')
+      advance fr (IValue cell : stack')
 
     OpNativeValue -> do
       -- A native used as a value is the root binding the interpreter made
       -- for its name, so every mention is the same cell and `===` sees what
       -- an interpreted run sees.  Nothing is applied here.
       fun <- nativeAt rt (op 0)
-      advance (push (IValue fun) fr)
+      advance fr (IValue fun : stack)
 
     OpTypeApp -> do
       reps <- tupleAt rt (op 0)
-      (callee, fr') <- popValue rt fr
+      (callee, stack') <- popValueAt rt fr stack
       value <- alloc (VTypeApp callee reps)
-      exec rt (push (IValue value) fr' { frPc = frPc fr + 1 } : rest)
+      execAt rt (pc + 1) fr (IValue value : stack') rest
 
     OpOperationValue -> do
       let entry = op 0
@@ -715,7 +726,7 @@ execSlow rt (fr : rest) = do
       -- exactly as an interpreted run reports it.
       env <- if lexical then currentEnv else pure (rtRoot rt)
       (_, _, value) <- findBindingEnv env name
-      advance (push (IValue value) fr)
+      advance fr (IValue value : stack)
 
     OpFreeze -> do
       if instrFlags insn .&. 2 /= 0
@@ -725,9 +736,9 @@ execSlow rt (fr : rest) = do
           -- copied `var` field and the right-hand side's own reads happened
           -- in the live frame.  The value may be reached through the
           -- forwarding cell a `val` binding keeps.
-          (a, fr') <- popValue rt fr
+          (a, stack') <- popValueAt rt fr stack
           a' <- withFreshFreezeMemo (freezeArgument a)
-          advance (push (IValue a') fr')
+          advance fr (IValue a' : stack')
         else do
           -- The lazy form: freeze the captured cells exactly as `snapshotEnv`
           -- does -- one table for the whole copy, a mutable binding's box
@@ -735,23 +746,23 @@ execSlow rt (fr : rest) = do
           -- deferred call that runs the block in a frozen frame.
           let blk = fromIntegral (op 0)
               n = fromIntegral (op 1)
-          (captures, fr') <- popValues rt n fr
+          (captures, stack') <- popValuesAt rt n fr stack
           caps <- withFreshFreezeMemo (mapM freezeCapture captures)
           cell <- deferBlockCall rt True blk caps []
-          advance (push (IValue cell) fr')
+          advance fr (IValue cell : stack')
 
     OpPerform -> do
       let argc = fromIntegral (op 1)
-      (args, fr') <- popValues rt argc fr
+      (args, stack') <- popValuesAt rt argc fr stack
       if delayed
         then do
           fun <- operationAt rt (op 0)
           cell <- deferApplyValue fun args
-          exec rt (push (IValue cell) fr' { frPc = frPc fr + 1 } : rest)
+          execAt rt (pc + 1) fr (IValue cell : stack') rest
         else do
           fun <- operationAt rt (op 0)
           result <- foldM applyValue fun args
-          exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+          execAt rt (pc + 1) fr (IValue result : stack') rest
 
     OpHandle -> do
       let bodyBlk = fromIntegral (op 1)
@@ -858,21 +869,21 @@ execSlow rt (fr : rest) = do
           cell <- alloc (VDefer (Defer (runHandler frozen caps) copy sp))
           pure cell
         else runHandler frozen caps
-      exec rt (push (IValue result) fr { frPc = cont } : rest)
+      execAt rt cont fr (IValue result : stack) rest
 
     OpArray -> do
       let n = fromIntegral (op 0)
-      (elements, fr') <- popValues rt n fr
+      (elements, stack') <- popValuesAt rt n fr stack
       a <- alloc (vArrayValue elements)
-      advance (push (IValue a) fr')
+      advance fr (IValue a : stack')
 
     -- The components are popped right then left, so the value pairs them in
     -- the order the source wrote them.
     OpPair -> do
-      (right, fr1) <- popValue rt fr
-      (left, fr2) <- popValue rt fr1
+      (right, stack1) <- popValueAt rt fr stack
+      (left, stack2) <- popValueAt rt fr stack1
       a <- alloc (VPair left right)
-      advance (push (IValue a) fr2)
+      advance fr (IValue a : stack2)
 
     -- A record literal or an enum case: the fields are already cells, so the
     -- instruction only builds the value the constructor constant describes.
@@ -882,7 +893,7 @@ execSlow rt (fr : rest) = do
     -- field, exactly as the interpreter's constructor value does.
     OpConstruct -> do
       let fields = fromIntegral (op 1)
-      (values, fr') <- popValues rt fields fr
+      (values, stack') <- popValuesAt rt fields fr stack
       layout <- layoutAt rt (op 0)
       case layout of
         CtorRecord props -> do
@@ -901,7 +912,7 @@ execSlow rt (fr : rest) = do
             }
           when (not frozen && any ((== Var) . trpMut) props) $ logEvent EvCreate
           a <- alloc (VRecord eid)
-          advance (push (IValue a) fr')
+          advance fr (IValue a : stack')
         CtorEnum name muts -> do
           -- A constructor is a native whose code `freeze` cannot rewrite: the
           -- fields keep the mutability the declaration gives them, even in
@@ -912,7 +923,7 @@ execSlow rt (fr : rest) = do
           when (length muts /= fields) $
             vmError "an enum case does not match its layout"
           a <- alloc (VEnum name (zip muts values))
-          advance (push (IValue a) fr')
+          advance fr (IValue a : stack')
 
     -- A field read: the receiver is forced to weak head normal form, then the
     -- field's cell is handed on unforced, exactly as the interpreter's
@@ -922,7 +933,7 @@ execSlow rt (fr : rest) = do
     -- pattern reading a field logs nothing and passes 0.
     OpFieldGet -> do
       let index = fromIntegral (op 0)
-      (receiver, fr') <- popValue rt fr
+      (receiver, stack') <- popValueAt rt fr stack
       v <- whnfAddr receiver >>= readCell
       case v of
         VRecord eid -> do
@@ -937,7 +948,7 @@ execSlow rt (fr : rest) = do
               -- interpreter's read is not counted then, so the value's own
               -- mutability decides.
               when (op 1 /= 0 && fieldMut == Var) $ logEvent EvRead
-              advance (push (IValue a) fr')
+              advance fr (IValue a : stack')
             Nothing -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
 
@@ -949,10 +960,10 @@ execSlow rt (fr : rest) = do
     OpFieldSet -> do
       let n = fromIntegral (op 0)
           baseVar = op 1 /= 0
-      (callee, fr1) <- popItem fr
-      (pathCells, fr2) <- popValues rt n fr1
-      (baseCell, fr3) <- popValue rt fr2
-      (recv, fr4) <- popValue rt fr3
+      (callee, stack1) <- popItemAt stack
+      (pathCells, stack2) <- popValuesAt rt n fr stack1
+      (baseCell, stack3) <- popValueAt rt fr stack2
+      (recv, stack4) <- popValueAt rt fr stack3
       base <- textOfCell baseCell
       path <- mapM textOfCell pathCells
       let lhs = T.concat (base : map ("@" <>) path)
@@ -980,7 +991,7 @@ execSlow rt (fr : rest) = do
           arg <- argFor target
           cell <- deferCall rt True callee [arg]
           _ <- whnfAddr cell
-          advance fr4
+          advance fr stack4
         else do
           levels <- walkPath lhs base target path
           case reverse levels of
@@ -1003,60 +1014,60 @@ execSlow rt (fr : rest) = do
               -- An assignment is a statement: its value is dropped unforced,
               -- as the interpreter's rebind is, so a right-hand side that
               -- nothing forces never runs.
-              advance fr4
+              advance fr stack4
 
     -- Forcing the top is what a `match` does to its subject before it looks
     -- at any clause: the interpreter normalises the subject where the match
     -- stands, so the cell is forced once even when the accepting clause is a
     -- wildcard that inspects nothing.
     OpForce -> do
-      (a, fr') <- popValue rt fr
+      (a, stack') <- popValueAt rt fr stack
       a' <- whnfAddr a
-      advance (push (IValue a') fr')
+      advance fr (IValue a' : stack')
 
     -- The pattern id of the clause whose tests follow.  The checker proves a
     -- match total, so the machine has no failure path for the id to describe;
     -- it is carried so the disassembler can name the clause beside its tests.
-    OpMatch -> advance fr
+    OpMatch -> advance fr stack
 
     -- A clause's tests jump to its failure label instead of allocating a
     -- Boolean, so a subject is compared where it stands.  CASE fixes both the
     -- constructor and its arity, exactly as the interpreter's pattern does;
     -- TESTCONST compares a literal by the constant's own kind.
     OpCase -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       name <- caseNameAt rt (op 0)
       case v of
         VEnum n fs
-          | n == name && length fs == fromIntegral (op 1) -> advance fr'
-        _ -> advanceTo (op 2) fr'
+          | n == name && length fs == fromIntegral (op 1) -> advance fr stack'
+        _ -> advanceTo (op 2) fr stack'
 
     OpTestConst -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       wanted <- constantOf rt (op 0)
       fits <- literalFits rt wanted v
-      if fits then advance fr' else advanceTo (op 1) fr'
+      if fits then advance fr stack' else advanceTo (op 1) fr stack'
 
     -- A field of a case and a component of a pair are cells: the nested
     -- pattern tests the cell itself, so the receiver is forced and the cell
     -- handed on unforced, as FIELDGET does for a record.
     OpCaseField -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       case v of
         VEnum _ fs -> case drop (fromIntegral (op 0)) fs of
-          ((_, a) : _) -> advance (push (IValue a) fr')
+          ((_, a) : _) -> advance fr (IValue a : stack')
           [] -> vmError "CASEFIELD read a field the case does not have"
         _ -> vmError "CASEFIELD read a field of a value that is not an enum"
 
     OpPairGet -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       case v of
         VPair l r ->
-          advance (push (IValue (if op 0 == 0 then l else r)) fr')
+          advance fr (IValue (if op 0 == 0 then l else r) : stack')
         _ -> vmError "PAIRGET read a component of a value that is not a pair"
 
     -- An array pattern: the length test, then the elements and the tail.  A
@@ -1064,32 +1075,32 @@ execSlow rt (fr : rest) = do
     -- slices the remainder out, exactly as the interpreter does; the payload
     -- of an array is immutable, so the slice shares the cells.
     OpArrayTest -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       let n = fromIntegral (op 0)
           hasTail = op 1 /= 0
       case v of
         VArray xs
           | (hasTail && V.length xs >= n)
-              || (not hasTail && V.length xs == n) -> advance fr'
-        _ -> advanceTo (op 2) fr'
+              || (not hasTail && V.length xs == n) -> advance fr stack'
+        _ -> advanceTo (op 2) fr stack'
 
     OpArrayField -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       case v of
         VArray xs -> case xs V.!? fromIntegral (op 0) of
-          Just a -> advance (push (IValue a) fr')
+          Just a -> advance fr (IValue a : stack')
           Nothing -> vmError "ARRAYFIELD read an element the array does not have"
         _ -> vmError "ARRAYFIELD read an element of a value that is not an array"
 
     OpArrayRest -> do
-      (subject, fr') <- popValue rt fr
+      (subject, stack') <- popValueAt rt fr stack
       v <- whnfAddr subject >>= readCell
       case v of
         VArray xs -> do
           a <- alloc (VArray (V.drop (fromIntegral (op 0)) xs))
-          advance (push (IValue a) fr')
+          advance fr (IValue a : stack')
         _ -> vmError "ARRAYREST read the rest of a value that is not an array"
 
     other -> vmError ("the compiled subset does not run " <> opcodeName other)
@@ -1185,25 +1196,28 @@ mkBlockClosure rt frozen blk caps args = do
 --   interpreter's curried application leaves behind.
 enterBlockCall ::
      Runtime -> Bool -> Int -> [Address] -> [Address] -> Int -> Int -> Frame
-  -> [Frame] -> Interp Outcome
-enterBlockCall rt frozen blk caps args argc cont caller rest = do
+  -> [Item] -> [Frame] -> Interp Outcome
+enterBlockCall rt frozen blk caps args argc cont caller callerStack rest = do
   block <- blockAt rt blk
   let arity = fromIntegral (blockArity block)
   if argc == arity
     then do
       calleeFrame <- newFrame rt frozen blk args caps (Just (RetFrame cont))
-      exec rt (calleeFrame : caller : rest)
+      execAt rt (frPc calleeFrame)
+                calleeFrame
+                []
+                (caller { frPc = cont, frStack = callerStack } : rest)
     else if argc < arity
       then do
         cell <- mkBlockClosure rt frozen blk caps args
-        exec rt (push (IValue cell) caller { frPc = cont } : rest)
+        execAt rt cont caller (IValue cell : callerStack) rest
       else do
         -- Over-application: the block returns a function value, and the
         -- arguments beyond its arity are applied to that value, one at a time,
         -- as the interpreter's curried application does.
         cell <- mkBlockClosure rt frozen blk caps []
         result <- foldM applyValue cell args
-        exec rt (push (IValue result) caller { frPc = cont } : rest)
+        execAt rt cont caller (IValue result : callerStack) rest
 
 -- | The tail position: the callee replaces the current frame, so a self tail
 --   call does not grow the stack.  A partial has no call to make and is the
@@ -1217,7 +1231,7 @@ leaveBlockCall rt frozen blk caps args argc ret rest = do
   if argc == arity
     then do
       calleeFrame <- newFrame rt frozen blk args caps ret
-      exec rt (calleeFrame : rest)
+      execAt rt (frPc calleeFrame) calleeFrame [] rest
     else if argc < arity
       then do
         cell <- mkBlockClosure rt frozen blk caps args
@@ -1234,7 +1248,7 @@ leaveBlockCall rt frozen blk caps args argc ret rest = do
 retire :: Runtime -> [Frame] -> Address -> Maybe Ret -> Interp Outcome
 retire _ _ result (Just RetHost) = pure (ExecHost result)
 retire rt (caller : rest) result (Just (RetFrame pc)) =
-  exec rt (push (IValue result) caller { frPc = pc } : rest)
+  execAt rt pc caller (IValue result : frStack caller) rest
 retire _ [] _ (Just (RetFrame _)) = vmError "RETURN found no caller frame"
 retire _ [] result Nothing = ExecTop <$> (whnfAddr result >>= readCell)
 
@@ -1242,19 +1256,16 @@ retire _ [] result Nothing = ExecTop <$> (whnfAddr result >>= readCell)
 -- Operands
 -- ---------------------------------------------------------------------------
 
-push :: Item -> Frame -> Frame
-push item fr = fr { frStack = item : frStack fr }
-
-popItem :: Frame -> Interp (Item, Frame)
-popItem fr = case frStack fr of
-  (item : more) -> pure (item, fr { frStack = more })
+popItemAt :: [Item] -> Interp (Item, [Item])
+popItemAt stack = case stack of
+  (item : more) -> pure (item, more)
   [] -> vmError "the operand stack is empty"
 
-popValue :: Runtime -> Frame -> Interp (Address, Frame)
-popValue rt fr = do
-  (item, fr') <- popItem fr
+popValueAt :: Runtime -> Frame -> [Item] -> Interp (Address, [Item])
+popValueAt rt fr stack = do
+  (item, stack') <- popItemAt stack
   a <- boxItem rt (frFrozen fr) item
-  pure (a, fr')
+  pure (a, stack')
 
 -- | A compiled callee that leaves the operand stack becomes a heap value.  A
 --   value the program stores, passes or returns is a closure like any other,
@@ -1268,14 +1279,14 @@ boxItem rt frozen (IClosure blk caps) = mkBlockClosure rt frozen blk caps []
 
 -- | Pop @n@ arguments.  The stack holds them last-argument-first, so the
 --   popped list is reversed to call order.
-popValues :: Runtime -> Int -> Frame -> Interp ([Address], Frame)
-popValues rt n fr =
-  let (taken, more) = splitAt n (frStack fr)
+popValuesAt :: Runtime -> Int -> Frame -> [Item] -> Interp ([Address], [Item])
+popValuesAt rt n fr stack =
+  let (taken, more) = splitAt n stack
   in if length taken < n
        then vmError "the operand stack is too short for the call"
        else do
          args <- traverse (boxItem rt (frFrozen fr)) taken
-         pure (reverse args, fr { frStack = more })
+         pure (reverse args, more)
 
 -- ---------------------------------------------------------------------------
 -- Tables
