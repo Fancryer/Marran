@@ -87,7 +87,7 @@ require a compatible builtin table.
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
 | D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents (§7). | Proposed |
 | D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Proposed |
-| D9 | A fetched tarball is cached by `sha256` as an extracted tree and **copied** into the project under `.marran/packages/<name>/`; a `path` dependency is read in place and not copied; the lockfile and the cache are the only inputs of a fetch (§8.1). | Proposed |
+| D9 | A fetched tarball is cached by `sha256` as an extracted tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Proposed |
 | D10 | One binary: `marran add/remove/update/fetch/publish/yank`, with `build` resolving and fetching when the lock is stale and `check` never fetching; no `init` before `0.2.9.2` (§8.3). | Proposed |
 | D11 | A package name is 1–64 characters: a lowercase letter, then letters, digits, `-` or `_`, where `-` and `_` are single separators — they never start, end or repeat.  The only dotted form is `std.<name>`, reserved to the official stdlib.  Reserved: every Mårran keyword, `native`, `std`/`std.*`, `marran`, `morko`, `marr`.  Native module names differ by case and are not reserved; flat stdlib module names are module names, not package names. | Accepted 2026-12-12 |
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
@@ -375,19 +375,31 @@ transparency logs and a review policy beyond CI are later.
   chain of requirements that emptied the intersection.  One version per name,
   no optional dependencies and no features keep the space small.
 - `--locked` reads the lock, checks staleness (§5) and fails instead of
-  resolving.  `--offline` uses only what is on disk: a stale lock is an error,
-  a tarball missing from the cache is an error naming it, and the index is not
-  consulted — index pages are not cached in the MVP, so resolution needs the
-  network.
+  resolving.  `--offline` uses only what is on disk — the lock, the index cache
+  and the tarball cache (§8.1) — and fails when one of them lacks what the
+  resolution needs.
 
 ## 8. Sources on disk and in the loader
 
-### 8.1 Cache and materialisation (D9)
+### 8.1 Caches and materialisation (D9)
 
-- The cache is content-addressed: `$XDG_CACHE_HOME/marr/packages/<sha256>/`,
-  or `~/.cache/marr/packages/…` when the variable is unset.  The directory
-  holds the extracted tree, and `<sha256>` is the digest the index pins, so a
-  corrupt or substituted tarball cannot land on the tree of a good one.
+- The tarball cache is content-addressed:
+  `$XDG_CACHE_HOME/marr/packages/<sha256>/`, or `~/.cache/marr/packages/…`
+  when the variable is unset.  The directory holds the extracted tree, and
+  `<sha256>` is the digest the index pins, so a corrupt or substituted tarball
+  cannot land on the tree of a good one.
+- The index cache is `$XDG_CACHE_HOME/marr/index/<sha256(url)>/<name>.av`: one
+  file per package name, the same page the registry serves.  It is keyed by the
+  registry URL, so the override of D17 cannot mix two registries in one cache.
+- Online, a resolution re-fetches every page it needs with
+  `If-None-Match`/`If-Modified-Since` (a host without validators sends the
+  whole page) and rewrites the file only when the content changed.  There is no
+  TTL and no background refresh: the page a resolution sees is the page the
+  registry served at that moment, which is the property a TTL would take away.
+- `--offline` serves those pages as they are.  A cached page may therefore name
+  a version that has since been yanked, or miss one that has appeared; an
+  offline resolution may pick the former, and the next online resolution
+  corrects the graph.  The lock still wins over both.
 - `fetch` copies (not symlinks, so Windows behaves) the selected packages into
   `<project>/.marran/packages/<name>/`; the lockfile, not the cache, decides
   which version that is.  A package is copied whole, including its
@@ -395,7 +407,7 @@ transparency logs and a review policy beyond CI are later.
 - A `path` dependency is not copied: the loader reads it where it lives,
   confined by D18, so a local edit is visible without a fetch.
 - `.marran/` is already a build directory and is ignored by version control;
-  `morko.lock` and `fetch` reproduce it.  `--offline` uses the cache only.
+  `morko.lock` and `fetch` reproduce it.  `--offline` uses the caches only.
 - The MVP never evicts: a package manager that silently deleted a vendor tree
   would break `--offline` builds after an unrelated resolution.
 
@@ -469,10 +481,10 @@ One binary, no second tool:
 | stage | content | gate |
 |---|---|---|
 | M0 | `morko.av`, `morko.lock`, ranges and the resolver, path dependencies, package roots and containment (D18) in the loader | unit tests for ranges and the resolver; a project builds from a path dependency; suite green and the differential byte-identical |
-| M1 | the cache, tarballs, `sha256`, registry and git dependencies, `--locked`, `--offline` | suite green, differential unchanged, both benchmark profiles byte-identical |
-| M2 | the index, generated pages, `add`/`update`/`remove`, ranges | a project builds from a local `file://` index and from Pages |
+| M1 | registry dependencies over a local `file://` index, the index and tarball caches, `sha256`, `add`/`update`/`remove`, `--locked`, `--offline` | a project builds from a local index; suite green and the differential byte-identical |
+| M2 | the hosted index on Pages and the Codeberg mirror, git dependencies | a project builds from Pages |
 | M3 | `publish`, `yank`, index CI, documentation | one real package published end to end |
-| M4 | traversal and archive-hardening, Windows paths, offline, `--locked` in CI | the release checklist of the line |
+| M4 | traversal and archive hardening, Windows paths, `--locked` and `--offline` in CI | the release checklist of the line |
 
 The differential and the benchmark are unaffected by construction: Mörkö
 changes where sources are found, not what the language means.  Both are still
