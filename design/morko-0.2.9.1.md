@@ -291,6 +291,11 @@ transparency logs and a review policy beyond CI are later.
   project's.  Consumer imports use the prefixed path (`import tui/widgets`).
 - The embedded stdlib stays the last resort, so a project without a manifest
   behaves exactly as it does today.
+- `docs/guide/05-modules.md` says "A path is not a package name: there is no
+  search path to configure".  The first half stays true and the second becomes
+  false once packages are installed.  The chapter is updated in the stage that
+  adds the roots, and it will still say that the language has no configurable
+  search path: the roots come from the lockfile, not from a flag.
 
 ### 8.3 Commands (D10, proposal)
 
@@ -321,3 +326,32 @@ The roadmap's `morko init` is read as `marran init` (or `marran new` from
 The differential and the benchmark are unaffected by construction: Mörkö
 changes where sources are found, not what the language means.  Both are still
 run at M1 and M4 because the loader is part of every measurement.
+
+## 11. Planned surface for `0.3.x`: `@package` imports
+
+Not part of `0.2.9.1` and not implemented: the surface is frozen until
+`0.3.0`.  The form is fixed now so that D5 is not a dead end and so that no
+published package has to be renamed when the syntax lands.
+
+```marr
+import @tui widgets                 //| tui/widgets.marr
+import @tui widgets/buttons [draw]  //| tui/widgets/buttons.marr, only draw
+```
+
+- `@` before the name marks a non-local scope, exactly as in `@native
+  Numbers`.  The grammar generalises the existing marker from "the word must
+  be `native`" to "any package name"; `native` stays reserved (D11).
+- `import @tui` alone is an error.  The native scope is closed and has a
+  meaningful "everything"; a package's module set is open, so "all modules of
+  `tui`" has no meaning a resolver should invent.
+- The form is sugar for the flat path of D5: `@tui widgets` and `import
+  tui/widgets` reach the same file.  The `@` only says that the first segment
+  is an installed package rather than a local path, which removes the
+  ambiguity between a project directory `tui/` and the package `tui`.
+- A qualified name is still module-based (`widgets::draw`).  Two packages with
+  a module of the same base name need a package-aware spelling
+  (`tui::widgets::draw`); `::` is binary today, so that is a separate `0.3.x`
+  decision and is not implied by the import form.
+- The release that carries the form is not assigned.  It belongs to `0.3.x`,
+  where the surface may change again; `0.2.9.1` only needs the flat spelling
+  D5 already defines.
