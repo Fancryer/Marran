@@ -376,10 +376,12 @@ per-instruction frame copy, `frSlots` as an `IntMap`, the `weblog`
 design and its own measurement, one at a time; an item is kept only if it is
 byte-identical to the interpreter, leaves the suite green and does not regress
 it outside drift.  The numbers and the outcome of every item go into
-`design/bench-0.2.9.4.md`.  The first item is
-`design/vm-0.2.9.4-handlers.md`: a handler body runs on the VM frame list
-instead of a nested `exec`, while `resume` and the deferred install keep their
-current path.
+`design/bench-0.2.9.4.md`.  The first item — handler bodies on the VM frame
+list — is closed without code: an install costs 2–3 µs, `events` installs a
+handler 0.7–1 % of its CPU time, and the abort escape keeps the body a
+sub-computation, so the variant cannot remove the nesting it was meant to
+remove (`design/vm-0.2.9.4-handlers.md`).  The next item is the
+per-instruction frame copy and the operand-stack allocation.
 
 TUI, concurrency and graphics are not part of the 0.2 line any more.  They
 need Mörkö, and graphics needs FFI, but keeping them here would put the VM
