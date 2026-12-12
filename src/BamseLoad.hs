@@ -29,11 +29,9 @@ module BamseLoad
   , orderUnits
   ) where
 
-import Control.Exception (IOException, try)
 import Control.Monad (foldM, forM, forM_)
 import Data.Bits ((.&.), (.|.), shiftL)
 import qualified Data.ByteString as BS
-import Data.ByteString (ByteString)
 import Data.List (nub, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
@@ -51,10 +49,9 @@ import Bamse
   , Import(..), Instruction(..), Meta(..)
   , NativeEntry(..), Opcode(..), PatternEntry(..), SpanEntry(..)
   , TypeEntry(..), noEntry
-  , parseArchive
   )
 import BamseBuild
-  ( bamseDirectory, readIndexAt, verifyUnitsAt )
+  ( bamseDirectory, readIndexAt, readVerifiedUnitsAt )
 import BamseIndex (Index(..), IndexUnit(..))
 
 -- | A symbol the archive exports, keyed by @(unit, kind, name)@.
@@ -104,30 +101,9 @@ loadTree root = do
   let dir = bamseDirectory root
   readIndexAt dir >>= \case
     Left err -> pure (Left err)
-    Right index -> verifyUnitsAt dir index >>= \case
+    Right index -> readVerifiedUnitsAt dir index >>= \case
       Left err -> pure (Left err)
-      Right () -> do
-        units <- mapM (readUnit dir) (indexUnits index)
-        pure (sequence units >>= linkArchives)
-  where
-    readUnit dir u = do
-      result <- try (BS.readFile (dir </> T.unpack (iuFile u)))
-        :: IO (Either IOException ByteString)
-      case result of
-        Left err -> pure (Left (BamseError Nothing
-          (iuFile u <> ": cannot read the unit: " <> T.pack (show err))))
-        Right bytes -> case parseArchive bytes of
-          Left err -> pure (Left (inUnit u err))
-          Right archive
-            | metaUnitKey (arcMeta archive) /= iuUnit u ->
-                pure (Left (BamseError Nothing
-                  (iuFile u <> ": the unit key is "
-                    <> metaUnitKey (arcMeta archive) <> ", the index says "
-                    <> iuUnit u)))
-            | otherwise -> pure (Right (iuUnit u, iuFile u, archive))
-
-    inUnit u err = err
-      { bamseMessage = iuFile u <> ": " <> bamseMessage err }
+      Right units -> pure (linkArchives units)
 
 -- ---------------------------------------------------------------------------
 -- Linking

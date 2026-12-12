@@ -19,6 +19,7 @@ module BamseBuild
   , writeBuild
   , readIndexAt
   , verifyUnitsAt
+  , readVerifiedUnitsAt
   , verifyBuiltIndex
   , verifyArchive
   , verifyUnit
@@ -539,11 +540,19 @@ verifyBuiltIndex root =
     Right idx -> verifyUnitsAt (bamseDirectory root) idx
 
 verifyUnitsAt :: FilePath -> Index -> IO (Either BamseError ())
-verifyUnitsAt dir idx = case checkHeader idx of
+verifyUnitsAt dir idx = fmap (fmap (const ())) (readVerifiedUnitsAt dir idx)
+
+-- | The same check as 'verifyUnitsAt', handing back the archives it read.
+--   A run links them right after verifying, and parsing every unit twice is
+--   pure startup cost: the caller already has the bytes and the decoded
+--   archive in hand here.
+readVerifiedUnitsAt ::
+     FilePath -> Index -> IO (Either BamseError [(Text, Text, Archive)])
+readVerifiedUnitsAt dir idx = case checkHeader idx of
   Left err -> pure (Left err)
   Right () -> go (indexUnits idx)
   where
-    go [] = pure (Right ())
+    go [] = pure (Right [])
     go (u : rest) = do
       result <- try (BS.readFile (dir </> T.unpack (iuFile u)))
         :: IO (Either IOException ByteString)
@@ -554,7 +563,8 @@ verifyUnitsAt dir idx = case checkHeader idx of
           Left err -> pure (Left (inUnit u err))
           Right arc -> case verifyAgainst u bytes arc of
             Left err -> pure (Left (inUnit u err))
-            Right () -> go rest
+            Right () ->
+              fmap ((iuUnit u, iuFile u, arc) :) <$> go rest
 
     inUnit u err = err { bamseMessage = iuFile u <> ": " <> bamseMessage err }
 

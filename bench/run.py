@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the 0.2.8.5 standard-library benchmarks.
+"""Run the standard-library benchmarks.
 
 Each workload is an ordinary Mårran program under ``bench/programs``.  A run
-goes through the same ``marran-exe run`` path a user takes: elaboration, type
-checking, interpretation and process start-up are all inside the measurement.
-That is deliberate: the point is the end-to-end cost of a realistic script, not
-a hand-timed inner loop.
+goes through the same ``marran-exe run`` path a user takes: the shipped engine
+reads the BAMSE tree ``build`` wrote, while ``--interpreter`` elaborates and
+type checks the source; process start-up is inside the measurement in both
+cases.  That is deliberate: the point is the end-to-end cost of a realistic
+script, not a hand-timed inner loop.
 
 For every measured run the child's own ``wait4`` rusage is used, so wall time,
 user and system CPU time and peak resident memory are reported together.  The
@@ -18,10 +19,10 @@ Usage:
     python3 bench/run.py --profile small --runs 3
     python3 bench/run.py --engine interpreter --profile small --runs 3
 
-``--engine vm`` (the default) runs the shipped path: TROLL when the program
-is inside the beta subset and the interpreter otherwise.  ``--engine
-interpreter`` passes ``--interpreter`` to the compiler, so a pair of runs with
-the two engines separates the evaluator's cost from the shared front end.
+``--engine vm`` (the default) runs the shipped path, which is TROLL: the
+compiled subset now covers the whole suite.  ``--engine interpreter`` passes
+``--interpreter`` to the compiler, so a pair of runs with the two engines
+separates the evaluator's cost from the shared front end.
 
 The profile selects its own input directory: `default` uses ``bench/data`` and
 any other profile uses ``bench/data-<profile>``.  Pass ``--data`` only for a
@@ -78,9 +79,35 @@ WORKLOADS = {
         "input": ["tree"],
         "expected": "walk",
     },
+    "ledger": {
+        "program": "ledger.marr",
+        "input": ["ledger.csv"],
+        "expected": "ledger",
+    },
+    "snapshot": {
+        "program": "snapshot.marr",
+        "input": ["snapshot.txt"],
+        "expected": "snapshot",
+    },
+    "pipeline": {
+        "program": "pipeline.marr",
+        "input": ["pipeline.txt"],
+        "expected": "pipeline",
+    },
+    "typed": {
+        "program": "typed.marr",
+        "input": ["typed.txt"],
+        "expected": "typed",
+    },
+    "queens": {
+        "program": "queens.marr",
+        "input": ["queens.txt"],
+        "expected": "queens",
+    },
 }
 
-ORDER = ["weblog", "events", "sales", "grep", "encoding", "walk"]
+ORDER = ["weblog", "events", "sales", "grep", "encoding", "walk", "ledger",
+         "snapshot", "pipeline", "typed", "queens"]
 
 
 def find_marran(explicit: str | None) -> str:

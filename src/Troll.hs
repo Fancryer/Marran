@@ -51,8 +51,8 @@ import Bamse
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findBindingEnv, findStackOperation
-  , forceValue, freezeArgument, freezeCapture, freezeCell, freshHandlerId, getEnv
-  , makeEffectClosure, withFreshFreezeMemo
+  , forceValue, forceIntArg, freezeArgument, freezeCapture, freezeCell, freshHandlerId, getEnv
+  , makeEffectClosure, withFreshFreezeMemo, recordFields
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
   , HandlerFrame(..), getHandlerStack, setHandlerStack
@@ -251,8 +251,171 @@ runBlockWith rt frozen blk args caps = do
 -- The instruction loop
 -- ---------------------------------------------------------------------------
 
+-- | The dispatcher.  Every instruction used to pay for a monadic bind before
+--   it did anything: @codeAt@, @setSpanAt@ and the trace hook are @Interp@
+--   actions taken out of the transformer tower, and a bind there allocates a
+--   closure and a state pair.  The instructions that cannot allocate, raise or
+--   enter the interpreter -- a local load or store, a jump, a closure of a
+--   block that captures nothing -- do not need any of that, so they run in
+--   'fast' and re-enter the monad only when they reach one that does.  A
+--   traced run keeps the old path so that the trace still lists every
+--   instruction.
 exec :: Runtime -> [Frame] -> Interp Outcome
-exec rt (fr : rest) = do
+exec rt = fast
+  where
+    fast [] = vmError "the machine stopped with no frame"
+    fast (fr : rest)
+      | rtTrace rt = execSlow rt (fr : rest)
+      | pc < 0 || pc >= V.length code = execSlow rt (fr : rest)
+      | otherwise =
+          let insn = code V.! pc
+              ops = instrOperands insn
+              next fr' = fr' { frPc = pc + 1 }
+              pushItem item = fast (next fr { frStack = item : frStack fr } : rest)
+          in case instrOpcode insn of
+            OpNop -> fast (next fr : rest)
+            OpMatch -> fast (next fr : rest)
+            OpDup -> case frStack fr of
+              (item : _) -> pushItem item
+              [] -> execSlow rt (fr : rest)
+            OpSwap -> case frStack fr of
+              (x : y : more) ->
+                fast (next fr { frStack = y : x : more } : rest)
+              _ -> execSlow rt (fr : rest)
+            OpJump -> case ops of
+              (target : _) ->
+                fast (fr { frPc = fromIntegral target } : rest)
+              [] -> execSlow rt (fr : rest)
+            OpLoadLocal -> case ops of
+              (slot : _) ->
+                case IntMap.lookup (fromIntegral slot) (frSlots fr) of
+                  Just a -> pushItem (IValue a)
+                  Nothing -> execSlow rt (fr : rest)
+              [] -> execSlow rt (fr : rest)
+            OpStoreLocal -> case (ops, frStack fr) of
+              ((slot : _), IValue a : more) ->
+                fast (next fr { frStack = more
+                              , frSlots = IntMap.insert (fromIntegral slot) a
+                                            (frSlots fr) } : rest)
+              _ -> execSlow rt (fr : rest)
+            -- A capture sits after the arguments, so its slot is the block's
+            -- arity plus the index the instruction names.  A depth the subset
+            -- does not compile, or a block that is not there, is left to the
+            -- slow path, which reports it exactly as before.
+            OpLoadCap -> case ops of
+              (0 : index : _) ->
+                case rtBlocks rt V.!? frBlock fr of
+                  Just block ->
+                    case IntMap.lookup
+                           (fromIntegral (blockArity block) + fromIntegral index)
+                           (frSlots fr) of
+                      Just a -> pushItem (IValue a)
+                      Nothing -> execSlow rt (fr : rest)
+                  Nothing -> execSlow rt (fr : rest)
+              _ -> execSlow rt (fr : rest)
+            -- A closure that captures nothing is a block index or, for an
+            -- imported function, the one interpreted binding the linker made,
+            -- and both are already in the image: no cell is allocated.
+            OpClosure -> case ops of
+              (blk : 0 : _)
+                | blk .&. 0x80000000 /= 0 ->
+                    let i = fromIntegral (blk .&. 0x7fffffff)
+                    in case rtFallbacks rt V.!? i of
+                         Just (Just a) -> pushItem (IValue a)
+                         _ -> execSlow rt (fr : rest)
+                | otherwise ->
+                    let idx = fromIntegral blk
+                    in case rtBlocks rt V.!? idx of
+                         Just block | blockFreeVars block == 0 ->
+                           pushItem (IBlock idx)
+                         _ -> execSlow rt (fr : rest)
+              _ -> execSlow rt (fr : rest)
+            -- A call whose callee is a block and whose arguments are already
+            -- addresses builds the callee's frame and enters it here.  The
+            -- arity check, the boxing of a compiled callee and the
+            -- over-application all belong to the evaluator, so they stay in
+            -- the slow path.
+            OpCall -> case ops of
+              (argcW : contW : _)
+                | not delayed
+                , contW .&. 0x40000000 == 0
+                , Just (args, more1) <- valuesOf (fromIntegral argcW) (frStack fr)
+                , (callee : more2) <- more1
+                , Just (blk, caps) <- calleeOf callee
+                , let cont = fromIntegral (clearBits contW)
+                , Just calleeFrame <-
+                    frameFor frozen blk caps args (Just (RetFrame cont))
+                -> fast (calleeFrame : fr { frStack = more2 } : rest)
+              _ -> execSlow rt (fr : rest)
+            OpTailCall -> case ops of
+              (argcW : _)
+                | not delayed
+                , Just (args, more1) <- valuesOf (fromIntegral argcW) (frStack fr)
+                , (callee : _) <- more1
+                , Just (blk, caps) <- calleeOf callee
+                , Just calleeFrame <- frameFor frozen blk caps args (frRet fr)
+                -> fast (calleeFrame : rest)
+              _ -> execSlow rt (fr : rest)
+            -- A return to the host or to a caller frame needs no monadic work
+            -- either; the entry frame's result is forced, so that one is left
+            -- to the slow path.
+            OpReturn -> case frStack fr of
+              (IValue a : _) -> case frRet fr of
+                Just RetHost -> pure (ExecHost a)
+                Just (RetFrame back) -> case rest of
+                  (caller : more) ->
+                    fast (caller { frPc = back
+                                 , frStack = IValue a : frStack caller } : more)
+                  [] -> execSlow rt (fr : rest)
+                Nothing -> execSlow rt (fr : rest)
+              _ -> execSlow rt (fr : rest)
+            _ -> execSlow rt (fr : rest)
+      where
+        pc = frPc fr
+        code = rtCode rt
+        delayed = instrFlags (code V.! pc) .&. 1 /= 0
+        frozen = frFrozen fr
+
+    calleeOf :: Item -> Maybe (Int, [Address])
+    calleeOf (IBlock blk) = Just (blk, [])
+    calleeOf (IClosure blk caps) = Just (blk, caps)
+    calleeOf _ = Nothing
+
+    valuesOf :: Int -> [Item] -> Maybe ([Address], [Item])
+    valuesOf n items =
+      let (taken, more) = splitAt n items
+      in if length taken == n
+           then case traverse itemValue taken of
+                  Just as -> Just (reverse as, more)
+                  Nothing -> Nothing
+           else Nothing
+      where
+        itemValue (IValue a) = Just a
+        itemValue _ = Nothing
+
+    frameFor :: Bool -> Int -> [Address] -> [Address] -> Maybe Ret -> Maybe Frame
+    frameFor frz blk caps args ret =
+      case rtBlocks rt V.!? blk of
+        Nothing -> Nothing
+        Just block ->
+          let arity = fromIntegral (blockArity block)
+              free = fromIntegral (blockFreeVars block)
+          in if length args == arity && length caps == free
+               then Just Frame
+                 { frBlock = blk
+                 , frPc = fromIntegral (blockCodeOffset block)
+                 , frSlots = IntMap.fromList
+                     (zip [0 ..] args <> zip [arity ..] caps)
+                 , frStack = []
+                 , frRet = ret
+                 , frFrozen = frz
+                 }
+               else Nothing
+
+-- | The monadic form: every instruction, with its position set, its trace
+--   line and the full set of operations.
+execSlow :: Runtime -> [Frame] -> Interp Outcome
+execSlow rt (fr : rest) = do
   insn <- codeAt rt (frPc fr)
   setSpanAt rt (frPc fr)
   when (rtTrace rt) $ traceInstruction (frPc fr) insn
@@ -263,6 +426,20 @@ exec rt (fr : rest) = do
       frozen = frFrozen fr
       advance fr' = exec rt (fr' { frPc = frPc fr + 1 } : rest)
       advanceTo pc fr' = exec rt (fr' { frPc = fromIntegral pc } : rest)
+      -- The fused integer primitives.  'forceIntArg' is the native's own
+      -- argument reader: same left-to-right forcing, same blackhole, same
+      -- message.  The result is a fresh cell, exactly as `alloc` in the
+      -- native body makes it.
+      intPrim :: Text -> (Integer -> Integer -> Value) -> Interp Outcome
+      intPrim name f = do
+        (args, fr') <- popValues rt 2 fr
+        case args of
+          [a, b] -> do
+            x <- forceIntArg name a
+            y <- forceIntArg name b
+            result <- alloc (f x y)
+            advance (push (IValue result) fr')
+          _ -> vmError "an integer instruction popped the wrong number of arguments"
   case instrOpcode insn of
     OpNop -> advance fr
 
@@ -396,6 +573,20 @@ exec rt (fr : rest) = do
           fun <- nativeAt rt (op 0)
           result <- foldM applyValue fun args
           exec rt (push (IValue result) fr' { frPc = frPc fr + 1 } : rest)
+
+    -- One step where @NATIVE@ does a root lookup, allocates a partial
+    -- application and then runs it.  The instruction is only emitted for a
+    -- saturated, non-delayed call, so there is no partial cell and no deferred
+    -- value for a program to observe.
+    OpIntAdd -> intPrim "+" (\x y -> VInt (x + y))
+    OpIntSub -> intPrim "-" (\x y -> VInt (x - y))
+    OpIntMul -> intPrim "*" (\x y -> VInt (x * y))
+    OpIntEq -> intPrim "ieq" (\x y -> VBoolean (x == y))
+    OpIntNeq -> intPrim "ineq" (\x y -> VBoolean (x /= y))
+    OpIntLt -> intPrim "<" (\x y -> VBoolean (x < y))
+    OpIntGt -> intPrim ">" (\x y -> VBoolean (x > y))
+    OpIntLe -> intPrim "<=" (\x y -> VBoolean (x <= y))
+    OpIntGe -> intPrim ">=" (\x y -> VBoolean (x >= y))
 
     OpFresh -> do
       -- A fresh cell in front of the value: the interpreter makes one per
@@ -589,7 +780,7 @@ exec rt (fr : rest) = do
             -- finds this handler's operation instead of searching the whole
             -- stack, which is what an operation used as a value resolves.
             outer <- currentEnv
-            opsEnv <- newEnv Env { bindings = Map.empty, parent = Just outer }
+            opsEnv <- newEnv Env { bindings = Map.empty, parent = Just outer, fieldCache = Nothing }
             forM_ clauseDefs $ \(name, arity, _, _) -> do
               a <- makeEffectClosure opsEnv arity eff name
               void $ modifyEnv opsEnv $ \e ->
@@ -704,6 +895,9 @@ exec rt (fr : rest) = do
             { bindings = Map.fromList
                 [ (trpName p, (mutOf p, a)) | (p, a) <- zip props values ]
             , parent = Nothing
+            -- The cache is the name order `Map.elems` produces, which the
+            -- layout need not share, so the first compiled read builds it.
+            , fieldCache = Nothing
             }
           when (not frozen && any ((== Var) . trpMut) props) $ logEvent EvCreate
           a <- alloc (VRecord eid)
@@ -732,9 +926,9 @@ exec rt (fr : rest) = do
       v <- whnfAddr receiver >>= readCell
       case v of
         VRecord eid -> do
-          env <- getEnv eid
-          case drop index (Map.elems env.bindings) of
-            ((fieldMut, a) : _) -> do
+          fields <- recordFields eid
+          case fields V.!? index of
+            Just (fieldMut, a) -> do
               -- The read is counted where the interpreter counts it: after
               -- the receiver is forced and the field is found, and only
               -- when the field the record holds right now is `var`.  The
@@ -744,7 +938,7 @@ exec rt (fr : rest) = do
               -- mutability decides.
               when (op 1 /= 0 && fieldMut == Var) $ logEvent EvRead
               advance (push (IValue a) fr')
-            [] -> vmError "FIELDGET read a field the record does not have"
+            Nothing -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
 
     -- @r@a@b := e@.  The operands are the path length and whether the base
@@ -1429,7 +1623,7 @@ buildSpine inner ((eid, field, fm, _) : rest) = do
         -- The innermost copy keeps the assigned field's old cell.
         Nothing -> env.bindings
         Just a -> Map.insert field (fm, a) env.bindings
-  eid' <- newEnv Env {bindings = bindings', parent = Nothing}
+  eid' <- newEnv Env {bindings = bindings', parent = Nothing, fieldCache = Nothing}
   addr <- alloc (VRecord eid')
   case rest of
     [] -> pure addr
@@ -1488,6 +1682,15 @@ opcodeName = \case
   OpStoreCapVar -> "STORECAPVAR"
   OpForkVar -> "FORKVAR"
   OpForkCapVar -> "FORKCAPVAR"
+  OpIntAdd -> "IADD"
+  OpIntSub -> "ISUB"
+  OpIntMul -> "IMUL"
+  OpIntEq -> "IEQ"
+  OpIntNeq -> "INEQ"
+  OpIntLt -> "ILT"
+  OpIntGt -> "IGT"
+  OpIntLe -> "ILE"
+  OpIntGe -> "IGE"
 
 -- | The box a frame slot holds.  A mutable binding's slot keeps the box, not
 --   the value, so a read and an assignment both go through it.

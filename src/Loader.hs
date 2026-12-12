@@ -270,9 +270,17 @@ readGraph mainPath mainSource mainChunk =
     loadAll nodes (p : ps)
       | Map.member p nodes = loadAll nodes ps
       | otherwise = do
-          decoded <- case Map.lookup p StdlibSources.sources of
-            Just src -> pure $ Right src
-            Nothing -> readSourceFile p
+          -- A file on disk wins over the copy compiled into the executable:
+          -- `firstExisting` only reaches the embedded map when the search
+          -- found nothing, and the path here is that search's own spelling,
+          -- so an existing file is the one the writer asked for.
+          onDisk <- doesFileExist p
+          decoded <-
+            if onDisk
+              then readSourceFile p
+              else case Map.lookup p StdlibSources.sources of
+                Just src -> pure $ Right src
+                Nothing -> readSourceFile p
           case decoded of
             Left err -> pure $ Left $ LoadError noSpan err []
             Right src ->

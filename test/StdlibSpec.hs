@@ -20,6 +20,7 @@ import qualified Data.Text.IO as TIO
 import Data.List (isInfixOf)
 import System.Directory
   ( createDirectory
+  , createDirectoryIfMissing
   , getTemporaryDirectory
   , listDirectory
   , removeDirectoryRecursive
@@ -637,6 +638,8 @@ stdlibSpec = describe "standard library" $ do
       , "  sayn (full_match (r '[^a-c]+') 'xyz');"
       , "  sayn (matches (r 'a.c') 'abc');"
       , "  sayn (matches (r 'a.c') 'a\\nc');"
+      , "  sayn (matches (r 'b') 'ab');"
+      , "  sayn (matches (r '^b') 'ab');"
       , "  sayn (find_all (r 'a*') 'ba');"
       , "  sayn (full_match (r '^(a|b)$') 'a');"
       , "  sayn (full_match (r '^(a|b)$') 'ab');"
@@ -674,6 +677,8 @@ stdlibSpec = describe "standard library" $ do
       , "a#b#"
       , "true"
       , "true"
+      , "true"
+      , "false"
       , "true"
       , "false"
       , "[, a, ]"
@@ -1633,6 +1638,27 @@ stdlibSpec = describe "standard library" $ do
         , "  sayn (to_array (of_array compare_int [(1, 'a')]))"
         ])
       expectOutput ["[(1, a)]"] r
+
+  -- The embedded copy is a fallback, not an override: a project that carries
+  -- its own `app/stdlib/<name>.marr` gets that file, which is what lets the
+  -- benchmark and the tests measure the tree instead of the last build.
+  it "prefers a stdlib module on disk to the embedded copy" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $ do
+      createDirectoryIfMissing True (dir </> "app" </> "stdlib")
+      writeFile (dir </> "app" </> "stdlib" </> "ordering.marr") $ unlines
+        [ "module Ordering [Ordering compare_int]"
+        , ""
+        , "enum Ordering | LT | EQ | GT"
+        , ""
+        , "funct compare_int (a Int) (b Int) : Ordering = EQ"
+        ]
+      r <- runSource "main.marr" "" (withModuleHeader $ T.unlines
+        [ "import ordering [compare_int]"
+        , "funct main () : {Output} () ="
+        , "  sayn (compare_int 1 2)"
+        ])
+      expectOutput ["EQ"] r
 
   it "embeds every stdlib source that is on disk" $ do
     names <- listDirectory "app/stdlib"

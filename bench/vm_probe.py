@@ -2,18 +2,25 @@
 """Measure TROLL against the interpreter on a program inside the compiled
 subset.
 
-The realistic suite under ``bench/programs`` uses effects, handlers and the
-standard library, so it falls back to the interpreter entirely.  This probe
-does the opposite: it generates a program made only of the constructs the
-generator compiles and runs that same file through both engines.
+The realistic suite under ``bench/programs`` mixes effects, handlers, the
+standard library and data, so its time is the sum of many constructs.  This
+probe isolates one: it generates a program made only of the construct under
+test and runs that same file through both engines.
 
-Two shapes are available.  ``chain`` is the beta program: scalar locals,
-saturated calls to same-unit functions, ``if``, arithmetic and the
-whitelisted string natives, with no recursion -- a chain of dependent
+The shapes are named after the construct their stage added.  ``chain`` is the
+beta program: scalar locals, saturated calls to same-unit functions, ``if``,
+arithmetic and the whitelisted string natives, with no recursion -- a chain of dependent
 bindings is the only way to make a large beta program.  ``loop`` is the gamma
 program: an enumeration built by direct recursion and folded by a tail
 ``match``, plus a tail-recursive counter, so the measured loop exercises
 ``TAILCALL``, ``MATCH`` and ``CASEFIELD`` in constant frame space.
+
+Delta and epsilon add ``freeze`` (``imm`` and a frozen closure), ``cells`` (a
+record with ``var`` fields written in a recursive closure), ``resume`` (a
+handler clause that resumes outside the tail), ``typed`` (nested records with a
+typed layout) and ``defer`` (an array of deferred calls, forced by a fold).
+They measure the ``FREEZE``, ``FIELDSET``, ``RESUME`` and deferred-call paths on
+a loop whose size is ``--steps``.
 
 The measurement is end-to-end, like ``run.py``: process start-up, the shared
 front end and interface writing are all inside the sample.  TROLL also reads
@@ -58,6 +65,16 @@ def program_text(steps: int, shape: str = "chain") -> str:
         return loop_text(steps)
     if shape == "tail":
         return tail_text(steps)
+    if shape == "freeze":
+        return freeze_text(steps)
+    if shape == "cells":
+        return cells_text(steps)
+    if shape == "resume":
+        return resume_text(steps)
+    if shape == "typed":
+        return typed_text(steps)
+    if shape == "defer":
+        return defer_text(steps)
     return chain_text(steps)
 
 
@@ -103,6 +120,125 @@ def loop_text(steps: int) -> str:
         "funct main () : {Output} () =",
         f"  sayn (count {steps} 0);",
         f"  sayn (total (build {steps}) 0);",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def freeze_text(steps: int) -> str:
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "funct feed (n Int) (f Int -> {Var; Read; Rebind} Int)",
+        "    : {Var; Read; Rebind} () =",
+        "  match (n) to",
+        "  | 0 => ()",
+        "  | m => (f m; feed (pred m) f)",
+        "",
+        "funct main () : {Output; Var; Read; Rebind; Cell} () =",
+        "  var total = 0;",
+        "  val add = {(x Int) = total := + total x; total};",
+        f"  feed {steps} add;",
+        "  imm frozen = add;",
+        "  sayn (frozen 1);",
+        "  sayn total;",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def cells_text(steps: int) -> str:
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "type Book = #{var count Int; var total Int}",
+        "",
+        "funct main () : {Output; Var; Read; Rebind; Cell} () =",
+        "  var book = #{var count = 0; var total = 0};",
+        "  val spin : Int -> {Var; Read; Rebind; Cell} () = {(n Int) =",
+        "    match (n) to",
+        "    | 0 => ()",
+        "    | m =>",
+        "      (book@count := + book@count 1;",
+        "       book@total := + book@total book@count;",
+        "       spin (pred m))};",
+        f"  spin {steps};",
+        "  sayn book@count;",
+        "  sayn book@total;",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def resume_text(steps: int) -> str:
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "effect Ask",
+        "  ask : String -> Int",
+        "end",
+        "",
+        "funct probe (n Int) : {Ask} Int =",
+        "  match (n) to",
+        "  | 0 => 0",
+        "  | m => + (ask 'x') (probe (pred m))",
+        "",
+        "funct main () : {Output} () =",
+        f"  sayn (under Ask to probe {steps}",
+        "    handle",
+        "    | ask label => + (resume 1) 100);",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def typed_text(steps: int) -> str:
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "type Inner = #{val a Int; val b Int}",
+        "",
+        "type Outer = #{val left Inner; val right Inner; val tag Int}",
+        "",
+        "funct make (n Int) : Outer =",
+        "  #{val left = #{val a = n; val b = + n 1};",
+        "    val right = #{val a = + n 2; val b = + n 3};",
+        "    val tag = n}",
+        "",
+        "funct spin (n Int) (acc Int) : Int =",
+        "  match (n) to",
+        "  | 0 => acc",
+        "  | m =>",
+        "    (val o = make m;",
+        "     spin (pred m) (+ acc (+ o@left@a (+ o@right@b o@tag))))",
+        "",
+        "funct main () : {Output} () =",
+        f"  sayn (spin {steps} 0);",
+        "  sayn 'RESULT ok'",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def defer_text(steps: int) -> str:
+    elements = ", ".join(f"slow {index}" for index in range(1, steps + 1))
+    lines = [
+        "module Main",
+        "import @native",
+        "",
+        "funct slow (n Int) : Int = + n 1",
+        "",
+        "funct total (xs [Int]) (acc Int) : Int =",
+        "  match (xs) to",
+        "  | [] => acc",
+        "  | [x; rest] => total rest (+ acc x)",
+        "",
+        "funct main () : {Output} () =",
+        f"  val xs = [{elements}];",
+        "  sayn (total xs 0);",
         "  sayn 'RESULT ok'",
     ]
     return "\n".join(lines) + "\n"
@@ -217,10 +353,14 @@ def main() -> int:
     parser.add_argument("--marran", help="path to marran-exe")
     parser.add_argument("--steps", type=int, default=5000,
                         help="bindings (chain) or loop iterations (loop)")
-    parser.add_argument("--shape", choices=("chain", "loop", "tail"),
-                        default="chain",
-                        help="beta chain of bindings, gamma recursive loop, "
-                             "or a bare tail-recursive counter")
+    parser.add_argument(
+        "--shape",
+        choices=("chain", "loop", "tail", "freeze", "cells", "resume",
+                 "typed", "defer"),
+        default="chain",
+        help="beta chain of bindings, gamma recursive loop, a bare "
+             "tail-recursive counter, or one of the delta/epsilon shapes",
+    )
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=300.0)

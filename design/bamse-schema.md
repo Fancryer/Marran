@@ -748,7 +748,7 @@ but a normal run does not.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.2.9.0-epsilon"
+  compilerVersion: "0.2.9.0"
   builtinVersion: 1
   units: [
     {

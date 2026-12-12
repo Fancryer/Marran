@@ -6,6 +6,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.0 - 2026-12-12
+
+The last stage of the `0.2.9.0` series: the performance pass and its report,
+`design/bench-0.2.9.0-zeta.md`.  No syntax, static semantics or evaluated value
+changes.  On an `-O2` build TROLL now runs the small benchmark set at
+0.86–0.89x the interpreter's wall time and the tiny set at 0.94x, from
+1.06–1.07x when the pass started; `events` is the one row that still loses, at
+1.06–1.13x, and the report says where its time goes.  Both engines stay
+byte-identical on every benchmark program and every suite program.  The version
+banner and the `compilerVersion` of `ilyn` and BAMSE artifacts are `0.2.9.0`.
+
+- A literal's elements are inferred in linear time.  The checker appended each
+  typed entry to the accumulated list inside the fold, so a literal of *n*
+  elements copied its prefix *n* times; the entries are now built in reverse and
+  flipped once.  `check` of a 10 000-element literal: 1.43 s → 0.35 s.
+- The regex engine reads its program in one slice.  It walked the prefix of the
+  program for every opcode, operand and class range, and re-dropped the string
+  for every match of `find_all`/`replace`; it now reads an instruction with one
+  `drop` and stops at the first completed thread.  `Regex = #{val source String;
+  val program [Int]}`, the program encoding and the public effect rows are
+  unchanged.
+- The loader prefers a stdlib module on disk.  `loadAll` used the map embedded
+  in the binary first, so an edited `app/stdlib/*.marr` measured the last build;
+  a file that exists now wins and the embedded copy is the fallback.
+- `snapshot-read` counts one read per `var` cell.  The interpreter logged
+  `EvSnapRead` per binding occurrence and TROLL per copied cell, so the
+  `snapshot` workload's `EVENTS:` line differed; `snapshotEnv` takes a
+  `countReads` flag and the line is byte-identical again.
+- Parsing a unit is linear in its size, and a unit is parsed once per run.  The
+  instruction parser checked the length of the whole remaining word stream for
+  every instruction, and `loadTree` parsed each archive once to verify it and
+  again to link it; `dump bamse --check` of a 2.2 MB unit went 5.7 s → 0.33 s
+  and a TROLL `run` of that program 13.0 s → 1.7 s.
+- A unit's constant table is assembled in linear time.  The sorted list is
+  deduplicated by adjacent equality and an operand resolves through a `Map`
+  keyed by the sort key instead of `lookup` on the list.  `build` of the same
+  program: 13.5 s → 3.6 s; the archive order is unchanged.
+- The evaluator leaves the monadic tower for simple instructions.  Instructions
+  that only move values and the program counter run in a plain loop and
+  re-enter `Interp` only when the next one needs it; every guard is
+  conservative, a traced run keeps the old path, and a slow instruction still
+  sets its span before it can fail.
+- A record read indexes the field instead of walking it.  `FIELDGET` no longer
+  allocates a list of the record's fields for every read.
+- A saturated integer operation is one instruction.  `IADD`, `ISUB`, `IMUL`,
+  `IEQ`, `INEQ`, `ILT`, `IGT`, `ILE` and `IGE` replace a root lookup, a partial
+  application and a native call, and report the same errors as the native.  The
+  archive gains these nine opcodes; no other opcode is added.
+- Unboxed integers (point 5 of the report) are deferred, and the
+  superinstruction experiment (`LOAD2`, `STORELOAD`) was measured at 0.96–1.04x
+  — inside the between-run drift — and reverted with its two opcodes; §6.1 of
+  the report records the numbers.
+
 ## 0.2.9.0-epsilon - 2026-12-11
 
 The fifth stage of the `0.2.9.0` series.  The compiled subset now covers the

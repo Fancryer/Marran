@@ -1111,14 +1111,18 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- `Nothing` — нижний тип, поэтому сведение, а не унификация: `[[1], []]`
     -- и `[[], [1]]` должны иметь один и тот же тип `[[Int]]`, в каком бы
     -- порядке компоненты ни стояли.
-    (typedEntries, finalFxs, elemType, finalScope) <- foldM
+    -- The entries are collected in reverse and flipped once at the end: a
+    -- `accEntries <> [entry]` inside the fold copies the prefix for every
+    -- element, which made a large literal quadratic in the checker.
+    (reversedEntries, finalFxs, elemType, finalScope) <- foldM
       (\(accEntries, accFxs, accT, sc) ae -> do
         InferResult tEntry tFxs sc' <- inferExpr sc ae
         tEntryTyp <- typeOfTypedExprUnsafe tEntry
         (joined, sc'') <- joinTypes sc' accT tEntryTyp
-        pure (accEntries <> [tEntry], Eff.unionEffRows accFxs tFxs, joined, sc''))
+        pure (tEntry : accEntries, Eff.unionEffRows accFxs tFxs, joined, sc''))
       ([hEntry], fxs, hType, scope1)
       xs
+    let typedEntries = reverse reversedEntries
     -- Men(Γ,tᵢ): a snapshot of a component reaches whatever its code mentions.
     men <- mentionRow finalScope (Set.unions (map fvTyped typedEntries))
     pending <- freshMetaRowM

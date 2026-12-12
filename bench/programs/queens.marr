@@ -1,0 +1,61 @@
+module Main
+
+//| N-queens by backtracking: a board is the list of columns of the queens
+//|   already placed, most recent first, and a candidate column is rejected
+//|   when it shares a column or a diagonal with one of them.  The program
+//|   reads the board size from its input and counts every solution.  This is
+//|   the list + recursion + arithmetic path with all the work in the program
+//|   itself.
+
+import @native Output [sayn]
+import @native Strings [++]
+import @native Conv [parse show ==]
+import @native System [args]
+import @native Numbers [+ - neg <]
+import file [read_text]
+import text [trim]
+import either [Either Left Right]
+import list [List Nil Cons]
+
+funct abs (n Int) : Int = if n `<` 0 then neg n else n
+
+//| Does @col@ attack a queen @dist@ rows above it?  The list is the columns
+//|   of the queens above, nearest first, so the distance is the index.
+funct attacks (col Int) (dist Int) (placed List#[Int]) : Boolean =
+  match placed to
+  | #Nil => false
+  | #Cons c rest =>
+    if c `==` col then true
+    else if abs (c `-` col) `==` dist then true
+    else attacks col (dist `+` 1) rest
+
+//| Count the completions with a queen on @depth@ at @col@ or any column
+//|   after it.  A completed board is one solution: the recursion only
+//|   descends while every row has a safe column.
+funct scan_cols (n Int) (col Int) (depth Int) (placed List#[Int]) : Int =
+  if col `==` n then 0
+  else
+    (val here =
+       if attacks col 1 placed then 0
+       else place n (depth `+` 1) (Cons col placed);
+     here `+` scan_cols n (col `+` 1) depth placed)
+
+funct place (n Int) (depth Int) (placed List#[Int]) : Int =
+  if depth `==` n then 1 else scan_cols n 0 depth placed
+
+funct int_or (default Int) (text String) : Int =
+  under Error to (parse with [Int] text) handle
+  | error e => default
+  | then n => n
+
+funct run (body String) : {Output} () =
+  val n = int_or 0 (trim body);
+  sayn ('RESULT queens=' `++` show n `++` ' solutions=' `++` show (place n 0 Nil))
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [] => sayn 'usage: queens.marr FILE'
+  | [path; rest] =>
+    match read_text path to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right body => run body

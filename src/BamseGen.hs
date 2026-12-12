@@ -68,7 +68,7 @@ module BamseGen
 import Control.Monad (foldM, forM, forM_, unless, when)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
-import Data.List (elemIndex, nub, nubBy, sortOn)
+import Data.List (elemIndex, nub, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
 import Data.Scientific (Scientific, base10Exponent, coefficient, normalize)
@@ -137,6 +137,19 @@ constKey = \case
   GEnumCase n d t muts names ->
     (7, show n <> " " <> T.unpack (Types.enumName d) <> " " <> T.unpack t
         <> " " <> show muts <> " " <> T.unpack (T.intercalate "," names))
+
+-- | Remove repeats from a list that is already sorted by a key their
+--   equality follows.  @nubBy@ compares every element with every later one,
+--   which turns a unit with a large constant table into a quadratic pass, so
+--   the tables use this instead: equal elements are adjacent after the sort.
+dedupeSorted :: Eq a => [a] -> [a]
+dedupeSorted [] = []
+dedupeSorted (x : xs) = x : go x xs
+  where
+    go _ [] = []
+    go previous (y : ys)
+      | y == previous = go previous ys
+      | otherwise = y : go y ys
 
 data GNative = GNative
   { gnModule :: Text
@@ -3431,6 +3444,25 @@ forkVar name cg
       pure (emitOp OpForkCapVar [OWord 0, OWord (fromIntegral i)] cg)
   | otherwise = Left ("no slot or capture for " <> name)
 
+-- | The fused instruction for a saturated call of an integer native, or
+--   'Nothing' for a name that has none.  Only the operators whose native body
+--   is exactly "force the two arguments left to right, check the shape,
+--   allocate the result" are here.  `/` and `%` report through `Error`, and
+--   the float operators would each need their own instruction, so they keep
+--   @NATIVE@.
+fusedIntOp :: Text -> Maybe Opcode
+fusedIntOp = \case
+  "+" -> Just OpIntAdd
+  "-" -> Just OpIntSub
+  "*" -> Just OpIntMul
+  "ieq" -> Just OpIntEq
+  "ineq" -> Just OpIntNeq
+  "<" -> Just OpIntLt
+  ">" -> Just OpIntGt
+  "<=" -> Just OpIntLe
+  ">=" -> Just OpIntGe
+  _ -> Nothing
+
 -- | Emit a call.  A local callee is pushed as a block reference; an imported
 --   one as a symbol import.  A call in the delayed form carries the
 --   @delayed@ flag: the evaluator allocates a cell and runs the call when the
@@ -3475,8 +3507,13 @@ genCall tailCall target args deferred cg0 = do
       if tailCall
         then emitOpF flag OpTailCall [OWord n] cg2
         else emitOpF flag OpCall [OWord n, OCont] cg2
-    TNative key NValue _ ->
-      emitOpF flag OpNative [ONative key, OWord n] cg2
+    TNative key@(_, nativeName) NValue arity
+      | deferred == Now
+      , fromIntegral (length args) == arity
+      , Just prim <- fusedIntOp nativeName ->
+          emitOp prim [] cg2
+      | otherwise ->
+          emitOpF flag OpNative [ONative key, OWord n] cg2
     TNative key (NOperation _) _ ->
       -- A direct call of an operation is planned as the application of the
       -- value the name denotes, so this path is the one `analyzeTypeValue`
@@ -3811,9 +3848,14 @@ assembleUnit strIndex fileOf importOf gen =
             }
         | h <- guHandlers gen
         ]
-      consts = nubBy (==) (sortOn constKey
+      consts = dedupeSorted (sortOn constKey
         [ c | gb <- guBlocks gen, GOp _ _ _ ops <- gb.gbItems, OConst c <- ops ])
-      constOf = zip consts [0 :: Int ..]
+      -- A constant operand names its entry in the sorted table.  Finding it
+      -- by walking a list makes every @CONST@ linear in the table's size, so
+      -- a block that names many constants assembles quadratically; the key
+      -- the sort already uses is the map's key too.
+      constOf = Map.fromList
+        [ (constKey c, fromIntegral i) | (i, c) <- zip [0 :: Int ..] consts ]
       -- An enumeration's fields are rendered on their own with the
       -- declaration's parameters seeded, so a field that names the second
       -- parameter keeps it.  An enum whose fields cannot be interned -- one
@@ -3832,7 +3874,7 @@ assembleUnit strIndex fileOf importOf gen =
       typeArgTuples = nub (sortOn id
         [ ts | gb <- guBlocks gen, GOp _ _ _ ops <- gb.gbItems
              , OTypeArgs ts <- ops ])
-      types = nubBy (==) (sortOn typeText
+      types = dedupeSorted (sortOn typeText
         ( [ TypeEntry t | c <- consts, t <- ctorTypeTexts c ]
           <> [ TypeEntry t | t <- enumTypeTexts ]
           <> [ TypeEntry t | ts <- typeArgTuples, t <- ts ] ))
@@ -3931,7 +3973,7 @@ emitBlocks ::
      (Text -> Word32)
   -> (Text -> Word32)
   -> Map (Text, Text) Int
-  -> [(GConst, Int)]
+  -> Map (Int, String) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
@@ -4000,7 +4042,7 @@ patch ::
   -> Map Int Int
   -> Int
   -> Map (Text, Text) Int
-  -> [(GConst, Int)]
+  -> Map (Int, String) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
@@ -4024,7 +4066,7 @@ patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
       ONative key -> Map.findWithDefault 0 key nativeIndex
       OEffect key -> Map.findWithDefault 0 key flatOps
       OHandler key -> Map.findWithDefault 0 key handlerOf
-      OConst c -> fromIntegral (maybe 0 id (lookup c constOf))
+      OConst c -> Map.findWithDefault 0 (constKey c) constOf
       OPattern k -> Map.findWithDefault 0 k patternOf
       OTypeArgs ts -> Map.findWithDefault 0 ts tupleOf
 

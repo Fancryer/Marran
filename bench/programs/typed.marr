@@ -1,0 +1,107 @@
+module Main
+
+//| A typed-layout benchmark: every row becomes a record with a nested
+//|   address, and the fold carries a record of counters plus two maps.  The
+//|   per-row record is built once and read by field, so the workload feeds
+//|   record creation, nested field access and the map routines.  This is the
+//|   typed record + nested record + map path.
+
+import @native Output [sayn]
+import @native Strings [++ slen]
+import @native Conv [parse show ==]
+import @native System [args]
+import @native Numbers [+ >]
+import file [read_text]
+import text [lines split]
+import map [Map empty insert lookup size]
+import ordering [Ordering LT EQ GT compare_string]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+
+type Address = #{val city String; val region String}
+
+type Person = #{
+  val id Int;
+  val name String;
+  val home Address;
+  val amount Int
+}
+
+type Acc = #{
+  val rows Int;
+  val total Int;
+  val heavy Int;
+  val namechars Int;
+  val cities Map#[String; Int];
+  val regions Map#[String; Int];
+  val first String;
+  val last String
+}
+
+funct make_person (id Int) (name String) (city String) (region String)
+    (amount Int) : Person =
+  #{val id = id;
+    val name = name;
+    val home = #{val city = city; val region = region};
+    val amount = amount}
+
+funct empty_acc () : Acc =
+  #{val rows = 0;
+    val total = 0;
+    val heavy = 0;
+    val namechars = 0;
+    val cities = empty compare_string;
+    val regions = empty compare_string;
+    val first = '';
+    val last = ''}
+
+funct int_or (default Int) (text String) : Int =
+  under Error to (parse with [Int] text) handle
+  | error e => default
+  | then n => n
+
+funct bump (key String) (amount Int) (m Map#[String; Int]) : Map#[String; Int] =
+  match lookup key m to
+  | #Some n => insert key (+ n amount) m
+  | #None => insert key amount m
+
+//| One row of the input folded into the accumulator.  The record is built
+//|   before the update, so the fields the fold carries are read from a value.
+funct step (acc Acc) (line String) : Acc =
+  match split '|' line to
+  | [id name city region amount] =>
+    val person = make_person (int_or 0 id) name city region (int_or 0 amount);
+    #{acc |
+      val rows = + acc@rows 1;
+      val total = + acc@total person@amount;
+      val heavy = if person@amount `>` 50000 then + acc@heavy 1 else acc@heavy;
+      val namechars = + acc@namechars (slen person@name);
+      val cities = bump person@home@city 1 acc@cities;
+      val regions = bump person@home@region 1 acc@regions;
+      val first = if acc@rows `==` 0 then person@name else acc@first;
+      val last = person@name}
+  | _ => acc
+
+funct scan (acc Acc) (rows [String]) : Acc =
+  match rows to
+  | [] => acc
+  | [line; rest] => scan (step acc line) rest
+
+funct report (body String) : {Output} () =
+  val acc = scan (empty_acc ()) (lines body);
+  sayn ('RESULT rows=' `++` show acc@rows
+    `++` ' total=' `++` show acc@total
+    `++` ' heavy=' `++` show acc@heavy
+    `++` ' cities=' `++` show (size acc@cities)
+    `++` ' regions=' `++` show (size acc@regions)
+    `++` ' namechars=' `++` show acc@namechars
+    `++` ' first=' `++` acc@first
+    `++` ' last=' `++` acc@last)
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [] => sayn 'usage: typed.marr FILE'
+  | [path; rest] =>
+    match read_text path to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right body => report body

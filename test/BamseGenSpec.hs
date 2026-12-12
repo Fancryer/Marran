@@ -357,15 +357,27 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       other -> expectationFailure
         ("expected one enum entry, got " <> show (length other))
 
-  it "emits a load, a constant, a native call and a return" $ do
-    gen <- generated total
+  -- A saturated call of an integer native is one fused instruction: the
+  -- native's forcing order, shape check and result cell, without the root
+  -- lookup and the partial application.  A partial application is a value the
+  -- program can keep, so it keeps the native call.
+  it "fuses a saturated integer call and keeps a partial application" $ do
+    gen <- generated fusedInt
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
-    case auBlocks asm of
-      (b : _) -> do
-        map (instrOpcode . (auInstructions asm !!)) [0 .. 3]
-          `shouldBe` [OpLoadLocal, OpConst, OpNative, OpReturn]
-        blockCodeLength b `shouldBe` 4
-      [] -> expectationFailure "expected the inc block"
+        insnsOf name =
+          head [ blockInstructions asm i
+               | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
+               , gbName b == name ]
+    map instrOpcode (insnsOf "inc") `shouldBe`
+      [OpLoadLocal, OpConst, OpIntAdd, OpReturn]
+    let mainInsns = insnsOf "main"
+    length [ () | i <- mainInsns, instrOpcode i == OpNative ]
+      `shouldBe` 1
+    length [ () | i <- mainInsns, instrOpcode i == OpIntAdd ]
+      `shouldBe` 0
+    -- A comparison fuses to its own instruction.
+    map instrOpcode (insnsOf "positive") `shouldBe`
+      [OpLoadLocal, OpConst, OpIntGt, OpReturn]
 
   it "interns each used native and effect once" $ do
     gen <- generated total
@@ -692,6 +704,24 @@ total = T.unlines
   , ""
   , "funct main () : {Output} () ="
   , "  sayn (pick true (twice 20) 0)"
+  ]
+
+-- | A saturated integer call is fused; a partial application of the same
+--   native is a value the program keeps, so it keeps its @NATIVE@.
+fusedInt :: T.Text
+fusedInt = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct inc (x Int) : Int = + x 1"
+  , ""
+  , "funct positive (x Int) : Boolean = > x 0"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val plusOne = + 1;"
+  , "  sayn (plusOne 2);"
+  , "  sayn (inc 2);"
+  , "  sayn (positive 2)"
   ]
 
 recursion :: T.Text

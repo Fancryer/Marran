@@ -1,0 +1,77 @@
+module Main
+
+//| A snapshot benchmark: a mutable report is updated by a closure in two
+//|   passes, and an `imm` snapshot is taken between them.  The scalar, the
+//|   record and the closure are all frozen at that point, so the report can
+//|   compare the frozen copy with the live one.  This is the Cell + Var +
+//|   Read + Rebind + snapshot path.
+
+import @native Output [sayn]
+import @native Strings [++]
+import @native Conv [parse show ==]
+import @native System [args]
+import @native Numbers [+ / >]
+import @native Arrays [alen take drop prepend]
+import either [Either Left Right]
+import file [read_text]
+import text [lines]
+
+//| The report the scan keeps: the running total and the number of values it
+//|   has seen.
+type Book = #{val sum Int; val count Int}
+
+funct make_book (sum Int) (count Int) : Book = #{val sum = sum; val count = count}
+
+//| Parse one line as a signed decimal integer.  The generator only writes
+//|   valid decimals; a malformed line folds to zero instead of failing the
+//|   run.
+funct int_or (default Int) (text String) : Int =
+  under Error to (parse with [Int] text) handle
+  | error e => default
+  | then n => n
+
+funct ints (xs [String]) : [Int] =
+  match xs to
+  | [] => []
+  | [x; rest] => prepend (int_or 0 x) (ints rest)
+
+//| Feed every value to the closure.  The closure owns the mutable state, so
+//|   this loop itself is pure.
+funct feed (xs [Int]) (f Int -> {Var; Read; Rebind} Int) : {Var; Read; Rebind} () =
+  match xs to
+  | [] => ()
+  | [x; rest] => (f x; feed rest f)
+
+funct main () : {Output; File; System; Var; Read; Rebind; Cell; Error} () =
+  match args () to
+  | [] => sayn 'usage: snapshot.marr FILE'
+  | [path; rest] =>
+    match read_text path to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right body =>
+      (val values = ints (lines body);
+       val n = alen values;
+       val half = n `/` 2;
+       val first = take half values;
+       val second = drop half values;
+       var total = 0;
+       var steps = 0;
+       val add = {(x Int) = total := + total x; steps := + steps 1; total};
+       feed first add;
+       //| The snapshot is taken after the first pass and before the second.
+       imm frozen_total = total;
+       imm frozen_book = make_book total steps;
+       imm frozen_add = add;
+       feed second add;
+       //| Writes through a frozen closure stay inside it: both calls return
+       //| the value the captured total had at the snapshot, and the live total
+       //| does not move.
+       val f1 = frozen_add 1;
+       val f2 = frozen_add 2;
+       sayn ('RESULT rows=' `++` show n
+         `++` ' part=' `++` show frozen_total
+         `++` ' total=' `++` show total
+         `++` ' steps=' `++` show steps
+         `++` ' book=' `++` show frozen_book@sum
+         `++` ' snap=' `++` show f1
+         `++` ' snap2=' `++` show f2))

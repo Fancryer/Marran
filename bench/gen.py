@@ -173,6 +173,153 @@ def gen_sales(out: str, n: int, rng: random.Random) -> dict:
     }
 
 
+def gen_ledger(out: str, n: int, rng: random.Random) -> dict:
+    rows = ["date,account,kind,amount"]
+    balances: dict[str, int] = {}
+    debit = 0
+    credit = 0
+    net = 0
+    for i in range(n):
+        day = 1 + (i // 500) % 28
+        account = rng.choice(REGIONS)
+        is_credit = rng.random() < 0.4
+        amount = rng.randrange(1, 100_001)
+        kind = "credit" if is_credit else "debit"
+        rows.append(f"2026-12-{day:02d},{account},{kind},{amount}")
+        delta = amount if is_credit else -amount
+        balances[account] = balances.get(account, 0) + delta
+        net += delta
+        if is_credit:
+            credit += amount
+        else:
+            debit += amount
+    write_text(os.path.join(out, "ledger.csv"), "\n".join(rows) + "\n")
+    top_account, top_value = max(balances.items(), key=lambda item: (abs(item[1]), item[0]))
+    return {
+        "ledger": (
+            f"RESULT rows={n} net={net} accounts={len(balances)} "
+            f"top={top_account}:{top_value} debit={debit} credit={credit} "
+            f"stamp=7 cell=41 fees=1000:1:7"
+        )
+    }
+
+
+def gen_snapshot(out: str, n: int, rng: random.Random) -> dict:
+    values = [rng.randrange(-5000, 5001) for _ in range(n)]
+    write_text(os.path.join(out, "snapshot.txt"),
+               "\n".join(str(value) for value in values) + "\n")
+    part = sum(values[: n // 2])
+    total = sum(values)
+    return {
+        "snapshot": (
+            f"RESULT rows={n} part={part} total={total} steps={n} "
+            f"book={part} snap={part} snap2={part}"
+        )
+    }
+
+
+def pipeline_score(lines: list[str]) -> tuple[int, int, int]:
+    words = 0
+    chars = 0
+    long_words = 0
+    for line in lines:
+        step = line.strip().lower().replace("error", "ERROR")
+        step = "> " + step + "!"
+        pieces = step.split()
+        words += len(pieces)
+        chars += len(step)
+        long_words += sum(1 for piece in pieces if len(piece) > 3)
+    return words, chars, long_words
+
+
+def gen_pipeline(out: str, n: int, rng: random.Random) -> dict:
+    pool = [word for word in WORDS if word.isascii()]
+    lines: list[str] = []
+    for _ in range(n):
+        pieces = [rng.choice(pool) for _ in range(rng.randrange(8, 18))]
+        if rng.random() < 0.2:
+            pieces.insert(rng.randrange(len(pieces)), "error")
+        lines.append(" ".join(pieces))
+    write_text(os.path.join(out, "pipeline.txt"), "\n".join(lines) + "\n")
+    words, chars, long_words = pipeline_score(lines)
+    return {
+        "pipeline": (
+            f"RESULT lines={n} words={words} chars={chars} long={long_words}"
+        )
+    }
+
+
+CITY_REGIONS = [
+    ("harbor", "coastal"),
+    ("ridge", "north"),
+    ("delta", "east"),
+    ("meadow", "central"),
+    ("pine", "north"),
+    ("shore", "coastal"),
+    ("spring", "south"),
+    ("stone", "west"),
+]
+
+PERSON_NAMES = [
+    "alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi",
+    "ivan", "judy", "mallory", "niaj", "olivia", "peggy", "rupert", "sybil",
+]
+
+
+def gen_typed(out: str, n: int, rng: random.Random) -> dict:
+    rows: list[str] = []
+    total = 0
+    heavy = 0
+    namechars = 0
+    cities: dict[str, int] = {}
+    regions: dict[str, int] = {}
+    first = ""
+    last = ""
+    for i in range(n):
+        name = f"{rng.choice(PERSON_NAMES)}{i + 1}"
+        city, region = rng.choice(CITY_REGIONS)
+        amount = rng.randrange(1, 100_001)
+        rows.append(f"{i + 1}|{name}|{city}|{region}|{amount}")
+        total += amount
+        heavy += 1 if amount > 50_000 else 0
+        namechars += len(name)
+        cities[city] = cities.get(city, 0) + 1
+        regions[region] = regions.get(region, 0) + 1
+        if i == 0:
+            first = name
+        last = name
+    write_text(os.path.join(out, "typed.txt"), "\n".join(rows) + "\n")
+    return {
+        "typed": (
+            f"RESULT rows={n} total={total} heavy={heavy} "
+            f"cities={len(cities)} regions={len(regions)} "
+            f"namechars={namechars} first={first} last={last}"
+        )
+    }
+
+
+def queens_solutions(n: int) -> int:
+    full = (1 << n) - 1
+
+    def scan(cols: int, falling: int, rising: int) -> int:
+        if cols == full:
+            return 1
+        total = 0
+        free = full & ~(cols | falling | rising)
+        while free:
+            bit = free & -free
+            free -= bit
+            total += scan(cols | bit, (falling | bit) << 1, (rising | bit) >> 1)
+        return total
+
+    return scan(0, 0, 0)
+
+
+def gen_queens(out: str, n: int, rng: random.Random) -> dict:
+    write_text(os.path.join(out, "queens.txt"), f"{n}\n")
+    return {"queens": f"RESULT queens={n} solutions={queens_solutions(n)}"}
+
+
 def gen_corpus(out: str, n: int, rng: random.Random) -> dict:
     lines: list[str] = []
     email_count = 0
@@ -271,6 +418,11 @@ PROFILES = {
         "corpus": 100,
         "encoding": 8 * 1024,
         "tree": 40,
+        "ledger": 6,
+        "snapshot": 40,
+        "pipeline": 40,
+        "typed": 40,
+        "queens": 6,
     },
     "small": {
         "weblog": 2_000,
@@ -279,6 +431,11 @@ PROFILES = {
         "corpus": 1_000,
         "encoding": 128 * 1024,
         "tree": 200,
+        "ledger": 2_000,
+        "snapshot": 400,
+        "pipeline": 400,
+        "typed": 400,
+        "queens": 7,
     },
     "default": {
         "weblog": 20_000,
@@ -287,6 +444,11 @@ PROFILES = {
         "corpus": 10_000,
         "encoding": 1024 * 1024,
         "tree": 1_000,
+        "ledger": 20_000,
+        "snapshot": 4_000,
+        "pipeline": 4_000,
+        "typed": 4_000,
+        "queens": 9,
     },
     "large": {
         "weblog": 100_000,
@@ -295,6 +457,11 @@ PROFILES = {
         "corpus": 50_000,
         "encoding": 5 * 1024 * 1024,
         "tree": 5_000,
+        "ledger": 100_000,
+        "snapshot": 20_000,
+        "pipeline": 20_000,
+        "typed": 20_000,
+        "queens": 10,
     },
 }
 
@@ -318,6 +485,11 @@ def main() -> int:
     expected.update(gen_corpus(out, sizes["corpus"], rng))
     expected.update(gen_encoding(out, sizes["encoding"], rng))
     expected.update(gen_tree(out, sizes["tree"], rng))
+    expected.update(gen_ledger(out, sizes["ledger"], rng))
+    expected.update(gen_snapshot(out, sizes["snapshot"], rng))
+    expected.update(gen_pipeline(out, sizes["pipeline"], rng))
+    expected.update(gen_typed(out, sizes["typed"], rng))
+    expected.update(gen_queens(out, sizes["queens"], rng))
     write_json(os.path.join(out, "expected.json"), expected)
     print(f"generated {args.profile} inputs in {out}")
     for key in sorted(expected):

@@ -21,9 +21,9 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.2.9` release line.  The current stage is
-`0.2.9.0-epsilon`, the last coding stage before the final `0.2.9.0`, and the
-guide follows the language of that line.  The editor extension does not
+The site documents the `0.2.9` release line.  The current release is `0.2.9.0`,
+the VM stage of the line, and the guide follows the language of that release.
+The editor extension does not
 implement semantic highlighting yet: its colours come from the TextMate
 grammar, not from the language server.
 

@@ -22,6 +22,10 @@ module Interpreter
   , BlockClosure(..)
   , useUtf8Streams, runTop, programMainSpan, reportProgramEvents
   , alloc, applyValue, readCell, writeCell, forceValue, whnfAddr, rtError
+  -- | Read one argument of an integer native.  The fused integer instructions
+  --   of the machine use it, so their forcing order and failure message are
+  --   the interpreter's, not a second copy that could drift.
+  , forceIntArg
   , deferApply, freezeCell, freezeArgument, freezeCapture
   -- | Run a snapshot copy with a memo of its own.  @bindImm@ and @freezeCell@
   --   share one table per snapshot so the copy keeps the graph's sharing and
@@ -31,7 +35,7 @@ module Interpreter
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
-  , currentEnv, setCurrentEnv, getEnv, newEnv, modifyEnv
+  , currentEnv, setCurrentEnv, getEnv, newEnv, modifyEnv, recordFields
   -- | The position a diagnostic raised right now reports.  The interpreter
   --   moves it with 'atSpan'; the machine moves it from the span the archive
   --   records for the instruction it is executing.
@@ -538,13 +542,34 @@ instance Pretty EnvId where pretty e = T.pack $ printf "&%08x" (envId e)
 
 data Env = Env {
   bindings :: TextMap (Mutability, Address),
-  parent   :: Maybe EnvId
+  parent   :: Maybe EnvId,
+  -- | The fields of a record in canonical order, cached when a compiled
+  --   @FIELDGET@ first reads them.  'Nothing' means the cache has not been
+  --   built yet, or a binding change dropped it; 'recordFields' rebuilds it
+  --   from the bindings.  A read then indexes this vector instead of walking
+  --   the map, so the read does not allocate an order list.
+  fieldCache :: Maybe (V.Vector (Mutability, Address))
 }
 
 -- TODO: instance Stringify Env (using #{parent | bindings})
 
 getEnv :: EnvId -> Interp Env
 getEnv = liftIO . readIORef . envCell
+
+-- | The fields of a record in canonical order, the order a compiled
+--   @FIELDGET@ indexes.  The order is @Map.elems@ of the bindings, so it is
+--   built once and kept on the scope; a binding change goes through
+--   'modifyEnv', which clears it.  A read then costs an index instead of
+--   walking and allocating the whole binding map.
+recordFields :: EnvId -> Interp (V.Vector (Mutability, Address))
+recordFields eid = do
+  env <- getEnv eid
+  case fieldCache env of
+    Just fields -> pure fields
+    Nothing -> do
+      let fields = V.fromList (Map.elems env.bindings)
+      _ <- updateEnv eid env {fieldCache = Just fields}
+      pure fields
 
 updateEnv :: EnvId -> Env -> Interp EnvId
 updateEnv eid env = do
@@ -605,8 +630,13 @@ getCurrentEnv = getEnv =<< currentEnv
 modifyCurrentEnv :: (Env -> Env) -> Interp EnvId
 modifyCurrentEnv f = flip modifyEnv f =<< currentEnv
 
+-- | Update a scope.  A record read caches the canonical field order beside
+--   the bindings, and any change of @bindings@ can reorder them, so the
+--   update clears the cache; the next compiled read rebuilds it.
 modifyEnv :: EnvId -> (Env -> Env) -> Interp EnvId
-modifyEnv eid f = updateEnv eid . f =<< getEnv eid
+modifyEnv eid f = updateEnv eid . forgetFields . f =<< getEnv eid
+  where
+    forgetFields env = env {fieldCache = Nothing}
 
 findBindingEnv :: EnvId -> Text -> Interp (EnvId, Mutability, Address)
 findBindingEnv eid name = do
@@ -878,7 +908,7 @@ useUtf8Streams = do
 --   straight from the root.
 runTop :: Span -> [String] -> (EnvId -> Interp Value) -> IO (Either InterpError Value)
 runTop sp cmdArgs action = do
-  rootRef <- newIORef (Env Map.empty Nothing)
+  rootRef <- newIORef (Env Map.empty Nothing Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
   state <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
   outcome <- try $ runInterp (do
@@ -960,7 +990,7 @@ evalProgram prog root = do
       -- filled: a cycle has no first module, and a closure only needs the
       -- environment to exist.
       fresh <- forM mods $ \(p, m) -> do
-        eid <- newEnv Env {bindings = Map.empty, parent = Just root}
+        eid <- newEnv Env {bindings = Map.empty, parent = Just root, fieldCache = Nothing}
         pure (p, eid, m)
       -- Own declarations first: a function's body may call any function of its
       -- own module, including itself.
@@ -1842,9 +1872,7 @@ buildInitialEnv _cmdArgs = do
       valueOfArg = forceShallow
 
       withInt :: Text -> Address -> (Integer -> Interp a) -> Interp a
-      withInt what addr k = valueOfArg addr >>= \case
-        VInt i -> k i
-        other -> rtError $ "`" <> what <> "` expected an Int, but got " <> describe other
+      withInt what addr k = forceIntArg what addr >>= k
 
       withFloat :: Text -> Address -> (FloatValue -> Interp a) -> Interp a
       withFloat what addr k = valueOfArg addr >>= \case
@@ -3131,7 +3159,8 @@ makeClosureChain env name hidden args block = pure $ \argAddr -> do
   outer <- currentEnv
   eid <- newEnv Env {
       bindings = Map.singleton argName (Val, argAddr),
-      parent = Just env
+      parent = Just env,
+      fieldCache = Nothing
     }
   setCurrentEnv eid
   if null hidden' && null args'
@@ -3402,7 +3431,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       triples <- mapM (\p -> (p.terMut, p.terName, ) <$> alloc (VThunk p.terExpr env)) ps
       eid <- newEnv Env {
         bindings = Map.fromList [(n, (m, a)) | (m, n, a) <- triples],
-        parent = Nothing
+        parent = Nothing,
+        fieldCache = Nothing
       }
       cont =<< alloc (VRecord eid)
     TEPropAccess r x -> do
@@ -3431,7 +3461,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
               setCurrentEnv env
               finish thenResult
         -- операции эффекта живут в собственном окружении, а не в текущем
-        opsEnv <- newEnv Env {bindings = Map.empty, parent = Just env}
+        opsEnv <- newEnv Env {bindings = Map.empty, parent = Just env, fieldCache = Nothing}
         forM_ clauses $ \(name, _, _, arity) -> do
           a <- makeEffectClosure opsEnv arity fx name
           void $ bindValAddrIn opsEnv name a
@@ -3473,7 +3503,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       -- that already contains the name, so forcing it can call itself.
       LPParam (LambdaParam name (Just _)) -> do
         outer <- currentEnv
-        letEnv <- newEnv Env {bindings = Map.empty, parent = Just outer}
+        letEnv <- newEnv Env {bindings = Map.empty, parent = Just outer, fieldCache = Nothing}
         setCurrentEnv letEnv
         thunk <- alloc (VThunk bound letEnv)
         void $ modifyEnv letEnv $ \env ->
@@ -3494,7 +3524,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
         outer <- currentEnv
         letEnv <- newEnv Env {
           bindings = Map.fromList [(n, (m, a)) | (n, m, a) <- bindings'],
-          parent = Just outer
+          parent = Just outer,
+          fieldCache = Nothing
         }
         setCurrentEnv letEnv
         result <- evalExpr body pure
@@ -3528,7 +3559,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
             tryPatterns ps >>= \case
               Nothing -> runClauses rest
               Just bindings -> do
-                clauseEnv <- newEnv Env {bindings = Map.fromList bindings, parent = Just subjectEnv}
+                clauseEnv <- newEnv Env {bindings = Map.fromList bindings, parent = Just subjectEnv, fieldCache = Nothing}
                 oldEnv <- currentEnv
                 setCurrentEnv clauseEnv
                 guardOk <- case guard of
@@ -3824,6 +3855,15 @@ chaseValue addr = ContT $ \k -> do
 forceShallow :: Address -> Interp Value
 forceShallow addr = withForcing addr $ readCell =<< chaseValue addr
 
+-- | Force one argument of an integer native and read its value.  The message
+--   on a wrong shape is the one every integer native reports, and the
+--   machine's fused integer instructions share this function so that they
+--   cannot invent a second wording.
+forceIntArg :: Text -> Address -> Interp Integer
+forceIntArg what addr = forceShallow addr >>= \case
+  VInt i -> pure i
+  other -> rtError $ "`" <> what <> "` expected an Int, but got " <> describe other
+
 -- | Bring a cell to a fully evaluated value.
 --
 --   Used where the program would otherwise show an unevaluated element:
@@ -3905,7 +3945,8 @@ evalLambda eid lam
         outer <- currentEnv
         callEnv <- newEnv Env {
             bindings = Map.singleton lam.lArg (Val, addr),
-            parent = Just eid
+            parent = Just eid,
+            fieldCache = Nothing
           }
         setCurrentEnv callEnv
         result <- evalBlockTail lam.lBlock
@@ -3997,7 +4038,8 @@ makeClause handlerId finishWithThen handlerEnv
       -- resume живёт в собственном окружении клаузы
       eid <- newEnv Env {
         bindings = Map.singleton "resume" (Val, resumeAddr),
-        parent = Just handlerEnv
+        parent = Just handlerEnv,
+        fieldCache = Nothing
       }
 
       clos <- evalLambda eid lam
@@ -4068,7 +4110,8 @@ extendEnv n m a = do
   cur <- currentEnv
   eid' <- newEnv Env {
       bindings = Map.singleton n (m, a),
-      parent = Just cur
+      parent = Just cur,
+      fieldCache = Nothing
     }
   setCurrentEnv eid'
   pure eid'
@@ -4105,7 +4148,7 @@ evalStat stat = atSpan (IR.tStatSpan stat) $ case stat of
         -- binding is written into the environment afterwards.  The checker
         -- only lets a right-hand side read the name when the binding carries a
         -- type annotation.
-        recEnv <- newEnv Env {bindings = Map.empty, parent = Just eid}
+        recEnv <- newEnv Env {bindings = Map.empty, parent = Just eid, fieldCache = Nothing}
         setCurrentEnv recEnv
         thunk <- alloc (VThunk t recEnv)
         void $ modifyEnv recEnv $ \env ->
@@ -4152,12 +4195,13 @@ rootEnvOf eid = do
 -- | Окружение снимка (модель: snapshot): свободные переменные ищутся по всей цепочке
 --  окружений, каждая привязка заменяется замороженной копией ячейки; живого родителя нет,
 --  кроме глобального окружения.
-snapshotEnv :: EnvId -> Set Text -> Interp EnvId
-snapshotEnv scope names = do
+snapshotEnv :: Bool -> EnvId -> Set Text -> Interp EnvId
+snapshotEnv countReads scope names = do
   root <- rootEnvOf scope
   env <- newEnv Env {
     bindings = Map.empty,
-    parent = Just root
+    parent = Just root,
+    fieldCache = Nothing
   }
   forM_ (Set.toList names) $ \name -> do
     found <- findBindingMaybe scope name
@@ -4165,7 +4209,11 @@ snapshotEnv scope names = do
       -- имя связано внутри самого выражения
       Nothing -> pure ()
       Just (m, addr) -> do
-        when (m == Var) $ logEvent EvSnapRead
+        -- Only the boundary of an `imm` reads a var for the snapshot.  The
+        -- environments `freezeCell` copies for a thunk or a closure are an
+        -- internal part of copying one value: the machine freezes their cells
+        -- with the shared memo and does not count those encounters again.
+        when (countReads && m == Var) $ logEvent EvSnapRead
         addr' <- freezeCell addr
         void $ modifyEnv env $ \env' -> env' {
           bindings = Map.insert name (freezeMutability m, addr') env'.bindings
@@ -4239,7 +4287,9 @@ freezeCell a = do
             Just (CodeNative _ _) -> share a
             Just code0 -> do
               a' <- placeholder
-              env' <- snapshotEnv env (codeFreeVars code0)
+              -- A closure carries its captures: freezing it copies each `var`
+              -- the machine's `freezeCapture` would count for the same copy.
+              env' <- snapshotEnv True env (codeFreeVars code0)
               (code', fn') <- freezeCode env' code0
               setCell a' (VClosure env' (fmap (const IM.empty) cache) (Just code') fn')
               pure a'
@@ -4254,7 +4304,7 @@ freezeCell a = do
           if Set.null (Set.intersection varCtors (freeVars expr))
             then do
               a' <- placeholder
-              env' <- snapshotEnv env (freeVars expr)
+              env' <- snapshotEnv False env (freeVars expr)
               setCell a' (VThunk (freeze expr) env')
               pure a'
             else do
@@ -4288,7 +4338,7 @@ freezeCell a = do
             when (m == Var) $ logEvent EvSnapRead
             x' <- freezeCell x
             pure (n, (freezeMutability m, x'))
-          eid' <- newEnv Env {bindings = Map.fromList bs, parent = Nothing}
+          eid' <- newEnv Env {bindings = Map.fromList bs, parent = Nothing, fieldCache = Nothing}
           setCell a' (VRecord eid')
           pure a'
         VEnum n fs -> do
@@ -4396,7 +4446,8 @@ rebind x t = do
     Var -> do
       rhsEnv <- newEnv Env {
         bindings = Map.singleton x (Var, addr),
-        parent = Just e
+        parent = Just e,
+        fieldCache = Nothing
       }
       addr' <- alloc $ VThunk t rhsEnv
       _ <- modifyEnv ex $ \env -> env {bindings = Map.insert x (Var, addr') env.bindings}
@@ -4445,7 +4496,8 @@ rebindPath name names t = do
   outerAddr <- buildCopies Nothing (reverse levels)
   rhsEnv <- newEnv Env {
     bindings = Map.singleton name (m, outerAddr),
-    parent = Just e
+    parent = Just e,
+    fieldCache = Nothing
   }
   let (targetEnv, targetField, _, _) = head (reverse levels)
   addr' <- alloc $ VThunk t rhsEnv
@@ -4494,7 +4546,7 @@ rebindPath name names t = do
             -- old cell the right-hand side must see.
             Nothing -> env.bindings
             Just a -> Map.insert field (fm, a) env.bindings
-      eid' <- newEnv Env {bindings = bindings', parent = Nothing}
+      eid' <- newEnv Env {bindings = bindings', parent = Nothing, fieldCache = Nothing}
       addr' <- alloc (VRecord eid')
       case rest of
         [] -> pure addr'
@@ -4571,7 +4623,7 @@ bindImm name expr = do
   if Set.null (Set.intersection varCtors (freeVars expr))
     then do
       env <- currentEnv
-      frozenEnv <- snapshotEnv env (freeVars expr)
+      frozenEnv <- snapshotEnv True env (freeVars expr)
       modify $ \s -> s {sFreezeMemo = saved}
       addr <- alloc $ VThunk expr frozenEnv
       _ <- extendEnv name Imm addr
@@ -4985,7 +5037,8 @@ buildRecord props fields = do
     pure (trpMut p, trpName p, addr)
   eid <- newEnv Env {
       bindings = Map.fromList [(n, (m, a)) | (m, n, a) <- triples],
-      parent = Nothing
+      parent = Nothing,
+      fieldCache = Nothing
     }
   alloc (VRecord eid)
 
@@ -5304,7 +5357,7 @@ prepareSnapshotBenchmark rootNode graphEdges = do
   -- Build the graph exactly once.  Building it cannot legitimately fail, so a
   -- runtime error here is a bug in the interpreter and is raised as an
   -- exception rather than turned into a benchmark result.
-  rootRef <- newIORef (Env Map.empty Nothing)
+  rootRef <- newIORef (Env Map.empty Nothing Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
   (built, initialState) <-
     runInterp
@@ -5343,7 +5396,7 @@ prepareSnapshotBenchmark rootNode graphEdges = do
   -- This action always starts from the same pristine state.
   let runSnapshot = do
         (res, finalState) <-
-          runInterp (snapshotEnv rootEnv (Set.singleton "root") >> pure VNil) initialState
+          runInterp (snapshotEnv True rootEnv (Set.singleton "root") >> pure VNil) initialState
 
         case res of
           Left err -> ioError $ userError $ T.unpack $ "Snapshot traversal: " <> pretty err

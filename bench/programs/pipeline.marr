@@ -1,0 +1,67 @@
+module Main
+
+//| A closure pipeline: every line of the input goes through an array of
+//|   string transforms, and the transforms themselves are closures over
+//|   parameters: `add_prefix '> '` and `append_to '!'` are partially applied
+//|   functions.  The same array is folded over every line.  This is the
+//|   closure + partial application path on top of the text routines.
+
+import @native Output [sayn]
+import @native Strings [++ slen]
+import @native Conv [show]
+import @native System [args]
+import @native Numbers [+ >]
+import @native Arrays [alen foldl]
+import file [read_text]
+import text [lines words trim lower replace]
+import either [Either Left Right]
+
+//| What the scan carries: words, characters and long words over the whole
+//|   file.
+type Score = #{val words Int; val chars Int; val long Int}
+
+funct make_score () : Score = #{val words = 0; val chars = 0; val long = 0}
+
+funct add_prefix (p String) (s String) : String = ++ p s
+
+//| Flip the argument order so `append_to '!'` appends to its argument.
+funct append_to (x String) (s String) : String = ++ s x
+
+funct steps () : [String -> String] =
+  [ trim
+  , lower
+  , {s = replace 'error' 'ERROR' s}
+  , add_prefix '> '
+  , append_to '!'
+  ]
+
+funct apply_steps (s String) : String =
+  foldl {(acc String) (f String -> String) = f acc} s (steps ())
+
+funct count_long (ws [String]) : Int =
+  match ws to
+  | [] => 0
+  | [w; rest] => (if slen w `>` 3 then 1 else 0) `+` count_long rest
+
+funct add_line (acc Score) (line String) : Score =
+  val s = apply_steps line;
+  val ws = words s;
+  #{val words = acc@words `+` alen ws;
+    val chars = acc@chars `+` slen s;
+    val long = acc@long `+` count_long ws}
+
+funct report (body String) : {Output} () =
+  val all = lines body;
+  val score = foldl add_line (make_score ()) all;
+  sayn ('RESULT lines=' `++` show (alen all)
+    `++` ' words=' `++` show score@words
+    `++` ' chars=' `++` show score@chars
+    `++` ' long=' `++` show score@long)
+
+funct main () : {Output; File; System; Error} () =
+  match args () to
+  | [] => sayn 'usage: pipeline.marr FILE'
+  | [path; rest] =>
+    match read_text path to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right body => report body

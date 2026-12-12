@@ -351,6 +351,25 @@ data Opcode
   --   behind the frozen type.  The copies share one memo, as in the other
   --   form.
   | OpFreeze
+  -- | The fused integer primitives, one instruction for a saturated call of
+  --   the matching `Numbers` native.  The interpreter's `+`, `-`, `*` and
+  --   comparisons are natives: a call looks the native up in the root scope,
+  --   allocates a partial application for the first argument and only then
+  --   forces both arguments and allocates the result.  These instructions do
+  --   the same work in one step -- same left-to-right forcing, same shape
+  --   check, same message and same fresh result cell -- so nothing observable
+  --   changes; only the lookup and the intermediate cell go away.  A partial
+  --   or delayed application is not fused: its cell and its deferral are
+  --   values a program can see.
+  | OpIntAdd
+  | OpIntSub
+  | OpIntMul
+  | OpIntEq
+  | OpIntNeq
+  | OpIntLt
+  | OpIntGt
+  | OpIntLe
+  | OpIntGe
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 opcodeCode :: Opcode -> Word8
@@ -412,6 +431,15 @@ opcodeName = \case
   OpForkCapVar -> "FORKCAPVAR"
   OpOperationValue -> "OPVALUE"
   OpFreeze -> "FREEZE"
+  OpIntAdd -> "IADD"
+  OpIntSub -> "ISUB"
+  OpIntMul -> "IMUL"
+  OpIntEq -> "IEQ"
+  OpIntNeq -> "INEQ"
+  OpIntLt -> "ILT"
+  OpIntGt -> "IGT"
+  OpIntLe -> "ILE"
+  OpIntGe -> "IGE"
 
 opcodeOperands :: Opcode -> Int
 opcodeOperands = \case
@@ -464,6 +492,15 @@ opcodeOperands = \case
   OpForkCapVar -> 2
   OpOperationValue -> 1
   OpFreeze -> 2
+  OpIntAdd -> 0
+  OpIntSub -> 0
+  OpIntMul -> 0
+  OpIntEq -> 0
+  OpIntNeq -> 0
+  OpIntLt -> 0
+  OpIntGt -> 0
+  OpIntLe -> 0
+  OpIntGe -> 0
 
 data Export = Export
   { exportKind   :: Word8
@@ -1669,9 +1706,13 @@ parseInstructions = go
         Nothing -> failAt ("unknown opcode " <> tshow opcodeByte)
       unless (count == opcodeOperands op) $
         failAt ("opcode " <> opcodeName op <> " has " <> tshow count <> " operands")
-      unless (length ws >= count) $
-        failAt ("truncated operands for " <> opcodeName op)
+      -- The operand list is at most three words, so this check has to look at
+      -- the slice, not at the rest of the stream: `length ws` walks every
+      -- word that follows, which turns a unit with a large block into a
+      -- quadratic parse.
       let (ops, rest) = splitAt count ws
+      unless (length ops == count) $
+        failAt ("truncated operands for " <> opcodeName op)
       (Instruction op flags ops :) <$> go rest
 
 shiftR' :: Word32 -> Int -> Word32

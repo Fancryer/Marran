@@ -1,0 +1,169 @@
+module Main
+
+//| A realistic ledger: read a CSV of transactions, fold them into an
+//|   accumulator of immutable fields, and mirror the accumulator into a book
+//|   whose fields are mutable.  Per-account balances live in a map, a nested
+//|   record is mutated through a path, and a closure reads a mutable binding.
+//|   This is the Cell + Var + Read + Rebind path.
+
+import @native Output [sayn]
+import @native Strings [++]
+import @native Pairs [fst snd]
+import @native Conv [parse show ==]
+import @native System [args]
+import @native Numbers [+ - neg * > <]
+import file [read_text]
+import csv [parse_csv]
+import map [Map empty insert lookup size to_array]
+import ordering [Ordering LT EQ GT compare_string]
+import either [Either Left Right]
+import maybe [Maybe Some None]
+import format [format]
+
+//| What the fold carries: one field per line of the report.  Every field is
+//|   `val`, so the accumulator is an ordinary immutable value.
+type Acc = #{
+  val rows Int;
+  val net Int;
+  val debit Int;
+  val credit Int;
+  val accounts Map#[String; Int]
+}
+
+//| The book the report keeps: the same fields, now mutable, plus the stamp a
+//|   write through a parameter leaves behind.
+type Book = #{
+  var rows Int;
+  var net Int;
+  var debit Int;
+  var credit Int;
+  var accounts Map#[String; Int];
+  var stamp Int
+}
+
+funct empty_acc () : Acc =
+  #{val rows = 0; val net = 0; val debit = 0; val credit = 0;
+    val accounts = empty compare_string}
+
+funct int_or (default Int) (text String) : Int =
+  under Error to (parse with [Int] text) handle
+  | error e => default
+  | then n => n
+
+funct bump (key String) (amount Int) (m Map#[String; Int]) : Map#[String; Int] =
+  match lookup key m to
+  | #Some n => insert key (+ n amount) m
+  | #None => insert key amount m
+
+//| One row of the CSV folded into the accumulator.  The row is read once and
+//|   the map is rebuilt, so the next row starts from a value, not from state.
+funct step (acc Acc) (cells [String]) : {Error} Acc =
+  match cells to
+  | [date account kind amountText] =>
+    val amount = int_or 0 amountText;
+    val creditRow = == kind 'credit';
+    val delta = if creditRow then amount else neg amount;
+    #{acc |
+      val rows = + acc@rows 1;
+      val net = + acc@net delta;
+      val debit = + acc@debit (if creditRow then 0 else amount);
+      val credit = + acc@credit (if creditRow then amount else 0);
+      val accounts = bump account delta acc@accounts}
+  | _ => acc
+
+//| Mirror the accumulator into the book.  The book is a parameter, so the
+//|   cells the caller holds are the cells these assignments change.
+funct write_row (book Book) (acc Acc) : {Rebind} () =
+  book@rows := acc@rows;
+  book@net := acc@net;
+  book@debit := acc@debit;
+  book@credit := acc@credit;
+  book@accounts := acc@accounts;
+  ()
+
+//| The fold writes the book after every row, so the caller's book always holds
+//|   the totals of the rows seen so far.
+funct scan (acc Acc) (rows [[String]]) (book Book) : {Rebind; Error} Acc =
+  match rows to
+  | [] => acc
+  | [cells; rest] =>
+    val next = step acc cells;
+    write_row book next;
+    scan next rest book
+
+funct abs (n Int) : Int = if < n 0 then neg n else n
+
+//| The larger magnitude wins; equal magnitudes keep the lexicographically
+//|   larger account, which is what the generator's `max` key does.
+funct better (candidate (String, Int)) (best (String, Int)) : Boolean =
+  if > (abs (snd candidate)) (abs (snd best)) then true
+  else if == (abs (snd candidate)) (abs (snd best)) then
+    match compare_string (fst candidate) (fst best) to
+    | #GT => true
+    | _ => false
+  else false
+
+funct top (entries [(String, Int)]) (best (String, Int)) : (String, Int) =
+  match entries to
+  | [] => best
+  | [entry; rest] => top rest (if better entry best then entry else best)
+
+//| A write through the parameter is visible to the caller: a record is the
+//|   same value, not a copy.
+funct stamp (book Book) : {Rebind} () =
+  book@stamp := 7;
+  ()
+
+funct report_line (rows Int) (net Int) (accounts Int) (topName String)
+    (topValue Int) (debit Int) (credit Int) (stamp Int) (cell Int)
+    (base Int) (count Int) (tax Int) : {Error} String =
+  format
+    'RESULT rows={} net={} accounts={} top={}:{} debit={} credit={} stamp={} cell={} fees={}:{}:{}'
+    [ show rows
+    , show net
+    , show accounts
+    , topName
+    , show topValue
+    , show debit
+    , show credit
+    , show stamp
+    , show cell
+    , show base
+    , show count
+    , show tax
+    ]
+
+funct report (rows [[String]]) : {Output; Var; Read; Rebind; Cell; Error} () =
+  match rows to
+  | [] => sayn 'ERROR empty csv'
+  | [header; data] =>
+    var book = #{var rows = 0; var net = 0; var debit = 0; var credit = 0;
+      var accounts = empty compare_string; var stamp = 0};
+    scan (empty_acc ()) data book;
+    stamp book;
+    var cell = 0;
+    val read = {() = cell};
+    cell := 41;
+    //| A nested record in a `var` binding: the path walk reads the inner
+    //| record, and the right side sees the old value.
+    var fees = #{var base = 0; var nested = #{var count = 0; var tax = 0}};
+    fees@base := 1000;
+    fees@nested@count := + (fees@nested@count) 1;
+    fees@nested@tax := + (fees@nested@tax) 7;
+    val first = top (to_array book@accounts) ('', 0);
+    sayn (report_line book@rows book@net (size book@accounts)
+      (fst first) (snd first) book@debit book@credit book@stamp
+      (read ()) fees@base fees@nested@count fees@nested@tax)
+
+funct run (path String) : {Output; File; Error; Var; Read; Rebind; Cell} () =
+  match read_text path to
+  | #Left e => sayn ('ERROR ' `++` e)
+  | #Right text =>
+    match parse_csv text to
+    | #Left e => sayn ('ERROR ' `++` e)
+    | #Right rows => report rows
+
+funct main () : {Output; File; System; Error; Var; Read; Rebind; Cell} () =
+  match args () to
+  | [path; rest] => run path
+  | [] => sayn 'usage: ledger.marr FILE'
