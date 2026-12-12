@@ -1,7 +1,7 @@
 # Mörkö: the package manager of `0.2.9.1`
 
-Status: **design in progress**, 2026-12-12.  D1–D6 and D12–D17 are accepted by
-the maintainer; D7–D11 are proposals.  The `0.3.x` surface directions in §11,
+Status: **design in progress**, 2026-12-12.  D1–D6 and D11–D18 are accepted by
+the maintainer; D7–D10 are proposals.  The `0.3.x` surface directions in §11,
 §12 and §13 are fixed, but their release is not assigned.  Nothing is implemented
 and no version is opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
@@ -83,19 +83,20 @@ require a compatible builtin table.
 | D2 | **One version per package name** in a program.  Requirements that do not intersect are an error naming both dependents. | Accepted 2026-12-12 (forced by §2.4) |
 | D3 | The manifest is a **separate `morko.av`** beside `marr.av`; the lockfile is **`morko.lock`**. | Accepted 2026-12-12 |
 | D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
-| D5 | Every module path of an external package **begins with the package name** (`tui/widgets.marr`); `publish` rejects anything else.  The stdlib packages of `0.2.9.2` are exempt and keep their flat, reserved names. | Accepted 2026-12-12 |
+| D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.2` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
 | D7 | Resolver: highest satisfying version, depth-first backtracking, one version per name; an empty intersection is an error naming both dependents (§7). | Proposed |
 | D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges (§6.2). | Proposed |
 | D9 | A fetched tarball is cached by `sha256` and **copied** into the project under `.marran/packages/<name>/`; the lockfile and the cache are the only inputs of a fetch (§8.1). | Proposed |
 | D10 | The commands are `marran add/remove/update/fetch/publish/yank`, not a second binary (§8.3). | Proposed |
-| D11 | Package names are `[a-z][a-z0-9-]*`, unique in the registry; `std`, `marran`, `morko` and the native module names are reserved (§6.1). | Proposed |
+| D11 | A package name is 1–64 characters: a lowercase letter, then letters, digits, `-` or `_`, where `-` and `_` are single separators — they never start, end or repeat.  The only dotted form is `std.<name>`, reserved to the official stdlib.  Reserved: every Mårran keyword, `native`, `std`/`std.*`, `marran`, `morko`, `marr`.  Native module names differ by case and are not reserved; flat stdlib module names are module names, not package names. | Accepted 2026-12-12 |
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
 | D13 | The range language is caret, tilde, an exact version and `*`, with Cargo's `0.x` rules: `^0.2.9` is `>=0.2.9 <0.3`, `~1.2.3` is `>=1.2.3 <1.3`. | Accepted 2026-12-12 |
 | D14 | `marran build` resolves and fetches when the lock is missing or stale; `--locked` and `--offline` forbid that and fail instead. | Accepted 2026-12-12 |
 | D15 | `marran publish` uploads the tarball to the author's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
 | D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `marran add --pre` opts in. | Accepted 2026-12-12 |
 | D17 | One registry URL is built in and `registry` in the user configuration (or `MARR_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12 |
+| D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Accepted 2026-12-12 |
 
 ### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
 
@@ -104,17 +105,27 @@ the MVP sentence is "Mörkö delivers source; the compiler produces the BAMSE
 archive TROLL executes".  The old sentence describes the later stage in which
 a package may ship BAMSE as an accelerator; that stage is not `0.2.9.1`.
 
-### 3.2 D5 and the stdlib of `0.2.9.2`
+### 3.2 D5, the stdlib of `0.2.9.2` and the `@` form
 
-The prefix rule gives module-path uniqueness for free: two packages cannot
-provide the same path because package names are unique.  It cannot be applied
-to `std.core`, `std.text`, …: their modules are imported as `import map`,
-`import list`, `import text` in every existing program and in the guide, and
-the surface is frozen.  So the seven stdlib packages keep flat names and their
-names are reserved in the registry; a third-party package may not ship
-`map.marr` because its paths must start with its own name.  Whether a project
-that depends on some `std.*` packages may still fall back to the embedded copy
-of the others is a `0.2.9.2` decision (open question Q1).
+In the `0.2` line a package is materialised under its name in the packages
+root (`.marran/packages/<name>/`), so its module paths are `<name>/<path>`
+without a check in `publish`: the directory name is the prefix.  That is why
+`import tui/widgets` works while the surface is frozen.
+
+The prefix cannot be applied to the stdlib: its modules are imported as
+`import map`, `import list`, `import text` in every existing program and in
+the guide.  The seven stdlib packages are therefore named `std.core`,
+`std.text`, … (D11), and their module roots are added directly, so the flat
+names keep working.  A third-party package may ship a file `map.marr`; its
+module path is `<name>/map`, which cannot collide with the flat `map`.
+
+`0.3.0` replaces the prefix with the marker: `@std.core map` is the unit `map`
+relative to the `std.core` root, and `@tui Widgets` is `Widgets` relative to
+the `tui` root.  No package is renamed, and the prefix rule is no longer part
+of the surface.
+
+Whether a project that depends on some `std.*` packages may still fall back to
+the embedded copy of the others is a `0.2.9.2` decision (open question Q1).
 
 ## 4. The manifest: `morko.av`
 
@@ -156,7 +167,9 @@ Rules:
 - The compiler refuses to build when its own version is outside `marr`.  The
   message names the package, its range and the running compiler.
 - A package's modules are discovered from the tarball; the manifest does not
-  list them.  The only rule is D5.
+  list them and the package declares nothing about their paths.  The `0.2`
+  line reaches them through the prefixed path (D5); `0.3.0` reaches them
+  through the `@package` marker (§11).
 
 ## 5. The lockfile: `morko.lock`
 
@@ -196,11 +209,25 @@ is byte-stable and reviewable.  Sketch:
 
 ### 6.1 Identity and names
 
-- A package name is `[a-z][a-z0-9-]*`, 1–64 characters, no leading or trailing
-  hyphen.  It is unique in the registry and is claimed by the first published
-  version; it is never reassigned.
-- Reserved: `std`, `marran`, `morko`, `marr`, and the names of the native
-  modules and the flat stdlib modules (`map`, `list`, `text`, `json`, …).
+- A package name is 1–64 characters: a lowercase ASCII letter, then letters,
+  digits, `-` or `_`, where `-` and `_` are single separators — they never
+  start, end or repeat, so `my-pkg` and `my_pkg` are names and `my--pkg`,
+  `my-_pkg`, `-my` and `my-` are not.  It is unique in the registry and is
+  claimed by the first published version; it is never reassigned.
+- The only dotted form is `std.<name>`, where the segment follows the same
+  rules.  The `std.` prefix belongs to the official stdlib, so a third-party
+  package can imitate neither the standard library nor a namespace.
+- Reserved: every Mårran keyword (`as`, `demands`, `effect`, `else`, `end`,
+  `ensures`, `enum`, `false`, `forall`, `funct`, `handle`, `if`, `imm`,
+  `import`, `in`, `let`, `match`, `module`, `pattern`, `resume`, `row`,
+  `then`, `to`, `true`, `type`, `under`, `unwinds`, `val`, `var`, `with`),
+  `native`, `std` and the `std.` prefix, `marran`, `morko`, `marr`.  Native
+  module names
+  (`Numbers`, `Strings`, …) are capitalised and cannot collide with a
+  lowercase package name; the flat stdlib module names (`map`, `list`, …) are
+  module names, not package names, and D5 keeps a third-party path from
+  occupying them.  A package called `http` is allowed and is imported as
+  `@http …`, distinct from the stdlib module `http`.
 - Yanking and deletion: `yanked` hides a version from new resolutions and
   keeps it available to an existing lock.  Deleting a version is not offered;
   a broken version is yanked.
@@ -235,10 +262,11 @@ The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the tool never
 stores it.
 
 CI on the index repository: download the tarball, verify `sha256`, verify that
-`morko.av` inside has the same `name` and `version`, that every module path
-starts with the package name (D5), that no reserved name is used, and that the
-package builds on a compiler inside the declared `marr` range.  Nothing is
-merged by a machine.
+`morko.av` inside has the same `name` and `version`, that no reserved name is
+used, and that the package builds on a compiler inside the declared `marr`
+range.  Nothing is merged by a machine.  There is no module-path check to run:
+with D5 narrowed and the `@package` marker of §11, the package's files sit at
+its root and their paths are the caller's business, not a naming scheme.
 
 Mirrors: the index is an ordinary repository, so Codeberg hosts the same
 content at another URL.  One URL is built in — the Pages address of the
@@ -286,10 +314,18 @@ transparency logs and a review policy beyond CI are later.
 - A module path provided by two roots is an error naming both roots, not a
   precedence rule.  With D5 this cannot happen between two external packages;
   it can happen between a project file and a package, and that must be
-  reported.
+  reported.  In `0.3.0` the `@package` marker selects the root, so the flat
+  and the package namespace no longer compete for one spelling.
 - A dependency's internal imports resolve next to the importer first, so a
   package can carry its own `tui/util` and cannot accidentally import the
-  project's.  Consumer imports use the prefixed path (`import tui/widgets`).
+  project's.  Consumer imports use the prefixed path (`import tui/widgets`)
+  in `0.2`; `0.3.0` uses `@tui Widgets` (§11).
+- **Containment (D18).**  Every candidate for a file inside a package must
+  stay under that package's root after normalisation.  An absolute path, a
+  `..` that leaves the root, and, for a path dependency, a symlink that
+  resolves outside are errors.  The check covers the package's own imports,
+  so a package cannot read the consumer's files with `import '../../secret'`;
+  `searchCandidates` today would follow that path.
 - The embedded stdlib stays the last resort, so a project without a manifest
   behaves exactly as it does today.
 - `docs/guide/05-modules.md` says "A path is not a package name: there is no
@@ -334,28 +370,41 @@ Not part of `0.2.9.1` and not implemented: the surface is frozen until
 `0.3.0`.  The form is fixed now so that D5 is not a dead end and so that no
 published package has to be renamed when the syntax lands.
 
+A package marker names the package; what follows is an ordinary import unit.
+The package is not a path prefix, so a slash never appears in its name:
+
 ```marr
-import @tui widgets                 //| tui/widgets.marr
-import @tui widgets/buttons [draw]  //| tui/widgets/buttons.marr, only draw
+import @tui Widgets                        //| <root>/Widgets.marr
+import @tui Widgets [draw]                 //| the same, only draw
+import @tui 'widgets/buttons/' [Buttons]   //| <root>/widgets/buttons/Buttons.marr
+import @tui 'widgets/buttons/' [Buttons [draw] Util]
 ```
 
 - `@` before the name marks a non-local scope, exactly as in `@native
   Numbers`.  The grammar generalises the existing marker from "the word must
   be `native`" to "any package name"; `native` stays reserved (D11).
+- The unit after the marker keeps its existing shape: a module name with an
+  optional export list, or a directory string with a bracketed list of units.
+  No new production is needed, and there is no `@tui widgets/buttons` form:
+  the path is a string, not part of the name.  `@tui/widgets` is therefore a
+  name with a slash, and the error says to write `@tui 'widgets/' [Widgets]`.
 - `import @tui` alone is an error.  The native scope is closed and has a
   meaningful "everything"; a package's module set is open, so "all modules of
   `tui`" has no meaning a resolver should invent.
-- The form is sugar for the flat path of D5: `@tui widgets` and `import
-  tui/widgets` reach the same file.  The `@` only says that the first segment
-  is an installed package rather than a local path, which removes the
-  ambiguity between a project directory `tui/` and the package `tui`.
-- A qualified name is still module-based (`widgets::draw`).  Two packages with
-  a module of the same base name need a package-aware spelling
-  (`tui::widgets::draw`); `::` is binary today, so that is a separate `0.3.x`
-  decision and is not implied by the import form.
+- The unit's path is relative to the package root.  A candidate that is
+  absolute, or that normalises outside the root, is an error; by D18 the same
+  rule applies to the package's own imports, so a package cannot reach the
+  consumer's files with `import '../../secret'`.
+- A qualified name is still module-based (`Buttons::draw`).  Two packages with
+  a module of the same name collide in the qualified table; the module `as` of
+  §12 is the answer, and the package marker does not change the spelling.
+- The directory form currently concatenates the string and the unit name, so
+  `'lib' [Base]` looks for `libBase.marr`; the guide therefore writes
+  `'lib/'`.  `0.3.0` fixes the join in `ImportDir` and makes the trailing `/`
+  optional; until then the documented spelling keeps it.
 - The release that carries the form is not assigned.  It belongs to `0.3.x`,
   where the surface may change again; `0.2.9.1` only needs the flat spelling
-  D5 already defines.
+  D5 defines for the frozen surface.
 
 ## 12. Planned surface for `0.3.x`: qualified-only imports
 
