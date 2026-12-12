@@ -85,10 +85,10 @@ require a compatible builtin table.
 | D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
 | D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.2` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
-| D7 | Resolver: highest satisfying version, depth-first backtracking, one version per name; an empty intersection is an error naming both dependents (§7). | Proposed |
-| D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges (§6.2). | Proposed |
-| D9 | A fetched tarball is cached by `sha256` and **copied** into the project under `.marran/packages/<name>/`; the lockfile and the cache are the only inputs of a fetch (§8.1). | Proposed |
-| D10 | The commands are `marran add/remove/update/fetch/publish/yank`, not a second binary (§8.3). | Proposed |
+| D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents (§7). | Proposed |
+| D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Proposed |
+| D9 | A fetched tarball is cached by `sha256` as an extracted tree and **copied** into the project under `.marran/packages/<name>/`; a `path` dependency is read in place and not copied; the lockfile and the cache are the only inputs of a fetch (§8.1). | Proposed |
+| D10 | One binary: `marran add/remove/update/fetch/publish/yank`, with `build` resolving and fetching when the lock is stale and `check` never fetching; no `init` before `0.2.9.2` (§8.3). | Proposed |
 | D11 | A package name is 1–64 characters: a lowercase letter, then letters, digits, `-` or `_`, where `-` and `_` are single separators — they never start, end or repeat.  The only dotted form is `std.<name>`, reserved to the official stdlib.  Reserved: every Mårran keyword, `native`, `std`/`std.*`, `marran`, `morko`, `marr`.  Native module names differ by case and are not reserved; flat stdlib module names are module names, not package names. | Accepted 2026-12-12 |
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
 | D13 | The range language is caret, tilde, an exact version and `*`, with Cargo's `0.x` rules: `^0.2.9` is `>=0.2.9 <0.3`, `~1.2.3` is `>=1.2.3 <1.3`. | Accepted 2026-12-12 |
@@ -130,7 +130,10 @@ the embedded copy of the others is a `0.2.9.2` decision (open question Q1).
 ## 4. The manifest: `morko.av`
 
 An Av document in the configuration profile: bare entries, `;` comments,
-unknown keys are errors.  Sketch, not final syntax:
+unknown keys are errors, as in `marr.av` (same `E0022` convention, so a typo
+never becomes a silent default).  A name, a version and a range are quoted
+strings unless the text happens to be an Av atom: an atom cannot contain `-`,
+`.`, `^` or `~`, so `my-pkg` and `std.core` are always strings.
 
 ```av
 ; morko.av
@@ -142,7 +145,7 @@ repository "https://github.com/Fancryer/marran-tui"
 marr ">=0.2.9 <0.3"
 
 deps {
-  registry { map "^1.2"  text "^0.4" }
+  registry { map "^1.2"  text "^0.4"  "my-pkg" "^0.3" }
   git [
     { name "shared"  url "https://github.com/Fancryer/shared"  rev "9f2b91e" }
   ]
@@ -154,18 +157,30 @@ deps {
 
 Rules:
 
-- `name`, `version` and `marr` are required; `description`, `license` and
-  `repository` are metadata for the index; `deps` is optional.
+- `name`, `version` and `marr` are required.  `description`, `license` and
+  `repository` are optional metadata that the index republishes; `publish`
+  requires all three, a local project may omit them.
 - `version` is semver without build metadata.  A published version is
   immutable; a yanked one is not deleted.  A prerelease is ordinary semver
   (`0.3.0-rc.1`) and is selected only when a requirement names one (D16).
-- A registry dependency is `name = range`; the range language is D13
-  (caret, tilde, exact, `*`, with the `0.x` rules).
-- A git dependency names a `rev` (a tag or a commit) and is locked to the
-  commit it resolves to.  A path dependency is local to a checkout and is
-  recorded in the lock by path, not by checksum.
-- The compiler refuses to build when its own version is outside `marr`.  The
-  message names the package, its range and the running compiler.
+- `marr` is a compiler range in the D13 language.  The resolver does not read
+  it (§7); the compiler refuses to build when its own version is outside and
+  names the package, the range and the compiler.
+- `deps` holds up to three tables.  `registry` is a map from a name to a range;
+  its key is an atom or a string, as above.  `git` is a list of tables with
+  `name`, `url` and `rev`, where `rev` is a tag, a branch or a commit id.
+  `path` is a list of tables with `name` and a `path` relative to the
+  manifest's directory.
+- A dependency name occurs **once across all three tables**.  A second
+  occurrence, in any table, is an error naming both entries; inside
+  `registry` a repeated key is an error of the reader, as in `marr.av`.
+- The three tables are one namespace: a name says which package it is, and
+  "one version per name" (D2) counts across them, so a `git` or a `path`
+  dependency is just another source for that name.
+- A `git` dependency is locked to the commit its `rev` resolves to; the lock
+  stores the written `rev` and the resolved commit beside it (§5).  A `path`
+  dependency has no range: its manifest is the source of truth, and a drift
+  breaks the build loudly instead of being silently accepted.
 - A package's modules are discovered from the tarball; the manifest does not
   list them and the package declares nothing about their paths.  The `0.2`
   line reaches them through the prefixed path (D5); `0.3.0` reaches them
@@ -173,8 +188,8 @@ Rules:
 
 ## 5. The lockfile: `morko.lock`
 
-Data-only Av (the `ilyn` profile: one map, colons required, sorted keys), so it
-is byte-stable and reviewable.  Sketch:
+Data-only Av (the `ilyn` profile: one map, `:` required, keys sorted), so it is
+byte-stable and reviewable.
 
 ```av
 {
@@ -182,22 +197,53 @@ is byte-stable and reviewable.  Sketch:
   formatVersion: 1
   packages: [
     {
+      name: "local"
+      version: "0.1.0"
+      source: { kind: "path"  path: "../local" }
+      deps: ["map"]
+    }
+    {
       name: "map"
       version: "1.2.0"
       source: { kind: "registry"  url: "https://…/map-1.2.0.tar.gz"
                 sha256: "sha256:…" }
-      deps: ["core"]
+      deps: []
+    }
+    {
+      name: "shared"
+      version: "0.4.1"
+      source: { kind: "git"  url: "https://github.com/Fancryer/shared"
+                rev: "v1.2"  commit: "9f2b91e…" }
+      deps: []
     }
   ]
 }
 ```
 
-- `packages` is sorted by `name`; `deps` is sorted.  The same graph always
-  writes the same bytes.
-- A path dependency is recorded with `kind: "path"` and its path, and no
-  checksum.
+- `packages` is sorted by `name`; `deps` is sorted; each `source` has exactly
+  the fields of its kind.  The same graph always writes the same bytes.
+- `registry` pins `url` and `sha256` — the two things the index entry gives.
+  `git` pins the written `rev` and the resolved 40-hex `commit`, so a moved tag
+  is visible as a lock change.  `path` pins the path and the version its
+  manifest declared, and no checksum.
 - The lock records the resolved graph, not the index snapshot: it is the
   resolver's result, and `--locked` refuses to change it.
+- **Stale** is a property of the manifest and the lock, and it is one of four
+  things: a direct dependency is absent from `packages`; a direct registry
+  dependency's locked version falls outside its range; a direct `git` or `path`
+  dependency's `source` differs from the manifest (`url`, `rev`, `path`), or the
+  path package now declares another version; or a package in `packages` is
+  unreachable from the direct dependencies through `deps`.  The check reads the
+  manifest, the lock and the path manifests, never the index, so `--offline`
+  can answer it.
+- A change *inside* a fetched package cannot reach the lock: its `sha256` pins
+  the tree and a registry version is immutable.  A path package's own
+  dependency list can change under a lock; that is discovered by the next
+  resolution (`build`, `update`), and it is the one thing `--locked` does not
+  police.
+- There is deliberately **no manifest hash**.  A hash would make a comment edit
+  stale and cannot be produced without resolving, while the four conditions
+  above are exactly the changes that alter the graph.
 - The lock is committed for programs and for libraries (D12).  It is a
   development pin: `publish` excludes it from the tarball, so a fetched
   package carries none and its consumers resolve their own graph.
@@ -243,10 +289,36 @@ index/<name>.av                 generated: versions, ranges, deps, yanked
 index.av                        generated: the sorted package list
 ```
 
-An entry is an Av map: `name`, `version`, `url`, `sha256`, `marr`, `deps`
-(a list of `{name, range}`), `yanked`.  It carries `deps` and `marr` so the
-resolver can decide without downloading a tarball (D8); the `sha256` is the
-only integrity anchor and is checked when the tarball is fetched.
+An entry is an Av map with fixed keys:
+
+```av
+{
+  name: "tui"
+  version: "0.1.0"
+  marr: ">=0.2.9 <0.3"
+  url: "https://github.com/Fancryer/marran-tui/releases/download/v0.1.0/tui-0.1.0.tar.gz"
+  sha256: "sha256:…"
+  description: "Widgets and a terminal driver"
+  license: "MIT"
+  repository: "https://github.com/Fancryer/marran-tui"
+  deps: [ { name: "map"  range: "^1.2" } ]
+  yanked: false
+}
+```
+
+- It carries `deps` and `marr` so the resolver decides without downloading a
+  tarball (D8); `sha256` is the only integrity anchor and is checked when the
+  tarball is fetched.
+- `deps` is sorted by `name` and holds registry names and ranges only: a
+  published package may not depend on a `path` or a `git` source, because the
+  index entry would then point outside the index, its CI could not guarantee
+  that the source still exists, and a consumer's build would die with somebody
+  else's repository.  Local projects keep both kinds; to share, a fork is
+  published under its own name.
+- `yanked` is always present and is `false` at publish, so flipping it is a
+  one-line diff.  A version is never deleted; a broken one is yanked.
+- `description`, `license` and `repository` are required at publish: an entry
+  without them is a name with no owner and no legal statement.
 
 `publish` (D15):
 
@@ -262,11 +334,12 @@ The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the tool never
 stores it.
 
 CI on the index repository: download the tarball, verify `sha256`, verify that
-`morko.av` inside has the same `name` and `version`, that no reserved name is
-used, and that the package builds on a compiler inside the declared `marr`
-range.  Nothing is merged by a machine.  There is no module-path check to run:
-with D5 narrowed and the `@package` marker of §11, the package's files sit at
-its root and their paths are the caller's business, not a naming scheme.
+`morko.av` inside has the same `name` and `version` and no `path` or `git`
+dependency, that no reserved name is used, and that the package builds on a
+compiler inside the declared `marr` range.  Nothing is merged by a machine.
+There is no module-path check to run: with D5 narrowed and the `@package`
+marker of §11, the package's files sit at its root and their paths are the
+caller's business, not a naming scheme.
 
 Mirrors: the index is an ordinary repository, so Codeberg hosts the same
 content at another URL.  One URL is built in — the Pages address of the
@@ -278,33 +351,53 @@ transparency logs and a review policy beyond CI are later.
 
 ## 7. Resolution (D7, proposal)
 
-- Input: the manifest, the existing lock, the index pages of the packages
-  reached, and the cache.
-- A locked version is kept when it still satisfies every range; an unlocked or
-  newly required name is resolved to the highest version that satisfies all
-  requirements.
-- A prerelease is a candidate only when some requirement names it, or when
-  `--pre` is given; otherwise the highest stable version wins (D16).
-- Backtracking is depth-first over the graph; the search space is small
-  because there is one version per name and no optional dependencies or
-  features in the MVP.
-- Two requirements with an empty intersection are an error that names both
-  dependents and both ranges.  There is no "pick one and hope".
-- The result is written to `morko.lock` sorted and byte-stable; `--locked`
-  reads the lock, re-resolves nothing, and fails when the manifest needs a
-  change.
+- Inputs: the manifest, the lock, the index pages of the packages reached and
+  the cache.  Not the running compiler: `marr` is checked at build time (§4).
+- Determinism: names are visited in ascending order, candidates in descending
+  semver order, and nothing depends on directory order or on the network.  The
+  same inputs write the same lock.
+- One name, one version: every requirement on a name is merged, and the
+  candidates are the versions that satisfy all of them.  An empty candidate set
+  is an error naming each dependent with its range; there is no "pick one and
+  hope" (D2).
+- A locked version is kept when it is among the candidates; a name without a
+  lock entry, or whose locked version falls outside the merged range, takes the
+  highest candidate.  `update` drops that preference for the named package, or
+  for all of them.
+- A `git` or `path` dependency has exactly one candidate — the named commit or
+  the checkout — and its declared version is checked against every merged
+  requirement like any other.
+- A yanked version is not a candidate unless the lock already pins exactly it.
+  That is how an existing lock keeps working while new resolutions avoid it.
+- A prerelease is a candidate only when some requirement names one, or when
+  `--pre` is given (D16).
+- Backtracking is depth-first from the most recent choice; a failure prints the
+  chain of requirements that emptied the intersection.  One version per name,
+  no optional dependencies and no features keep the space small.
+- `--locked` reads the lock, checks staleness (§5) and fails instead of
+  resolving.  `--offline` uses only what is on disk: a stale lock is an error,
+  a tarball missing from the cache is an error naming it, and the index is not
+  consulted — index pages are not cached in the MVP, so resolution needs the
+  network.
 
 ## 8. Sources on disk and in the loader
 
 ### 8.1 Cache and materialisation (D9)
 
 - The cache is content-addressed: `$XDG_CACHE_HOME/marr/packages/<sha256>/`,
-  or `~/.cache/marr/packages/…` when the variable is unset.
+  or `~/.cache/marr/packages/…` when the variable is unset.  The directory
+  holds the extracted tree, and `<sha256>` is the digest the index pins, so a
+  corrupt or substituted tarball cannot land on the tree of a good one.
 - `fetch` copies (not symlinks, so Windows behaves) the selected packages into
   `<project>/.marran/packages/<name>/`; the lockfile, not the cache, decides
-  which version that is.
+  which version that is.  A package is copied whole, including its
+  `morko.av`, so the loader and the stale check see the same tree.
+- A `path` dependency is not copied: the loader reads it where it lives,
+  confined by D18, so a local edit is visible without a fetch.
 - `.marran/` is already a build directory and is ignored by version control;
   `morko.lock` and `fetch` reproduce it.  `--offline` uses the cache only.
+- The MVP never evicts: a package manager that silently deleted a vendor tree
+  would break `--offline` builds after an unrelated resolution.
 
 ### 8.2 The loader
 
@@ -336,12 +429,33 @@ transparency logs and a review policy beyond CI are later.
 
 ### 8.3 Commands (D10, proposal)
 
-`marran fetch`, `marran add`, `marran remove`, `marran update`,
-`marran publish`, `marran yank`; `marran build` resolves and fetches when the
-lock is missing or stale (D14), unless `--locked` or `--offline` says
-otherwise.
-The roadmap's `morko init` is read as `marran init` (or `marran new` from
-`0.2.9.3`); the subsystem keeps the name, the binary stays one.
+One binary, no second tool:
+
+| command | does |
+|---|---|
+| `marran add <name>[@<range>]` | adds a registry dependency, then resolves and fetches |
+| `marran add --path <dir> [<name>]` | adds a path dependency; the name comes from the path's manifest when omitted |
+| `marran add --git <url> --rev <rev> <name>` | adds a git dependency |
+| `marran remove <name>` | drops the dependency from the manifest, then resolves |
+| `marran update [<name>]` | forgets the lock preference for one package or for all, then resolves |
+| `marran fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock |
+| `marran publish` | uploads the tarball and opens the index pull request (D15) |
+| `marran yank <name>@<version>` | opens the index pull request that flips `yanked` |
+| `marran build` | resolves and fetches when the lock is missing or stale (D14) |
+| `marran check` | never fetches: it compiles what is materialised and fails with a message when a manifest dependency is missing |
+
+- `--locked` and `--offline` are accepted by every command that may resolve or
+  fetch, and make it fail instead (D14).
+- `add` writes the manifest and then runs the same resolution as `build`, so a
+  range that cannot be satisfied fails at the command that introduced it,
+  naming the conflict.
+- `check` does not resolve and does not fetch.  It is the command a build
+  server runs on a checkout with a committed lock and a warmed cache.
+- There is no `init` in `0.2.9.1`.  The roadmap's `morko init` is `marran
+  init`, and it arrives with the project template in `0.2.9.2`; the subsystem
+  keeps the name, the binary stays one.
+- The roadmap's `morko` prefix is read the same way throughout: `marr.av` is
+  the configuration, `morko.av` the manifest, `marran` the binary.
 
 ## 9. Open questions
 
@@ -354,8 +468,8 @@ The roadmap's `morko init` is read as `marran init` (or `marran new` from
 
 | stage | content | gate |
 |---|---|---|
-| M0 | `morko.av`, `morko.lock`, path dependencies, the resolver, `marran fetch` without network | unit tests for ranges and the resolver; a project builds from a path dependency |
-| M1 | cache, tarballs, `sha256`, git dependencies, `--locked`, package roots in the loader | suite green, differential unchanged, both benchmark profiles byte-identical |
+| M0 | `morko.av`, `morko.lock`, ranges and the resolver, path dependencies, package roots and containment (D18) in the loader | unit tests for ranges and the resolver; a project builds from a path dependency; suite green and the differential byte-identical |
+| M1 | the cache, tarballs, `sha256`, registry and git dependencies, `--locked`, `--offline` | suite green, differential unchanged, both benchmark profiles byte-identical |
 | M2 | the index, generated pages, `add`/`update`/`remove`, ranges | a project builds from a local `file://` index and from Pages |
 | M3 | `publish`, `yank`, index CI, documentation | one real package published end to end |
 | M4 | traversal and archive-hardening, Windows paths, offline, `--locked` in CI | the release checklist of the line |
