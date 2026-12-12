@@ -1,8 +1,8 @@
 # Mörkö: the package manager of `0.2.9.1`
 
 Status: **design in progress**, 2026-12-12.  D1–D6 and D12–D17 are accepted by
-the maintainer; D7–D11 are proposals.  The `0.3.x` surface directions in §11
-and §12 are fixed, but their release is not assigned.  Nothing is implemented
+the maintainer; D7–D11 are proposals.  The `0.3.x` surface directions in §11,
+§12 and §13 are fixed, but their release is not assigned.  Nothing is implemented
 and no version is opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
@@ -439,3 +439,50 @@ contribution, not a new resolution rule.
   is the reason to have an alias at all; this is a proposal, not a decision.
 - Completion and hover in the language server follow the same two tables, so
   a qualified-only module offers `A::f` and not `f`.
+
+## 13. Planned surface for `0.3.x`: no `#` in imports
+
+The single-name `#` form is removed; a selective import is always a list:
+
+```marr
+import Base              //| everything Base exports
+import Base [map]        //| only map
+import Base [map as transform]
+import Base [funct map]  //| when `map` is also a type
+```
+
+`import Base#map` is gone.  It is already an alias for `import Base [map]`:
+both parse to the same `ImportModule` with the same list, and `#` accepts a
+kinded item too (`Base#funct map`), so it has no expressiveness of its own.
+In Mårran `#` marks constructors and the `#{...}`/`#[...]` literals, so
+`Base#map` reads as a constructor of `Base` rather than as an import.
+
+### 13.1 Migration
+
+The old spelling becomes a syntax error, which is loud rather than silent.
+The parser knows the `#` token at that position, so it should not answer with
+a bare `E0013`: it reports "`#` is no longer accepted in an import; write
+`import Base [map]`".  `import Base#map as transform` becomes
+`import Base [map as transform]`.
+
+### 13.2 Why not `::`
+
+`a::f` already means the qualified name, everywhere.  An import decides what
+enters the unqualified scope, so `import a::f` reads as "take exactly the
+qualified name" -- a qualified-only import of one name, `import module a [f]`
+of §12 -- which is the opposite of what `#` did.  Replacing `#` with `::`
+would silently change what the migrated line imports.  If the one-name
+qualified-only shorthand is ever wanted, it belongs with §12: it is a second
+spelling of an existing form, not a replacement for this one.
+
+### 13.3 What the change touches
+
+- `src/Parser.hs`, `importModuleNames`: drop the `symbol TSharp *> exportDecl`
+  branch; the brackets become mandatory for a list.
+- the grammar in `docs/syntax.md` (`name [ '#' export | '[' { export } ']' ]`)
+  and its example block, `docs/names.md` §4, `docs/guide/05-modules.md` §3.
+- four negative tests in `test/ImportSpec.hs` (`#hidden`, `#nosuch`, `#one`,
+  `#hidden`).  No `.marr` in the repository uses the form, so nothing else
+  needs migrating.
+
+The release is `0.3.0`: `0.2.9.x` keeps `#`, because the surface is frozen.
