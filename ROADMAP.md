@@ -124,6 +124,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.1 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
 | 0.2.9.2 | Packages | the stdlib becomes seven packages, semver, publication, project template | the stdlib installs through Mörkö |
 | 0.2.9.3 | UX | `marran new`/`fmt`, errors, `--color`, completions | everyday work |
+| 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -367,6 +368,18 @@ template. This is the first real test of Mörkö.
 
 **0.2.9.3. UX.** `marran new`, `marran fmt`, coloured diagnostics,
 shell completions, editor settings and better suggestions.
+
+**0.2.9.4. VM performance.** The six places the zeta report names as the
+remaining cost of the machine: handler bodies on VM frames, the
+per-instruction frame copy, `frSlots` as an `IntMap`, the `weblog`
+`Map`/`format` path, the `grep` peak RSS and the start-up.  Each gets its own
+design and its own measurement, one at a time; an item is kept only if it is
+byte-identical to the interpreter, leaves the suite green and does not regress
+it outside drift.  The numbers and the outcome of every item go into
+`design/bench-0.2.9.4.md`.  The first item is
+`design/vm-0.2.9.4-handlers.md`: a handler body runs on the VM frame list
+instead of a nested `exec`, while `resume` and the deferred install keep their
+current path.
 
 TUI, concurrency and graphics are not part of the 0.2 line any more.  They
 need Mörkö, and graphics needs FFI, but keeping them here would put the VM
