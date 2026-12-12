@@ -1,8 +1,9 @@
 # Mörkö: the package manager of `0.2.9.1`
 
 Status: **design in progress**, 2026-12-12.  D1–D6 and D12–D17 are accepted by
-the maintainer; D7–D11 are proposals.  Nothing is implemented and no version is
-opened: this note is the design the release will follow.  A decision here is
+the maintainer; D7–D11 are proposals.  The `0.3.x` surface directions in §11
+and §12 are fixed, but their release is not assigned.  Nothing is implemented
+and no version is opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
 or effect changes because of Mörkö.
@@ -355,3 +356,86 @@ import @tui widgets/buttons [draw]  //| tui/widgets/buttons.marr, only draw
 - The release that carries the form is not assigned.  It belongs to `0.3.x`,
   where the surface may change again; `0.2.9.1` only needs the flat spelling
   D5 already defines.
+
+## 12. Planned surface for `0.3.x`: qualified-only imports
+
+Also not part of `0.2.9.1`.  An import can bring a module into the table
+without putting any of its names into the unqualified scope:
+
+```marr
+import module widgets             //| nothing unqualified; widgets::draw works
+import module @tui widgets        //| the same, from a package
+import module @tui widgets as W   //| W::draw only
+import module widgets [draw]      //| only widgets::draw
+```
+
+This is the exact dual of the existing selective import.  Today an import has
+two sets of names -- the unqualified one and the qualified one -- and
+`import A [f]` narrows both.  The new mode empties the first and keeps the
+second:
+
+| form | unqualified | qualified |
+|---|---|---|
+| `import A` | every exported name | every exported name |
+| `import A [f]` | `f` | `f` |
+| `import module A` | none | every exported name |
+| `import module A [f]` | none | `f` |
+
+### 12.1 Why it is needed
+
+Two whole-module imports that export the same name are rejected at import
+time, even when every use is qualified:
+
+```
+error: two imports bring `f`: a.marr (a function) and b.marr (a function)
+= write `as` in one of the import lists to keep both names
+```
+
+The two qualified spellings `a::f` and `b::f` are unambiguous, but the import
+never gets that far.  Packages make the case ordinary: two packages can both
+export `draw` or `map`.
+
+### 12.2 What already works
+
+Supplying the qualified spelling is the only new part; the resolver already
+accepts a qualified name everywhere it needs to:
+
+- types (`A::Point` in an annotation), values (`a::f`), enum constructors in
+  expressions (`A::Red`);
+- constructors in patterns, with the qualifier after the hash: `#A::Red`;
+- effects in rows (`{EA::Math}`, `under EA::Math`) and operations
+  (`ea::add`, `| ea::add a b =>` in a handler);
+- record fields are structural, so `p@x` works even when `Point` and `x` are
+  not imported at all.
+
+The loader already computes an unqualified table and a qualified table
+separately, so the mode is a flag on the import and an empty unqualified
+contribution, not a new resolution rule.
+
+### 12.3 The grammar
+
+- `module` is already `KWModule`; `import module` is a syntax error today, so
+  the marker costs no compatibility and reserves no new word.  The reading in
+  the documentation is "import as a module": the module is in the table, its
+  names are not in scope.
+- The name list after the unit keeps its meaning and now narrows only the
+  qualified set: `import module A [f]` leaves `A::f`.
+- `as` after the unit (or after the list) names the module qualifier:
+  `import module A as W` gives `W::f` and no `f`.  `as` inside the brackets
+  still renames an imported name, so the two roles are distinguishable by
+  position.
+- The alias also makes the existing diagnostic honest: it already says "name
+  one with `as`", but `import a as b` does not parse today.
+
+### 12.4 Consequences to settle with the implementation
+
+- Diagnostics: an unqualified use of a name that is present only through a
+  qualified-only import should say "`f` is imported qualified only; write
+  `A::f`", not "not declared or imported".
+- Whether `import module @native Numbers` is allowed for uniformity; it would
+  hide every native name except the qualified spelling.
+- Whether an alias replaces the other spellings (`A::f` and `a::f` stop
+  working) or is added beside them.  Replacement is the predictable rule and
+  is the reason to have an alias at all; this is a proposal, not a decision.
+- Completion and hover in the language server follow the same two tables, so
+  a qualified-only module offers `A::f` and not `f`.
