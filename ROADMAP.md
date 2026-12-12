@@ -357,10 +357,13 @@ does not promise the "2× Haskell" target, which needs compact values and the
 native backend.  `design/vm-0.2.9.md` records the names, the pipeline, the
 acceptance tests and the decisions that are still open.
 
-**0.2.9.1. Mörkö MVP.** `morko.toml`, `morko.lock`, a git registry index, a
-semver resolver, checksums and path/git dependencies. Hosting: tarballs in
-GitHub Releases, the index on GitHub Pages, a mirror on Codeberg; later
-`ghcr.io`/ORAS. No server of our own is needed.
+**0.2.9.1. Mörkö MVP.** `morko.av`, `morko.lock`, a git registry index, a
+semver resolver, checksums and path/git dependencies.  Packages ship source
+and the compiler builds BAMSE locally, so nothing in the ecosystem is tied to
+one compiler release.  Hosting: tarballs in the authors' GitHub Releases, the
+index on GitHub Pages, a mirror on Codeberg; later `ghcr.io`/ORAS.  No server
+of our own is needed.  The constraints, the decisions D1–D17 and the open
+questions are in `design/morko-0.2.9.1.md`.
 
 **0.2.9.2. Packages.** Split the stdlib into seven packages (`std.core`,
 `std.text`, …), publish them in the index and add `morko init` and a project

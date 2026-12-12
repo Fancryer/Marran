@@ -1,0 +1,323 @@
+# Mörkö: the package manager of `0.2.9.1`
+
+Status: **design in progress**, 2026-12-12.  D1–D6 and D12–D17 are accepted by
+the maintainer; D7–D11 are proposals.  Nothing is implemented and no version is
+opened: this note is the design the release will follow.  A decision here is
+about the ecosystem, not the language: the surface is frozen until `0.3.0`
+(ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
+or effect changes because of Mörkö.
+
+## 1. Scope
+
+Mörkö is the package manager: it resolves a dependency graph, fetches source
+tarballs, verifies their checksums and tells the loader where the modules are.
+The MVP is the one in `ROADMAP.md`:
+
+- `morko.av` (manifest), `morko.lock` (lockfile);
+- a registry index in a git repository, rendered to GitHub Pages;
+- a semver resolver with one version per package name;
+- checksums, path dependencies, git dependencies, registry dependencies;
+- `publish` and `yank`;
+- hosting: tarballs in the author's GitHub Releases, a mirror index on
+  Codeberg.  No server of our own.
+
+The exit criterion of the release is the one in the roadmap: **a project
+builds from the registry**.  That includes publishing at least one real
+package, otherwise "from the registry" is untested.
+
+Out of scope for `0.2.9.1`: prebuilt artifacts (D1), two versions of one
+package in one program (D2), signatures, private registries, OCI/ORAS
+distribution, a web UI.
+
+## 2. Constraints the present system imposes
+
+### 2.1 The front end has no separate compilation
+
+`src/Loader.hs` builds the whole program from `.marr` sources: `searchCandidates`
+finds a file for every import and `resolveGraph` settles the import graph from
+those files.  The `ilyn` interface is written but never read by the checker
+(`emitBundle` is `False` in `app/Main.hs:175`), and there is no path that
+checks a module against a stored interface.  Consequence: **a dependency must
+arrive as source**.  A registry of BAMSE archives alone would need an
+interface-based checker, which is a `0.3.x` project.
+
+### 2.2 Compiled artifacts are stamped and short-lived
+
+Every `ilyn` and BAMSE archive carries `formatVersion`, `compilerVersion` and
+`builtinVersion`; any mismatch is rejected as stale or unsupported
+(`design/bamse-schema.md` BS11, `src/BamseBuild.hs:575,596`).  Consequence: a
+compiled artifact is valid for exactly one compiler release, so the durable
+unit of distribution is the source tarball and BAMSE stays a build product of
+the project.
+
+### 2.3 The surface is frozen
+
+The syntax is frozen from `0.2.3.2` to `0.3.0`.  There is no package-qualified
+import form and there cannot be one in `0.2.9.x`.  Packages are therefore
+addressed by the module path the loader already understands; the registry's
+naming rules have to carry the uniqueness that a new syntax would have carried.
+
+### 2.4 Module identity is a path, qualification is a base name
+
+A module's key is the path it was read from; the qualified spelling is the
+file's base name (`import sub/aid` is used as `aid::aid`).  Two modules with
+the same declared `module` name are accepted while neither is qualified, and
+`Util::x` over both is an error: "`Util` names more than one imported module"
+(checked on the `0.2.9.0` binary).  Consequence: **one version of a package
+name per program** — two versions would produce identical module paths — and a
+path collision must be a resolution error, not a silent precedence rule.
+
+### 2.5 Natives live in the binary
+
+Native modules are compiled into the executable (`src/Builtins.hs`,
+`builtinVersion = 1`).  A third-party package cannot add a native module
+before FFI (`0.3.0`); the stdlib packages of `0.2.9.2` are source packages that
+require a compatible builtin table.
+
+## 3. Decisions
+
+| # | Decision | Status |
+|---|---|---|
+| D1 | A package ships **source only**: `.marr` files, `morko.av`, optional `README`/`LICENSE`.  BAMSE is built locally. | Accepted 2026-12-12 |
+| D2 | **One version per package name** in a program.  Requirements that do not intersect are an error naming both dependents. | Accepted 2026-12-12 (forced by §2.4) |
+| D3 | The manifest is a **separate `morko.av`** beside `marr.av`; the lockfile is **`morko.lock`**. | Accepted 2026-12-12 |
+| D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
+| D5 | Every module path of an external package **begins with the package name** (`tui/widgets.marr`); `publish` rejects anything else.  The stdlib packages of `0.2.9.2` are exempt and keep their flat, reserved names. | Accepted 2026-12-12 |
+| D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
+| D7 | Resolver: highest satisfying version, depth-first backtracking, one version per name; an empty intersection is an error naming both dependents (§7). | Proposed |
+| D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges (§6.2). | Proposed |
+| D9 | A fetched tarball is cached by `sha256` and **copied** into the project under `.marran/packages/<name>/`; the lockfile and the cache are the only inputs of a fetch (§8.1). | Proposed |
+| D10 | The commands are `marran add/remove/update/fetch/publish/yank`, not a second binary (§8.3). | Proposed |
+| D11 | Package names are `[a-z][a-z0-9-]*`, unique in the registry; `std`, `marran`, `morko` and the native module names are reserved (§6.1). | Proposed |
+| D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
+| D13 | The range language is caret, tilde, an exact version and `*`, with Cargo's `0.x` rules: `^0.2.9` is `>=0.2.9 <0.3`, `~1.2.3` is `>=1.2.3 <1.3`. | Accepted 2026-12-12 |
+| D14 | `marran build` resolves and fetches when the lock is missing or stale; `--locked` and `--offline` forbid that and fail instead. | Accepted 2026-12-12 |
+| D15 | `marran publish` uploads the tarball to the author's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
+| D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `marran add --pre` opts in. | Accepted 2026-12-12 |
+| D17 | One registry URL is built in and `registry` in the user configuration (or `MARR_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12 |
+
+### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
+
+That note says "Mörkö delivers a BAMSE archive; TROLL executes it".  With D1
+the MVP sentence is "Mörkö delivers source; the compiler produces the BAMSE
+archive TROLL executes".  The old sentence describes the later stage in which
+a package may ship BAMSE as an accelerator; that stage is not `0.2.9.1`.
+
+### 3.2 D5 and the stdlib of `0.2.9.2`
+
+The prefix rule gives module-path uniqueness for free: two packages cannot
+provide the same path because package names are unique.  It cannot be applied
+to `std.core`, `std.text`, …: their modules are imported as `import map`,
+`import list`, `import text` in every existing program and in the guide, and
+the surface is frozen.  So the seven stdlib packages keep flat names and their
+names are reserved in the registry; a third-party package may not ship
+`map.marr` because its paths must start with its own name.  Whether a project
+that depends on some `std.*` packages may still fall back to the embedded copy
+of the others is a `0.2.9.2` decision (open question Q1).
+
+## 4. The manifest: `morko.av`
+
+An Av document in the configuration profile: bare entries, `;` comments,
+unknown keys are errors.  Sketch, not final syntax:
+
+```av
+; morko.av
+name "tui"
+version "0.1.0"
+description "Widgets and a terminal driver"
+license "MIT"
+repository "https://github.com/Fancryer/marran-tui"
+marr ">=0.2.9 <0.3"
+
+deps {
+  registry { map "^1.2"  text "^0.4" }
+  git [
+    { name "shared"  url "https://github.com/Fancryer/shared"  rev "9f2b91e" }
+  ]
+  path [
+    { name "local"  path "../local" }
+  ]
+}
+```
+
+Rules:
+
+- `name`, `version` and `marr` are required; `description`, `license` and
+  `repository` are metadata for the index; `deps` is optional.
+- `version` is semver without build metadata.  A published version is
+  immutable; a yanked one is not deleted.  A prerelease is ordinary semver
+  (`0.3.0-rc.1`) and is selected only when a requirement names one (D16).
+- A registry dependency is `name = range`; the range language is D13
+  (caret, tilde, exact, `*`, with the `0.x` rules).
+- A git dependency names a `rev` (a tag or a commit) and is locked to the
+  commit it resolves to.  A path dependency is local to a checkout and is
+  recorded in the lock by path, not by checksum.
+- The compiler refuses to build when its own version is outside `marr`.  The
+  message names the package, its range and the running compiler.
+- A package's modules are discovered from the tarball; the manifest does not
+  list them.  The only rule is D5.
+
+## 5. The lockfile: `morko.lock`
+
+Data-only Av (the `ilyn` profile: one map, colons required, sorted keys), so it
+is byte-stable and reviewable.  Sketch:
+
+```av
+{
+  format: "morko-lock"
+  formatVersion: 1
+  packages: [
+    {
+      name: "map"
+      version: "1.2.0"
+      source: { kind: "registry"  url: "https://…/map-1.2.0.tar.gz"
+                sha256: "sha256:…" }
+      deps: ["core"]
+    }
+  ]
+}
+```
+
+- `packages` is sorted by `name`; `deps` is sorted.  The same graph always
+  writes the same bytes.
+- A path dependency is recorded with `kind: "path"` and its path, and no
+  checksum.
+- The lock records the resolved graph, not the index snapshot: it is the
+  resolver's result, and `--locked` refuses to change it.
+- The lock is committed for programs and for libraries (D12).  It is a
+  development pin: `publish` excludes it from the tarball, so a fetched
+  package carries none and its consumers resolve their own graph.
+- The lock does not record the compiler version (D6).  Reproducibility of a
+  source build is a property of the source and the toolchain, and pinning the
+  compiler would make every upgrade a lock failure.
+
+## 6. The registry
+
+### 6.1 Identity and names
+
+- A package name is `[a-z][a-z0-9-]*`, 1–64 characters, no leading or trailing
+  hyphen.  It is unique in the registry and is claimed by the first published
+  version; it is never reassigned.
+- Reserved: `std`, `marran`, `morko`, `marr`, and the names of the native
+  modules and the flat stdlib modules (`map`, `list`, `text`, `json`, …).
+- Yanking and deletion: `yanked` hides a version from new resolutions and
+  keeps it available to an existing lock.  Deleting a version is not offered;
+  a broken version is yanked.
+
+### 6.2 The index and its entries
+
+The index is a git repository with one source file per version and generated
+pages:
+
+```
+entries/<name>/<version>.av     source of truth, one per version
+index/<name>.av                 generated: versions, ranges, deps, yanked
+index.av                        generated: the sorted package list
+```
+
+An entry is an Av map: `name`, `version`, `url`, `sha256`, `marr`, `deps`
+(a list of `{name, range}`), `yanked`.  It carries `deps` and `marr` so the
+resolver can decide without downloading a tarball (D8); the `sha256` is the
+only integrity anchor and is checked when the tarball is fetched.
+
+`publish` (D15):
+
+1. builds the tarball deterministically (sorted entries, fixed mtime, no
+   symlinks, no `..`), with `morko.av` at the root and no `morko.lock`;
+2. uploads it to the author's release for that version with the token from the
+   environment;
+3. writes `entries/<name>/<version>.av` and opens a pull request against the
+   index repository.
+
+`--dry-run` prints the upload request and the entry without sending either.
+The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the tool never
+stores it.
+
+CI on the index repository: download the tarball, verify `sha256`, verify that
+`morko.av` inside has the same `name` and `version`, that every module path
+starts with the package name (D5), that no reserved name is used, and that the
+package builds on a compiler inside the declared `marr` range.  Nothing is
+merged by a machine.
+
+Mirrors: the index is an ordinary repository, so Codeberg hosts the same
+content at another URL.  One URL is built in — the Pages address of the
+index — and `registry` in the user configuration, or `MARR_REGISTRY`,
+replaces it (D17).  A table of named registries is later.
+
+Trust for the MVP: HTTPS plus the `sha256` pinned in the index.  Signatures,
+transparency logs and a review policy beyond CI are later.
+
+## 7. Resolution (D7, proposal)
+
+- Input: the manifest, the existing lock, the index pages of the packages
+  reached, and the cache.
+- A locked version is kept when it still satisfies every range; an unlocked or
+  newly required name is resolved to the highest version that satisfies all
+  requirements.
+- A prerelease is a candidate only when some requirement names it, or when
+  `--pre` is given; otherwise the highest stable version wins (D16).
+- Backtracking is depth-first over the graph; the search space is small
+  because there is one version per name and no optional dependencies or
+  features in the MVP.
+- Two requirements with an empty intersection are an error that names both
+  dependents and both ranges.  There is no "pick one and hope".
+- The result is written to `morko.lock` sorted and byte-stable; `--locked`
+  reads the lock, re-resolves nothing, and fails when the manifest needs a
+  change.
+
+## 8. Sources on disk and in the loader
+
+### 8.1 Cache and materialisation (D9)
+
+- The cache is content-addressed: `$XDG_CACHE_HOME/marr/packages/<sha256>/`,
+  or `~/.cache/marr/packages/…` when the variable is unset.
+- `fetch` copies (not symlinks, so Windows behaves) the selected packages into
+  `<project>/.marran/packages/<name>/`; the lockfile, not the cache, decides
+  which version that is.
+- `.marran/` is already a build directory and is ignored by version control;
+  `morko.lock` and `fetch` reproduce it.  `--offline` uses the cache only.
+
+### 8.2 The loader
+
+- The search order gains package roots between the project and the bundled
+  directories: next to the importer, the project directory, the package roots
+  in lock order, the bundled directories, the embedded stdlib.
+- A module path provided by two roots is an error naming both roots, not a
+  precedence rule.  With D5 this cannot happen between two external packages;
+  it can happen between a project file and a package, and that must be
+  reported.
+- A dependency's internal imports resolve next to the importer first, so a
+  package can carry its own `tui/util` and cannot accidentally import the
+  project's.  Consumer imports use the prefixed path (`import tui/widgets`).
+- The embedded stdlib stays the last resort, so a project without a manifest
+  behaves exactly as it does today.
+
+### 8.3 Commands (D10, proposal)
+
+`marran fetch`, `marran add`, `marran remove`, `marran update`,
+`marran publish`, `marran yank`; `marran build` resolves and fetches when the
+lock is missing or stale (D14), unless `--locked` or `--offline` says
+otherwise.
+The roadmap's `morko init` is read as `marran init` (or `marran new` from
+`0.2.9.3`); the subsystem keeps the name, the binary stays one.
+
+## 9. Open questions
+
+- **Q1.** **Stdlib mixing** (`0.2.9.2`): when a project depends on some `std.*`
+  packages, may the others still come from the embedded copy, or is the
+  switch all-or-nothing?
+- **Q2.** Signing the index: later, or a signed commit policy in the MVP?
+
+## 10. Stages
+
+| stage | content | gate |
+|---|---|---|
+| M0 | `morko.av`, `morko.lock`, path dependencies, the resolver, `marran fetch` without network | unit tests for ranges and the resolver; a project builds from a path dependency |
+| M1 | cache, tarballs, `sha256`, git dependencies, `--locked`, package roots in the loader | suite green, differential unchanged, both benchmark profiles byte-identical |
+| M2 | the index, generated pages, `add`/`update`/`remove`, ranges | a project builds from a local `file://` index and from Pages |
+| M3 | `publish`, `yank`, index CI, documentation | one real package published end to end |
+| M4 | traversal and archive-hardening, Windows paths, offline, `--locked` in CI | the release checklist of the line |
+
+The differential and the benchmark are unaffected by construction: Mörkö
+changes where sources are found, not what the language means.  Both are still
+run at M1 and M4 because the loader is part of every measurement.
