@@ -376,17 +376,33 @@ per-instruction frame copy, `frSlots` as an `IntMap`, the `weblog`
 design and its own measurement, one at a time; an item is kept only if it is
 byte-identical to the interpreter, leaves the suite green and does not regress
 it outside drift.  The numbers and the outcome of every item go into
-`design/bench-0.2.9.4.md`.  The first item — handler bodies on the VM frame
-list — is closed without code: an install costs 2–3 µs, `events` installs a
-handler 0.7–1 % of its CPU time, and the abort escape keeps the body a
-sub-computation, so the variant cannot remove the nesting it was meant to
-remove (`design/vm-0.2.9.4-handlers.md`).  The second item — the
-per-instruction frame copy — is kept: the running frame's program counter and
-operand stack became loop arguments, allocation on the `spin` probe fell from
-620 B to 584 B per instruction, and `grep` (+5.7 % on `small`), `weblog`
-(+6.8 %) and `events` (+5.3 %) got faster with no other row moving outside
-drift (`design/vm-0.2.9.4-frames.md`).  The next item is `frSlots` as an
-`IntMap`.
+`design/bench-0.2.9.4.md`.  Two items were measured on the `0.2.9.0` tree
+before the version opened.  Handler bodies on the VM frame list were closed
+without code: an install costs 2–3 µs, `events` installs a handler 0.7–1 % of
+its CPU time, and the abort escape keeps the body a sub-computation, so the
+variant cannot remove the nesting it was meant to remove
+(`design/vm-0.2.9.4-handlers.md`).  The per-instruction frame copy was kept:
+the running frame's program counter and operand stack became loop arguments,
+allocation on the `spin` probe fell from 620 B to 584 B per instruction, and
+`grep` (+5.7 % on `small`), `weblog` (+6.8 %) and `events` (+5.3 %) got faster
+with no other row moving outside drift (`design/vm-0.2.9.4-frames.md`).
+
+The four items the version opens with, in the order they should be measured:
+
+1. **`frSlots` as a flat vector.** Slots are 43 % of the `spin` probe's
+   instruction stream (700 k loads, 200 k stores), but a load only walks the
+   `IntMap` and a store cannot stop copying the frame: a mutable frame was
+   rejected in zeta §6 because `HANDLE` closes over the frame and its stack.
+   What is left is a vector sized by the block's static slot count with
+   copy-on-write stores — O(1) reads and no `IntMap` nodes, an estimated 1–2 %
+   of the probe's allocation.  Measure first; the ceiling is small.
+2. **The `weblog` `Map`/`format` path.** `weblog` imports `map` and `format`
+   and spends its time there; this is the algorithmic item of the set, not a
+   frame micro-optimisation, and the largest expected win.
+3. **The `grep` peak RSS.** Memory rather than time; it matters for the large
+   inputs, and the regex pass already took 3.9x off the wall.
+4. **Start-up.** The shared front end, not the machine; the loader's double
+   parse and the assembler's constant table were already fixed in zeta.
 
 TUI, concurrency and graphics are not part of the 0.2 line any more.  They
 need Mörkö, and graphics needs FFI, but keeping them here would put the VM

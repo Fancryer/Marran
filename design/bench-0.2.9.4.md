@@ -1,20 +1,23 @@
 # `0.2.9.4`: the six places of the zeta report, item by item
 
-Status: in progress, opened 2026-12-12.  The six places are the ones
+Status: **paused**, 2026-12-12.  The six places are the ones
 `design/bench-0.2.9.0-zeta.md` §6 names as the remaining cost of the machine.
-Each gets its own design note and its own measurement; this file keeps the
-outcome and the numbers.  The rule for every item is the same: byte-identical
-to the interpreter, the suite green, no benchmark row outside drift, and no
-change to syntax, typing, effects or an observable value.
+The version itself has not opened — the tree is still the `0.2.9.0` release
+tree — so two items were measured ahead of it and four are written down for
+the version to pick up in order.  Each item gets its own design note and its
+own measurement; this file keeps the outcome and the numbers.  The rule for
+every item is the same: byte-identical to the interpreter, the suite green, no
+benchmark row outside drift, and no change to syntax, typing, effects or an
+observable value.
 
-| # | item | outcome | note |
+| # | item | state | note |
 |---|---|---|---|
 | 1 | handler bodies on VM frames | closed without code | `design/vm-0.2.9.4-handlers.md` |
-| 2 | the per-instruction frame copy | kept, 3–6 % on `grep`, `weblog`, `events` | `design/vm-0.2.9.4-frames.md` |
-| 3 | `frSlots` as an `IntMap` | open | |
-| 4 | the `weblog` `Map`/`format` path | open | |
-| 5 | the `grep` peak RSS | open | |
-| 6 | start-up | open | |
+| 2 | the per-instruction frame copy | kept, in the tree; 3–6 % on `grep`, `weblog`, `events` | `design/vm-0.2.9.4-frames.md` |
+| 3 | `frSlots` as a flat vector | open | §3.1 |
+| 4 | the `weblog` `Map`/`format` path | open | §3.2 |
+| 5 | the `grep` peak RSS | open | §3.3 |
+| 6 | start-up | open | §3.4 |
 
 ## 1. Handler bodies on VM frames
 
@@ -39,3 +42,41 @@ interleaved rounds give `grep` 1.057 (`small`), `weblog` 1.068, `events`
 1.036, `weblog` 1.034.  The short rows and the I/O rows stay inside drift.  The
 trace of the handler probe is identical line for line and `Strict.uncompiled`
 stays empty.  Details in `design/vm-0.2.9.4-frames.md`.
+
+## 3. The four items the version opens with
+
+### 3.1 `frSlots` as a flat vector
+
+Slots are 43 % of the `spin` probe's stream: 700 003 `LOADLOCAL` and 200 001
+`STORELOCAL` of 2 100 019 instructions.  A load only walks the `IntMap`; a
+store copies the frame (56 B, because `frSlots` changes) and allocates the
+`IntMap` nodes.  A mutable frame would remove the copy and was already
+rejected in `design/bench-0.2.9.0-zeta.md` §6, plan 1: `HANDLE` captures a
+continuation that closes over the frame and its stack, so writing in place
+would change what a resumed clause sees.  What remains is a flat vector sized
+by the block's static slot count with copy-on-write stores: O(1) reads and no
+`IntMap` nodes, an estimated 1–2 % of the probe's allocation.  Measure first —
+this ceiling is small, and item 1 is the warning that a structural cleanup does
+not have to be a win.
+
+### 3.2 The `weblog` `Map`/`format` path
+
+`weblog.marr` imports `map` and `format` and its time goes there; the workload
+is 0.80 s at `tiny` and 3.08 s at `small`.  This is the algorithmic item of the
+set rather than a frame micro-optimisation, and the expected win is the
+largest.  Start with a profile of `weblog` to separate the `Map` operations
+from `format` and from the sort, and only then design.
+
+### 3.3 The `grep` peak RSS
+
+Memory rather than time: `grep` is the longest row (50.41 s CPU at `small`)
+and the one whose peak RSS the zeta report calls out.  The regex pass already
+took 3.9x off the wall, so the remaining question is what holds the input and
+the result set at once.
+
+### 3.4 Start-up
+
+The shared front end, not the machine.  The loader's double parse and the
+assembler's constant table were already fixed in zeta §6, so what is left is
+the time every process pays before it runs a program — relevant to the `tiny`
+rows and to `marran build`, not to the long ones.
