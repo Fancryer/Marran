@@ -119,6 +119,7 @@ tests:
       VersionSpec
       MorkoNameSpec
       MorkoManifestSpec
+      MorkoLockSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec

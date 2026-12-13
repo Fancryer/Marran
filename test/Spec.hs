@@ -36,6 +36,7 @@ import LspServerSpec (lspServerSpec)
 import VersionSpec (versionSpec)
 import MorkoNameSpec (morkoNameSpec)
 import MorkoManifestSpec (morkoManifestSpec)
+import MorkoLockSpec (morkoLockSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -72,5 +73,6 @@ main = hspec $ do
   versionSpec
   morkoNameSpec
   morkoManifestSpec
+  morkoLockSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec
