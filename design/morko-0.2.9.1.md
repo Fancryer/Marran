@@ -4,8 +4,11 @@ Status: **design in progress**, 2026-12-13.  D1–D19 are accepted by the
 maintainer.  The `0.3.x` surface directions in §11–§13 are fixed and their release is not
 assigned; §14 is an idea, not a decision.  The data model is implemented —
 versions, package names, the manifest, the lock and its staleness check, an
-index entry and the resolver, each with tests — while the `morko` binary, the
-caches, the loader's package roots and `publish` are not.  No version is
+index entry and the resolver, each with tests.  The `morko` binary serves
+`check`, `fetch`, `build` and `update` over a `file://` or `https://` index,
+with the page and tarball caches and materialisation under
+`.marran/packages/`; `add`, `remove`, `publish`, `yank`, git dependencies and
+the loader's package roots are not there yet.  No version is
 opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule

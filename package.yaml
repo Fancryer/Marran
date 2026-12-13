@@ -84,6 +84,15 @@ executables:
     - lsp
     - lsp-types
     - stm
+  morko-exe:
+    main:                MorkoMain.hs
+    source-dirs:         app-morko
+    ghc-options:
+    - -threaded
+    - -rtsopts
+    - -with-rtsopts=-N
+    dependencies:
+    - Marran
 
 tests:
   marran-test:
