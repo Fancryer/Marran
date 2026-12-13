@@ -116,6 +116,7 @@ tests:
       BamseGenSpec
       BamseSpec
       TrollSpec
+      VersionSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec

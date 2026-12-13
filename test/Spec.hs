@@ -33,6 +33,7 @@ import StdlibVmSpec (stdlibVmSpec)
 import LspPositionSpec (lspPositionSpec)
 import LspAnalysisSpec (lspAnalysisSpec)
 import LspServerSpec (lspServerSpec)
+import VersionSpec (versionSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -66,5 +67,6 @@ main = hspec $ do
   describe "lsp positions" lspPositionSpec
   describe "lsp analysis" lspAnalysisSpec
   describe "lsp server" lspServerSpec
+  versionSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec
