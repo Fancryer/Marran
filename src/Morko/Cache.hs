@@ -7,16 +7,21 @@
 --   * @packages/<sha256>/@ — the extracted tree of one tarball, keyed by the
 --     digest the index pins, so a corrupt or substituted download cannot land
 --     on the tree of a good one;
---   * @index/<sha256(url)>/@ — a clone of the registry repository, keyed by the
---     URL, so changing the registry (D17) cannot mix two indexes in one cache.
+--   * @index/<sha256(url)>/<name>.av@ — the page the registry serves for one
+--     package, keyed by the registry URL, so changing the registry (D17)
+--     cannot mix two registries in one cache.
+--
+--   Next to a page sits its validator, @<name>.etag@, which is what the next
+--   online resolution sends as @If-None-Match@.
 --
 --   Nothing here evicts: a package manager that silently deleted a vendor tree
 --   would break an offline build after an unrelated resolution.
 module Morko.Cache (
   cacheRoot,
   tarballCacheDir,
-  indexCloneDir,
+  indexCacheDir,
   indexPagePath,
+  indexEtagPath,
   projectPackagesDir
 ) where
 
@@ -46,14 +51,18 @@ cacheRoot = do
 tarballCacheDir :: FilePath -> Text -> FilePath
 tarballCacheDir root digest = root </> "packages" </> T.unpack (stripDigest digest)
 
--- | The clone of the registry repository for one URL.
-indexCloneDir :: FilePath -> Text -> FilePath
-indexCloneDir root url = root </> "index" </> T.unpack (sha256Hex (TE.encodeUtf8 url))
+-- | The page cache of one registry: a directory per registry URL.
+indexCacheDir :: FilePath -> Text -> FilePath
+indexCacheDir root url = root </> "index" </> T.unpack (sha256Hex (TE.encodeUtf8 url))
 
--- | One package page inside the clone.  The name is already a package name,
---   so it has no separator that could escape the directory.
-indexPagePath :: FilePath -> Text -> FilePath
-indexPagePath clone name = clone </> "index" </> (T.unpack name <> ".av")
+-- | One package page.  The name is already a package name, so it has no
+--   separator that could escape the directory.
+indexPagePath :: FilePath -> Text -> Text -> FilePath
+indexPagePath root url name = indexCacheDir root url </> (T.unpack name <> ".av")
+
+-- | The validator saved next to a page.  Losing it only costs one full page.
+indexEtagPath :: FilePath -> Text -> Text -> FilePath
+indexEtagPath root url name = indexCacheDir root url </> (T.unpack name <> ".etag")
 
 -- | Where @fetch@ materialises the selected packages: inside the project, not
 --   in the user's cache, because the loader reads the project's own tree.

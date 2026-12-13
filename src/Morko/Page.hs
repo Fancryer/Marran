@@ -1,0 +1,90 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | A generated page: @index/@<name>@.av@ (design §6.2).
+--
+--   The page is what a resolution reads, so it carries the whole of every
+--   entry rather than a list of numbers: one request per name, and the
+--   resolver's dependency walk needs no second round trip.  It is generated
+--   from @entries/@<name>@/@<version>@.av@, which stay the source of truth, and
+--   it is deterministic — versions oldest first — so a new version is one
+--   appended block in a diff.
+--
+--   The reader is closed in the same way as the entry reader: a page that says
+--   something else than the generator would have written is a failed read, not
+--   a surprise in the resolver.
+module Morko.Page (
+  PackagePage(..),
+  PageError,
+  parsePage,
+  renderPage
+) where
+
+import Control.Monad (forM, forM_, unless, when)
+import Data.List (sortOn)
+import Data.Text (Text)
+
+import qualified Av
+import Ilyn (list, obj, renderDocument, text)
+import Morko.Av (asList, asMap, findEntry, knownKeys, noDuplicateKeys)
+import Morko.Error (MorkoError, morkoErrorAt, morkoErrorNoSpan)
+import Morko.Index (IndexEntry(..), entryAsValue, parseEntryValue)
+import Version (renderVersion)
+
+-- | Every version of one package, oldest first.
+data PackagePage = PackagePage
+  { pageName :: Text
+  , pageVersions :: [IndexEntry]
+  } deriving (Eq, Show)
+
+type PageError = MorkoError
+
+pageKeys :: [Text]
+pageKeys = ["name", "versions"]
+
+-- | Read one page.  The file name is only used in diagnostics.
+parsePage :: FilePath -> Text -> Either PageError PackagePage
+parsePage file source = do
+  value <- case Av.parseDocument Av.InterfaceProfile file source of
+    Left err -> Left (morkoErrorAt file source (Av.aeSpan err) (Av.aeMessage err))
+    Right parsed -> Right parsed
+  fields <- asMap file source "an index page" value
+  noDuplicateKeys file source fields
+  knownKeys file source pageKeys fields
+  name <- case findEntry "name" fields of
+    Nothing -> Left (morkoErrorNoSpan file source "an index page has no `name`")
+    Just entry -> case Av.valueNode (Av.entryValue entry) of
+      Av.VString value -> Right value
+      _ -> Left (morkoErrorAt file source (Av.valueSpan (Av.entryValue entry)) "`name` is a string")
+  versionsSpan <- case findEntry "versions" fields of
+    Nothing -> Left (morkoErrorNoSpan file source "an index page has no `versions`")
+    Just entry -> Right (Av.valueSpan (Av.entryValue entry))
+  values <- case findEntry "versions" fields of
+    Nothing -> Left (morkoErrorNoSpan file source "an index page has no `versions`")
+    Just entry -> asList file source "`versions`" (Av.entryValue entry)
+  versions <- forM values $ \item -> do
+    parsed <- parseEntryValue file source item
+    unless (entryName parsed == name) $
+      Left
+        ( morkoErrorAt file source (Av.valueSpan item)
+            ("`" <> entryName parsed <> "` is an entry of `" <> name <> "`")
+        )
+    pure parsed
+  unless (not (null versions)) $
+    Left (morkoErrorAt file source versionsSpan "`versions` is not empty")
+  let names = map (renderVersion . entryVersion) versions
+  when (names /= sortOn id names) $
+    Left (morkoErrorAt file source versionsSpan "`versions` is oldest first")
+  forM_ (zip names (drop 1 names)) $ \(first, second) ->
+    when (first == second) $
+      Left (morkoErrorAt file source versionsSpan ("`" <> first <> "` is written twice"))
+  pure (PackagePage name versions)
+
+-- | The canonical text the index generator writes.
+renderPage :: PackagePage -> Text
+renderPage page =
+  renderDocument
+    ( obj
+        [ ("name", text (pageName page))
+        , ("versions", list (map entryAsValue (sortOn entryVersion (pageVersions page))))
+        ]
+    )

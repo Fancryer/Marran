@@ -1,11 +1,10 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The cache layout: where a tarball tree and an index clone live, and that
---   two different URLs never share one place.
+-- | The cache layout: where a tarball tree and a package page live, and that
+--   two different registries never share one place.
 module MorkoCacheSpec (morkoCacheSpec) where
 
 import Control.Exception (finally)
-import Data.Text (Text)
 import qualified Data.Text as T
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.FilePath ((</>))
@@ -19,14 +18,17 @@ morkoCacheSpec = describe "cache" $ do
     tarballCacheDir "/cache" ("sha256:" <> T.replicate 64 "a")
       `shouldBe` "/cache" </> "packages" </> T.unpack (T.replicate 64 "a")
 
-  it "gives two URLs two clones" $ do
-    let one = indexCloneDir "/cache" "https://example.test/index"
-        two = indexCloneDir "/cache" "https://mirror.test/index"
+  it "gives two registries two directories" $ do
+    let one = indexCacheDir "/cache" "https://example.test/index"
+        two = indexCacheDir "/cache" "https://mirror.test/index"
     one `shouldNotBe` two
-    one `shouldBe` indexCloneDir "/cache" "https://example.test/index"
+    one `shouldBe` indexCacheDir "/cache" "https://example.test/index"
 
-  it "puts a page under the clone's index directory" $
-    indexPagePath "/cache/clone" "tui" `shouldBe` "/cache/clone" </> "index" </> "tui.av"
+  it "puts a page and its validator in the registry's directory" $ do
+    let registry = "https://example.test/index"
+        directory = indexCacheDir "/cache" registry
+    indexPagePath "/cache" registry "tui" `shouldBe` directory </> "tui.av"
+    indexEtagPath "/cache" registry "tui" `shouldBe` directory </> "tui.etag"
 
   it "keeps materialised packages inside the project" $
     projectPackagesDir "/work/app" `shouldBe` "/work/app" </> ".marran" </> "packages"

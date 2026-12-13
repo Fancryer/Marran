@@ -290,7 +290,7 @@ pages:
 
 ```
 entries/<name>/<version>.av     source of truth, one per version
-index/<name>.av                 generated: versions, ranges, deps, yanked
+index/<name>.av                 generated: the whole entries, oldest first
 index.av                        generated: the sorted package list
 ```
 
@@ -359,16 +359,18 @@ transparency logs and a review policy beyond CI are later.
 `morko` does not carry a TLS stack.  It runs the three tools every platform
 already has:
 
-- `git` — the index.  The cache is a clone of the registry repository in
-  `$XDG_CACHE_HOME/marr/index/<sha256(url)>/`, refreshed with `git fetch` on
-  every online resolution and read with `git show`; `publish` uses
-  `git clone`/`git push` of the fork the pull request comes from.
-- `curl` — tarballs (`--fail --location`) and the GitHub API.  `--upload-file`
-  sends a release asset; `--header "Authorization: Bearer …"` is how the token
-  travels.  The token is never written to disk or to the lock.
-- `tar` — extraction of a verified tarball into the content-addressed cache.
+- `curl` — everything that is read from the registry: the generated page of a
+  package into the per-name cache of D9, and a tarball into the content-addressed
+  cache.  A page is revalidated with `--etag-save`/`--etag-compare` and
+  `--time-cond`, which is the `If-None-Match`/`If-Modified-Since` of D9; the
+  GitHub API is `curl` as well, and `--upload-file` sends a release asset.
+- `tar` — extraction of a verified tarball.
+- `git` — `publish` only: the fork, the branch and the pull request against the
+  index repository.  A consumer who only resolves and builds never needs it,
+  because D9 keeps pages, not a clone.
 
-A tool that is not on `PATH` is reported as itself: "`morko fetch` needs
+The token travels as a `curl` header and is never written to disk or to the
+lock.  A tool that is not on `PATH` is reported as itself: "`morko fetch` needs
 `curl`".  `--offline` touches none of the three, which is why a machine without
 them can still build from a warm cache.  Nothing reads a shell: each tool is
 started with an argument vector, so a package name or a URL never becomes a
@@ -423,11 +425,12 @@ command.
 - The index cache is `$XDG_CACHE_HOME/marr/index/<sha256(url)>/<name>.av`: one
   file per package name, the same page the registry serves.  It is keyed by the
   registry URL, so the override of D17 cannot mix two registries in one cache.
-- Online, a resolution re-fetches every page it needs with
-  `If-None-Match`/`If-Modified-Since` (a host without validators sends the
-  whole page) and rewrites the file only when the content changed.  There is no
-  TTL and no background refresh: the page a resolution sees is the page the
-  registry served at that moment, which is the property a TTL would take away.
+- Online, a resolution re-fetches every page it needs with `If-None-Match`
+  from the validator saved beside it; a host that still has the same page
+  answers `304` and the file is left alone, and a host without a validator
+  sends the whole page.  There is no TTL and no background refresh: the page a
+  resolution sees is the page the registry served at that moment, which is the
+  property a TTL would take away.
 - `--offline` serves those pages as they are.  A cached page may therefore name
   a version that has since been yanked, or miss one that has appeared.  A
   yanked version is still not a candidate; only when every candidate is yanked

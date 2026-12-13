@@ -14,6 +14,8 @@ module Morko.Index (
   IndexEntry(..),
   IndexError,
   parseEntry,
+  parseEntryValue,
+  entryAsValue,
   renderEntry
 ) where
 
@@ -68,12 +70,19 @@ entryKeys =
   , "yanked"
   ]
 
--- | Read one entry.  The file name is only used in diagnostics.
+-- | Read one entry from its own file.  The file name is only used in
+--   diagnostics.
 parseEntry :: FilePath -> Text -> Either IndexError IndexEntry
 parseEntry file source = do
   value <- case Av.parseDocument Av.InterfaceProfile file source of
     Left err -> Left (morkoErrorAt file source (Av.aeSpan err) (Av.aeMessage err))
     Right parsed -> Right parsed
+  parseEntryValue file source value
+
+-- | Read one entry that is already parsed, as an item of a generated page.
+--   The source text is only there for the spans in diagnostics.
+parseEntryValue :: FilePath -> Text -> Value -> Either IndexError IndexEntry
+parseEntryValue file source value = do
   fields <- asMap file source "an index entry" value
   noDuplicateKeys file source fields
   knownKeys file source entryKeys fields
@@ -181,21 +190,23 @@ isJustHash text = case decodeHash text of
 -- | The canonical text @publish@ writes, so an entry diff is one line per
 --   changed field.
 renderEntry :: IndexEntry -> Text
-renderEntry entry =
-  renderDocument
-    ( obj
-        [ ("name", text (entryName entry))
-        , ("version", text (renderVersion (entryVersion entry)))
-        , ("marr", text (renderRange (entryMarr entry)))
-        , ("url", text (entryUrl entry))
-        , ("sha256", text (entrySha256 entry))
-        , ("description", text (entryDescription entry))
-        , ("license", text (entryLicense entry))
-        , ("repository", text (entryRepository entry))
-        , ("deps", list (map depValue (sortOn fst (entryDeps entry))))
-        , ("yanked", yanked)
-        ]
-    )
+renderEntry = renderDocument . entryAsValue
+
+-- | The value of one entry, for a generated page that lists entries.
+entryAsValue :: IndexEntry -> Value
+entryAsValue entry =
+  obj
+    [ ("name", text (entryName entry))
+    , ("version", text (renderVersion (entryVersion entry)))
+    , ("marr", text (renderRange (entryMarr entry)))
+    , ("url", text (entryUrl entry))
+    , ("sha256", text (entrySha256 entry))
+    , ("description", text (entryDescription entry))
+    , ("license", text (entryLicense entry))
+    , ("repository", text (entryRepository entry))
+    , ("deps", list (map depValue (sortOn fst (entryDeps entry))))
+    , ("yanked", yanked)
+    ]
   where
     depValue (name, range) =
       obj [("name", text name), ("range", text (renderRange range))]

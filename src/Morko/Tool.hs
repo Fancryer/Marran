@@ -2,11 +2,11 @@
 
 -- | Running the three tools @morko@ borrows from the machine (D19).
 --
---   The index is a git clone, a tarball is a @curl@ download and a @tar@
---   extraction.  Each command is a vector of arguments, never a shell line, so
---   a package name or a URL cannot become a command.  A tool that cannot be
---   started is reported by name, and a tool that fails is reported with its
---   exit code and whatever it said on stderr.
+--   A page is a @curl@ request, a tarball is a @curl@ download and a @tar@
+--   extraction, and @publish@ is @curl@ plus @git@.  Each command is a vector
+--   of arguments, never a shell line, so a package name or a URL cannot become
+--   a command.  A tool that cannot be started is reported by name, and a tool
+--   that fails is reported with its exit code and whatever it said on stderr.
 --
 --   This module is deliberately small: it knows how to spell the commands the
 --   rest of @morko@ needs, and how to run one.  It does not know what a package
@@ -16,9 +16,7 @@ module Morko.Tool (
   ToolError(..),
   renderToolError,
   runCommand,
-  gitClone,
-  gitFetch,
-  gitShow,
+  curlPage,
   curlDownload,
   tarExtract
 ) where
@@ -29,8 +27,8 @@ import qualified Data.Text as T
 import System.Exit (ExitCode(..))
 import System.Process (readProcessWithExitCode)
 
--- | One invocation.  'commandName' is what a message calls it, because "git"
---   alone does not say which operation failed.
+-- | One invocation.  'commandName' is what a message calls it, because "curl"
+--   alone does not say which request failed.
 data Command = Command
   { commandName :: Text
   , commandExecutable :: FilePath
@@ -75,34 +73,34 @@ runCommand command = do
 -- The commands
 -- ---------------------------------------------------------------------------
 
--- | Clone the index repository into its cache directory.  The clone is shallow:
---   the registry is read, not developed in, and history would be dead weight.
-gitClone :: Text -> FilePath -> Command
-gitClone url directory =
+-- | Fetch one package page into its cache file.
+--
+--   The saved validator goes in as @If-None-Match@: a host that still has the
+--   same page answers @304@ and leaves the file alone, which is why a cached
+--   page survives a resolution.  The HTTP status is on stdout so the caller can
+--   tell 200 from 304 from "the host ignores validators and sent it again".
+--   A missing validator file is not an error; it just makes the request
+--   unconditional.
+curlPage :: Text -> FilePath -> FilePath -> Command
+curlPage url etagFile target =
   Command
-    { commandName = "git clone"
-    , commandExecutable = "git"
-    , commandArguments = ["clone", "--quiet", "--depth", "1", T.unpack url, directory]
-    }
-
--- | Refresh the clone.  Nothing is checked out: the pages are read with
---   'gitShow', so a failed fetch leaves the old tree usable.
-gitFetch :: FilePath -> Command
-gitFetch directory =
-  Command
-    { commandName = "git fetch"
-    , commandExecutable = "git"
-    , commandArguments = ["-C", directory, "fetch", "--quiet", "--depth", "1", "origin"]
-    }
-
--- | Read one file out of the fetched index.  The path is relative to the
---   repository root and is never allowed to start with @/@ or contain @..@.
-gitShow :: FilePath -> FilePath -> Command
-gitShow directory path =
-  Command
-    { commandName = "git show"
-    , commandExecutable = "git"
-    , commandArguments = ["-C", directory, "show", "FETCH_HEAD:" <> path]
+    { commandName = "curl"
+    , commandExecutable = "curl"
+    , commandArguments =
+        [ "--fail"
+        , "--location"
+        , "--silent"
+        , "--show-error"
+        , "--output"
+        , target
+        , "--etag-compare"
+        , etagFile
+        , "--etag-save"
+        , etagFile
+        , "--write-out"
+        , "%{http_code}"
+        , T.unpack url
+        ]
     }
 
 -- | Download a tarball.  @--fail@ turns an HTTP error into a non-zero exit,

@@ -17,17 +17,24 @@ import Morko.Tool
 morkoToolSpec :: Spec
 morkoToolSpec = describe "tools" $ do
   describe "commands" $ do
-    it "clones the index shallowly" $
-      facts (gitClone "https://example.test/index" "/cache/index")
-        `shouldBe` ("git clone", ["clone", "--quiet", "--depth", "1", "https://example.test/index", "/cache/index"])
-
-    it "fetches into the clone without checking anything out" $
-      facts (gitFetch "/cache/index")
-        `shouldBe` ("git fetch", ["-C", "/cache/index", "fetch", "--quiet", "--depth", "1", "origin"])
-
-    it "reads one file out of the fetched index" $
-      facts (gitShow "/cache/index" "index/tui.av")
-        `shouldBe` ("git show", ["-C", "/cache/index", "show", "FETCH_HEAD:index/tui.av"])
+    it "fetches a page with its saved validator" $
+      facts (curlPage "https://example.test/index/tui.av" "/cache/tui.etag" "/cache/tui.av")
+        `shouldBe` ( "curl"
+                   , [ "--fail"
+                     , "--location"
+                     , "--silent"
+                     , "--show-error"
+                     , "--output"
+                     , "/cache/tui.av"
+                     , "--etag-compare"
+                     , "/cache/tui.etag"
+                     , "--etag-save"
+                     , "/cache/tui.etag"
+                     , "--write-out"
+                     , "%{http_code}"
+                     , "https://example.test/index/tui.av"
+                     ]
+                   )
 
     it "downloads a tarball with failures as exit codes" $
       facts (curlDownload "https://example.test/a.tar.gz" "/cache/a.tar.gz")
@@ -62,8 +69,8 @@ morkoToolSpec = describe "tools" $ do
         other -> expectationFailure ("unexpected result: " <> show other)
 
     it "names the command in an error" $
-      renderToolError (ToolFailed (Command "git fetch" "git" []) 128 "fatal: no such remote")
-        `shouldBe` "git fetch failed with exit code 128: fatal: no such remote"
+      renderToolError (ToolFailed (Command "curl" "curl" []) 22 "HTTP error")
+        `shouldBe` "curl failed with exit code 22: HTTP error"
 
     it "says which tool could not be started" $
       renderToolError (ToolUnavailable (Command "curl" "curl" []) "not found")

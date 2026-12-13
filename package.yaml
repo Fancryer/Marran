@@ -124,6 +124,7 @@ tests:
       MorkoResolveSpec
       MorkoToolSpec
       MorkoCacheSpec
+      MorkoPageSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec
