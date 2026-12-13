@@ -497,6 +497,7 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
 | `morko check` | never resolves and never fetches: verifies that the lock is fresh and materialised, then runs `marran check` |
 | `morko publish` | uploads the tarball and opens the index pull request (D15) |
 | `morko yank <name>@<version>` | opens the index pull request that flips `yanked` |
+| `morko --version` | prints `morko <version>`; needs neither a project nor a configuration |
 
 - `--locked` and `--offline` are accepted by every `morko` command that may
   resolve or fetch, and make it fail instead (D14).
@@ -514,6 +515,13 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
 - Both binaries carry one version and ship in the same release assets.  `morko`
   reads the manifest, and the user configuration that `marran` already reads
   supplies the registry (D17).
+- The assets stay one gzip per binary per platform —
+  `marran-exe-<target>.gz` and `morko-exe-<target>.gz` — so nothing that
+  already downloads the compiler changes; `server-manifest.json` keeps the
+  compiler in `assets` and lists the package manager in a `morko` section of
+  the same shape (`name`, `url`, `sha256`, `size`).  The release smoke test
+  fetches both, checks both checksums and requires both to print the released
+  version, so a release cannot carry half of a version.  Decided 2026-12-13.
 
 ## 9. Open questions
 

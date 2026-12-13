@@ -62,6 +62,24 @@ download is only needed for the command line.
 
 Put `marran-exe` somewhere on `PATH` if you want to run it from any directory.
 
+From `0.2.9.1` on, every release also carries the package manager, one archive
+per platform next to the compiler's, unpacked the same way.
+`morko` runs the compiler as a child process, so it finds it on `PATH` as
+`marran` or `marran-exe`:
+
+```sh
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.1/morko-exe-linux-x64.gz
+gunzip morko-exe-linux-x64.gz
+chmod +x morko-exe-linux-x64
+mv morko-exe-linux-x64 morko
+morko --version
+```
+
+This prints `morko 0.2.9.1`: the number is the compiler's, because the two are
+released together.  The manifest lists the second binary in its `morko`
+section, with the same `url`, `sha256` and `size` fields as `assets`.  What the
+package manager does is described in [Packages and `morko`](../morko.md).
+
 ## 3. Check the download
 
 The manifest contains the SHA-256 of every archive.  The editor extension

@@ -362,8 +362,10 @@ semver resolver, checksums and path/git dependencies.  Packages ship source
 and the compiler builds BAMSE locally, so nothing in the ecosystem is tied to
 one compiler release.  Hosting: tarballs in the authors' GitHub Releases, the
 index on GitHub Pages, a mirror on Codeberg; later `ghcr.io`/ORAS.  No server
-of our own is needed.  The constraints, the decisions D1–D17 and the open
-questions are in `design/morko-0.2.9.1.md`.
+of our own is needed.  The release carries both binaries of one version,
+`marran-exe` and `morko-exe`, and `server-manifest.json` lists the second in a
+`morko` section next to `assets`.  The constraints, the decisions D1–D19 and
+the open questions are in `design/morko-0.2.9.1.md`.
 
 **0.2.9.2. Packages.** Split the stdlib into seven packages (`std.core`,
 `std.text`, …), publish them in the index and add `morko init` and a project

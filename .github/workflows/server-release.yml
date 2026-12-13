@@ -1,9 +1,11 @@
 name: Build language server
 
 # A normal compiler release (`v0.2.5.2`) publishes a stable release with the
-# server assets.  A push to the development branch publishes the same assets to
-# the rolling `server-latest` prerelease, which the extension's nightly channel
-# follows.  Extension tags (`vscode-v*`) are not compiler releases.
+# server assets: the compiler and, from 0.2.9.1 on, the package manager
+# `morko-exe`, both of the same version (design D10).  A push to the
+# development branch publishes the same assets to the rolling `server-latest`
+# prerelease, which the extension's nightly channel follows.  Extension tags
+# (`vscode-v*`) are not compiler releases.
 
 on:
   push:
@@ -42,18 +44,23 @@ jobs:
           - os: ubuntu-22.04
             target: linux-x64
             executable: marran-exe
+            package-manager: morko-exe
           - os: ubuntu-22.04-arm
             target: linux-arm64
             executable: marran-exe
+            package-manager: morko-exe
           - os: windows-latest
             target: win32-x64
             executable: marran-exe.exe
+            package-manager: morko-exe.exe
           - os: macos-15-intel
             target: darwin-x64
             executable: marran-exe
+            package-manager: morko-exe
           - os: macos-15
             target: darwin-arm64
             executable: marran-exe
+            package-manager: morko-exe
 
     steps:
       - uses: actions/checkout@v5
@@ -91,20 +98,21 @@ jobs:
         if: matrix.target == 'linux-x64'
         run: stack test --no-terminal
 
-      - name: Pack the executable
+      - name: Pack the executables
         run: >-
           node .github/scripts/package-server.js
           "${{ matrix.target }}"
-          "dist/${{ matrix.executable }}"
           dist
+          "dist/${{ matrix.executable }}"
+          "dist/${{ matrix.package-manager }}"
 
-      - name: Upload the platform asset
+      - name: Upload the platform assets
         uses: actions/upload-artifact@v5
         with:
           name: server-${{ matrix.target }}
           path: |
-            dist/${{ matrix.target }}.json
-            dist/marran-exe-${{ matrix.target }}.gz
+            dist/*.json
+            dist/*.gz
           if-no-files-found: error
 
   publish:
@@ -208,7 +216,7 @@ jobs:
           else
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${NIGHTLY_TAG}/server-manifest.json"
           fi
-          rm -f manifest.json server.gz marran-exe
+          rm -f manifest.json asset.gz marran-exe morko-exe
           for attempt in 1 2 3 4 5 6; do
             if curl -fsSL "$url" -o manifest.json; then
               break
@@ -217,13 +225,23 @@ jobs:
             sleep 10
           done
           test -s manifest.json
-          asset_url="$(jq -r '.assets["linux-x64"].url' manifest.json)"
-          checksum="$(jq -r '.assets["linux-x64"].sha256' manifest.json)"
-          test -n "$asset_url" -a "$asset_url" != "null"
-          test -n "$checksum" -a "$checksum" != "null"
-          curl -fsSL "$asset_url" -o server.gz
-          echo "$checksum  server.gz" | sha256sum -c -
-          gunzip -c server.gz > marran-exe
-          chmod +x marran-exe
-          ./marran-exe --version
+          fetch() {
+            local asset_url checksum
+            asset_url="$(jq -r --arg section "$1" '.[$section]["linux-x64"].url' manifest.json)"
+            checksum="$(jq -r --arg section "$1" '.[$section]["linux-x64"].sha256' manifest.json)"
+            test -n "$asset_url" -a "$asset_url" != "null"
+            test -n "$checksum" -a "$checksum" != "null"
+            curl -fsSL "$asset_url" -o asset.gz
+            echo "$checksum  asset.gz" | sha256sum -c -
+            gunzip -c asset.gz > "$2"
+            chmod +x "$2"
+            rm -f asset.gz
+          }
+          # Both binaries of one version, as advertised (design D10).
+          fetch assets marran-exe
+          fetch morko morko-exe
+          release="$(jq -r '.version' manifest.json)"
+          release="${release%%-nightly*}"
+          test "$(./marran-exe --version)" = "marran-exe $release"
+          test "$(./morko-exe --version)" = "morko $release"
           jq -r '"published " + .version + " (" + .channel + ", " + .commit + ")"' manifest.json
