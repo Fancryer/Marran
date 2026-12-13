@@ -6,6 +6,7 @@ module Lexer (
   Token(..),
   LToken(..),
   Keyword(..),
+  keywordNames,
   tokens,
   token
 )
@@ -398,7 +399,15 @@ data Keyword =
   | KWVal
   | KWVar
   | KWWith
-  deriving (Show, Eq, Ord)
+  deriving (Show, Eq, Ord, Enum, Bounded)
+
+-- | Every word the lexer reserves, in its ASCII spelling.
+--
+--   A package name may not be a keyword, and the registry is the only place
+--   that decides a name, so the list is derived from the type rather than
+--   written out a second time: a new keyword cannot be forgotten here.
+keywordNames :: [Text]
+keywordNames = map pretty ([minBound .. maxBound] :: [Keyword])
 
 instance Pretty Keyword where
   pretty = \case

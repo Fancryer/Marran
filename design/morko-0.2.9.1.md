@@ -86,7 +86,7 @@ require a compatible builtin table.
 | D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
 | D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.2` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
-| D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents (§7). | Accepted 2026-12-13 |
+| D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents; a yanked version is never a candidate except when the lock pins it or when an offline resolution has nothing else, which it reports as a warning (§7). | Accepted 2026-12-13 |
 | D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Accepted 2026-12-13 |
 | D9 | A fetched tarball is cached by `sha256` as an extracted tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Accepted 2026-12-13 |
 | D10 | Two binaries from one repository: `marran` is the compiler and knows nothing about the manifest, `morko` is the package manager and owns `add/remove/update/fetch/build/publish/yank` (and `init` from `0.2.9.2`); `morko build` is the entry point of a project build (§8.3). | Accepted 2026-12-13 |
@@ -370,6 +370,13 @@ transparency logs and a review policy beyond CI are later.
   requirement like any other.
 - A yanked version is not a candidate unless the lock already pins exactly it.
   That is how an existing lock keeps working while new resolutions avoid it.
+- The one exception is an offline resolution with no other candidate: if every
+  version the cached pages offer is yanked, the resolver takes the highest of
+  them and prints
+  `warning: using yanked version 0.3.1 of `tui` because --offline`.  It is a
+  warning and not an error, because the user asked for the mode, and the next
+  online resolution replaces the choice.  A warning never changes the exit
+  code.
 - A prerelease is a candidate only when some requirement names one, or when
   `--pre` is given (D16).
 - Backtracking is depth-first from the most recent choice; a failure prints the
@@ -398,9 +405,10 @@ transparency logs and a review policy beyond CI are later.
   TTL and no background refresh: the page a resolution sees is the page the
   registry served at that moment, which is the property a TTL would take away.
 - `--offline` serves those pages as they are.  A cached page may therefore name
-  a version that has since been yanked, or miss one that has appeared; an
-  offline resolution may pick the former, and the next online resolution
-  corrects the graph.  The lock still wins over both.
+  a version that has since been yanked, or miss one that has appeared.  A
+  yanked version is still not a candidate; only when every candidate is yanked
+  does an offline resolution take one, and then it says so (§7).  The lock
+  still wins over both.
 - `fetch` copies (not symlinks, so Windows behaves) the selected packages into
   `<project>/.marran/packages/<name>/`; the lockfile, not the cache, decides
   which version that is.  A package is copied whole, including its

@@ -117,6 +117,8 @@ tests:
       BamseSpec
       TrollSpec
       VersionSpec
+      MorkoNameSpec
+      MorkoManifestSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec
