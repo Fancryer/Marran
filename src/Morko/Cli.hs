@@ -17,8 +17,11 @@ module Morko.Cli (
   usageLines
 ) where
 
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
+
+import Morko.Registry (defaultIndexRepository)
 
 -- | What @morko@ was asked to do.
 data MorkoCommand
@@ -30,6 +33,8 @@ data MorkoCommand
   | MorkoAdd Add
   | MorkoRemove Text
   | MorkoIndex Index
+  | MorkoPublish
+  | MorkoYank Text Text
   deriving (Eq, Show)
 
 -- | The two halves of maintaining a registry repository: render it, or prove
@@ -56,6 +61,9 @@ data Options = Options
   , optionManifest :: FilePath
   , optionLocked :: Bool
   , optionOffline :: Bool
+  , optionToken :: Maybe Text
+  , optionIndex :: Text
+  , optionDryRun :: Bool
   } deriving (Eq, Show)
 
 data Flags = Flags
@@ -67,13 +75,16 @@ data Flags = Flags
   , flagRev :: Maybe Text
   , flagVersion :: Bool
   , flagBuild :: Bool
+  , flagToken :: Maybe Text
+  , flagIndex :: Maybe Text
+  , flagDryRun :: Bool
   } deriving (Eq, Show)
 
 -- | The whole command line: flags anywhere, then one command word and its
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False) args
+  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False Nothing Nothing False) args
   command <- commandOf flags words'
   pure
     Options
@@ -81,6 +92,9 @@ parseMorkoOptions args = do
       , optionManifest = flagManifest flags
       , optionLocked = flagLocked flags
       , optionOffline = flagOffline flags
+      , optionToken = flagToken flags
+      , optionIndex = fromMaybe defaultIndexRepository (flagIndex flags)
+      , optionDryRun = flagDryRun flags
       }
 
 commandOf :: Flags -> [String] -> Either Text MorkoCommand
@@ -88,6 +102,9 @@ commandOf flags words'
   | flagVersion flags, null words' = Right MorkoVersion
   | flagVersion flags = Left "`--version` takes no command"
   | flagBuild flags, words' /= ["index", "check"] = Left "`--build` is only for `index check`"
+  | flagDryRun flags, not remote = Left "`--dry-run` is only for `publish` and `yank`"
+  | isJust (flagToken flags), not remote = Left "`--token` is only for `publish` and `yank`"
+  | isJust (flagIndex flags), not remote = Left "`--index` is only for `publish` and `yank`"
   | otherwise = case words' of
       [] -> Left "no command"
       ["check"] -> Right MorkoCheck
@@ -99,10 +116,29 @@ commandOf flags words'
       ["index", "check"] -> Right (MorkoIndex (IndexCheck (flagBuild flags)))
       ["index"] -> Left "`index` needs `build` or `check`"
       ["index", word] -> Left ("unknown `index` command `" <> T.pack word <> "`")
+      ["publish"] -> Right MorkoPublish
+      "yank" : rest -> yankCommand rest
       "add" : rest -> addCommand flags rest
       ["remove", name] -> Right (MorkoRemove (T.pack name))
       ["remove"] -> Left "`remove` needs a package name"
       (word : _) -> Left ("unknown command `" <> T.pack word <> "`")
+  where
+    remote = case words' of
+      ("publish" : _) -> True
+      ("yank" : _) -> True
+      _ -> False
+
+-- | @yank <name>@<version>@: the version is required, because a yank that
+--   forgot it would have to guess which version to break.
+yankCommand :: [String] -> Either Text MorkoCommand
+yankCommand rest = case rest of
+  [] -> Left "`yank` needs `<name>@<version>`"
+  [spec] -> case T.breakOn "@" (T.pack spec) of
+    (name, version)
+      | T.null version -> Left "`yank` needs `<name>@<version>`"
+      | T.null name -> Left "`yank` needs a package name before `@`"
+      | otherwise -> Right (MorkoYank name (T.drop 1 version))
+  _ -> Left "`yank` takes one `<name>@<version>`"
 
 -- | @add \<name\>[@\<range\>]@, @add --path \<dir\> [\<name\>]@ or
 --   @add --git \<url\> --rev \<rev\> \<name\>@.
@@ -140,6 +176,11 @@ collect flags ("--locked" : rest) = collect flags {flagLocked = True} rest
 collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
 collect flags ("--version" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--build" : rest) = collect flags {flagBuild = True} rest
+collect flags ("--dry-run" : rest) = collect flags {flagDryRun = True} rest
+collect flags ("--token" : token : rest) = collect flags {flagToken = Just (T.pack token)} rest
+collect _ ("--token" : []) = Left "`--token` needs a value"
+collect flags ("--index" : url : rest) = collect flags {flagIndex = Just (T.pack url)} rest
+collect _ ("--index" : []) = Left "`--index` needs a url"
 collect flags ("-V" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--manifest" : path : rest) =
   collect flags {flagManifest = path} rest
@@ -168,4 +209,6 @@ usageLines =
   , "       morko add --path <dir> [<name>]"
   , "       morko add --git <url> --rev <rev> <name>"
   , "       morko index build|check [--build] [--offline]"
+  , "       morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]"
+  , "       morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]"
   ]

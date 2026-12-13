@@ -96,13 +96,16 @@ library
       Morko.Fetch
       Morko.Index
       Morko.IndexRepo
+      Morko.Json
       Morko.Lock
       Morko.Manifest
       Morko.Name
       Morko.Page
       Morko.Project
+      Morko.Publish
       Morko.Registry
       Morko.Resolve
+      Morko.Tar
       Morko.Tool
       Occurs
       Parser
@@ -240,7 +243,7 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      GitRepository UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec VersionSpec MorkoNameSpec MorkoManifestSpec MorkoLockSpec MorkoIndexSpec MorkoResolveSpec MorkoToolSpec MorkoCacheSpec MorkoPageSpec MorkoRegistrySpec MorkoFetchSpec MorkoProjectSpec MorkoEditSpec MorkoCliSpec MorkoIndexRepoSpec LoaderPackageSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec Strict Platform
+      GitRepository UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec VersionSpec MorkoNameSpec MorkoManifestSpec MorkoLockSpec MorkoIndexSpec MorkoResolveSpec MorkoToolSpec MorkoCacheSpec MorkoPageSpec MorkoRegistrySpec MorkoFetchSpec MorkoProjectSpec MorkoEditSpec MorkoCliSpec MorkoIndexRepoSpec MorkoJsonSpec MorkoTarSpec MorkoPublishSpec LoaderPackageSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec Strict Platform
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N

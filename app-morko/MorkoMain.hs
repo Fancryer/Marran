@@ -9,6 +9,7 @@
 --   as a type error.
 module Main (main) where
 
+import Control.Applicative ((<|>))
 import qualified Data.ByteString as BS
 import qualified Data.Set as Set
 import Data.Maybe (fromMaybe)
@@ -40,6 +41,12 @@ import Morko.IndexRepo (buildIndex, checkIndex)
 import Morko.Lock (Lock, LockPackage(..), findLockPackage)
 import Morko.Manifest (Manifest(..))
 import Morko.Name (packageNameProblem)
+import Morko.Publish
+  ( PublishRequest(..)
+  , YankRequest(..)
+  , publishPackage
+  , yankVersion
+  )
 import Morko.Project
   ( Project(..)
   , ProjectError(..)
@@ -53,7 +60,7 @@ import Morko.Project
 import Morko.Registry (registryFrom)
 import qualified Morko.Tool as Tool
 import Release (releaseVersion)
-import Version (parseRange, renderVersion)
+import Version (parseRange, parseVersion, renderVersion)
 
 main :: IO ()
 main = do
@@ -68,6 +75,7 @@ run options = case optionCommand options of
   -- same question anywhere, which is what a script that picks a binary asks.
   MorkoVersion -> printVersion
   MorkoIndex request -> runIndex options request
+  MorkoYank name version -> runYank options name version
   _ -> withProject options
 
 -- | Everything but the version needs a manifest, a lock and a configuration.
@@ -101,6 +109,8 @@ dispatch fetcher options project = case optionCommand options of
   MorkoUpdate name -> update name
   MorkoAdd request -> add request
   MorkoRemove name -> remove name
+  MorkoPublish -> publish
+  MorkoYank {} -> failMessage "`yank` does not read a project"
   where
     root = projectRoot project
     manifestPath = root </> "morko.av"
@@ -209,6 +219,25 @@ dispatch fetcher options project = case optionCommand options of
     remove name =
       editManifest (\source -> removeDependency source name) (\_ _ -> pure ())
 
+    -- | The author's release and one index pull request.  Nothing is resolved:
+    --   the archive is the project as it is and the manifest's metadata is
+    --   what the entry says, so the two commands cannot disagree about what
+    --   was published.
+    publish = do
+      token <- githubToken options
+      outcome <-
+        publishPackage
+          PublishRequest
+            { publishRoot = root
+            , publishManifest = projectManifest project
+            , publishToken = token
+            , publishIndex = optionIndex options
+            , publishDryRun = optionDryRun options
+            }
+      case outcome of
+        Left problems -> failProblems problems
+        Right lines -> mapM_ TIO.putStrLn lines
+
     -- | The name and the requirement are checked before the file is touched,
     --   so a typo leaves the manifest alone.
     checkRequirement name range = do
@@ -296,6 +325,41 @@ runIndex options request = do
   case outcome of
     Left problems -> failProblems problems
     Right () -> pure ()
+
+-- | @yank@ reads the index, not a project, so it runs without a manifest and
+--   without the user configuration.  The version is checked before the network
+--   is touched; the entry is checked once it is read.
+runYank :: Options -> Text -> Text -> IO ()
+runYank options name versionText = do
+  version <- case parseVersion versionText of
+    Left problem -> failMessage ("`" <> versionText <> "` is not a version: " <> problem)
+    Right parsed -> pure parsed
+  case packageNameProblem name of
+    Just problem -> failMessage problem
+    Nothing -> pure ()
+  token <- githubToken options
+  outcome <-
+    yankVersion
+      YankRequest
+        { yankName = name
+        , yankTarget = version
+        , yankToken = token
+        , yankIndex = optionIndex options
+        , yankDryRun = optionDryRun options
+        }
+  case outcome of
+    Left problems -> failProblems problems
+    Right lines -> mapM_ TIO.putStrLn lines
+
+-- | The token is read once, from the flag or the environment.  It is never
+--   printed and never written anywhere; @--token@ exists for a one-off run,
+--   and @GITHUB_TOKEN@ is what a script uses.
+githubToken :: Options -> IO (Maybe Text)
+githubToken options = case optionToken options of
+  Just token -> pure (Just token)
+  Nothing -> do
+    environment <- lookupEnv "GITHUB_TOKEN"
+    pure (T.pack <$> environment)
 
 failProblems :: [Text] -> IO a
 failProblems problems = do

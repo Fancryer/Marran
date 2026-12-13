@@ -39,8 +39,25 @@ morkoCliSpec = describe "the morko command line" $ do
     it "refuses remove without a name" $
       problemOf ["remove"] `shouldBe` "`remove` needs a package name"
 
+    it "reads publish" $
+      fmap optionCommand (parseMorkoOptions ["publish"])
+        `shouldBe` Right MorkoPublish
+
+    it "reads yank with a version" $
+      fmap optionCommand (parseMorkoOptions ["yank", "tui@0.1.0"])
+        `shouldBe` Right (MorkoYank "tui" "0.1.0")
+
+    it "refuses yank without a version" $
+      problemOf ["yank", "tui"] `shouldBe` "`yank` needs `<name>@<version>`"
+
+    it "refuses yank without a name" $
+      problemOf ["yank", "@0.1.0"] `shouldBe` "`yank` needs a package name before `@`"
+
+    it "refuses yank with two specifications" $
+      problemOf ["yank", "tui@0.1.0", "map@1.0.0"] `shouldBe` "`yank` takes one `<name>@<version>`"
+
     it "refuses an unknown command" $
-      problemOf ["publish"] `shouldBe` "unknown command `publish`"
+      problemOf ["frobnicate"] `shouldBe` "unknown command `frobnicate`"
 
     it "refuses an empty command line" $
       problemOf [] `shouldBe` "no command"
@@ -126,6 +143,40 @@ morkoCliSpec = describe "the morko command line" $ do
 
     it "refuses --build elsewhere" $
       problemOf ["check", "--build"] `shouldBe` "`--build` is only for `index check`"
+
+  describe "publish and yank flags" $ do
+    it "defaults the index to the built-in repository" $
+      fmap optionIndex (parseMorkoOptions ["publish"])
+        `shouldBe` Right "https://github.com/Fancryer/marran-index"
+
+    it "takes the index from --index" $
+      fmap optionIndex (parseMorkoOptions ["publish", "--index", "https://github.com/me/index"])
+        `shouldBe` Right "https://github.com/me/index"
+
+    it "takes the token from --token" $
+      fmap optionToken (parseMorkoOptions ["publish", "--token", "secret"])
+        `shouldBe` Right (Just "secret")
+
+    it "reads --dry-run" $ do
+      let options = parseMorkoOptions ["yank", "tui@0.1.0", "--dry-run"]
+      fmap optionDryRun options `shouldBe` Right True
+      fmap optionCommand options `shouldBe` Right (MorkoYank "tui" "0.1.0")
+
+    it "refuses --index without a url" $
+      problemOf ["publish", "--index"] `shouldBe` "`--index` needs a url"
+
+    it "refuses --token without a value" $
+      problemOf ["publish", "--token"] `shouldBe` "`--token` needs a value"
+
+    it "refuses --dry-run for a command that does not publish" $
+      problemOf ["build", "--dry-run"] `shouldBe` "`--dry-run` is only for `publish` and `yank`"
+
+    it "refuses --token for a command that does not publish" $
+      problemOf ["build", "--token", "secret"] `shouldBe` "`--token` is only for `publish` and `yank`"
+
+    it "refuses --index for a command that does not publish" $
+      problemOf ["build", "--index", "https://github.com/me/index"]
+        `shouldBe` "`--index` is only for `publish` and `yank`"
 
   describe "flags" $ do
     it "accepts a flag before the command" $ do

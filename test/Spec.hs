@@ -48,6 +48,9 @@ import MorkoProjectSpec (morkoProjectSpec)
 import MorkoEditSpec (morkoEditSpec)
 import MorkoCliSpec (morkoCliSpec)
 import MorkoIndexRepoSpec (morkoIndexRepoSpec)
+import MorkoJsonSpec (morkoJsonSpec)
+import MorkoTarSpec (morkoTarSpec)
+import MorkoPublishSpec (morkoPublishSpec)
 import LoaderPackageSpec (loaderPackageSpec)
 
 main :: IO ()
@@ -97,6 +100,9 @@ main = hspec $ do
   morkoEditSpec
   morkoCliSpec
   morkoIndexRepoSpec
+  morkoJsonSpec
+  morkoTarSpec
+  morkoPublishSpec
   loaderPackageSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec

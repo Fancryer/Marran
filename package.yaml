@@ -141,6 +141,9 @@ tests:
       MorkoEditSpec
       MorkoCliSpec
       MorkoIndexRepoSpec
+      MorkoJsonSpec
+      MorkoTarSpec
+      MorkoPublishSpec
       LoaderPackageSpec
       LspPositionSpec
       LspAnalysisSpec

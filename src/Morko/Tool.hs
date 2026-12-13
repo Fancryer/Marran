@@ -24,9 +24,15 @@ module Morko.Tool (
   curlPage,
   curlDownload,
   tarExtract,
+  tarList,
+  tarListVerbose,
   gitClone,
   gitRevParse,
-  gitCheckout
+  gitCheckout,
+  gitCreateBranch,
+  gitAddAll,
+  gitCommit,
+  gitPush
 ) where
 
 import Control.Exception (IOException, try)
@@ -186,6 +192,66 @@ gitCheckout directory commit =
     , commandArguments = ["-C", directory, "checkout", "--quiet", "--detach", T.unpack commit]
     }
 
+-- | Start (or reset) the branch a pull request comes from.  The clone is
+--   fresh, so @-B@ only makes a retry after a failed run reproducible.
+gitCreateBranch :: FilePath -> Text -> Command
+gitCreateBranch directory branch =
+  Command
+    { commandName = "git checkout -b " <> branch
+    , commandExecutable = "git"
+    , commandArguments = ["-C", directory, "checkout", "--quiet", "-B", T.unpack branch]
+    }
+
+-- | Stage everything, including a generated page the entry changed.
+gitAddAll :: FilePath -> Command
+gitAddAll directory =
+  Command
+    { commandName = "git add"
+    , commandExecutable = "git"
+    , commandArguments = ["-C", directory, "add", "--all"]
+    }
+
+-- | Commit with an identity of the tool's own: a build server has no
+--   @user.email@, and the commit should name what made it.  Signing is off so a
+--   global @commit.gpgsign@ cannot make a package release depend on a key.
+gitCommit :: FilePath -> Text -> Command
+gitCommit directory message =
+  Command
+    { commandName = "git commit"
+    , commandExecutable = "git"
+    , commandArguments =
+        [ "-C"
+        , directory
+        , "-c"
+        , "user.name=morko"
+        , "-c"
+        , "user.email=morko@users.noreply.github.com"
+        , "-c"
+        , "commit.gpgsign=false"
+        , "commit"
+        , "--quiet"
+        , "-m"
+        , T.unpack message
+        ]
+    }
+
+-- | Push one branch.  The authorization header is passed with @-c@ rather
+--   than put in the URL, so a failed push cannot print the token as part of
+--   the address.
+gitPush :: FilePath -> Text -> Text -> Maybe Text -> Command
+gitPush directory target branch authorization =
+  Command
+    { commandName = "git push " <> target <> " " <> branch
+    , commandExecutable = "git"
+    , commandArguments =
+        ["-C", directory]
+          <> maybe
+            []
+            (\header -> ["-c", "http.extraHeader=" <> T.unpack header])
+            authorization
+          <> ["push", "--quiet", T.unpack target, T.unpack branch]
+    }
+
 -- | Extract a tarball into a directory that must already exist.
 tarExtract :: FilePath -> FilePath -> Command
 tarExtract archive directory =
@@ -193,4 +259,25 @@ tarExtract archive directory =
     { commandName = "tar"
     , commandExecutable = "tar"
     , commandArguments = ["-xzf", archive, "-C", directory]
+    }
+
+-- | What an archive contains, one member per line.  @fetch@ reads this before
+--   it extracts anything: a tarball is author-supplied bytes, and the paths it
+--   claims are checked while nothing has been written yet.
+tarList :: FilePath -> Command
+tarList archive =
+  Command
+    { commandName = "tar -tzf"
+    , commandExecutable = "tar"
+    , commandArguments = ["-tzf", archive]
+    }
+
+-- | The same listing in the verbose form, whose first character is the member
+--   type.  Only that character is read.
+tarListVerbose :: FilePath -> Command
+tarListVerbose archive =
+  Command
+    { commandName = "tar -tvzf"
+    , commandExecutable = "tar"
+    , commandArguments = ["-tvzf", archive]
     }

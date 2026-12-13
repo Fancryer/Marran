@@ -13,6 +13,7 @@
 --   published (§12, M1).
 module Morko.Registry (
   defaultRegistry,
+  defaultIndexRepository,
   registryProblem,
   registryFrom,
   normaliseBase,
@@ -27,6 +28,14 @@ import qualified Data.Text as T
 -- | The Pages address of the index repository.
 defaultRegistry :: Text
 defaultRegistry = "https://fancryer.github.io/marran-index/"
+
+-- | Where @publish@ and @yank@ open their pull request.  It is the git
+--   repository behind 'defaultRegistry', not the Pages address: rendering the
+--   site is the index workflow's business, and a change is reviewed as a pull
+--   request.  A mirror publishes content, not pull requests, so a registry
+--   override does not move this address; @--index@ does.
+defaultIndexRepository :: Text
+defaultIndexRepository = "https://github.com/Fancryer/marran-index"
 
 -- | Why an address cannot be used, or 'Nothing' when it can.
 registryProblem :: Text -> Maybe Text

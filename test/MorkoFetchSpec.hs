@@ -6,12 +6,13 @@
 --   not there.
 module MorkoFetchSpec (morkoFetchSpec) where
 
-import Control.Exception (finally)
+import Control.Exception (IOException, finally, try)
 import qualified Data.ByteString as BS
 import qualified Data.Text as T
 import System.Directory
   ( createDirectory
   , createDirectoryIfMissing
+  , createFileLink
   , doesDirectoryExist
   , doesFileExist
   , getTemporaryDirectory
@@ -136,6 +137,70 @@ morkoFetchSpec = describe "fetch" $ do
         result <- fetchTarball (Fetcher cache "file://" True) "https://example.test/x.tar.gz" digest
         result `shouldBe` Right (tarballCacheDir cache digest)
 
+  describe "archive members" $ do
+    it "accepts a package listing" $ do
+      archiveProblem
+        ["morko.av", "src/", "src/Widgets.marr"]
+        [ "-rw-r--r-- 0/0 12 1970-01-01 00:00 morko.av"
+        , "drwxr-xr-x 0/0 0 1970-01-01 00:00 src/"
+        , "-rw-r--r-- 0/0 12 1970-01-01 00:00 src/Widgets.marr"
+        ]
+        `shouldBe` Nothing
+
+    it "accepts the `./` prefix tar writes by itself" $
+      archiveProblem
+        ["./morko.av", "./src/", "./src/Widgets.marr"]
+        [ "-rw-r--r-- 0/0 12 1970-01-01 00:00 ./morko.av"
+        , "drwxr-xr-x 0/0 0 1970-01-01 00:00 ./src/"
+        , "-rw-r--r-- 0/0 12 1970-01-01 00:00 ./src/Widgets.marr"
+        ]
+        `shouldBe` Nothing
+
+    it "accepts a component that merely contains dots" $
+      archiveProblem ["a..b/c.marr"] ["-rw-r--r-- 0/0 1 1970 a..b/c.marr"]
+        `shouldBe` Nothing
+
+    it "refuses an absolute path" $ do
+      let problem = archiveProblem ["morko.av", "/etc/passwd"] ["-rw", "-rw"]
+      problem `shouldSatisfy` mentions "absolute"
+      problem `shouldSatisfy` mentions "/etc/passwd"
+
+    it "refuses a Windows absolute path" $
+      archiveProblem ["C:/Users/x"] ["-rw"]
+        `shouldSatisfy` mentions "absolute"
+
+    it "refuses a member that leaves the root" $
+      map (\name -> archiveProblem [name] ["-rw"]) ["../escape", "a/../../b", "a\\..\\b"]
+        `shouldSatisfy` all (mentions "leaves its root")
+
+    it "refuses a symlink, a hardlink, a device and a fifo" $
+      map (\kind -> archiveProblem ["x"] [kind <> " rest"])
+        ["lrwxrwxrwx", "hrw-r--r--", "crw-rw-rw-", "prw-rw-rw-"]
+        `shouldSatisfy` all (mentions "not a file or a directory")
+
+    it "reports a path problem before a type problem" $
+      archiveProblem ["/etc/passwd"] ["lrwxrwxrwx"]
+        `shouldSatisfy` mentions "absolute"
+
+    it "refuses a symlink before extracting the archive" $
+      withTempDir $ \dir -> do
+        let source = dir </> "package"
+            archive = dir </> "link.tar.gz"
+            cache = dir </> "cache"
+        writePackageDir source
+        created <-
+          try (createFileLink "/etc/passwd" (source </> "link")) ::
+            IO (Either IOException ())
+        case created of
+          Left _ -> pendingWith "this machine does not let the test make a symlink"
+          Right () -> do
+            makeArchive source archive
+            digest <- hashBytes <$> BS.readFile archive
+            result <- installArchive cache archive digest
+            result `shouldSatisfy` isUnsafe
+            exists <- doesDirectoryExist (tarballCacheDir cache digest)
+            exists `shouldBe` False
+
   describe "git dependencies" $ do
     it "resolves a revision to a commit and keeps the tree without the repository" $
       withRepository $ \dir repo -> do
@@ -239,6 +304,12 @@ isNoPage = fetchError (\err -> case err of FetchNoPage _ _ -> True; _ -> False)
 isBadPage :: T.Text -> Either FetchError a -> Bool
 isBadPage needle =
   fetchError (\err -> case err of FetchBadPage message -> T.isInfixOf needle message; _ -> False)
+
+isUnsafe :: Either FetchError a -> Bool
+isUnsafe = fetchError (\err -> case err of FetchUnsafe _ -> True; _ -> False)
+
+mentions :: T.Text -> Maybe T.Text -> Bool
+mentions needle = maybe False (T.isInfixOf needle)
 
 isDigestError :: Either FetchError a -> Bool
 isDigestError = fetchError (\err -> case err of FetchDigest _ _ _ -> True; _ -> False)

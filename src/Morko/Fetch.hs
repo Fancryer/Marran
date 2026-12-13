@@ -27,13 +27,14 @@ module Morko.Fetch (
   fetchTarball,
   fetchGitCommit,
   resolveGitRev,
-  installArchive
+  installArchive,
+  archiveProblem
 ) where
 
 import Control.Exception (IOException, bracket, try)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
-import Data.Char (isHexDigit)
+import Data.Char (isAscii, isAlpha, isHexDigit)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -56,7 +57,8 @@ import Morko.Index (IndexEntry)
 import Morko.Page (PackagePage(..), parsePage)
 import Morko.Registry (pageUrl)
 import Morko.Tool
-  ( ToolError(..)
+  ( Command
+  , ToolError(..)
   , curlDownload
   , curlPage
   , gitCheckout
@@ -65,6 +67,8 @@ import Morko.Tool
   , renderToolError
   , runCommand
   , tarExtract
+  , tarList
+  , tarListVerbose
   )
 
 -- | What one run is allowed to do.
@@ -90,6 +94,8 @@ data FetchError
   | -- | The git cache lacks a tree and cloning is not allowed; the text says
     --   what would have needed the clone.
     FetchOfflineGit Text
+  | -- | The archive claims a member @fetch@ refuses to write.
+    FetchUnsafe Text
   | -- | The local disk refused to cooperate.
     FetchIo FilePath Text
   deriving (Eq, Show)
@@ -107,6 +113,7 @@ renderFetchError err = case err of
     "`" <> rev <> "` of " <> url <> " does not name a commit"
       <> (if T.null (T.strip said) then "" else ": git said `" <> T.strip said <> "`")
   FetchOfflineGit text -> text
+  FetchUnsafe text -> text
   FetchIo path reason -> "cannot use " <> T.pack path <> ": " <> reason
 
 -- ---------------------------------------------------------------------------
@@ -219,9 +226,9 @@ installArchive root archive digest =
 
 installArchiveInto :: FilePath -> FilePath -> Text -> FilePath -> IO (Either FetchError FilePath)
 installArchiveInto _ archive digest target = do
-  read <- try (BS.readFile archive) :: IO (Either IOException ByteString)
-  case read of
-    Left ioError -> pure (Left (FetchIo archive (T.pack (show ioError))))
+  stored <- try (BS.readFile archive) :: IO (Either IOException ByteString)
+  case stored of
+    Left failure -> pure (Left (FetchIo archive (T.pack (show failure))))
     Right bytes
       | hashBytes bytes /= digest ->
           pure (Left (FetchDigest (T.pack (takeFileName archive)) digest (hashBytes bytes)))
@@ -230,15 +237,89 @@ installArchiveInto _ archive digest target = do
 extract :: FilePath -> FilePath -> IO (Either FetchError FilePath)
 extract archive target = do
   createDirectoryIfMissing True (takeDirectory target)
-  withTempDirectory (takeDirectory target) "morko-" $ \staging -> do
-    result <- runCommand (tarExtract archive staging)
-    case result of
-      Left toolError -> pure (Left (FetchTool toolError))
-      Right _ -> do
-        moved <- try (renameDirectory staging target) :: IO (Either IOException ())
-        pure $ case moved of
-          Left ioError -> Left (FetchIo target (T.pack (show ioError)))
-          Right () -> Right target
+  -- The digest proves which bytes arrived, not what they contain.  A tarball
+  --   is written by the package's author, so its members are read first and
+  --   nothing is extracted when one of them would leave the staging directory.
+  checked <- checkArchive archive
+  case checked of
+    Left err -> pure (Left err)
+    Right () ->
+      withTempDirectory (takeDirectory target) "morko-" $ \staging -> do
+        result <- runCommand (tarExtract archive staging)
+        case result of
+          Left toolError -> pure (Left (FetchTool toolError))
+          Right _ -> do
+            moved <- try (renameDirectory staging target) :: IO (Either IOException ())
+            pure $ case moved of
+              Left failure -> Left (FetchIo target (T.pack (show failure)))
+              Right () -> Right target
+
+-- | Ask @tar@ what the archive holds and refuse it before extraction.
+checkArchive :: FilePath -> IO (Either FetchError ())
+checkArchive archive = do
+  names <- listing (tarList archive)
+  types <- listing (tarListVerbose archive)
+  pure $ do
+    names' <- names
+    types' <- types
+    case archiveProblem names' types' of
+      Nothing -> Right ()
+      Just problem -> Left (FetchUnsafe problem)
+  where
+    listing :: Command -> IO (Either FetchError [Text])
+    listing command = do
+      outcome <- runCommand command
+      pure $ case outcome of
+        Left toolError -> Left (FetchTool toolError)
+        Right output -> Right (T.lines output)
+
+-- | The rule an archive's own listing has to pass.  Both lists come from
+--   @tar@ with the same member order: the names, and the verbose lines whose
+--   first character says the type.  A member whose path is absolute, whose
+--   path has a @..@ component, or whose type is not a file or a directory is
+--   refused.  A name is split on both separators because @tar@ on Windows
+--   reads @\\@ as one.
+archiveProblem :: [Text] -> [Text] -> Maybe Text
+archiveProblem names types =
+  firstJust (map nameProblem (filter (not . T.null) names))
+    `orElse` firstJust (map typeProblem (filter (not . T.null) types))
+  where
+    orElse (Just problem) _ = Just problem
+    orElse Nothing other = other
+
+    firstJust = foldr (\item rest -> item `orElse` rest) Nothing
+
+    nameProblem name
+      | absolute name =
+          Just ("the tarball has an absolute member `" <> T.take 120 name <> "`")
+      | ".." `elem` components name =
+          Just ("the tarball has a member that leaves its root: `" <> T.take 120 name <> "`")
+      | otherwise = Nothing
+
+    typeProblem line = case T.uncons line of
+      Nothing -> Nothing
+      Just (kind, _)
+        | kind == '-' || kind == 'd' -> Nothing
+        | otherwise ->
+            Just
+              ( "the tarball has a member that is not a file or a directory: `"
+                  <> T.take 120 (T.dropWhileEnd (== ' ') line)
+                  <> "`"
+              )
+
+    absolute name =
+      case T.uncons name of
+        Just (c, _) | c == '/' || c == '\\' -> True
+        _ -> case T.uncons name of
+          Just (drive, rest) ->
+            isAscii drive
+              && isAlpha drive
+              && case T.uncons rest of
+                Just (':', _) -> True
+                _ -> False
+          Nothing -> False
+
+    components name = filter (not . T.null) (T.split (\c -> c == '/' || c == '\\') name)
 
 -- ---------------------------------------------------------------------------
 -- Git
