@@ -15,6 +15,7 @@ import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode(ExitFailure), exitWith)
+import System.Directory (withCurrentDirectory)
 import System.FilePath (takeDirectory)
 import System.IO (stderr)
 
@@ -133,20 +134,29 @@ dispatch fetcher options project = case optionCommand options of
             Left err -> failWith err
             Right () -> pure ()
 
+-- | Run the compiler in the project directory.
+--
+--   The entry file is the compiler's own business (@inputFile@ in its
+--   configuration, @main.marr@ by default), so @morko@ passes no target and
+--   does not re-implement the rule.  The child's exit code becomes ours: a
+--   failed build must fail the package manager with the same status, after the
+--   diagnostics the compiler already printed.
 runCompiler :: FilePath -> [String] -> IO ()
-runCompiler _ arguments = do
+runCompiler root arguments = do
   result <-
-    Tool.runCommand
-      Tool.Command
-        { Tool.commandName = "marran " <> T.pack (unwords arguments)
-        , Tool.commandExecutable = "marran"
-        , Tool.commandArguments = arguments
-        }
+    withCurrentDirectory root $
+      Tool.runCommand
+        Tool.Command
+          { Tool.commandName = "marran " <> T.pack (unwords arguments)
+          , Tool.commandExecutable = "marran"
+          , Tool.commandArguments = arguments
+          }
   case result of
+    Right _ -> pure ()
+    Left (Tool.ToolFailed _ code _) -> exitWith (ExitFailure code)
     Left toolError -> do
       TIO.hPutStrLn stderr (Tool.renderToolError toolError)
       exitWith (ExitFailure 2)
-    Right _ -> pure ()
 
 failConfig :: ConfigError -> IO a
 failConfig configError = do
