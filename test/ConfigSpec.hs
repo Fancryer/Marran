@@ -30,6 +30,7 @@ withInput config input = CliOptions config input EngineTroll False CommandSuite
 
 configSpec :: Spec
 configSpec = describe "configuration" $ do
+  registrySpec
 
   it "defaults to main.marr and no arguments" $
     withTempDir $ \dir ->
@@ -203,6 +204,49 @@ configSpec = describe "configuration" $ do
       case r of
         Left e -> expectationFailure ("unexpected error: " <> T.unpack (ceMessage e))
         Right patch -> cpInputFile patch `shouldBe` Just (dir </> "nested" </> "main.marr")
+
+registrySpec :: Spec
+registrySpec = describe "registry address" $ do
+  it "is read from the user configuration" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "registry \"https://mirror.test/index/\""
+      r <- parseUserConfigLayer file
+      fmap cpRegistry r `shouldBe` Right (Just "https://mirror.test/index/")
+
+  it "allows a local index over file://" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "registry \"file:///srv/index/\""
+      r <- parseUserConfigLayer file
+      fmap cpRegistry r `shouldBe` Right (Just "file:///srv/index/")
+
+  it "is refused in a project file" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "registry \"https://mirror.test/index/\""
+      r <- parseConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldBe` "`registry` belongs in the user configuration"
+        Right _ -> expectationFailure "expected a registry-layer error"
+
+  it "reports an address that is not a URL" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "registry \"mirror.test/index\""
+      r <- parseUserConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldSatisfy` T.isInfixOf "`https://`"
+        Right _ -> expectationFailure "expected a registry-address error"
+
+  it "reaches the resolved configuration from the user layer" $
+    withTempDir $ \dir ->
+    withCurrentDirectory dir $
+    withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+    withEnv "MARR_CONFIG" Nothing $ do
+      writeConfig (dir </> "xdg" </> "marr" </> "marr.av") "registry \"https://mirror.test/index\""
+      r <- resolveConfig plain
+      fmap cfgRegistry r `shouldBe` Right (Just "https://mirror.test/index")
 
 withTempDir :: (FilePath -> IO a) -> IO a
 withTempDir action = do

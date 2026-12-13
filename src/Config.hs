@@ -14,6 +14,7 @@ module Config
   , applyPatch
   , resolveConfig
   , parseConfigLayer
+  , parseUserConfigLayer
   , renderConfigError
   ) where
 
@@ -34,6 +35,7 @@ import System.Info (os)
 
 import Av
 import Cli (CliOptions(..))
+import Morko.Registry (registryProblem)
 import ErrorContext
   ( Severity(SevError)
   , Diagnostic(..)
@@ -49,6 +51,7 @@ data Config = Config
   { cfgInputFile :: FilePath
   , cfgArgs      :: [Text]
   , cfgLogLevel  :: Maybe Text
+  , cfgRegistry  :: Maybe Text
   } deriving (Eq, Show)
 
 -- | One layer.  Every field is optional, so a layer only says what it changes.
@@ -56,6 +59,7 @@ data ConfigPatch = ConfigPatch
   { cpInputFile :: Maybe FilePath
   , cpArgs      :: Maybe [Text]
   , cpLogLevel  :: Maybe Text
+  , cpRegistry  :: Maybe Text
   } deriving (Eq, Show)
 
 defaultConfig :: Config
@@ -63,6 +67,7 @@ defaultConfig = Config
   { cfgInputFile = "main.marr"
   , cfgArgs = []
   , cfgLogLevel = Nothing
+  , cfgRegistry = Nothing
   }
 
 emptyPatch :: ConfigPatch
@@ -70,6 +75,7 @@ emptyPatch = ConfigPatch
   { cpInputFile = Nothing
   , cpArgs = Nothing
   , cpLogLevel = Nothing
+  , cpRegistry = Nothing
   }
 
 -- | The first patch wins; the second is the weaker layer.
@@ -78,6 +84,7 @@ mergePatch high low = ConfigPatch
   { cpInputFile = cpInputFile high <|> cpInputFile low
   , cpArgs = cpArgs high <|> cpArgs low
   , cpLogLevel = cpLogLevel high <|> cpLogLevel low
+  , cpRegistry = cpRegistry high <|> cpRegistry low
   }
 
 applyPatch :: Config -> ConfigPatch -> Config
@@ -85,6 +92,7 @@ applyPatch c p = Config
   { cfgInputFile = fromMaybe (cfgInputFile c) (cpInputFile p)
   , cfgArgs = fromMaybe (cfgArgs c) (cpArgs p)
   , cfgLogLevel = cpLogLevel p <|> cfgLogLevel c
+  , cfgRegistry = cpRegistry p <|> cfgRegistry c
   }
 
 data ConfigError = ConfigError
@@ -111,7 +119,15 @@ renderConfigError ce =
 -- | Read one configuration file.  A missing file is an error here; the
 --   optional layers check existence before calling this.
 parseConfigLayer :: FilePath -> IO (Either ConfigError ConfigPatch)
-parseConfigLayer path = do
+parseConfigLayer = parseConfigLayerAt False
+
+-- | The user configuration, which is the one layer allowed to name a
+--   registry (D17).  A project file that tries is an error.
+parseUserConfigLayer :: FilePath -> IO (Either ConfigError ConfigPatch)
+parseUserConfigLayer = parseConfigLayerAt True
+
+parseConfigLayerAt :: Bool -> FilePath -> IO (Either ConfigError ConfigPatch)
+parseConfigLayerAt allowRegistry path = do
   exists <- doesFileExist path
   if not exists
     then pure . Left $ ConfigError
@@ -147,10 +163,10 @@ parseConfigLayer path = do
               , ceMessage = aeMessage ae
               , ceNotes = []
               }
-            Right value -> configPatch path src value
+            Right value -> configPatch allowRegistry path src value
 
-configPatch :: FilePath -> Text -> Value -> Either ConfigError ConfigPatch
-configPatch path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
+configPatch :: Bool -> FilePath -> Text -> Value -> Either ConfigError ConfigPatch
+configPatch allowRegistry path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
   where
     go _ patch [] = Right patch
     go seen patch (Entry key keySp value : rest) =
@@ -178,12 +194,34 @@ configPatch path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
                "log" -> do
                  level <- logLevel value
                  go seen' patch { cpLogLevel = level } rest
+               "registry" -> do
+                 address <- stringValue "registry" value
+                 if allowRegistry
+                   then case registryProblem address of
+                     Just problem -> Left ConfigError
+                       { ceFile = Just path
+                       , ceSource = src
+                       , ceSpan = Just (valueSpan value)
+                       , ceMessage = problem
+                       , ceNotes = []
+                       }
+                     Nothing -> go seen' patch { cpRegistry = Just address } rest
+                   else Left ConfigError
+                     { ceFile = Just path
+                     , ceSource = src
+                     , ceSpan = Just keySp
+                     , ceMessage = "`registry` belongs in the user configuration"
+                     , ceNotes =
+                         [ "a project cannot redirect the registry; set `registry` in the "
+                             <> "user configuration or in `MORKO_REGISTRY`"
+                         ]
+                     }
                _ -> Left ConfigError
                  { ceFile = Just path
                  , ceSource = src
                  , ceSpan = Just keySp
                  , ceMessage = "unknown configuration key `" <> key <> "`"
-                 , ceNotes = ["expected `inputFile`, `args` or `log`"]
+                 , ceNotes = ["expected `inputFile`, `args`, `log` or `registry`"]
                  }
 
     logLevel value = case valueNode value of
@@ -252,7 +290,7 @@ configPatch path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
       , ceMessage = "`" <> name <> "` must be " <> expected
       , ceNotes = ["found " <> valueKind value]
       }
-configPatch path src value = Left ConfigError
+configPatch _ path src value = Left ConfigError
   { ceFile = Just path
   , ceSource = src
   , ceSpan = Just (valueSpan value)
@@ -273,7 +311,7 @@ tshow = T.pack . show
 resolveConfig :: CliOptions -> IO (Either ConfigError Config)
 resolveConfig cli = do
   userPath <- userConfigPath
-  user <- loadOptional userPath
+  user <- loadOptionalWith parseUserConfigLayer userPath
   projectPath <- findProjectConfig cli
   project <- case projectPath of
     Nothing -> pure (Right Nothing)
@@ -296,12 +334,15 @@ resolveConfig cli = do
 cliPatch :: CliOptions -> ConfigPatch
 cliPatch cli = emptyPatch { cpInputFile = cliInputFile cli }
 
-loadOptional :: FilePath -> IO (Either ConfigError (Maybe ConfigPatch))
-loadOptional path = do
+loadOptionalWith ::
+  (FilePath -> IO (Either ConfigError ConfigPatch)) ->
+  FilePath ->
+  IO (Either ConfigError (Maybe ConfigPatch))
+loadOptionalWith parse path = do
   exists <- doesFileExist path
   if not exists
     then pure (Right Nothing)
-    else fmap (fmap Just) (parseConfigLayer path)
+    else fmap (fmap Just) (parse path)
 
 findProjectConfig :: CliOptions -> IO (Maybe FilePath)
 findProjectConfig cli = case cliConfig cli of
