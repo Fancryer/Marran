@@ -32,6 +32,7 @@ module Loader (
   , loadText
   , loadModuleText
   , searchCandidates
+  , searchCandidatesWith
   ) where
 
 import Control.Monad (when)
@@ -46,7 +47,14 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Graph as Graph
 import Data.Graph (SCC(..))
 import System.Directory (doesFileExist)
-import System.FilePath (takeDirectory, (</>), normalise, isAbsolute, dropExtension)
+import System.FilePath
+  ( dropExtension
+  , isAbsolute
+  , normalise
+  , takeDirectory
+  , (</>)
+  )
+import System.FilePath (splitDirectories)
 
 import qualified Ast
 import Ast (Chunk)
@@ -56,6 +64,7 @@ import Parser (chunk, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn,
 import Qualified (UseKind(..), QualUse(..), qualUses, mapQualified)
 import Span (Span, noSpan)
 import Utils (splitQualified, qualifyName)
+import qualified Morko.Lock as Lock
 import qualified StdlibSources
 import qualified Suggest
 
@@ -147,7 +156,8 @@ loadTextWith requireMain path src =
   case parseSource path src of
     Left e -> pure $ Left e
     Right c -> do
-      graph <- readGraph (normalise path) src c
+      packages <- packageRoots path
+      graph <- readGraph packages (normalise path) src c
       pure $ graph >>= resolveGraph requireMain (normalise path)
 
 -- | Parse one file, keeping the location of a syntax error.
@@ -170,10 +180,14 @@ parseSource path src =
 --   a build directory as well as from the repository root.  A name with a
 --   separator is a path the writer chose, so it is looked up next to the
 --   importer and as written only: adding @app/marr@ to a deliberate path would
---   be guessing.
+--   be guessing.  A prefixed name whose first segment is a package is also
+--   looked up inside that package's tree (D5).
 searchCandidates :: FilePath -> Text -> [FilePath]
-searchCandidates importer name =
-  nub [ dir </> file | dir <- dirs, dir /= "" ]
+searchCandidates = searchCandidatesWith []
+
+searchCandidatesWith :: [(Text, FilePath)] -> FilePath -> Text -> [FilePath]
+searchCandidatesWith packages importer name =
+  nub ([ dir </> file | dir <- dirs, dir /= "" ] <> packageFile)
   where
     file = T.unpack name <> ".marr"
     named = T.unpack name
@@ -183,6 +197,42 @@ searchCandidates importer name =
       | deliberate = [here, "."]
       | otherwise = here : "." : bundled
     bundled = ["app/stdlib", "app/marr", "app", "../app/stdlib", "../app/marr", "../app", "../../app/stdlib", "../../app/marr", "../../app"]
+    packageFile = case packagePath packages name of
+      Just (_, path) -> [path]
+      Nothing -> []
+
+-- | The file a prefixed name means inside a package: @tui/widgets@ is
+--   @<root>/widgets.marr@ under the root of @tui@.  A bare name is never a
+--   package path, because a package's own imports are relative to it.
+packagePath :: [(Text, FilePath)] -> Text -> Maybe (Text, FilePath)
+packagePath packages name = case T.splitOn "/" name of
+  first : rest
+    | not (null rest)
+    , Just root <- lookup first packages ->
+        Just (first, normalise (root </> T.unpack (T.intercalate "/" rest) <> ".marr"))
+  _ -> Nothing
+
+-- | Whether a file is inside a root (D18).
+--
+--   @System.FilePath.normalise@ keeps @..@ on purpose, because a component
+--   might be a symlink, so containment needs its own lexical collapse: a
+--   @..@ drops the component before it, and a @..@ that would leave the root
+--   cannot drop one.
+insideRoot :: FilePath -> FilePath -> Bool
+insideRoot root candidate =
+  case canonical root of
+    [] -> False
+    parts -> take (length parts) (canonical candidate) == parts
+
+canonical :: FilePath -> [FilePath]
+canonical = go [] . splitDirectories . normalise
+  where
+    go acc [] = reverse acc
+    go acc (".." : rest) = case acc of
+      parent : more
+        | parent /= ".." && parent /= "/" -> go more rest
+      _ -> go (".." : acc) rest
+    go acc (part : rest) = go (part : acc) rest
 
 -- | A stdlib module that is compiled into the executable, if no file has it.
 --
@@ -214,23 +264,26 @@ importUnitsRaw = \case
   ImportModule n names -> [(n, names)]
   ImportDir d us -> concatMap (map (\(n, names) -> (d <> n, names)) . importUnitsRaw) us
 
-readGraph :: FilePath -> Text -> Chunk -> IO (Either LoadError (Map FilePath Node))
-readGraph mainPath mainSource mainChunk =
+readGraph :: [(Text, FilePath)] -> FilePath -> Text -> Chunk -> IO (Either LoadError (Map FilePath Node))
+readGraph packages mainPath mainSource mainChunk =
   go (Map.singleton mainPath (Node mainPath mainSource mainChunk [] Map.empty Map.empty)) [mainPath]
   where
     go nodes [] = pure $ Right nodes
     go nodes (p : rest) = case Map.lookup p nodes of
       Nothing -> go nodes rest
       Just n -> do
-        step <- readImports nodes (nPath n) (writtenImports (nChunk n))
+        step <- readImports packages nodes (nPath n) (writtenImports (nChunk n))
         case step of
           Left e -> pure $ Left e
           Right (nodes', planned, added) ->
             go (Map.insert p (n {nImports = planned}) nodes') (rest <> added)
 
-    readImports nodes _ [] = pure $ Right (nodes, [], [])
-    readImports nodes importer ((sp, native, units) : rest) = do
-      sources <- traverse (sourceOf importer sp native) units
+    readImports _ nodes _ [] = pure $ Right (nodes, [], [])
+    readImports packages nodes importer ((sp, native, units) : rest) =
+      readImportsAt packages nodes importer sp native units rest
+
+    readImportsAt packages nodes importer sp native units rest = do
+      sources <- traverse (sourceOf packages importer sp native) units
       case sequence sources of
         Left e -> pure $ Left e
         Right srcs -> do
@@ -238,7 +291,7 @@ readGraph mainPath mainSource mainChunk =
           case loaded of
             Left e -> pure $ Left e
             Right (nodes', added) -> do
-              step <- readImports nodes' importer rest
+              step <- readImports packages nodes' importer rest
               case step of
                 Left e -> pure $ Left e
                 Right (nodes'', planned, more) ->
@@ -249,22 +302,54 @@ readGraph mainPath mainSource mainChunk =
                     )
 
     -- A native import names no file.
-    sourceOf importer sp native (name, _)
-      | native = pure $ Right $ SrcNative name
-      -- An import that names no module and is not native cannot happen: the
-      -- parser only allows a bare import after `@native`.
-      | T.null name = pure $ Right $ SrcNative ""
-      | otherwise = do
-          let candidates = searchCandidates importer name
-          found <- firstExisting candidates
-          case found of
-            Nothing -> case embeddedModule name of
-              Just path -> pure $ Right $ SrcModule path
-              Nothing -> pure $ Left $ LoadError sp (T.concat [
-                  "cannot find the module `", name, "`"
-                ]) [ "looked for: " <> T.intercalate ", " (map T.pack candidates)
-                   , "also checked the standard library compiled into this executable" ]
-            Just path -> pure $ Right $ SrcModule (normalise path)
+    sourceOf _ importer sp True (name, _) = pure $ Right $ SrcNative name
+    -- An import that names no module and is not native cannot happen: the
+    -- parser only allows a bare import after `@native`.
+    sourceOf _ _ _ False ("", _) = pure $ Right $ SrcNative ""
+    sourceOf packages importer sp False (name, _) = do
+      let candidates = searchCandidates importer name
+      case packagePath packages name of
+        Just (packageName, packageFile) ->
+          case lookup packageName packages of
+            Just root
+              -- D18: an import that leaves its package is refused even when
+              -- the file it names does not exist, so a `..` cannot probe the
+              -- project from inside a dependency.
+              | not (insideRoot root packageFile) ->
+                  pure $ Left $ LoadError sp (T.concat [
+                      "`", name, "` leaves package `", packageName, "`"
+                    ]) [ "a package path stays inside " <> T.pack root ]
+            _ -> do
+              exists <- doesFileExist packageFile
+              if not exists
+                then missingModule sp name candidates (Just packageFile)
+                else do
+                  local <- firstExisting candidates
+                  case local of
+                    Just localPath -> pure $ Left $ LoadError sp (T.concat [
+                        "`", name, "` is both a project file and a file of package `", packageName, "`"
+                      ]) [ "a path one root provides must not be provided by another"
+                         , "project: " <> T.pack localPath
+                         , "package: " <> T.pack packageFile ]
+                    Nothing -> pure $ Right $ SrcModule packageFile
+        Nothing -> do
+          local <- firstExisting candidates
+          case local of
+            Just localPath -> pure $ Right $ SrcModule (normalise localPath)
+            Nothing -> missingModule sp name candidates Nothing
+
+    missingModule sp name candidates packageFile =
+      case embeddedModule name of
+        Just path -> pure $ Right $ SrcModule path
+        Nothing -> pure $ Left $ LoadError sp (T.concat [
+            "cannot find the module `", name, "`"
+          ]) [ "looked for: " <> T.intercalate ", " (map T.pack (candidates <> maybe [] pure packageFile))
+             , "also checked the standard library compiled into this executable" ]
+
+    existingPackage Nothing = pure Nothing
+    existingPackage found@(Just (_, path)) = do
+      exists <- doesFileExist path
+      pure (if exists then found else Nothing)
 
     loadAll nodes [] = pure $ Right (nodes, [])
     loadAll nodes (p : ps)
@@ -290,6 +375,46 @@ readGraph mainPath mainSource mainChunk =
                   let chunkSource = src
                   step <- loadAll (Map.insert p (Node p chunkSource c [] Map.empty Map.empty) nodes) ps
                   pure $ fmap (\(ns, added) -> (ns, p : added)) step
+
+-- | The roots of the packages a project's lock names, in lock order (D5).
+--
+--   A registry package lives under @.marran/packages/<name>/@; a path package
+--   is read where it is.  A lock that cannot be read leaves the roots empty:
+--   the compiler then reports the missing module instead of a package problem,
+--   which is the division D10 keeps.
+packageRoots :: FilePath -> IO [(Text, FilePath)]
+packageRoots source = do
+  found <- findLockFile (takeDirectory (normalise source))
+  case found of
+    Nothing -> pure []
+    Just lockPath -> do
+      raw <- readSourceFile lockPath
+      pure $ case raw of
+        Left _ -> []
+        Right text -> case Lock.parseLock lockPath text of
+          Left _ -> []
+          Right (Lock.Lock packages) ->
+            [ (Lock.lockName package, root)
+            | package <- packages
+            , Just root <- [rootOf (takeDirectory lockPath) package]
+            ]
+  where
+    rootOf directory package = case Lock.lockSource package of
+      Lock.RegistryLock _ _ ->
+        Just (directory </> ".marran" </> "packages" </> T.unpack (Lock.lockName package))
+      Lock.PathLock relative -> Just (normalise (directory </> relative))
+      Lock.GitLock _ _ _ -> Nothing
+
+-- | The nearest @morko.lock@ at or above a directory.
+findLockFile :: FilePath -> IO (Maybe FilePath)
+findLockFile directory = do
+  let here = normalise directory
+      candidate = here </> "morko.lock"
+      parent = takeDirectory here
+  exists <- doesFileExist candidate
+  if exists
+    then pure (Just candidate)
+    else if parent == here then pure Nothing else findLockFile parent
 
 firstExisting :: [FilePath] -> IO (Maybe FilePath)
 firstExisting [] = pure Nothing
