@@ -109,4 +109,5 @@ nav:
       - Diagnostics: errors.md
       - Command line: cli.md
       - Av profile: av-profile.md
+      - Packages: morko.md
       - Ilyn schema: ilyn-schema.md

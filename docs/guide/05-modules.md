@@ -62,8 +62,10 @@ import 'lib/' [Base Util]
 ```
 
 That imports `lib/Base.marr` and `lib/Util.marr` relative to the importing
-file.  A path is not a package name: there is no search path to configure, so
-the file name is part of the interface between modules.
+file.  A path is not a package name: the language has no search path to
+configure, so the file name is part of the interface between modules.  A
+dependency's files are found by a rule of their own, and section 5 is about
+that.
 
 The header name and the file name are separate.  A file `foo.marr` may open
 with `module Bar`; `import foo` loads it, and both `Bar::f` and `foo::f` name
@@ -105,7 +107,52 @@ That is how a program gets `sayn` and `Output` (module `Output`), `args`
 Native names resolve like declared names: `Output::sayn` is the qualified
 spelling, and a local `val` can shadow one.  Chapter 16 lists the modules.
 
-## 5. Next
+## 5. Packages
 
-Chapter 6, *Values, literals and types*, describes what those names and
+A file next to the program is one way to share code.  The other is a
+**package**: a directory with its own `morko.av`, published under a name and
+installed by the package manager.  A project declares what it needs in its own
+`morko.av`:
+
+```av
+name "app"
+version "0.1.0"
+marr "^0.2.9"
+
+deps {
+  registry { tui "^0.1.0" }
+}
+```
+
+and `morko build` resolves the declaration, writes `morko.lock`, copies the
+package into `.marran/packages/` and then runs the compiler.  In `0.2` a
+package's modules are reached under the package's own name, because that is
+where its tree lives:
+
+```marr
+import tui/widgets [draw]
+```
+
+`tui/widgets` means `widgets.marr` inside the tree of `tui`.  The prefix is
+part of the path, not a separate namespace: the module's own header may still
+be `module Widgets`, and `draw` is imported by name exactly as it is from a
+local file.
+
+Where those trees are comes from `morko.lock` and from nothing else.  The
+chapter's rule stands: there is no search path to configure, no flag and no
+environment variable that adds a directory of modules.  A dependency is
+declared in the manifest, installed by `morko`, and recorded in the lock that
+travels with the project — which is the whole difference between a package and
+a directory a compiler was told about.
+
+The compiler itself never reads `morko.av`.  It compiles the modules that are
+materialised, and a module that is not there is `cannot find the module`, not
+"your dependencies are stale".  `morko check` verifies the graph and then runs
+`marran check`; `morko build` is the command that installs and builds.  The
+reference chapter [Packages and `morko`](../morko.md) describes the manifest,
+the lock, the commands and the caches.
+
+## 6. Next
+
+The next chapter, *Values, literals and types*, describes what those names and
 literals denote.

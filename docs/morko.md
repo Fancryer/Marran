@@ -1,0 +1,226 @@
+# Packages and `morko`
+
+Status: reference for `0.2.9.1`.  The design decisions behind it are in
+`design/morko-0.2.9.1.md`; this page is the user-facing reference.
+
+The commands here work against an index you point at yourself
+(`MORKO_REGISTRY`, section 5).  The hosted registry ships with the first
+published package, which is the last stage of the line.
+
+Two programs ship together:
+
+| program | is |
+|---|---|
+| `marran` | the compiler.  It never reads `morko.av`, so a missing module is `cannot find the module`. |
+| `morko` | the package manager.  It reads the manifest, the lock and the registry, and runs the compiler as a child process. |
+
+A package problem and a type error are therefore never the same message, and a
+package operation never hides inside the compiler.
+
+```text
+morko check|fetch|build|add|remove|update [name]
+      [--locked] [--offline] [--manifest FILE]
+morko add <name>[@<range>]
+morko add --path <dir> [<name>]
+```
+
+Flags may appear before or after the command.
+
+## 1. Commands
+
+| command | does |
+|---|---|
+| `morko check` | verifies that the lock is fresh and materialised, then runs `marran check`.  Never resolves and never fetches. |
+| `morko fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock. |
+| `morko build` | resolves when the lock is missing or stale, fetches, then runs `marran build`. |
+| `morko add <name>[@<range>]` | declares a registry dependency, resolves and fetches.  Without a range it resolves with `*` and then records the version it found as `^x.y.z`. |
+| `morko add --path <dir> [<name>]` | declares a path dependency.  Without a name it is read from that directory's manifest. |
+| `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
+| `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
+
+Planned, not in this version: `morko publish`, `morko yank`, `morko init`, and
+`morko add --git`.
+
+`--locked` and `--offline` are accepted by every command that may resolve or
+fetch and make it fail instead: `--locked` refuses to resolve at all, and
+`--offline` uses only what is on disk.
+
+`add` and `remove` edit `morko.av` as text.  A dependency changes and every
+other byte stays — comments, key order and layout are part of a file a person
+wrote.  If the resolution that follows fails, the manifest is restored: a
+command that failed leaves the project as it found it.
+
+`morko build` passes no target to the compiler.  The entry file is the
+compiler's own business (`inputFile` in `marr.av`, `main.marr` by default), so
+Mörkö does not add a second rule.  The compiler's exit code becomes `morko`'s.
+
+## 2. `morko.av`
+
+An Av document in the configuration profile: bare entries, `;` comments, and an
+unknown key is an error.  A name, a version and a range are quoted strings
+unless the text happens to be an Av atom: an atom cannot contain `-`, `.`, `^`
+or `~`, so `my-pkg` and `std.core` are always strings.
+
+```av
+; morko.av
+name "tui"
+version "0.1.0"
+description "Widgets and a terminal driver"
+license "MIT"
+repository "https://github.com/Fancryer/marran-tui"
+marr ">=0.2.9 <0.3"
+
+deps {
+  registry { map "^1.2"  text "^0.4"  "my-pkg" "^0.3" }
+  path [
+    { name "local"  path "../local" }
+  ]
+}
+```
+
+- `name`, `version` and `marr` are required.  `description`, `license` and
+  `repository` are optional locally; `publish` will require them.
+- `version` is semver without build metadata.
+- `marr` is a compiler range.  The resolver does not read it; the compiler
+  refuses to build when its own version is outside.
+- `deps` holds up to three tables.  `registry` maps a name to a range, `path`
+  lists directories relative to the manifest, and `git` (planned) names a URL
+  and a revision.
+- A dependency name occurs once across all three tables: one program has one
+  version of a package.
+
+### Version ranges
+
+The grammar is Cargo's.  `^`, `~`, `=`, `>=`, `>`, `<=`, `<` and `*` are the
+operators, and a range is a conjunction written with spaces or commas.
+
+| written | means |
+|---|---|
+| `1.2.3` | `^1.2.3` — at least `1.2.3`, below `2.0.0` |
+| `1.2` | `>=1.2.0 <2.0.0` |
+| `0.2.9` | `^0.2.9` — at least `0.2.9`, below `0.3.0` |
+| `>=0.2.9 <0.3` | as written |
+| `*` | any stable version |
+
+A prerelease is selected only when a requirement names one (design D16).
+
+## 3. `morko.lock`
+
+Data-only Av (the `ilyn` profile: one map, `:` required, keys sorted), so the
+same graph always writes the same bytes: packages are sorted by name and every
+list is sorted.  It pins the graph and nothing else — not the compiler version
+and not a hash of the manifest — so a comment edit cannot make it stale.
+
+```av
+{
+  format: "morko-lock"
+  formatVersion: 1
+  packages: [
+    {
+      name: "tui"
+      version: "0.1.0"
+      source: {
+        kind: "registry"
+        url: "https://example.test/tui-0.1.0.tar.gz"
+        sha256: "sha256:…"
+      }
+      deps: []
+    }
+  ]
+}
+```
+
+`kind` is `registry` (with `url` and `sha256`), `path` (with `path`) or `git`
+(with `url` and `commit`).  A `path` dependency also records the version its
+own manifest declares, so a local edit that changes it breaks the build loudly
+instead of being silently accepted.
+
+Commit the lock for a program and for a library.  It is not part of a published
+tarball.
+
+The lock is stale when, and only when, one of four things changed: a
+dependency was added or removed in the manifest, a range no longer admits the
+locked version, a path dependency's manifest changed its name or version, or
+the lock cannot be read.  The check reads the manifest, the lock and the
+manifests of path dependencies — never the index, which is what lets
+`--offline` answer it.
+
+## 4. Resolution
+
+- Names are visited in ascending order, candidates in descending semver order,
+  and nothing depends on directory order or on the network.
+- One name, one version: every requirement on a name is merged and the
+  candidates are the versions satisfying all of them.  An empty candidate set
+  is an error naming each dependent with its range.
+- A locked version is kept when it is among the candidates.  `update` drops
+  that preference for the named package, or for all of them.
+- A `git` or `path` dependency has exactly one candidate.
+- A yanked version is not a candidate unless the lock already pins exactly it.
+- Offline, if every version the cached pages offer is yanked, the resolver
+  takes the highest and prints `warning: using yanked version X of ‘pkg’
+  because --offline`.  It is a warning, not an error, and it never changes the
+  exit code.
+
+## 5. The registry and the caches
+
+`morko` ships with one registry URL and reads `MORKO_REGISTRY` or `registry` in
+the user configuration to replace it.  A project or a package cannot redirect
+it.
+
+The index is a git repository of pages rendered to a static site.  One page per
+package name:
+
+```av
+{ name: "tui", versions: [ … ] }
+```
+
+where each entry carries `name`, `version`, `marr`, `url`, `sha256`,
+`description`, `license`, `repository`, `deps` and `yanked`.  Versions are
+listed oldest first.
+
+Nothing is ever deleted from a cache:
+
+| what | where |
+|---|---|
+| tarballs | `$XDG_CACHE_HOME/marr/packages/<sha256>/`, an extracted tree |
+| pages | `$XDG_CACHE_HOME/marr/index/<sha256(registry URL)>/<name>.av` |
+
+A page is refreshed on every online resolution with `If-None-Match` from the
+validator saved beside it; a host that still has the same page answers `304`
+and the file is left alone.  There is no TTL: the page a resolution sees is the
+page the registry served at that moment.
+
+`fetch` copies a package into `<project>/.marran/packages/<name>/` — a copy and
+not a symlink, so Windows behaves — and a `path` dependency is read where it
+lives.  `.marran/` is a build directory and is not committed; `morko.lock` and
+`morko fetch` reproduce it.
+
+The bytes are moved by `curl` and `tar` from `PATH`.  There is no TLS stack of
+our own, and a tool that cannot be started is reported by name.
+
+## 6. How the compiler sees a package
+
+The loader looks for a module next to the importer, in the project, in the
+roots the lock names, in the bundled directories and finally in the standard
+library compiled into the executable.
+
+- A registry package is found under its own name: `import tui/widgets` is
+  `<root of tui>/widgets.marr`.  A bare name is never a package path, so a
+  package's own imports stay relative to it.
+- A module path two roots provide is an error naming both, not a precedence
+  rule.
+- Every file inside a package must stay inside that package after
+  normalisation.  An absolute path, a `..` that leaves the root, and a symlink
+  that resolves outside are errors — including a package's own imports, so a
+  dependency cannot read the consumer's files with `import '../../secret'`.
+
+`0.3.0` replaces the prefix with a marker (`import @tui Widgets`); until then
+the prefix is the whole of the surface.
+
+## 7. Package names
+
+A name is 1–64 characters: a lowercase letter first, then letters, digits, `-`
+and `_`, and a separator never repeats and never ends the name.
+
+`std.<name>` is reserved for the standard library, and so are `native`, `std`,
+`marran`, `morko` and `marr`.
