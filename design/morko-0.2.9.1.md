@@ -1,9 +1,8 @@
 # Mörkö: the package manager of `0.2.9.1`
 
-Status: **design in progress**, 2026-12-13.  D1–D6 and D11–D17 are accepted by
-the maintainer; D7–D10 and D18 are proposals.  The `0.3.x` surface directions in
-§11, §12 and §13 are fixed, but their release is not assigned.  Nothing is
-implemented
+Status: **design in progress**, 2026-12-13.  D1–D18 are accepted by the
+maintainer.  The `0.3.x` surface directions in §11, §12 and §13 are fixed, but
+their release is not assigned.  Nothing is implemented
 and no version is opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
@@ -16,6 +15,7 @@ tarballs, verifies their checksums and tells the loader where the modules are.
 The MVP is the one in `ROADMAP.md`:
 
 - `morko.av` (manifest), `morko.lock` (lockfile);
+- the `morko` binary beside `marran`, shipped in the same release;
 - a registry index in a git repository, rendered to GitHub Pages;
 - a semver resolver with one version per package name;
 - checksums, path dependencies, git dependencies, registry dependencies;
@@ -86,18 +86,18 @@ require a compatible builtin table.
 | D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
 | D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.2` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
-| D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents (§7). | Proposed |
-| D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Proposed |
-| D9 | A fetched tarball is cached by `sha256` as an extracted tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Proposed |
-| D10 | One binary: `marran add/remove/update/fetch/publish/yank`, with `build` resolving and fetching when the lock is stale and `check` never fetching; no `init` before `0.2.9.2` (§8.3). | Proposed |
+| D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents (§7). | Accepted 2026-12-13 |
+| D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Accepted 2026-12-13 |
+| D9 | A fetched tarball is cached by `sha256` as an extracted tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Accepted 2026-12-13 |
+| D10 | Two binaries from one repository: `marran` is the compiler and knows nothing about the manifest, `morko` is the package manager and owns `add/remove/update/fetch/build/publish/yank` (and `init` from `0.2.9.2`); `morko build` is the entry point of a project build (§8.3). | Accepted 2026-12-13 |
 | D11 | A package name is 1–64 characters: a lowercase letter, then letters, digits, `-` or `_`, where `-` and `_` are single separators — they never start, end or repeat.  The only dotted form is `std.<name>`, reserved to the official stdlib.  Reserved: every Mårran keyword, `native`, `std`/`std.*`, `marran`, `morko`, `marr`.  Native module names differ by case and are not reserved; flat stdlib module names are module names, not package names. | Accepted 2026-12-12 |
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
 | D13 | The range language is caret, tilde, an exact version and `*`, with Cargo's `0.x` rules: `^0.2.9` is `>=0.2.9 <0.3`, `~1.2.3` is `>=1.2.3 <1.3`. | Accepted 2026-12-12 |
-| D14 | `marran build` resolves and fetches when the lock is missing or stale; `--locked` and `--offline` forbid that and fail instead. | Accepted 2026-12-12 |
-| D15 | `marran publish` uploads the tarball to the author's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
-| D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `marran add --pre` opts in. | Accepted 2026-12-12 |
-| D17 | One registry URL is built in and `registry` in the user configuration (or `MARR_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12 |
-| D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Proposed |
+| D14 | `morko build` resolves and fetches when the lock is missing or stale, then runs the compiler; `marran build` never resolves and fails on a stale lock with a pointer to `morko fetch`; `--locked` and `--offline` forbid resolution and fail instead. | Accepted 2026-12-12; split by D10 on 2026-12-13 |
+| D15 | `morko publish` uploads the tarball to the author's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
+| D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `morko add --pre` opts in. | Accepted 2026-12-12 |
+| D17 | One registry URL is built in and `registry` in the user configuration (or `MORKO_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12; variable renamed 2026-12-13 |
+| D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Accepted 2026-12-13 |
 
 ### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
 
@@ -344,7 +344,7 @@ caller's business, not a naming scheme.
 
 Mirrors: the index is an ordinary repository, so Codeberg hosts the same
 content at another URL.  One URL is built in — the Pages address of the
-index — and `registry` in the user configuration, or `MARR_REGISTRY`,
+index — and `registry` in the user configuration, or `MORKO_REGISTRY`,
 replaces it (D17).  A table of named registries is later.
 
 Trust for the MVP: HTTPS plus the `sha256` pinned in the index.  Signatures,
@@ -440,35 +440,42 @@ transparency logs and a review policy beyond CI are later.
   adds the roots, and it will still say that the language has no configurable
   search path: the roots come from the lockfile, not from a flag.
 
-### 8.3 Commands (D10, proposal)
+### 8.3 Commands (D10)
 
-One binary, no second tool:
+Two binaries from one repository and one release: `marran` is the compiler,
+`morko` is the package manager.  A package operation never hides inside the
+compiler, and the compiler never reads `morko.av`, so a missing module stays
+`cannot find the module` instead of "your dependencies are stale".
 
 | command | does |
 |---|---|
-| `marran add <name>[@<range>]` | adds a registry dependency, then resolves and fetches |
-| `marran add --path <dir> [<name>]` | adds a path dependency; the name comes from the path's manifest when omitted |
-| `marran add --git <url> --rev <rev> <name>` | adds a git dependency |
-| `marran remove <name>` | drops the dependency from the manifest, then resolves |
-| `marran update [<name>]` | forgets the lock preference for one package or for all, then resolves |
-| `marran fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock |
-| `marran publish` | uploads the tarball and opens the index pull request (D15) |
-| `marran yank <name>@<version>` | opens the index pull request that flips `yanked` |
-| `marran build` | resolves and fetches when the lock is missing or stale (D14) |
-| `marran check` | never fetches: it compiles what is materialised and fails with a message when a manifest dependency is missing |
+| `morko add <name>[@<range>]` | adds a registry dependency, then resolves and fetches |
+| `morko add --path <dir> [<name>]` | adds a path dependency; the name comes from the path's manifest when omitted |
+| `morko add --git <url> --rev <rev> <name>` | adds a git dependency |
+| `morko remove <name>` | drops the dependency from the manifest, then resolves |
+| `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves |
+| `morko fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock |
+| `morko build` | resolves and fetches when the lock is missing or stale (D14), then runs the compiler |
+| `morko check` | never resolves and never fetches: verifies that the lock is fresh and materialised, then runs `marran check` |
+| `morko publish` | uploads the tarball and opens the index pull request (D15) |
+| `morko yank <name>@<version>` | opens the index pull request that flips `yanked` |
 
-- `--locked` and `--offline` are accepted by every command that may resolve or
-  fetch, and make it fail instead (D14).
+- `--locked` and `--offline` are accepted by every `morko` command that may
+  resolve or fetch, and make it fail instead (D14).
 - `add` writes the manifest and then runs the same resolution as `build`, so a
   range that cannot be satisfied fails at the command that introduced it,
   naming the conflict.
-- `check` does not resolve and does not fetch.  It is the command a build
-  server runs on a checkout with a committed lock and a warmed cache.
-- There is no `init` in `0.2.9.1`.  The roadmap's `morko init` is `marran
-  init`, and it arrives with the project template in `0.2.9.2`; the subsystem
-  keeps the name, the binary stays one.
-- The roadmap's `morko` prefix is read the same way throughout: `marr.av` is
-  the configuration, `morko.av` the manifest, `marran` the binary.
+- `morko check` is the command a build server runs on a checkout with a
+  committed lock and a warmed cache: it proves the graph is complete without
+  touching the network, then delegates to `marran check`.
+- `marran build` and `marran check` compile what is already materialised.  On a
+  stale lock `marran build` fails and points at `morko fetch` rather than
+  resolving behind the user's back.
+- `morko init` arrives with the project template in `0.2.9.2`; `marran new`
+  (`0.2.9.3`) creates a source file, not a project.
+- Both binaries carry one version and ship in the same release assets.  `morko`
+  reads the manifest, and the user configuration that `marran` already reads
+  supplies the registry (D17).
 
 ## 9. Open questions
 
@@ -481,10 +488,10 @@ One binary, no second tool:
 
 | stage | content | gate |
 |---|---|---|
-| M0 | `morko.av`, `morko.lock`, ranges and the resolver, path dependencies, package roots and containment (D18) in the loader | unit tests for ranges and the resolver; a project builds from a path dependency; suite green and the differential byte-identical |
-| M1 | registry dependencies over a local `file://` index, the index and tarball caches, `sha256`, `add`/`update`/`remove`, `--locked`, `--offline` | a project builds from a local index; suite green and the differential byte-identical |
+| M0 | the `morko` binary, `morko.av`, `morko.lock`, ranges and the resolver, path dependencies, `morko build`/`fetch`/`check`, package roots and containment (D18) in the loader | unit tests for ranges and the resolver; a project builds through `morko build` from a path dependency; suite green and the differential byte-identical |
+| M1 | registry dependencies over a local `file://` index, the index and tarball caches, `sha256`, `morko add`/`update`/`remove`, `--locked`, `--offline` | a project builds from a local index; suite green and the differential byte-identical |
 | M2 | the hosted index on Pages and the Codeberg mirror, git dependencies | a project builds from Pages |
-| M3 | `publish`, `yank`, index CI, documentation | one real package published end to end |
+| M3 | `morko publish`, `morko yank`, index CI, documentation | one real package published end to end |
 | M4 | traversal and archive hardening, Windows paths, `--locked` and `--offline` in CI | the release checklist of the line |
 
 The differential and the benchmark are unaffected by construction: Mörkö
