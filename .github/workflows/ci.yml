@@ -56,6 +56,12 @@ jobs:
       - name: Test
         run: stack test --no-terminal
 
+      - name: Package manager
+        shell: bash
+        # The two binaries as a user runs them, with `--locked` and `--offline`,
+        # against a path dependency: no registry and no network (design §10).
+        run: bash .github/scripts/morko-smoke.sh "$(stack path --local-install-root)/bin"
+
       - name: Frozen documents
         shell: bash
         run: test -s docs/syntax.md && test -s docs/names.md

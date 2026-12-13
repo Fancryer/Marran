@@ -33,6 +33,9 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   says which bytes arrived, not what they contain: the members are listed
   first, and an absolute path, a `..` component or a member that is not a file
   or a directory is refused before anything is extracted.
+- CI runs the two binaries the way a user does: a path dependency builds
+  through `morko build`, the lock answers `morko build --locked --offline`, and
+  an uncached page is refused offline instead of fetched.
 - A git dependency is an `https://` URL and a full commit: a commit is cloned
   once into `$XDG_CACHE_HOME/marr/git/<sha256(url)>/<commit>/`, and the tree
   without `.git` is what a project sees.
