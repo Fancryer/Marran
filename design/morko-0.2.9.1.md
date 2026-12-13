@@ -1,8 +1,9 @@
 # Mörkö: the package manager of `0.2.9.1`
 
-Status: **design in progress**, 2026-12-12.  D1–D6 and D11–D18 are accepted by
-the maintainer; D7–D10 are proposals.  The `0.3.x` surface directions in §11,
-§12 and §13 are fixed, but their release is not assigned.  Nothing is implemented
+Status: **design in progress**, 2026-12-13.  D1–D6 and D11–D17 are accepted by
+the maintainer; D7–D10 and D18 are proposals.  The `0.3.x` surface directions in
+§11, §12 and §13 are fixed, but their release is not assigned.  Nothing is
+implemented
 and no version is opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
@@ -96,7 +97,7 @@ require a compatible builtin table.
 | D15 | `marran publish` uploads the tarball to the author's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
 | D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `marran add --pre` opts in. | Accepted 2026-12-12 |
 | D17 | One registry URL is built in and `registry` in the user configuration (or `MARR_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12 |
-| D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Accepted 2026-12-12 |
+| D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Proposed |
 
 ### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
 
