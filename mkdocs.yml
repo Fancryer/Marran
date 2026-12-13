@@ -110,4 +110,5 @@ nav:
       - Command line: cli.md
       - Av profile: av-profile.md
       - Packages: morko.md
+      - Package formats: morko-formats.md
       - Ilyn schema: ilyn-schema.md

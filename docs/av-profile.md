@@ -16,6 +16,10 @@ The old `.marr.iface` name is not used.  `ROADMAP.md` now records the same
 split: `marr.av` is the configuration, `ilyn` is the interface format, and
 `marr.ilyn` is the project index and bundle.
 
+The package tooling is another user of the same two profiles: `morko.av` is
+configuration, `morko.lock` and the registry's files are interface.  Their
+schemas are in [Package file formats](morko-formats.md).
+
 ## 1. The common data core
 
 Both profiles accept this subset of Av:

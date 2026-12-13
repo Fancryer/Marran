@@ -47,6 +47,9 @@ changes: the compiler still never reads `morko.av`, so a missing module is
 - A release attaches both executables for every platform and lists `morko` next
   to `assets` in `server-manifest.json`; an older reader sees the compiler
   exactly as before.
+- The bytes are a contract of their own: `docs/morko-formats.md` gives every
+  key, every list order, what each reader refuses, and which file names a
+  format version.
 - Fixed: the page reader compared versions as text, so `0.9.0` sorted after
   `0.10.0` and a prerelease sorted after its release.  Fixed: a `FILE` entry
   held the unit's key rather than the module's path, so a diagnostic on Windows

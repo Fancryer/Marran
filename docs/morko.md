@@ -1,7 +1,9 @@
 # Packages and `morko`
 
 Status: reference for `0.2.9.1`.  The design decisions behind it are in
-`design/morko-0.2.9.1.md`; this page is the user-facing reference.
+`design/morko-0.2.9.1.md`; this page is the user-facing reference, and the
+exact bytes of every file are in
+[Package file formats](morko-formats.md).
 
 The commands here work against an index you point at yourself
 (`MORKO_REGISTRY`, section 5).  The hosted registry ships with the first
