@@ -11,7 +11,7 @@ configuration files of the compiler, are in
 |---|---|---|---|
 | `morko.av` | configuration | a person, or `morko add`/`remove` | the manifest reader |
 | `morko.lock` | interface | `morko`, from a resolution | the lock reader, the loader |
-| `entries/<name>/<version>.av` | interface | a person (later, `morko publish`) | `morko index build`, `morko index check` |
+| `entries/<name>/<version>.av` | interface | a person, or `morko publish` and `morko yank` | `morko index build`, `morko index check` |
 | `index/<name>.av` | interface | `morko index build` | the resolver |
 | `index.av` | interface | `morko index build` | the site; never a resolution |
 
@@ -64,8 +64,8 @@ colon optional, `;` comments allowed.  Its keys:
 | `deps` | map | no | at most the three tables below |
 
 `description`, `license` and `repository` are optional in a local project; a
-published version carries all three, and a future `morko publish` refuses an
-entry without them.  `marr` is read by the compiler, not by the resolver: a
+published version carries all three, and `morko publish` refuses an entry
+without them.  `marr` is read by the compiler, not by the resolver: a
 compiler outside the range refuses to build the package and names the package,
 the range and itself.
 
@@ -260,6 +260,34 @@ the bytes would still exist for a consumer.
 
 `yanked` is always written, and is `false` when a version is first published,
 so yanking a version is a one-line diff.  A version is never deleted.
+
+### 4.4. The tarball
+
+`morko publish` writes `<name>-<version>.tar.gz` itself rather than running the
+`tar` on `PATH`, so the same tree has the same bytes and therefore the same
+`sha256` on every machine:
+
+- the archive is ustar; a path that does not fit the 100-byte name and 155-byte
+  prefix fields gets a PAX `path` record in front of its header;
+- the gzip wrapper uses stored deflate blocks, so no compression library is
+  involved and no compressor version can change the bytes;
+- paths are relative, use `/`, are sorted by their UTF-8 bytes, and a directory
+  entry ends with `/`;
+- a file has mode `0644`, a directory `0755`; uid and gid are `0` and mtime is
+  `0` for every entry;
+- `.git/`, `.marran/` and every `morko.lock` are left out, and `morko.av` is at
+  the root;
+- a symlink, a path that would contain `..`, and anything that is neither a
+  regular file nor a directory are errors.
+
+The asset name is fixed by the same rule as the URL in an entry, so the bytes
+an author uploads are the bytes the index pins.
+
+A reader does not trust the archive because its digest matched.  Before
+extracting, `morko` lists the members with `tar -tzf` and `tar -tvzf` and
+refuses an absolute path, a `..` component, and any member that is not a
+regular file or a directory.  A hand-made tarball that breaks the rules above
+is therefore refused instead of unpacked somewhere else.
 
 ## 5. Generated pages
 

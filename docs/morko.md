@@ -26,6 +26,8 @@ morko add <name>[@<range>]
 morko add --path <dir> [<name>]
 morko add --git <url> --rev <rev> <name>
 morko index build|check [--build]
+morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
+morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko --version | -V
 ```
 
@@ -47,6 +49,8 @@ same number the compiler next to it reports.
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
 | `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
 | `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also compiles each package. |
+| `morko publish` | builds the tarball, uploads it to the author's release and opens the index pull request. |
+| `morko yank <name>@<version>` | opens the index pull request that marks one version yanked. |
 | `morko --version` | prints the version shared with the compiler. |
 
 `morko index` reads a registry repository rather than a project: it needs no
@@ -59,7 +63,7 @@ is how the registry's own CI runs it.  Dependencies of a package being built
 are resolved against `MORKO_REGISTRY` or the built-in registry; no project
 configuration is read.
 
-Planned, not in this version: `morko publish`, `morko yank` and `morko init`.
+`morko init` arrives with the project template in `0.2.9.2`.
 
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and
@@ -224,6 +228,12 @@ validator saved beside it; a host that still has the same page answers `304`
 and the file is left alone.  There is no TTL: the page a resolution sees is the
 page the registry served at that moment.
 
+A tarball is a package author's bytes, so `morko` reads the archive's own
+listing before it extracts anything.  A member whose path is absolute, whose
+path has a `..` component, or whose type is not a regular file or a directory
+is refused, so a tarball cannot write outside its cache directory.  The digest
+says which bytes arrived; this says what they may contain.
+
 `fetch` copies a package into `<project>/.marran/packages/<name>/` — a copy and
 not a symlink, so Windows behaves — and a `path` dependency is read where it
 lives.  `.marran/` is a build directory and is not committed; `morko.lock` and
@@ -236,7 +246,59 @@ commit is checked out, and the tree is kept without `.git` so it looks exactly
 like an extracted tarball.  The lock pins the commit, so a moved tag changes
 the lock instead of the build.
 
-## 6. How the compiler sees a package
+## 6. Publishing
+
+`morko publish` turns the project directory into one published version.  It
+builds the archive itself, uploads it to the author's GitHub release and opens
+a pull request against the index; it never merges, so a person reviews the
+entry before the registry serves it.
+
+The manifest must carry `description`, `license` and `repository`, and every
+dependency must come from the registry: a published package cannot point at a
+local directory or a repository whose bytes the index cannot check.
+
+```text
+morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
+morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
+```
+
+- The asset is `<name>-<version>.tar.gz`.  The bytes are deterministic (sorted
+  paths, fixed timestamps and owners, no symlinks, no `..`), so the same tree
+  has the same `sha256`; `.git/`, `.marran/` and `morko.lock` are not part of a
+  package.  The exact archive is in
+  [Package file formats §4.4](morko-formats.md#44-the-tarball).
+- The release is `v<version>` in the repository named by `repository`
+  (`https://github.com/<owner>/<repo>`).  An existing release is used, a
+  missing one is created, and an asset with the same name is an error: a
+  published version is immutable.  GitHub creates a missing tag at the default
+  branch, so tag the commit first when the package is not the head.  An asset
+  left by a run that stopped after uploading is deleted on GitHub, not
+  overwritten.
+- The entry is `entries/<name>/<version>.av`; the pull request also carries the
+  regenerated `index/<name>.av` and `index.av`, because the index check
+  requires them to match `entries/`.
+- The token comes from `GITHUB_TOKEN` or `--token`.  It is sent in a header and
+  is never written to the entry, the clone, the lock or a log.  A token that
+  cannot push to the index forks it first; the pull request is opened either
+  way.
+- `--dry-run` prints the tarball, its digest, the release URL, the entry and
+  the archive listing, and sends nothing.  It needs no token and reads no
+  index, so a duplicate entry is reported by the real run rather than here.
+- `--index` overrides the index repository.  The built-in one is
+  `https://github.com/Fancryer/marran-index`; a registry mirror serves pages,
+  not pull requests, so `MORKO_REGISTRY` does not move it.
+
+`morko yank <name>@<version>` flips `yanked` to `true` in one entry and opens
+the same kind of pull request.  The version stays in the index and keeps
+working for a lock that already pins it; a new resolution avoids it.  Its
+`--dry-run` reads the index to show the entry and the diff it would push, and
+pushes nothing.
+
+Neither command resolves the project: the bytes are the working tree and the
+metadata is what the manifest says.  Run `morko build` first when the package
+has dependencies that must compile.
+
+## 7. How the compiler sees a package
 
 The loader looks for a module next to the importer, in the project, in the
 roots the lock names, in the bundled directories and finally in the standard
@@ -255,7 +317,7 @@ library compiled into the executable.
 `0.3.0` replaces the prefix with a marker (`import @tui Widgets`); until then
 the prefix is the whole of the surface.
 
-## 7. Package names
+## 8. Package names
 
 A name is 1–64 characters: a lowercase letter first, then letters, digits, `-`
 and `_`, and a separator never repeats and never ends the name.

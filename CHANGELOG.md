@@ -29,7 +29,10 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   manifest has outgrown, and `--offline` never touches the network.
 - A tarball is fetched by its `sha256`, its digest is verified before it is
   unpacked, and the tree is cached by that digest.  Pages and validator files
-  live beside it, and a page is refreshed with `If-None-Match`.
+  live beside it, and a page is refreshed with `If-None-Match`.  The digest
+  says which bytes arrived, not what they contain: the members are listed
+  first, and an absolute path, a `..` component or a member that is not a file
+  or a directory is refused before anything is extracted.
 - A git dependency is an `https://` URL and a full commit: a commit is cloned
   once into `$XDG_CACHE_HOME/marr/git/<sha256(url)>/<commit>/`, and the tree
   without `.git` is what a project sees.
@@ -44,6 +47,16 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   `entries/`; `morko index check --build` proves a pull request by comparing the
   generated pages, verifying every tarball and its `morko.av`, and compiling
   each package.  Both share the reader the resolver uses.
+- `morko publish` builds the tarball itself, so the same tree is the same bytes
+  on every platform: sorted paths, fixed mode and mtime, no symlinks, no `..`,
+  and `morko.av` at the root without `.git/`, `.marran/` or `morko.lock`.  It
+  uploads the asset to the author's release `v<version>` and opens the index
+  pull request that adds the entry and its regenerated page.  A version is
+  immutable: an existing asset or entry is an error.
+- `morko yank <name>@<version>` opens the pull request that flips `yanked` in
+  one entry.  Both commands print what they would send with `--dry-run`, take
+  the token from `GITHUB_TOKEN` or `--token`, and fork the index when the token
+  cannot push to it.  Nothing is merged by a machine.
 - A release attaches both executables for every platform and lists `morko` next
   to `assets` in `server-manifest.json`; an older reader sees the compiler
   exactly as before.
@@ -56,8 +69,8 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   printed `vm/x.marr` where the interpreter printed `vm\x.marr`, and a cycle's
   span named no file at all.
 
-Planned, not in this version: `morko publish`, `morko yank` and `morko init`,
-the hosted registry's first package, and the `0.3.x` import surface.
+Planned, not in this version: `morko init`, the hosted registry's first
+package, and the `0.3.x` import surface.
 
 ## 0.2.9.0 - 2026-12-12
 

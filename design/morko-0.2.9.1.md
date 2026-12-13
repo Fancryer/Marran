@@ -343,16 +343,28 @@ reads it.
 
 `publish` (D15):
 
-1. builds the tarball deterministically (sorted entries, fixed mtime, no
-   symlinks, no `..`), with `morko.av` at the root and no `morko.lock`;
-2. uploads it to the author's release for that version with the token from the
-   environment;
-3. writes `entries/<name>/<version>.av` and opens a pull request against the
-   index repository.
+1. builds the tarball deterministically (sorted entries, fixed mode and mtime,
+   no symlinks, no `..`), with `morko.av` at the root and no `.git/`,
+   `.marran/` or `morko.lock`.  The bytes are written by `morko` itself: ustar
+   with a PAX record for a long path, and a gzip wrapper with stored deflate
+   blocks, so neither a `tar` nor a compressor version can change them;
+2. uploads it to the author's release `v<version>` with the token from the
+   environment.  An existing release is used, a missing one is created, and an
+   asset with the same name is an error: a version is immutable;
+3. writes `entries/<name>/<version>.av`, regenerates the pages with the same
+   renderer as `morko index build`, and opens a pull request against the index
+   repository.  A token that can push to the index opens the branch there; a
+   token that cannot forks the index first.  `--index` overrides the built-in
+   `https://github.com/Fancryer/marran-index`; the Pages address of D17 moves
+   pages, not pull requests.
 
-`--dry-run` prints the upload request and the entry without sending either.
-The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the tool never
-stores it.
+`yank <name>@<version>` reads the entry, flips `yanked`, and uses the same
+branch, fork and pull-request flow.  For `publish`, `--dry-run` prints the
+tarball, its digest, the archive list, the entry and the branch; for `yank` it
+prints the entry it would write.  Neither sends anything or needs a token, and
+the `publish` dry run reads no index, so a duplicate entry is the real run's
+answer.  The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the
+tool never stores it.
 
 CI on the index repository runs `morko index check --build`: the entry schema,
 the reserved names, the generated pages, the tarball digest, the `morko.av`
