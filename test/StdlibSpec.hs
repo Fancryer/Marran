@@ -45,6 +45,7 @@ import qualified Network.Socket as NS
 import qualified Network.Socket.ByteString as NSB
 import Test.Hspec
 
+import Platform (skipOnWindows)
 import qualified StdlibSources
 import Strict (runSource, runSourceWithInput)
 import Suite (withModuleHeader)
@@ -1139,7 +1140,8 @@ stdlibSpec = describe "standard library" $ do
       , "true"
       ] r
 
-  it "Process runs without a shell, captures both streams and checks codes" $ do
+  it "Process runs without a shell, captures both streams and checks codes" $
+    skipOnWindows "the fixture runs `sh`, which Windows does not have" $ do
     r <- run $ T.unlines
       [ "import process [Result run run_in check]"
       , "import either [Either Left Right]"
@@ -1663,7 +1665,7 @@ stdlibSpec = describe "standard library" $ do
   it "embeds every stdlib source that is on disk" $ do
     names <- listDirectory "app/stdlib"
     onDisk <- forM [ n | n <- names, takeExtension n == ".marr" ] $ \n -> do
-      let path = "app/stdlib" </> n
+      let path = "app/stdlib/" <> n
       raw <- BS.readFile path
       pure (path, TE.decodeUtf8 raw)
     Map.toList StdlibSources.sources `shouldMatchList` onDisk

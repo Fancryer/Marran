@@ -26,6 +26,7 @@ import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath (makeRelative, replaceExtension, takeExtension, (</>))
 import Test.Hspec
 
+import Platform (skipOnWindows)
 import Strict (runSourceWithArgs)
 
 -- | The directory that holds the guide examples.
@@ -42,12 +43,13 @@ guideSpec = describe "guide examples" $ do
       (Just output, Nothing) -> do
         stdinText <- runIO (readIfPresent (replaceExtension sample "in"))
         args <- runIO (readArguments (replaceExtension sample "args"))
-        it (relative sample ++ " prints its published output") $ do
-          result <- runExample sample stdinText args
-          case cleanOutput result of
-            Left err -> expectationFailure $ "the example failed: " ++ err
-            Right printed ->
-              printed `shouldBe` lines (T.unpack output)
+        it (relative sample ++ " prints its published output") $
+          exampleGuard sample $ do
+            result <- runExample sample stdinText args
+            case cleanOutput result of
+              Left err -> expectationFailure $ "the example failed: " ++ err
+              Right printed ->
+                printed `shouldBe` lines (T.unpack output)
       (Nothing, Just diagnostic) -> do
         stdinText <- runIO (readIfPresent (replaceExtension sample "in"))
         args <- runIO (readArguments (replaceExtension sample "args"))
@@ -70,6 +72,17 @@ guideSpec = describe "guide examples" $ do
         it (relative sample ++ " has an expectation") $
           pendingWith $ "write " ++ replaceExtension sample "out"
                         ++ " or " ++ replaceExtension sample "err"
+
+-- | Examples whose subject is the host, not the language: they write to
+--   @\/tmp@ or start a process, and Windows has neither.  The guard keeps the
+--   failure honest: on a Unix host the list costs nothing.
+exampleGuard :: FilePath -> IO () -> IO ()
+exampleGuard sample
+  | slashed `elem` hostOnly = skipOnWindows "this example needs a Unix host"
+  | otherwise = id
+  where
+    slashed = map (\c -> if c == '\\' then '/' else c) sample
+    hostOnly = ["app/marr/guide/16-stdlib/system.marr"]
 
 -- | Every @.marr@ file under the guide directory whose header declares
 --   @Main@.  Files are visited in a stable order so the report does not move

@@ -153,12 +153,20 @@ loadModuleText = loadTextWith False
 
 loadTextWith :: Bool -> FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
 loadTextWith requireMain path src =
-  case parseSource path src of
+  case parseSource entry src of
     Left e -> pure $ Left e
     Right c -> do
-      packages <- packageRoots path
-      graph <- readGraph packages (normalise path) src c
-      pure $ graph >>= resolveGraph requireMain (normalise path)
+      packages <- packageRoots entry
+      graph <- readGraph packages entry src c
+      pure $ graph >>= resolveGraph requireMain entry
+  where
+    -- One spelling for the entry everywhere.  A graph key, a unit path and a
+    -- span's file all have to be the same string, because the compiler looks
+    -- a span's file up in the unit's own path list: `./a.marr` and `a.marr`
+    -- name one file, and on Windows `a/b.marr` and `a\b.marr` do too.  A
+    -- mismatch does not fail loudly, it just drops the position from every
+    -- diagnostic inside the entry unit.
+    entry = normalise path
 
 -- | Parse one file, keeping the location of a syntax error.
 --
@@ -242,7 +250,7 @@ canonical = go [] . splitDirectories . normalise
 --   which keeps a project free to carry its own version of a module.
 embeddedModule :: Text -> Maybe FilePath
 embeddedModule name =
-  let path = normalise ("app/stdlib" </> T.unpack name <> ".marr")
+  let path = "app/stdlib/" <> T.unpack name <> ".marr"
   in if Map.member path StdlibSources.sources then Just path else Nothing
 
 -- | The imports of a chunk, with the directory nesting already pushed into the

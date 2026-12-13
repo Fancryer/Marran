@@ -72,6 +72,27 @@ trollSpec = describe "TROLL" $ do
       pure (i, c)
     compiled `shouldBe` interpreted
 
+  -- The entry file is named once and the compiler has to agree with itself
+  -- about that name: the graph key, the unit path and the span's file must be
+  -- one string, or the FILE table cannot place the span and the compiled error
+  -- loses its position.  `./` is the cheapest spelling that differs from its
+  -- normal form; on Windows every `a/b` does.
+  it "keeps the position of an error in an entry named by an unnormalised path" $ do
+    let src = T.unlines
+          [ "module Main"
+          , "import @native"
+          , ""
+          , "funct bomb () : {Error} Int = 1 `/` 0"
+          , ""
+          , "funct main () : {Output; Error} () ="
+          , "  sayn (bomb ())"
+          ]
+    (interpreted, compiled) <- withoutEventCheck $ do
+      i <- runSourceOnWithArgs ViaInterpreter "./main.marr" "" [] src
+      c <- runSourceOnWithArgs ViaTroll "./main.marr" "" [] src
+      pure (i, c)
+    compiled `shouldBe` interpreted
+
   it "asks for build when the tree is missing" $ do
     let files = lookupModule "delayed-import" modules
     result <- withModules files $ \_ ->

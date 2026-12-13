@@ -17,7 +17,7 @@ import qualified Data.Text.Encoding as TE
 import Language.Haskell.TH (Exp, Q, listE, runIO)
 import Language.Haskell.TH.Syntax (addDependentFile, lift)
 import System.Directory (listDirectory)
-import System.FilePath (normalise, takeExtension, (</>))
+import System.FilePath (takeExtension)
 
 -- | The path the loader uses for a stdlib module, mapped to its source.
 sources :: Map FilePath Text
@@ -25,9 +25,13 @@ sources = $(do
     let dir = "app/stdlib"
         -- Decoding is explicit and strict: a stdlib file that is not UTF-8 is
         -- a build error rather than text that decodes differently elsewhere.
+        -- The key is spelled with a forward slash on every platform: it is
+        -- the loader's own spelling for the module (see 'Loader.embeddedModule'),
+        -- so an executable built on Windows finds its stdlib exactly as one
+        -- built on Linux does, and a diagnostic quotes the same path.
         readOne :: FilePath -> Q Exp
         readOne name = do
-          let path = normalise (dir </> name)
+          let path = dir <> "/" <> name
           raw <- runIO (BS.readFile path)
           addDependentFile path
           case TE.decodeUtf8' raw of

@@ -122,7 +122,7 @@ configSpec = describe "configuration" $ do
           file = project </> "marr.av"
       writeConfig file "inputFile \"src/Main.marr\"\nargs [\"--x\", \"y\"]\n"
       r <- resolveConfig (withInput (Just file) Nothing)
-      fmap cfgInputFile r `shouldBe` Right (project </> "src/Main.marr")
+      fmap cfgInputFile r `shouldBe` Right (project </> "src" </> "Main.marr")
       fmap cfgArgs r `shouldBe` Right ["--x", "y"]
 
   it "uses the layer order user < project < MARR_CONFIG < CLI" $
