@@ -12,9 +12,10 @@ import qualified Data.Text.Encoding as TE
 import Data.Word (Word32, Word8)
 import System.Directory
   ( createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory
-  , removePathForcibly
+  , removePathForcibly, withCurrentDirectory
   )
 import System.FilePath ((</>))
+import qualified Data.Text.IO as TIO
 import Test.Hspec
 
 import Bamse
@@ -108,6 +109,24 @@ bamseBuildSpec = describe "BAMSE build" $ do
     map (BC.unpack . BS.take 12 . fileSlice archive) (arcFiles archive)
       `shouldBe` ["module Main\n"]
 
+  -- A `FILE` entry names a module, so a unit that holds a cycle has to name
+  -- both of its files.  The unit key of such a unit is `A+B`, which is not a
+  -- path: a diagnostic printed from the table would name a file that does not
+  -- exist.  On Windows the same table printed a `/` where the platform writes
+  -- `\`, because the key is spelled with `/` and the span's file is not.
+  it "names every module of a cycle in the FILE table" $ do
+    dir <- freshDirectory
+    createDirectoryIfMissing True (dir </> "src")
+    TIO.writeFile (dir </> "src" </> "Even.marr") cycleEven
+    TIO.writeFile (dir </> "src" </> "Odd.marr") cycleOdd
+    TIO.writeFile (dir </> "src" </> "Main.marr") cycleMain
+    withCurrentDirectory dir $ do
+      Right plan <- planOf cycleMain
+      [ sourceOf (builtUnitArchive u) f
+        | u <- planUnits plan
+        , f <- arcFiles (builtUnitArchive u)
+        ] `shouldMatchList` ["src/Even.marr", "src/Odd.marr", "src/Main.marr"]
+
   it "records the hashes the index needs" $ do
     Right plan <- planOf program
     case planUnits plan of
@@ -178,6 +197,38 @@ program = T.unlines
   , ""
   , "funct main () : {Output} () ="
   , "  sayn 'ok'"
+  ]
+
+-- | Two modules that import each other are one unit, so its @FILE@ table has
+--   to name both paths.
+cycleEven :: T.Text
+cycleEven = T.unlines
+  [ "module Even [even]"
+  , "import @native"
+  , "import Odd [odd]"
+  , ""
+  , "funct even (n Int) : Int ="
+  , "  if < n 1 then 1 else odd (- n 1)"
+  ]
+
+cycleOdd :: T.Text
+cycleOdd = T.unlines
+  [ "module Odd [odd]"
+  , "import @native"
+  , "import Even [even]"
+  , ""
+  , "funct odd (n Int) : Int ="
+  , "  if < n 1 then 0 else even (- n 1)"
+  ]
+
+cycleMain :: T.Text
+cycleMain = T.unlines
+  [ "module Main"
+  , "import @native"
+  , "import Even [even]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn (even 4)"
   ]
 
 planOf :: T.Text -> IO (Either String BuildPlan)

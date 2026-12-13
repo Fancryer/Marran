@@ -166,12 +166,25 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       unitOf = Map.fromList
         [ (T.pack path, k) | (path, k) <- Map.toList unitKeys ]
 
-      -- The unit's files, keyed like @ilyn@, with the source normalized once.
-      sources = sortOn fst
-        [ (pathKeyOf path,
-           normalizeSource (fromMaybe "" (lookup path (progSources program))))
+      -- The unit's files, with the source normalized once.  A @FILE@ entry
+      -- names the module a span points at, so the table carries the module's
+      -- own path.  It must not carry the unit's key: a key names a path only
+      -- for a one-file unit, and even then @keyOf@ spells the separators as
+      -- `/` while a span's file is the platform's spelling.  On Windows those
+      -- differ, and a compiled error printed the key.
+      --
+      -- The order is still the unit key's, which is the order @ilyn@ sorts
+      -- by, so the archive does not depend on how the loader enumerated a
+      -- cycle's members; equal keys keep the loader's order, as before.
+      sourcesWithKey =
+        [ ( T.pack path
+          , normalizeSource (fromMaybe "" (lookup path (progSources program)))
+          , pathKeyOf path
+          )
         | path <- unitPaths unit
         ]
+      sources =
+        [ (path, src) | (path, src, _) <- sortOn (\(_, _, key) -> key) sourcesWithKey ]
       pathKeyOf path = Map.findWithDefault (T.pack path) path unitKeys
 
       -- The concatenated blobs and each file's range in them.
@@ -249,7 +262,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
         [ k | k <- guImports generated, not (Map.member k importIndex) ]
 
       strings = dedupOn id (sortOn TE.encodeUtf8
-        ( [ pathKey | (pathKey, _, _, _) <- placed ]
+        ( [ path | (path, _, _, _) <- placed ]
           <> [ name | (_, _, name) <- pubEntries ]
           <> concat [ [targetKey, name] | (targetKey, _, name) <- allImports ]
           <> guStrings generated
@@ -260,13 +273,10 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       strIndex s = fromIntegral (Map.findWithDefault 0 s stringIndex)
 
       -- The FILE table is in the order of the placed sources, so the file
-      -- index of a span is the position of its module path in that order.
-      -- Equal path keys keep their original order, which is the order the
-      -- stable sort of 'sources' keeps as well.
+      -- index of a span is the position of its module path in that table.
       fileIndexOf = Map.fromList
         [ (path, fromIntegral i)
-        | (i, (path, _)) <- zip [0 :: Int ..]
-            (sortOn snd [ (T.pack path, pathKeyOf path) | path <- unitPaths unit ])
+        | (i, (path, _)) <- zip [0 :: Int ..] sources
         ]
       fileOf path = Map.findWithDefault noEntry path fileIndexOf
 
@@ -285,13 +295,13 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
 
       files =
         [ FileEntry
-            { filePath = strIndex pathKey
+            { filePath = strIndex path
             , fileSourceHash = hashRaw (TE.encodeUtf8 src)
             , fileSourceOffset = off
             , fileSourceLength = len
             , fileFlags = 0
             }
-        | (pathKey, src, off, len) <- placed
+        | (path, src, off, len) <- placed
         ]
 
       sourceBlob = TE.encodeUtf8 (T.concat [ src | (_, src, _, _) <- placed ])
