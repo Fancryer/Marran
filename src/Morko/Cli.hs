@@ -37,6 +37,8 @@ data Add
   | -- | A directory and, when the user wrote one, the name of the package in
     --   it.  Without a name it is read from that directory's manifest.
     AddPath FilePath (Maybe Text)
+  | -- | A repository, the revision to pin and the name to give it.
+    AddGit Text Text Text
   deriving (Eq, Show)
 
 data Options = Options
@@ -51,6 +53,8 @@ data Flags = Flags
   , flagLocked :: Bool
   , flagOffline :: Bool
   , flagPath :: Maybe FilePath
+  , flagGit :: Maybe Text
+  , flagRev :: Maybe Text
   , flagVersion :: Bool
   } deriving (Eq, Show)
 
@@ -58,7 +62,7 @@ data Flags = Flags
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing False) args
+  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False) args
   command <- commandOf flags words'
   pure
     Options
@@ -84,18 +88,28 @@ commandOf flags words'
       ["remove"] -> Left "`remove` needs a package name"
       (word : _) -> Left ("unknown command `" <> T.pack word <> "`")
 
--- | @add \<name\>[@\<range\>]@ or @add --path \<dir\> [\<name\>]@.
+-- | @add \<name\>[@\<range\>]@, @add --path \<dir\> [\<name\>]@ or
+--   @add --git \<url\> --rev \<rev\> \<name\>@.
 addCommand :: Flags -> [String] -> Either Text MorkoCommand
-addCommand flags rest = case flagPath flags of
-  Just directory -> case rest of
+addCommand flags rest = case (flagPath flags, flagGit flags) of
+  (Just _, Just _) -> Left "`add` takes either `--path` or `--git`, not both"
+  (Just directory, Nothing) -> case rest of
     [] -> Right (MorkoAdd (AddPath directory Nothing))
     [name] -> Right (MorkoAdd (AddPath directory (Just (T.pack name))))
     _ -> Left "`add --path` takes at most one name"
-  Nothing -> case rest of
-    [] -> Left "`add` needs a package name"
-    [spec] -> let (name, range) = splitSpec (T.pack spec)
-              in Right (MorkoAdd (AddRegistry name range))
-    _ -> Left "`add` takes one package name"
+  (Nothing, Just url) -> case flagRev flags of
+    Nothing -> Left "`add --git` needs `--rev <rev>`"
+    Just rev -> case rest of
+      [name] -> Right (MorkoAdd (AddGit url rev (T.pack name)))
+      [] -> Left "`add --git` needs a package name"
+      _ -> Left "`add --git` takes one package name"
+  (Nothing, Nothing)
+    | Just _ <- flagRev flags -> Left "`--rev` is only for `add --git`"
+    | otherwise -> case rest of
+        [] -> Left "`add` needs a package name"
+        [spec] -> let (name, range) = splitSpec (T.pack spec)
+                  in Right (MorkoAdd (AddRegistry name range))
+        _ -> Left "`add` takes one package name"
 
 -- | @tui@ is a name, @tui@^0.3@ is a name and a requirement.
 splitSpec :: Text -> (Text, Maybe Text)
@@ -116,6 +130,12 @@ collect _ ("--manifest" : []) = Left "`--manifest` needs a file"
 collect flags ("--path" : path : rest) =
   collect flags {flagPath = Just path} rest
 collect _ ("--path" : []) = Left "`--path` needs a directory"
+collect flags ("--git" : url : rest) =
+  collect flags {flagGit = Just (T.pack url)} rest
+collect _ ("--git" : []) = Left "`--git` needs a url"
+collect flags ("--rev" : rev : rest) =
+  collect flags {flagRev = Just (T.pack rev)} rest
+collect _ ("--rev" : []) = Left "`--rev` needs a revision"
 collect _ (flag : _)
   | T.isPrefixOf "--" (T.pack flag) = Left ("unknown flag `" <> T.pack flag <> "`")
 collect flags (word : rest) = do
@@ -129,4 +149,5 @@ usageLines =
   , "       morko --version | -V"
   , "       morko add <name>[@<range>] [--locked] [--offline]"
   , "       morko add --path <dir> [<name>]"
+  , "       morko add --git <url> --rev <rev> <name>"
   ]

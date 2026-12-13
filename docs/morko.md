@@ -22,6 +22,7 @@ morko check|fetch|build|add|remove|update [name]
       [--locked] [--offline] [--manifest FILE]
 morko add <name>[@<range>]
 morko add --path <dir> [<name>]
+morko add --git <url> --rev <rev> <name>
 morko --version | -V
 ```
 
@@ -33,17 +34,17 @@ same number the compiler next to it reports.
 
 | command | does |
 |---|---|
-| `morko check` | verifies that the lock is fresh and materialised, then runs `marran check`.  Never resolves and never fetches. |
+| `morko check` | verifies that the lock is fresh and materialised, then runs `marran check`.  Never resolves and never fetches: a missing tree is reported with the `morko fetch` that would restore it. |
 | `morko fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock. |
 | `morko build` | resolves when the lock is missing or stale, fetches, then runs `marran build`. |
 | `morko add <name>[@<range>]` | declares a registry dependency, resolves and fetches.  Without a range it resolves with `*` and then records the version it found as `^x.y.z`. |
 | `morko add --path <dir> [<name>]` | declares a path dependency.  Without a name it is read from that directory's manifest. |
+| `morko add --git <url> --rev <rev> <name>` | declares a git dependency, clones it and pins the commit `rev` resolves to.  The name is explicit: the repository is not read until the manifest names it. |
 | `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
 | `morko --version` | prints the version shared with the compiler. |
 
-Planned, not in this version: `morko publish`, `morko yank`, `morko init`, and
-`morko add --git`.
+Planned, not in this version: `morko publish`, `morko yank` and `morko init`.
 
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and
@@ -78,6 +79,9 @@ marr ">=0.2.9 <0.3"
 
 deps {
   registry { map "^1.2"  text "^0.4"  "my-pkg" "^0.3" }
+  git [
+    { name "shared"  url "https://github.com/Fancryer/shared"  rev "v1.2" }
+  ]
   path [
     { name "local"  path "../local" }
   ]
@@ -90,8 +94,10 @@ deps {
 - `marr` is a compiler range.  The resolver does not read it; the compiler
   refuses to build when its own version is outside.
 - `deps` holds up to three tables.  `registry` maps a name to a range, `path`
-  lists directories relative to the manifest, and `git` (planned) names a URL
-  and a revision.
+  lists directories relative to the manifest, and `git` lists an `https://`
+  URL and a revision — a tag, a branch or a commit id.  A closed repository or
+  a checkout on disk is a `path` dependency, because the URL has the same trust
+  as the registry: HTTPS.
 - A dependency name occurs once across all three tables: one program has one
   version of a package.
 
@@ -189,6 +195,7 @@ Nothing is ever deleted from a cache:
 | what | where |
 |---|---|
 | tarballs | `$XDG_CACHE_HOME/marr/packages/<sha256>/`, an extracted tree |
+| git commits | `$XDG_CACHE_HOME/marr/git/<sha256(repository URL)>/<commit>/`, an extracted tree |
 | pages | `$XDG_CACHE_HOME/marr/index/<sha256(registry URL)>/<name>.av` |
 
 A page is refreshed on every online resolution with `If-None-Match` from the
@@ -201,8 +208,12 @@ not a symlink, so Windows behaves — and a `path` dependency is read where it
 lives.  `.marran/` is a build directory and is not committed; `morko.lock` and
 `morko fetch` reproduce it.
 
-The bytes are moved by `curl` and `tar` from `PATH`.  There is no TLS stack of
-our own, and a tool that cannot be started is reported by name.
+The bytes are moved by `curl`, `tar` and `git` from `PATH`.  There is no TLS
+stack of our own, and a tool that cannot be started is reported by name.  A git
+dependency is cloned once per commit: the revision is resolved to a commit, the
+commit is checked out, and the tree is kept without `.git` so it looks exactly
+like an extracted tarball.  The lock pins the commit, so a moved tag changes
+the lock instead of the build.
 
 ## 6. How the compiler sees a package
 

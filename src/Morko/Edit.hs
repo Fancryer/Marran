@@ -22,6 +22,7 @@ module Morko.Edit (
   renderEditError,
   addRegistry,
   addPathDependency,
+  addGitDependency,
   removeDependency,
   replaceRegistryRange
 ) where
@@ -58,6 +59,13 @@ addPathDependency source name path =
   addDependency source name "path" isList
     (\item -> "path [ " <> item <> " ]")
     (pathTable name path)
+
+-- | @morko add --git@: one @{ name "x"  url "..."  rev "..." }@ table.
+addGitDependency :: Text -> Text -> Text -> Text -> Either EditError Text
+addGitDependency source name url rev =
+  addDependency source name "git" isList
+    (\item -> "git [ " <> item <> " ]")
+    (gitTable name url rev)
 
 -- | Declare one dependency in one of the @deps@ tables, creating the table if
 --   the manifest does not have it yet.
@@ -378,6 +386,11 @@ registryPair name range = nameKey name <> " " <> quoted range
 pathTable :: Text -> FilePath -> Text
 pathTable name path =
   "{ name " <> quoted name <> "  path " <> quoted (T.pack path) <> " }"
+
+-- | @{ name "x"  url "https://..."  rev "v1.2" }@.
+gitTable :: Text -> Text -> Text -> Text
+gitTable name url rev =
+  "{ name " <> quoted name <> "  url " <> quoted url <> "  rev " <> quoted rev <> " }"
 
 nameKey :: Text -> Text
 nameKey name

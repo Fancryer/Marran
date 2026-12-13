@@ -8,6 +8,12 @@
 --   lock and copies the selected packages into the project.  It never runs the
 --   compiler and never parses a command line.
 --
+--   A path dependency is read where it lives; a git dependency is cloned and
+--   checked out before the resolver sees it, because a revision names a commit
+--   only in the repository itself.  Both are direct: a package that arrives
+--   through one may still depend on the registry, but its own path and git
+--   dependencies are not read, and the resolver says so by name.
+--
 --   The resolver is pure, so a missing page is discovered as a
 --   'ResolveNoPage'; this module fetches that page and resolves again.  Each
 --   round trip adds exactly one page, so the walk is deterministic even though
@@ -20,7 +26,8 @@ module Morko.Project (
   resolveProject,
   fetchProject,
   materialise,
-  packageTrees
+  packageTrees,
+  missingTrees
 ) where
 
 import Control.Exception (IOException, try)
@@ -48,9 +55,11 @@ import Morko.Error (MorkoError, renderMorkoError)
 import Morko.Fetch
   ( FetchError
   , Fetcher(..)
+  , fetchGitCommit
   , fetchPage
   , fetchTarball
   , renderFetchError
+  , resolveGitRev
   )
 import Morko.Index (IndexEntry)
 import Morko.Lock
@@ -97,7 +106,12 @@ data ProjectError
   | ProjectStale [Stale]
   | ProjectResolveError ResolveError
   | ProjectFetchError FetchError
-  | ProjectUnsupported Text
+  | -- | A git dependency's own manifest names another package.
+    ProjectForeignManifest Text Text
+  | -- | The lock names packages whose trees the project does not hold.
+    ProjectNotMaterialised [Text]
+  | -- | A path dependency has no readable manifest of its own name.
+    ProjectPathMissing Text
   | ProjectIo FilePath Text
   deriving (Eq, Show)
 
@@ -111,7 +125,14 @@ renderProjectError err = case err of
   ProjectStale problems -> T.intercalate "\n" (map renderStale problems)
   ProjectResolveError resolveError -> renderResolveError resolveError
   ProjectFetchError fetchError -> renderFetchError fetchError
-  ProjectUnsupported what -> what <> " is not supported yet"
+  ProjectForeignManifest name found ->
+    "`" <> name <> "` comes from a repository whose manifest names `" <> found <> "`"
+  ProjectNotMaterialised names ->
+    "`.marran/packages/` is missing "
+      <> T.intercalate ", " [ "`" <> name <> "`" | name <- names ]
+      <> "; run `morko fetch`"
+  ProjectPathMissing name ->
+    "`" <> name <> "` is a path dependency, but its `morko.av` is missing or names another package"
   ProjectIo path reason -> "cannot use " <> T.pack path <> ": " <> reason
 
 -- ---------------------------------------------------------------------------
@@ -197,27 +218,32 @@ resolveFresh ::
   [(FilePath, Version)] ->
   IO (Either ProjectError (Lock, [Text]))
 resolveFresh fetcher project update versions = do
-  pinned <- pathCandidates (projectRoot project) (projectManifest project) versions
-  case pinned of
+  paths <- pathCandidates (projectRoot project) (projectManifest project) versions
+  case paths of
     Left err -> pure (Left err)
-    Right candidates -> do
-      let options =
-            defaultResolveOptions
-              { optionOffline = fetcherOffline fetcher
-              , optionUpdateAll = null update
-              , optionUpdate = update
-              }
-          lock = maybe emptyLock id (projectLock project)
-      resolved <- walk fetcher options (projectManifest project) lock candidates Map.empty
-      case resolved of
+    Right pathPins -> do
+      gits <- gitCandidates fetcher (projectManifest project)
+      case gits of
         Left err -> pure (Left err)
-        Right resolution -> do
-          let newLock = Lock (resolutionPackages resolution)
-              lockPath = projectRoot project </> "morko.lock"
-          written <- writeText lockPath (renderLock newLock)
-          pure $ case written of
-            Left err -> Left err
-            Right () -> Right (newLock, resolutionWarnings resolution)
+        Right gitPins -> do
+          let candidates = Map.union pathPins gitPins
+              options =
+                defaultResolveOptions
+                  { optionOffline = fetcherOffline fetcher
+                  , optionUpdateAll = null update
+                  , optionUpdate = update
+                  }
+              lock = maybe emptyLock id (projectLock project)
+          resolved <- walk fetcher options (projectManifest project) lock candidates Map.empty
+          case resolved of
+            Left err -> pure (Left err)
+            Right resolution -> do
+              let newLock = Lock (resolutionPackages resolution)
+                  lockPath = projectRoot project </> "morko.lock"
+              written <- writeText lockPath (renderLock newLock)
+              pure $ case written of
+                Left err -> Left err
+                Right () -> Right (newLock, resolutionWarnings resolution)
 
 -- | Resolve until every page the graph reaches is available.
 walk ::
@@ -305,13 +331,56 @@ pathCandidates root manifest versions = do
             )
         Left morkoError -> Left (ProjectManifestError morkoError)
       (Left err, _) -> Left err
-      (_, Nothing) -> Left (ProjectUnsupported ("the path dependency `" <> dependencyName dependency <> "`"))
+      (_, Nothing) -> Left (ProjectPathMissing (dependencyName dependency))
   pure (fmap Map.fromList (sequence entries))
   where
     pathDeps =
       [ dependency
       | dependency <- manifestDependencies manifest
       , PathSource _ <- [dependencySource dependency]
+      ]
+
+-- | One candidate per git dependency: the tree its revision resolves to, read
+--   from the clone.  A clone is the only way to learn which commit a tag or a
+--   branch names, so this is where an offline run stops.
+gitCandidates :: Fetcher -> Manifest -> IO (Either ProjectError (Map Text Candidate))
+gitCandidates fetcher manifest = do
+  entries <- forM gitDeps $ \dependency -> do
+    let (url, rev) = case dependencySource dependency of
+          GitSource source url' -> (source, url')
+          _ -> ("", "")
+    fetched <- resolveGitRev fetcher url rev
+    case fetched of
+      Left err -> pure (Left (ProjectFetchError err))
+      Right (tree, commit) -> do
+        let manifestPath = tree </> "morko.av"
+        source <- readFileText manifestPath
+        pure $ case source of
+          Left err -> Left err
+          Right text -> case parseManifest manifestPath text of
+            Left morkoError -> Left (ProjectManifestError morkoError)
+            Right parsed
+              | manifestName parsed /= dependencyName dependency ->
+                  Left (ProjectForeignManifest (dependencyName dependency) (manifestName parsed))
+              | otherwise ->
+                  Right
+                    ( dependencyName dependency
+                    , Candidate
+                        { candidateVersion = manifestVersion parsed
+                        , candidateSource = GitLock url rev commit
+                        , candidateDeps =
+                            [ (dependencyName item, dependencySource item)
+                            | item <- manifestDependencies parsed
+                            ]
+                        , candidateYanked = False
+                        }
+                    )
+  pure (fmap Map.fromList (sequence entries))
+  where
+    gitDeps =
+      [ dependency
+      | dependency <- manifestDependencies manifest
+      , GitSource _ _ <- [dependencySource dependency]
       ]
 
 -- ---------------------------------------------------------------------------
@@ -345,7 +414,22 @@ materialise fetcher root lock =
           Left err -> pure (Left (ProjectFetchError err))
           Right source -> copyInto (projectPackagesDir root </> T.unpack (lockName package)) source
       PathLock _ -> pure (Right ())
-      GitLock _ _ _ -> pure (Left (ProjectUnsupported ("the git dependency `" <> lockName package <> "`")))
+      GitLock url _ commit -> do
+        tree <- fetchGitCommit fetcher url commit
+        case tree of
+          Left err -> pure (Left (ProjectFetchError err))
+          Right source -> copyInto (projectPackagesDir root </> T.unpack (lockName package)) source
+
+-- | The packages the lock expects to find in the project but does not.  This is
+--   what separates @check@ from @fetch@: a build server with a cold cache is
+--   told to fetch instead of having the download happen behind its back.  A
+--   path dependency lives outside the project and is never missing.
+missingTrees :: FilePath -> Lock -> IO [Text]
+missingTrees root lock = do
+  gone <- forM (lockPackages lock) $ \package -> case lockSource package of
+    PathLock _ -> pure False
+    _ -> not <$> doesDirectoryExist (projectPackagesDir root </> T.unpack (lockName package))
+  pure [lockName package | (package, missing) <- zip (lockPackages lock) gone, missing]
 
 -- | A copy, not a link, so Windows behaves and a package stays inside the
 --   project.  The destination is replaced whole: a package that dropped a file

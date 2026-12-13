@@ -54,6 +54,18 @@ morkoToolSpec = describe "tools" $ do
       facts (tarExtract "/cache/a.tar.gz" "/cache/a")
         `shouldBe` ("tar", ["-xzf", "/cache/a.tar.gz", "-C", "/cache/a"])
 
+    it "clones a repository quietly" $
+      facts (gitClone "https://example.test/shared" "/cache/one")
+        `shouldBe` ("git clone", ["clone", "--quiet", "https://example.test/shared", "/cache/one"])
+
+    it "asks for the commit behind a revision" $
+      facts (gitRevParse "/cache/one" "v1.2")
+        `shouldBe` ("git rev-parse v1.2", ["-C", "/cache/one", "rev-parse", "--verify", "v1.2^{commit}"])
+
+    it "checks a commit out detached" $
+      facts (gitCheckout "/cache/one" "abc123")
+        `shouldBe` ("git checkout abc123", ["-C", "/cache/one", "checkout", "--quiet", "--detach", "abc123"])
+
   describe "runCommand" $ do
     it "returns the output of a command that succeeds" $ do
       result <- runCommand (Command "true" "true" [])

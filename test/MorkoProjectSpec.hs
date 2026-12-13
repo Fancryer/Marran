@@ -13,6 +13,7 @@ import qualified Data.Text as T
 import System.Directory
   ( createDirectory
   , createDirectoryIfMissing
+  , doesDirectoryExist
   , doesFileExist
   , getTemporaryDirectory
   , removeFile
@@ -24,12 +25,18 @@ import System.IO (hClose, openTempFile)
 import System.Process (createProcess, proc, waitForProcess)
 import Test.Hspec
 
+import GitRepository (withRepository)
 import Ilyn (hashBytes)
 import Morko.Cache (projectPackagesDir)
 import Morko.Fetch (Fetcher(..), installArchive)
 import Morko.Index (IndexEntry(..))
-import Morko.Lock (Lock(..), LockPackage(..))
-import Morko.Manifest (Manifest(..))
+import Morko.Lock (Lock(..), LockPackage(..), LockSource(..))
+import Morko.Manifest
+  ( DepSource(..)
+  , Dependency(..)
+  , Manifest(..)
+  , parseManifest
+  )
 import Morko.Page (PackagePage(..), renderPage)
 import Morko.Project
 import Version (Range, Version, mkVersion, parseRange, renderVersion)
@@ -84,6 +91,58 @@ morkoProjectSpec = describe "project" $ do
           moduleCopied <- doesFileExist (projectPackagesDir project </> "tui" </> "Tui.marr")
           moduleCopied `shouldBe` True
 
+  it "resolves, locks and materialises a git dependency" $
+    withRepository $ \dir repo -> do
+      let projectDir = dir </> "app"
+          cache = dir </> "cache"
+      createDirectoryIfMissing True projectDir
+      -- The reader requires an https url; the fetching layer takes the path
+      -- of a repository as it is, so the fixture swaps the address only.
+      manifest <- case parseManifest "morko.av" gitManifestText of
+        Left err -> do
+          expectationFailure ("expected a manifest, got: " <> show err)
+          fail "unreachable"
+        Right parsed ->
+          pure
+            parsed
+              { manifestDependencies =
+                  [Dependency "shared" (GitSource (T.pack repo) "v1")]
+              }
+      let project = Project {projectRoot = projectDir, projectManifest = manifest, projectLock = Nothing}
+      resolved <- resolveProject (fetcher dir cache) False Set.empty project
+      case resolved of
+        Left err -> expectationFailure ("unexpected error: " <> T.unpack (renderProjectError err))
+        Right (lock, _) -> do
+          case fmap lockSource (findLock "shared" lock) of
+            Just (GitLock url rev commit) -> do
+              url `shouldBe` T.pack repo
+              rev `shouldBe` "v1"
+              T.length commit `shouldBe` 40
+            other -> expectationFailure ("unexpected source: " <> show other)
+          fetched <- materialise (fetcher dir cache) projectDir lock
+          fetched `shouldBe` Right ()
+          manifestCopied <- doesFileExist (projectPackagesDir projectDir </> "shared" </> "morko.av")
+          manifestCopied `shouldBe` True
+          repositoryCopied <- doesDirectoryExist (projectPackagesDir projectDir </> "shared" </> ".git")
+          repositoryCopied `shouldBe` False
+          -- The commit is cached, so the tree survives the repository.
+          removePathForcibly repo
+          again <- materialise (fetcher dir cache) projectDir lock
+          again `shouldBe` Right ()
+
+  it "reports the trees a cold project is missing, and none once fetched" $
+    withProject $ \dir project cache _prepared -> do
+      locked <- resolveOnce dir project cache
+      case locked of
+        Left err -> expectationFailure ("resolution failed: " <> T.unpack (renderProjectError err))
+        Right (lock, _) -> do
+          cold <- missingTrees project lock
+          cold `shouldBe` ["tui"]
+          fetched <- materialise (fetcher dir cache) project lock
+          fetched `shouldBe` Right ()
+          warm <- missingTrees project lock
+          warm `shouldBe` []
+
   it "moves a package when it is updated" $
     withProject $ \dir project cache prepared -> do
       locked <- resolveOnce dir project cache
@@ -100,6 +159,17 @@ morkoProjectSpec = describe "project" $ do
 -- ---------------------------------------------------------------------------
 -- Fixtures
 -- ---------------------------------------------------------------------------
+
+gitManifestText :: Text
+gitManifestText =
+  T.unlines
+    [ "name \"app\""
+    , "version \"0.1.0\""
+    , "marr \"^0.2.9\""
+    , "deps {"
+    , "  git [ { name \"shared\"  url \"https://example.test/shared\"  rev \"v1\" } ]"
+    , "}"
+    ]
 
 manifestText :: Text
 manifestText =

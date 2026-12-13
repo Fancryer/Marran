@@ -77,6 +77,15 @@ morkoManifestSpec = describe "morko.av" $ do
       , Dependency "local" (PathSource "../local")
       ]
 
+  it "rejects a git url that is not https" $ do
+    err <- parseErr $ T.unlines
+      [ "name \"app\""
+      , "version \"0.1.0\""
+      , "marr \"^0.2.9\""
+      , "deps { git [ { name \"tui\" url \"ssh://example.test/tui\" rev \"v1\" } ] }"
+      ]
+    manifestErrorMessage err `shouldSatisfy` T.isInfixOf "`url` is an `https://` address"
+
   it "rejects a name declared in two tables" $ do
     err <- parseErr $ T.unlines
       [ "name \"app\""

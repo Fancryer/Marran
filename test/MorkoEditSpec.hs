@@ -10,7 +10,13 @@ import qualified Data.Text as T
 import Test.Hspec
 
 import Morko.Edit
-import Morko.Manifest (Manifest(..), dependencyName, parseManifest)
+import Morko.Manifest
+  ( DepSource(..)
+  , Dependency(..)
+  , Manifest(..)
+  , dependencyName
+  , parseManifest
+  )
 
 morkoEditSpec :: Spec
 morkoEditSpec = describe "manifest editing" $ do
@@ -120,6 +126,35 @@ morkoEditSpec = describe "manifest editing" $ do
         , "}"
         ]
 
+    it "adds a git dependency" $
+      expect
+        (addGitDependency noDeps "shared" "https://example.test/shared" "v1.2")
+        [ "name \"app\""
+        , "version \"0.1.0\""
+        , "marr \"^0.2.9\""
+        , ""
+        , "deps {"
+        , "  git [ { name \"shared\"  url \"https://example.test/shared\"  rev \"v1.2\" } ]"
+        , "}"
+        ]
+
+    it "adds a git dependency next to a path dependency" $
+      expect
+        (addGitDependency onlyPath "shared" "https://example.test/shared" "v1.2")
+        [ "name \"app\""
+        , "version \"0.1.0\""
+        , "marr \"^0.2.9\""
+        , ""
+        , "deps {"
+        , "  path [ { name \"local\"  path \"../local\" } ]"
+        , "  git [ { name \"shared\"  url \"https://example.test/shared\"  rev \"v1.2\" } ]"
+        , "}"
+        ]
+
+    it "refuses a name that is already a git dependency" $
+      messageOf (addRegistry onlyGit "shared" "^0.4")
+        `shouldBe` "`shared` is already a dependency in `git`; run `morko remove shared` first"
+
     it "refuses a name that is already a registry dependency" $
       messageOf (addRegistry oneLine "tui" "^0.2")
         `shouldBe` "`tui` is already a dependency in `registry`; run `morko remove tui` first"
@@ -192,6 +227,18 @@ morkoEditSpec = describe "manifest editing" $ do
         , "}"
         ]
 
+    it "cuts a git table from a list on one line" $
+      expect
+        (removeDependency onlyGit "shared")
+        [ "name \"app\""
+        , "version \"0.1.0\""
+        , "marr \"^0.2.9\""
+        , ""
+        , "deps {"
+        , "  git [ ]"
+        , "}"
+        ]
+
     it "refuses a name the manifest does not declare" $
       messageOf (removeDependency oneLine "absent")
         `shouldBe` "`absent` is not a dependency of this project"
@@ -247,6 +294,19 @@ morkoEditSpec = describe "manifest editing" $ do
             Right manifest ->
               map dependencyName (manifestDependencies manifest)
                 `shouldBe` ["tui", "map"]
+
+    it "parses after a git dependency is added" $ do
+      case addGitDependency onlyPath "shared" "https://example.test/shared" "v1.2" of
+        Left err -> expectationFailure (T.unpack (renderEditError err))
+        Right edited ->
+          case parseManifest "morko.av" edited of
+            Left err -> expectationFailure (show err)
+            Right manifest ->
+              manifestDependencies manifest
+                `shouldMatchList`
+                  [ Dependency "local" (PathSource "../local")
+                  , Dependency "shared" (GitSource "https://example.test/shared" "v1.2")
+                  ]
 
     it "parses after a removal" $ do
       case removeDependency onlyPath "local" of
@@ -304,6 +364,17 @@ onlyPath = T.unlines
   , ""
   , "deps {"
   , "  path [ { name \"local\"  path \"../local\" } ]"
+  , "}"
+  ]
+
+onlyGit :: Text
+onlyGit = T.unlines
+  [ "name \"app\""
+  , "version \"0.1.0\""
+  , "marr \"^0.2.9\""
+  , ""
+  , "deps {"
+  , "  git [ { name \"shared\"  url \"https://example.test/shared\"  rev \"v1.2\" } ]"
   , "}"
   ]
 

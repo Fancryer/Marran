@@ -28,6 +28,7 @@ import Morko.Cache (cacheRoot)
 import Morko.Cli (Add(..), MorkoCommand(..), Options(..), parseMorkoOptions, usageLines)
 import Morko.Edit
   ( EditError
+  , addGitDependency
   , addPathDependency
   , addRegistry
   , removeDependency
@@ -44,6 +45,7 @@ import Morko.Project
   , fetchProject
   , loadProject
   , materialise
+  , missingTrees
   , renderProjectError
   , resolveProject
   )
@@ -101,6 +103,9 @@ dispatch fetcher options project = case optionCommand options of
     root = projectRoot project
     manifestPath = root </> "morko.av"
 
+    -- | Freshness, then whether the trees are already here: @check@ never
+    --   resolves and never downloads, so a build server with a cold cache is
+    --   told to run @fetch@ rather than have the network touched.
     check = case projectLock project of
       Nothing -> failWith (ProjectNoLock root)
       Just lock -> do
@@ -108,10 +113,10 @@ dispatch fetcher options project = case optionCommand options of
         case report of
           Left err -> failWith err
           Right _ -> do
-            fetched <- materialise fetcher root lock
-            case fetched of
-              Left err -> failWith err
-              Right () -> runCompiler root ["check"]
+            missing <- missingTrees root lock
+            case missing of
+              [] -> runCompiler root ["check"]
+              _ -> failWith (ProjectNotMaterialised missing)
 
     fetch = do
       outcome <- fetchProject fetcher project
@@ -185,6 +190,19 @@ dispatch fetcher options project = case optionCommand options of
           Just problem -> failMessage problem
           Nothing ->
             editManifest (\source -> addPathDependency source name directory) (\_ _ -> pure ())
+      AddGit url rev name -> do
+        case packageNameProblem name of
+          Just problem -> failMessage problem
+          Nothing -> pure ()
+        -- The manifest reader checks this too, but it checks it after the
+        -- splice; the run should fail before the file is touched.
+        if T.isPrefixOf "https://" url
+          then pure ()
+          else failMessage ("a git dependency needs an `https://` url, not `" <> url <> "`")
+        if T.null (T.strip rev)
+          then failMessage "`--rev` needs a revision"
+          else pure ()
+        editManifest (\source -> addGitDependency source name url rev) (\_ _ -> pure ())
 
     remove name =
       editManifest (\source -> removeDependency source name) (\_ _ -> pure ())

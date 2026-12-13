@@ -2,11 +2,15 @@
 
 -- | Where @morko@ keeps what it downloaded (design §8.1, D9).
 --
---   Two content-addressed areas under one root:
+--   Three content-addressed areas under one root:
 --
 --   * @packages/<sha256>/@ — the extracted tree of one tarball, keyed by the
 --     digest the index pins, so a corrupt or substituted download cannot land
 --     on the tree of a good one;
+--   * @git/<sha256(url)>/<commit>/@ — the tree of one commit of a git
+--     dependency.  The repository is keyed by its URL and the tree by the
+--     commit a revision resolved to, which is immutable, so a moved branch
+--     cannot land on the tree an earlier resolution copied;
 --   * @index/<sha256(url)>/<name>.av@ — the page the registry serves for one
 --     package, keyed by the registry URL, so changing the registry (D17)
 --     cannot mix two registries in one cache.
@@ -19,6 +23,8 @@
 module Morko.Cache (
   cacheRoot,
   tarballCacheDir,
+  gitCacheBase,
+  gitCacheDir,
   indexCacheDir,
   indexPagePath,
   indexEtagPath,
@@ -50,6 +56,16 @@ cacheRoot = do
 --   colon is not portable in a path.
 tarballCacheDir :: FilePath -> Text -> FilePath
 tarballCacheDir root digest = root </> "packages" </> T.unpack (stripDigest digest)
+
+-- | The directory one repository's trees share: a directory per URL, named by
+--   the hex digest of the URL, so two repositories cannot collide.
+gitCacheBase :: FilePath -> Text -> FilePath
+gitCacheBase root url = root </> "git" </> T.unpack (sha256Hex (TE.encodeUtf8 url))
+
+-- | The tree of one commit.  A commit is 40 hex digits, so the last component
+--   is a plain name that cannot escape the directory.
+gitCacheDir :: FilePath -> Text -> Text -> FilePath
+gitCacheDir root url commit = gitCacheBase root url </> T.unpack commit
 
 -- | The page cache of one registry: a directory per registry URL.
 indexCacheDir :: FilePath -> Text -> FilePath

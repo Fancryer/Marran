@@ -99,6 +99,7 @@ tests:
     main:                Spec.hs
     source-dirs:         test
     other-modules:
+      GitRepository
       UnifySpec
       UnifyPropertySpec
       FreezePropertySpec

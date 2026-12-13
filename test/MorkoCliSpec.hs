@@ -73,6 +73,32 @@ morkoCliSpec = describe "the morko command line" $ do
       problemOf ["add", "--path", "../a", "x", "y"]
         `shouldBe` "`add --path` takes at most one name"
 
+    it "reads a git dependency" $
+      fmap optionCommand
+        (parseMorkoOptions
+          ["add", "--git", "https://example.test/shared", "--rev", "v1.2", "shared"])
+        `shouldBe` Right (MorkoAdd (AddGit "https://example.test/shared" "v1.2" "shared"))
+
+    it "refuses add --git without a revision" $
+      problemOf ["add", "--git", "https://example.test/shared", "shared"]
+        `shouldBe` "`add --git` needs `--rev <rev>`"
+
+    it "refuses add --git without a name" $
+      problemOf ["add", "--git", "https://example.test/shared", "--rev", "v1.2"]
+        `shouldBe` "`add --git` needs a package name"
+
+    it "refuses a revision without a repository" $
+      problemOf ["add", "--rev", "v1.2", "shared"]
+        `shouldBe` "`--rev` is only for `add --git`"
+
+    it "refuses a path and a repository at once" $
+      problemOf
+        ["add", "--path", "../local", "--git", "https://example.test/shared", "--rev", "v1.2", "shared"]
+        `shouldBe` "`add` takes either `--path` or `--git`, not both"
+
+    it "refuses a git url without an argument" $
+      problemOf ["add", "--git"] `shouldBe` "`--git` needs a url"
+
     it "refuses add without a package name" $
       problemOf ["add"] `shouldBe` "`add` needs a package name"
 

@@ -1,28 +1,39 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | Getting bytes onto disk: one page, one tarball (design §6.3, §8.1).
+-- | Getting bytes onto disk: one page, one tarball, one commit (design §6.3,
+--   §8.1).
 --
 --   A page is fetched over @https://@ with its saved validator, or read from a
 --   @file://@ index while that index is still a directory.  A tarball is
 --   downloaded, checked against the digest the index pins, and only then
---   extracted into the content-addressed cache.  A digest that does not match
---   leaves the cache as it was: the extraction happens in a temporary
+--   extracted into the content-addressed cache.  A git dependency is cloned,
+--   its revision resolved to a commit, and the commit checked out into
+--   @git/<sha256(url)>/<commit>/@.  A digest that does not match and a clone
+--   that fails leave the cache as it was: everything happens in a temporary
 --   directory that is renamed into place at the end.
 --
---   Offline, nothing is fetched: a page comes from its cache file and a
---   tarball from its cache directory, or the answer is that the cache lacks it.
+--   A clone keeps the repository only long enough to check the commit out: the
+--   cache entry is the tree, without @.git@, so it looks exactly like an
+--   extracted tarball and @fetch@ copies a package and never a repository.
+--
+--   Offline, nothing is fetched: a page comes from its cache file, a tarball
+--   from its cache directory and a commit from the git cache, or the answer is
+--   that the cache lacks it.
 module Morko.Fetch (
   Fetcher(..),
   FetchError(..),
   renderFetchError,
   fetchPage,
   fetchTarball,
+  fetchGitCommit,
+  resolveGitRev,
   installArchive
 ) where
 
 import Control.Exception (IOException, bracket, try)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
+import Data.Char (isHexDigit)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -39,15 +50,18 @@ import System.FilePath ((</>), takeDirectory, takeFileName)
 import System.IO (hClose, openTempFile)
 
 import Ilyn (hashBytes)
-import Morko.Cache (indexEtagPath, indexPagePath, tarballCacheDir)
+import Morko.Cache (gitCacheBase, gitCacheDir, indexEtagPath, indexPagePath, tarballCacheDir)
 import Morko.Error (renderMorkoError)
 import Morko.Index (IndexEntry)
 import Morko.Page (PackagePage(..), parsePage)
 import Morko.Registry (pageUrl)
 import Morko.Tool
-  ( ToolError
+  ( ToolError(..)
   , curlDownload
   , curlPage
+  , gitCheckout
+  , gitClone
+  , gitRevParse
   , renderToolError
   , runCommand
   , tarExtract
@@ -71,6 +85,11 @@ data FetchError
     FetchDigest Text Text Text
   | -- | The cache has no tarball and fetching is not allowed.
     FetchOffline Text
+  | -- | A git revision does not name a commit.
+    FetchBadRevision Text Text Text
+  | -- | The git cache lacks a tree and cloning is not allowed; the text says
+    --   what would have needed the clone.
+    FetchOfflineGit Text
   | -- | The local disk refused to cooperate.
     FetchIo FilePath Text
   deriving (Eq, Show)
@@ -84,6 +103,10 @@ renderFetchError err = case err of
     "the tarball at " <> where_ <> " is not " <> expected <> " (it is " <> actual <> ")"
   FetchOffline digest ->
     "`" <> digest <> "` is not in the tarball cache, and the run is offline"
+  FetchBadRevision url rev said ->
+    "`" <> rev <> "` of " <> url <> " does not name a commit"
+      <> (if T.null (T.strip said) then "" else ": git said `" <> T.strip said <> "`")
+  FetchOfflineGit text -> text
   FetchIo path reason -> "cannot use " <> T.pack path <> ": " <> reason
 
 -- ---------------------------------------------------------------------------
@@ -216,6 +239,126 @@ extract archive target = do
         pure $ case moved of
           Left ioError -> Left (FetchIo target (T.pack (show ioError)))
           Right () -> Right target
+
+-- ---------------------------------------------------------------------------
+-- Git
+-- ---------------------------------------------------------------------------
+
+-- | The tree of one commit, from the cache or from a clone.
+fetchGitCommit :: Fetcher -> Text -> Text -> IO (Either FetchError FilePath)
+fetchGitCommit fetcher url commit = do
+  let base = gitCacheBase (fetcherCacheRoot fetcher) url
+      target = gitCacheDir (fetcherCacheRoot fetcher) url commit
+  cached <- doesDirectoryExist target
+  if cached
+    then pure (Right target)
+    else
+      if fetcherOffline fetcher
+        then
+          pure
+            ( Left
+                ( FetchOfflineGit
+                    ( "the commit " <> commit <> " of " <> url
+                        <> " is not in the git cache, and the run is offline"
+                    )
+                )
+            )
+        else do
+          prepared <- ensureDirectory base
+          case prepared of
+            Left err -> pure (Left err)
+            Right () ->
+              withTempDirectory base "morko-" $ \staging ->
+                withClone url staging (checkOut staging commit target)
+
+-- | The tree a revision names, and the commit it resolved to, so the lock can
+--   pin both the written revision and the commit behind it.
+resolveGitRev :: Fetcher -> Text -> Text -> IO (Either FetchError (FilePath, Text))
+resolveGitRev fetcher url rev = do
+  let base = gitCacheBase (fetcherCacheRoot fetcher) url
+  if fetcherOffline fetcher
+    then
+      pure
+        ( Left
+            ( FetchOfflineGit
+                ("resolving `" <> rev <> "` of " <> url <> " needs a clone, and the run is offline")
+            )
+        )
+    else do
+      prepared <- ensureDirectory base
+      case prepared of
+        Left err -> pure (Left err)
+        Right () ->
+          withTempDirectory base "morko-" $ \staging ->
+            withClone url staging $ do
+              resolved <- runCommand (gitRevParse staging rev)
+              case resolved of
+                Left toolError -> case toolError of
+                  ToolUnavailable _ _ -> pure (Left (FetchTool toolError))
+                  -- @git rev-parse --verify@ exits non-zero for a revision it
+                  -- cannot find, and that is a fact about the manifest rather
+                  -- than a failure of the tool: it is reported as the bad
+                  -- revision it is, with git's own words at the end.
+                  ToolFailed _ _ said -> pure (Left (FetchBadRevision url rev said))
+                Right output
+                  | not (looksLikeCommit (T.strip output)) ->
+                      pure (Left (FetchBadRevision url rev (T.strip output)))
+                  | otherwise -> do
+                      let commit = T.strip output
+                          target = base </> T.unpack commit
+                      cached <- doesDirectoryExist target
+                      if cached
+                        then pure (Right (target, commit))
+                        else fmap (fmap (\tree -> (tree, commit))) (checkOut staging commit target)
+
+-- | Check a commit out in a clone and put the tree where the commit belongs.
+checkOut :: FilePath -> Text -> FilePath -> IO (Either FetchError FilePath)
+checkOut staging commit target = do
+  checked <- runCommand (gitCheckout staging commit)
+  case checked of
+    Left toolError -> pure (Left (FetchTool toolError))
+    Right _ -> do
+      cleared <- forgetRepository staging
+      case cleared of
+        Left err -> pure (Left err)
+        Right () -> placeTree staging target
+
+-- | A clone, and the action that uses it.  The clone is the reason a git
+--   dependency needs the network at all, so its failure is reported as the
+--   tool failure it is.
+withClone :: Text -> FilePath -> IO (Either FetchError a) -> IO (Either FetchError a)
+withClone url directory action = do
+  cloned <- runCommand (gitClone url directory)
+  case cloned of
+    Left toolError -> pure (Left (FetchTool toolError))
+    Right _ -> action
+
+-- | Drop the repository and keep the tree: the cache entry is a checkout, and
+--   a package copied out of it must not drag a @.git@ into the project.
+forgetRepository :: FilePath -> IO (Either FetchError ())
+forgetRepository directory = do
+  let repository = directory </> ".git"
+  removed <- try (removePathForcibly repository) :: IO (Either IOException ())
+  pure $ case removed of
+    Left ioError -> Left (FetchIo repository (T.pack (show ioError)))
+    Right () -> Right ()
+
+looksLikeCommit :: Text -> Bool
+looksLikeCommit commit = T.length commit == 40 && T.all isHexDigit commit
+
+ensureDirectory :: FilePath -> IO (Either FetchError ())
+ensureDirectory path = do
+  created <- try (createDirectoryIfMissing True path) :: IO (Either IOException ())
+  pure $ case created of
+    Left ioError -> Left (FetchIo path (T.pack (show ioError)))
+    Right () -> Right ()
+
+placeTree :: FilePath -> FilePath -> IO (Either FetchError FilePath)
+placeTree staging target = do
+  moved <- try (renameDirectory staging target) :: IO (Either IOException ())
+  pure $ case moved of
+    Left ioError -> Left (FetchIo target (T.pack (show ioError)))
+    Right () -> Right target
 
 withTempFile :: FilePath -> String -> (FilePath -> IO a) -> IO a
 withTempFile directory template action = do

@@ -25,7 +25,7 @@ module Morko.Manifest (
   renderManifestError
 ) where
 
-import Control.Monad (forM, forM_)
+import Control.Monad (forM, forM_, unless)
 import Data.Text (Text)
 import qualified Data.Text as T
 
@@ -169,6 +169,8 @@ parseGit path source entry = do
     name <- tableString path source "name" fields
     checkDependencyName path source (tableSpan "name" fields) name
     url <- tableString path source "url" fields
+    unless (T.isPrefixOf "https://" url) $
+      Left (errorAt path source (tableSpan "url" fields) "`url` is an `https://` address")
     rev <- tableString path source "rev" fields
     pure (LocatedDependency name (valueSpan value) (GitSource url rev))
 

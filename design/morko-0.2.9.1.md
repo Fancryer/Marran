@@ -94,7 +94,7 @@ require a compatible builtin table.
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
 | D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents; a yanked version is never a candidate except when the lock pins it or when an offline resolution has nothing else, which it reports as a warning (§7). | Accepted 2026-12-13 |
 | D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Accepted 2026-12-13 |
-| D9 | A fetched tarball is cached by `sha256` as an extracted tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Accepted 2026-12-13 |
+| D9 | A fetched tarball is cached by `sha256` as an extracted tree; a git dependency is cached by repository URL and resolved commit, also as a tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Accepted 2026-12-13 |
 | D10 | Two binaries from one repository: `marran` is the compiler and knows nothing about the manifest, `morko` is the package manager and owns `add/remove/update/fetch/build/publish/yank` (and `init` from `0.2.9.2`); `morko build` is the entry point of a project build (§8.3). | Accepted 2026-12-13 |
 | D11 | A package name is 1–64 characters: a lowercase letter, then letters, digits, `-` or `_`, where `-` and `_` are single separators — they never start, end or repeat.  The only dotted form is `std.<name>`, reserved to the official stdlib.  Reserved: every Mårran keyword, `native`, `std`/`std.*`, `marran`, `morko`, `marr`.  Native module names differ by case and are not reserved; flat stdlib module names are module names, not package names. | Accepted 2026-12-12 |
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
@@ -104,7 +104,7 @@ require a compatible builtin table.
 | D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `morko add --pre` opts in. | Accepted 2026-12-12 |
 | D17 | One registry URL is built in and `registry` in the user configuration (or `MORKO_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12; variable renamed 2026-12-13 |
 | D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Accepted 2026-12-13 |
-| D19 | **`git`, `curl` and `tar` from `PATH`** are how `morko` moves bytes: the index is a clone, a tarball is a download and an extraction, an upload is a `curl` request.  No TLS stack of our own.  A missing tool is an error naming it; `--offline` needs none of the three. | Accepted 2026-12-13 |
+| D19 | **`git`, `curl` and `tar` from `PATH`** are how `morko` moves bytes: a git dependency is a clone and a checkout, a tarball is a download and an extraction, an upload is a `curl` request.  No TLS stack of our own.  A missing tool is an error naming it; `--offline` needs none of the three. | Accepted 2026-12-13 |
 
 ### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
 
@@ -176,8 +176,10 @@ Rules:
   names the package, the range and the compiler.
 - `deps` holds up to three tables.  `registry` is a map from a name to a range;
   its key is an atom or a string, as above.  `git` is a list of tables with
-  `name`, `url` and `rev`, where `rev` is a tag, a branch or a commit id.
-  `path` is a list of tables with `name` and a `path` relative to the
+  `name`, `url` and `rev`, where `rev` is a tag, a branch or a commit id, and
+  `url` is an `https://` address — the same trust as the registry, and the
+  reason a closed repository or a checkout on disk is a `path` dependency
+  instead.  `path` is a list of tables with `name` and a `path` relative to the
   manifest's directory.
 - A dependency name occurs **once across all three tables**.  A second
   occurrence, in any table, is an error naming both entries; inside
@@ -368,9 +370,13 @@ already has:
   `--time-cond`, which is the `If-None-Match`/`If-Modified-Since` of D9; the
   GitHub API is `curl` as well, and `--upload-file` sends a release asset.
 - `tar` — extraction of a verified tarball.
-- `git` — `publish` only: the fork, the branch and the pull request against the
-  index repository.  A consumer who only resolves and builds never needs it,
-  because D9 keeps pages, not a clone.
+- `git` — a git dependency (§4) and `publish`.  A revision names a commit only
+  inside the repository, so a `git` dependency is cloned, the revision resolved
+  with `git rev-parse <rev>^{commit}` and that commit checked out; the cache
+  (§8.1) then holds the tree, and the run after it needs no network.  `publish`
+  uses the same tool for the fork, the branch and the pull request against the
+  index repository.  A consumer of registry and path dependencies never needs
+  it, because D9 keeps pages, not a clone.
 
 The token travels as a `curl` header and is never written to disk or to the
 lock.  A tool that is not on `PATH` is reported as itself: "`morko fetch` needs
@@ -425,6 +431,14 @@ command.
   when the variable is unset.  The directory holds the extracted tree, and
   `<sha256>` is the digest the index pins, so a corrupt or substituted tarball
   cannot land on the tree of a good one.
+- The git cache is `$XDG_CACHE_HOME/marr/git/<sha256(url)>/<commit>/`: one
+  directory per repository and commit, holding the checked-out tree without
+  `.git`, so it looks exactly like an extracted tarball and `fetch` copies a
+  package rather than a repository.  The commit is immutable, so a moved
+  branch or tag cannot land on the tree an earlier resolution copied; a moved
+  tag is visible in the lock (§5), which pins the commit the tag resolved to.
+  The clone happens in a temporary directory beside the target and is renamed
+  into place at the end, so a failed clone leaves the cache as it was.
 - The index cache is `$XDG_CACHE_HOME/marr/index/<sha256(url)>/<name>.av`: one
   file per package name, the same page the registry serves.  It is keyed by the
   registry URL, so the override of D17 cannot mix two registries in one cache.
@@ -489,7 +503,7 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
 |---|---|
 | `morko add <name>[@<range>]` | adds a registry dependency, then resolves and fetches |
 | `morko add --path <dir> [<name>]` | adds a path dependency; the name comes from the path's manifest when omitted |
-| `morko add --git <url> --rev <rev> <name>` | adds a git dependency |
+| `morko add --git <url> --rev <rev> <name>` | adds a git dependency, then resolves and clones it; the name is explicit because the repository is not read until the manifest names it |
 | `morko remove <name>` | drops the dependency from the manifest, then resolves |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves |
 | `morko fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock |

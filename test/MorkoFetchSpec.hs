@@ -1,7 +1,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The fetch layer, with a @file://@ index and a tarball built in the test
---   directory: no network and no curl.
+--   directory: no network and no curl.  The git tests build a repository with
+--   the @git@ on @PATH@ and skip their subject rather than the suite when it is
+--   not there.
 module MorkoFetchSpec (morkoFetchSpec) where
 
 import Control.Exception (finally)
@@ -11,6 +13,7 @@ import System.Directory
   ( createDirectory
   , createDirectoryIfMissing
   , doesDirectoryExist
+  , doesFileExist
   , getTemporaryDirectory
   , listDirectory
   , removeFile
@@ -19,9 +22,10 @@ import System.Directory
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO (hClose, openTempFile)
-import System.Process (proc, waitForProcess, createProcess)
+import System.Process (createProcess, proc, waitForProcess)
 import Test.Hspec
 
+import GitRepository (gitIn, skipWithoutGit, withRepository, withTemporary)
 import Ilyn (hashBytes)
 import Morko.Cache (indexPagePath, tarballCacheDir)
 import Morko.Fetch
@@ -132,6 +136,53 @@ morkoFetchSpec = describe "fetch" $ do
         result <- fetchTarball (Fetcher cache "file://" True) "https://example.test/x.tar.gz" digest
         result `shouldBe` Right (tarballCacheDir cache digest)
 
+  describe "git dependencies" $ do
+    it "resolves a revision to a commit and keeps the tree without the repository" $
+      withRepository $ \dir repo -> do
+        result <- resolveGitRev (local "" (dir </> "cache")) (T.pack repo) "v1"
+        case result of
+          Left err -> expectationFailure (T.unpack (renderFetchError err))
+          Right (tree, commit) -> do
+            T.length commit `shouldBe` 40
+            manifest <- doesFileExist (tree </> "morko.av")
+            manifest `shouldBe` True
+            repository <- doesDirectoryExist (tree </> ".git")
+            repository `shouldBe` False
+
+    it "reads a commit from the cache after the repository is gone" $
+      withRepository $ \dir repo -> do
+        resolved <- resolveGitRev (local "" (dir </> "cache")) (T.pack repo) "v1"
+        case resolved of
+          Left err -> expectationFailure (T.unpack (renderFetchError err))
+          Right (tree, commit) -> do
+            removePathForcibly repo
+            again <- fetchGitCommit (local "" (dir </> "cache")) (T.pack repo) commit
+            again `shouldBe` Right tree
+
+    it "resolves the commit behind a tag, not the tag itself" $
+      withRepository $ \dir repo -> do
+        resolved <- resolveGitRev (local "" (dir </> "cache")) (T.pack repo) "v1"
+        case resolved of
+          Left err -> expectationFailure (T.unpack (renderFetchError err))
+          Right (_, commit) -> do
+            named <- gitIn "rev-parse --verify v1^{commit}" repo
+            commit `shouldBe` T.strip (T.pack named)
+
+    it "says a revision names no commit" $
+      withRepository $ \dir repo -> do
+        result <- resolveGitRev (local "" (dir </> "cache")) (T.pack repo) "v9"
+        result `shouldSatisfy` isBadRevision "v9"
+
+    it "does not clone offline" $
+      withTemporary $ \dir ->
+        skipWithoutGit $ do
+          result <-
+            fetchGitCommit
+              (Fetcher (dir </> "cache") "file://" True)
+              "https://example.test/shared"
+              (T.replicate 40 "a")
+          result `shouldSatisfy` isOfflineGit
+
 -- ---------------------------------------------------------------------------
 -- Fixtures
 -- ---------------------------------------------------------------------------
@@ -194,6 +245,13 @@ isDigestError = fetchError (\err -> case err of FetchDigest _ _ _ -> True; _ -> 
 
 isOffline :: Either FetchError a -> Bool
 isOffline = fetchError (\err -> case err of FetchOffline _ -> True; _ -> False)
+
+isOfflineGit :: Either FetchError a -> Bool
+isOfflineGit = fetchError (\err -> case err of FetchOfflineGit _ -> True; _ -> False)
+
+isBadRevision :: T.Text -> Either FetchError a -> Bool
+isBadRevision needle =
+  fetchError (\err -> case err of FetchBadRevision _ rev _ -> rev == needle; _ -> False)
 
 fetchError :: (FetchError -> Bool) -> Either FetchError a -> Bool
 fetchError predicate = either predicate (const False)

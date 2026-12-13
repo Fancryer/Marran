@@ -1,9 +1,10 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | Running the three tools @morko@ borrows from the machine (D19).
+-- | Running the tools @morko@ borrows from the machine (D19).
 --
 --   A page is a @curl@ request, a tarball is a @curl@ download and a @tar@
---   extraction, and @publish@ is @curl@ plus @git@.  Each command is a vector
+--   extraction, a git dependency is a clone, a resolution and a checkout, and
+--   @publish@ is @curl@ plus @git@.  Each command is a vector
 --   of arguments, never a shell line, so a package name or a URL cannot become
 --   a command.  A tool that cannot be started is reported by name, and a tool
 --   that fails is reported with its exit code and whatever it said on stderr.
@@ -22,7 +23,10 @@ module Morko.Tool (
   runProgram,
   curlPage,
   curlDownload,
-  tarExtract
+  tarExtract,
+  gitClone,
+  gitRevParse,
+  gitCheckout
 ) where
 
 import Control.Exception (IOException, try)
@@ -148,6 +152,38 @@ curlDownload url target =
     , commandExecutable = "curl"
     , commandArguments =
         ["--fail", "--location", "--silent", "--show-error", "--output", target, T.unpack url]
+    }
+
+-- | Clone a repository into a directory that is either absent or empty.
+--   @--quiet@ keeps progress off the terminal: the package manager prints one
+--   line of its own when the clone is the reason a command is slow.
+gitClone :: Text -> FilePath -> Command
+gitClone url directory =
+  Command
+    { commandName = "git clone"
+    , commandExecutable = "git"
+    , commandArguments = ["clone", "--quiet", T.unpack url, directory]
+    }
+
+-- | What commit a revision names: a tag, a branch or an id, always resolved to
+--   the 40 hex digits the lock pins.  @^{commit}@ asks for the commit an
+--   annotated tag points at, so a tag and its commit do not disagree.
+gitRevParse :: FilePath -> Text -> Command
+gitRevParse directory rev =
+  Command
+    { commandName = "git rev-parse " <> rev
+    , commandExecutable = "git"
+    , commandArguments = ["-C", directory, "rev-parse", "--verify", T.unpack rev <> "^{commit}"]
+    }
+
+-- | Check a commit out, detached, in a fresh clone.  Detached because the
+--   checkout is a cache entry and not a branch: nothing here is pushed.
+gitCheckout :: FilePath -> Text -> Command
+gitCheckout directory commit =
+  Command
+    { commandName = "git checkout " <> commit
+    , commandExecutable = "git"
+    , commandArguments = ["-C", directory, "checkout", "--quiet", "--detach", T.unpack commit]
     }
 
 -- | Extract a tarball into a directory that must already exist.
