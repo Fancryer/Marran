@@ -38,6 +38,7 @@ import MorkoNameSpec (morkoNameSpec)
 import MorkoManifestSpec (morkoManifestSpec)
 import MorkoLockSpec (morkoLockSpec)
 import MorkoIndexSpec (morkoIndexSpec)
+import MorkoResolveSpec (morkoResolveSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -76,5 +77,6 @@ main = hspec $ do
   morkoManifestSpec
   morkoLockSpec
   morkoIndexSpec
+  morkoResolveSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec

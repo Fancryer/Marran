@@ -94,6 +94,7 @@ library
       Morko.Lock
       Morko.Manifest
       Morko.Name
+      Morko.Resolve
       Occurs
       Parser
       Qualified
@@ -193,7 +194,7 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec VersionSpec MorkoNameSpec MorkoManifestSpec MorkoLockSpec MorkoIndexSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec Strict
+      UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec VersionSpec MorkoNameSpec MorkoManifestSpec MorkoLockSpec MorkoIndexSpec MorkoResolveSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec Strict
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
