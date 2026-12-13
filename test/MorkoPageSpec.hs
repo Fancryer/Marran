@@ -10,7 +10,7 @@ import Test.Hspec
 import Morko.Error (MorkoError(..))
 import Morko.Index (IndexEntry(..), renderEntry)
 import Morko.Page
-import Version (Range, Version, mkVersion, parseRange)
+import Version (PreId(..), Range, Version, mkVersion, parseRange)
 
 morkoPageSpec :: Spec
 morkoPageSpec = describe "index page" $ do
@@ -36,6 +36,20 @@ morkoPageSpec = describe "index page" $ do
   it "rejects versions that are newest first" $
     messageOf (pageWith [newer, older]) `shouldSatisfy` T.isInfixOf "oldest first"
 
+  it "reads a tenth minor version after the ninth" $
+    let page = PackagePage "tui" [ninth, tenth]
+     in parsePage "index/tui.av" (renderPage page) `shouldBe` Right page
+
+  it "rejects a tenth minor version written before the ninth" $
+    messageOf (pageWith [tenth, ninth]) `shouldSatisfy` T.isInfixOf "oldest first"
+
+  it "reads a prerelease before the release it leads to" $
+    let page = PackagePage "tui" [prerelease, released]
+     in parsePage "index/tui.av" (renderPage page) `shouldBe` Right page
+
+  it "rejects a prerelease written after its release" $
+    messageOf (pageWith [released, prerelease]) `shouldSatisfy` T.isInfixOf "oldest first"
+
   it "rejects one version twice" $
     messageOf (pageWith [older, older]) `shouldSatisfy` T.isInfixOf "written twice"
 
@@ -58,6 +72,18 @@ older = entry "tui" (mkVersion 0 1 0 [])
 
 newer :: IndexEntry
 newer = entry "tui" (mkVersion 0 2 0 [])
+
+ninth :: IndexEntry
+ninth = entry "tui" (mkVersion 0 9 0 [])
+
+tenth :: IndexEntry
+tenth = entry "tui" (mkVersion 0 10 0 [])
+
+released :: IndexEntry
+released = entry "tui" (mkVersion 0 3 0 [])
+
+prerelease :: IndexEntry
+prerelease = entry "tui" (mkVersion 0 3 0 [PreText "rc", PreNum 1])
 
 entry :: T.Text -> Version -> IndexEntry
 entry name version =

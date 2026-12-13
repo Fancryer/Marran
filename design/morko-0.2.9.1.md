@@ -295,7 +295,7 @@ pages:
 
 ```
 entries/<name>/<version>.av     source of truth, one per version
-index/<name>.av                 generated: the whole entries, oldest first
+index/<name>.av                 generated: the whole entries, oldest first (semver)
 index.av                        generated: the sorted package list
 ```
 

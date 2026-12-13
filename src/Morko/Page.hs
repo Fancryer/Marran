@@ -71,12 +71,17 @@ parsePage file source = do
     pure parsed
   unless (not (null versions)) $
     Left (morkoErrorAt file source versionsSpan "`versions` is not empty")
-  let names = map (renderVersion . entryVersion) versions
-  when (names /= sortOn id names) $
+  -- The order is semver, which is what 'renderPage' writes: @0.9.0@ comes
+  --   before @0.10.0@, and a prerelease comes before the release it leads to.
+  --   Comparing the rendered text would disagree with the generator on both.
+  when (versions /= sortOn entryVersion versions) $
     Left (morkoErrorAt file source versionsSpan "`versions` is oldest first")
-  forM_ (zip names (drop 1 names)) $ \(first, second) ->
-    when (first == second) $
-      Left (morkoErrorAt file source versionsSpan ("`" <> first <> "` is written twice"))
+  forM_ (zip versions (drop 1 versions)) $ \(first, second) ->
+    when (entryVersion first == entryVersion second) $
+      Left
+        ( morkoErrorAt file source versionsSpan
+            ("`" <> renderVersion (entryVersion first) <> "` is written twice")
+        )
   pure (PackagePage name versions)
 
 -- | The canonical text the index generator writes.

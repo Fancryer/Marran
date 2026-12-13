@@ -188,7 +188,8 @@ package name:
 
 where each entry carries `name`, `version`, `marr`, `url`, `sha256`,
 `description`, `license`, `repository`, `deps` and `yanked`.  Versions are
-listed oldest first.
+listed oldest first by semver, so `0.9.0` precedes `0.10.0` and a prerelease
+precedes the release it leads to.
 
 Nothing is ever deleted from a cache:
 
