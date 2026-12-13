@@ -44,6 +44,7 @@ import MorkoCacheSpec (morkoCacheSpec)
 import MorkoPageSpec (morkoPageSpec)
 import MorkoRegistrySpec (morkoRegistrySpec)
 import MorkoFetchSpec (morkoFetchSpec)
+import MorkoProjectSpec (morkoProjectSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -88,5 +89,6 @@ main = hspec $ do
   morkoPageSpec
   morkoRegistrySpec
   morkoFetchSpec
+  morkoProjectSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec

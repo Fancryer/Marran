@@ -127,6 +127,7 @@ tests:
       MorkoPageSpec
       MorkoRegistrySpec
       MorkoFetchSpec
+      MorkoProjectSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec
