@@ -120,6 +120,7 @@ tests:
       MorkoNameSpec
       MorkoManifestSpec
       MorkoLockSpec
+      MorkoIndexSpec
       LspPositionSpec
       LspAnalysisSpec
       LspServerSpec
