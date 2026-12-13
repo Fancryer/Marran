@@ -23,6 +23,7 @@ morko check|fetch|build|add|remove|update [name]
 morko add <name>[@<range>]
 morko add --path <dir> [<name>]
 morko add --git <url> --rev <rev> <name>
+morko index build|check [--build]
 morko --version | -V
 ```
 
@@ -42,7 +43,19 @@ same number the compiler next to it reports.
 | `morko add --git <url> --rev <rev> <name>` | declares a git dependency, clones it and pins the commit `rev` resolves to.  The name is explicit: the repository is not read until the manifest names it. |
 | `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
+| `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
+| `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also compiles each package. |
 | `morko --version` | prints the version shared with the compiler. |
+
+`morko index` reads a registry repository rather than a project: it needs no
+`morko.av`, no lock and no configuration, and it runs in the directory it was
+started in.  `build` refuses to write anything while one entry is unreadable,
+and removes a page whose entries are gone; `check` compares the pages byte for
+byte, then checks the tarballs.  `--build` additionally resolves each package in
+a scratch project and compiles its modules with the compiler on `PATH`, which
+is how the registry's own CI runs it.  Dependencies of a package being built
+are resolved against `MORKO_REGISTRY` or the built-in registry; no project
+configuration is read.
 
 Planned, not in this version: `morko publish`, `morko yank` and `morko init`.
 
@@ -190,6 +203,11 @@ where each entry carries `name`, `version`, `marr`, `url`, `sha256`,
 `description`, `license`, `repository`, `deps` and `yanked`.  Versions are
 listed oldest first by semver, so `0.9.0` precedes `0.10.0` and a prerelease
 precedes the release it leads to.
+
+The root of the same site is `index.av`, a catalog sorted by name:
+`{ packages: [ { name, version, description } ] }`, where `version` is the
+newest one the package has.  It is for the site and for a future search; a
+resolution never reads it.
 
 Nothing is ever deleted from a cache:
 

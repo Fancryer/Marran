@@ -25,7 +25,7 @@ import System.IO (stderr)
 import Cli (CliOptions(..), Command(CommandCheck), Engine(..))
 import Config (Config(..), ConfigError, renderConfigError, resolveConfig)
 import Morko.Cache (cacheRoot)
-import Morko.Cli (Add(..), MorkoCommand(..), Options(..), parseMorkoOptions, usageLines)
+import Morko.Cli (Add(..), Index(..), MorkoCommand(..), Options(..), parseMorkoOptions, usageLines)
 import Morko.Edit
   ( EditError
   , addGitDependency
@@ -36,6 +36,7 @@ import Morko.Edit
   , replaceRegistryRange
   )
 import Morko.Fetch (Fetcher(..))
+import Morko.IndexRepo (buildIndex, checkIndex)
 import Morko.Lock (Lock, LockPackage(..), findLockPackage)
 import Morko.Manifest (Manifest(..))
 import Morko.Name (packageNameProblem)
@@ -66,6 +67,7 @@ run options = case optionCommand options of
   -- The version needs neither a project nor a configuration: it answers the
   -- same question anywhere, which is what a script that picks a binary asks.
   MorkoVersion -> printVersion
+  MorkoIndex request -> runIndex options request
   _ -> withProject options
 
 -- | Everything but the version needs a manifest, a lock and a configuration.
@@ -274,6 +276,31 @@ runCompiler root arguments = do
           <> T.intercalate " and " (map (\name -> "`" <> name <> "`") compilerNames)
           <> ".  Put the compiler on PATH, or name it `" <> preferredCompiler <> "`."
       _ -> Tool.renderToolError toolError
+
+-- | The registry commands read a repository, not a project: they need no
+--   @morko.av@, no lock and no configuration, and they run where the tool was
+--   started.
+runIndex :: Options -> Index -> IO ()
+runIndex options request = do
+  environment <- lookupEnv "MORKO_REGISTRY"
+  root <- cacheRoot
+  let fetcher =
+        Fetcher
+          { fetcherCacheRoot = root
+          , fetcherRegistry = registryFrom (T.pack <$> environment) Nothing
+          , fetcherOffline = optionOffline options
+          }
+  outcome <- case request of
+    IndexBuild -> buildIndex ""
+    IndexCheck withBuild -> checkIndex fetcher "" withBuild
+  case outcome of
+    Left problems -> failProblems problems
+    Right () -> pure ()
+
+failProblems :: [Text] -> IO a
+failProblems problems = do
+  mapM_ (TIO.hPutStrLn stderr . ("morko: " <>)) problems
+  exitWith (ExitFailure 1)
 
 printVersion :: IO ()
 printVersion = TIO.putStrLn ("morko " <> releaseVersion)

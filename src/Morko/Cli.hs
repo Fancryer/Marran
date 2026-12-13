@@ -10,6 +10,7 @@
 module Morko.Cli (
   MorkoCommand(..),
   Add(..),
+  Index(..),
   Options(..),
   parseMorkoOptions,
   splitSpec,
@@ -28,6 +29,15 @@ data MorkoCommand
   | MorkoUpdate (Maybe Text)
   | MorkoAdd Add
   | MorkoRemove Text
+  | MorkoIndex Index
+  deriving (Eq, Show)
+
+-- | The two halves of maintaining a registry repository: render it, or prove
+--   that a pull request is what the renderer would have written.
+data Index
+  = IndexBuild
+  | -- | Also compile each package; @build@ is off for a quick local run.
+    IndexCheck Bool
   deriving (Eq, Show)
 
 -- | The ways @morko add@ names a dependency.
@@ -56,13 +66,14 @@ data Flags = Flags
   , flagGit :: Maybe Text
   , flagRev :: Maybe Text
   , flagVersion :: Bool
+  , flagBuild :: Bool
   } deriving (Eq, Show)
 
 -- | The whole command line: flags anywhere, then one command word and its
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False) args
+  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False) args
   command <- commandOf flags words'
   pure
     Options
@@ -76,6 +87,7 @@ commandOf :: Flags -> [String] -> Either Text MorkoCommand
 commandOf flags words'
   | flagVersion flags, null words' = Right MorkoVersion
   | flagVersion flags = Left "`--version` takes no command"
+  | flagBuild flags, words' /= ["index", "check"] = Left "`--build` is only for `index check`"
   | otherwise = case words' of
       [] -> Left "no command"
       ["check"] -> Right MorkoCheck
@@ -83,6 +95,10 @@ commandOf flags words'
       ["build"] -> Right MorkoBuild
       ["update"] -> Right (MorkoUpdate Nothing)
       ["update", name] -> Right (MorkoUpdate (Just (T.pack name)))
+      ["index", "build"] -> Right (MorkoIndex IndexBuild)
+      ["index", "check"] -> Right (MorkoIndex (IndexCheck (flagBuild flags)))
+      ["index"] -> Left "`index` needs `build` or `check`"
+      ["index", word] -> Left ("unknown `index` command `" <> T.pack word <> "`")
       "add" : rest -> addCommand flags rest
       ["remove", name] -> Right (MorkoRemove (T.pack name))
       ["remove"] -> Left "`remove` needs a package name"
@@ -123,6 +139,7 @@ collect flags [] = Right (flags, [])
 collect flags ("--locked" : rest) = collect flags {flagLocked = True} rest
 collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
 collect flags ("--version" : rest) = collect flags {flagVersion = True} rest
+collect flags ("--build" : rest) = collect flags {flagBuild = True} rest
 collect flags ("-V" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--manifest" : path : rest) =
   collect flags {flagManifest = path} rest
@@ -150,4 +167,5 @@ usageLines =
   , "       morko add <name>[@<range>] [--locked] [--offline]"
   , "       morko add --path <dir> [<name>]"
   , "       morko add --git <url> --rev <rev> <name>"
+  , "       morko index build|check [--build] [--offline]"
   ]

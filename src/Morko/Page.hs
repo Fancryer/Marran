@@ -14,9 +14,11 @@
 --   a surprise in the resolver.
 module Morko.Page (
   PackagePage(..),
+  CatalogEntry(..),
   PageError,
   parsePage,
-  renderPage
+  renderPage,
+  renderCatalog
 ) where
 
 import Control.Monad (forM, forM_, unless, when)
@@ -28,7 +30,7 @@ import Ilyn (list, obj, renderDocument, text)
 import Morko.Av (asList, asMap, findEntry, knownKeys, noDuplicateKeys)
 import Morko.Error (MorkoError, morkoErrorAt, morkoErrorNoSpan)
 import Morko.Index (IndexEntry(..), entryAsValue, parseEntryValue)
-import Version (renderVersion)
+import Version (Version, renderVersion)
 
 -- | Every version of one package, oldest first.
 data PackagePage = PackagePage
@@ -84,6 +86,15 @@ parsePage file source = do
         )
   pure (PackagePage name versions)
 
+-- | One line of the index catalog: the name, its newest version and what the
+--   package says it is.  The catalog is for the site's front page and a future
+--   search; a resolution never reads it.
+data CatalogEntry = CatalogEntry
+  { catalogName :: Text
+  , catalogVersion :: Version
+  , catalogDescription :: Text
+  } deriving (Eq, Show)
+
 -- | The canonical text the index generator writes.
 renderPage :: PackagePage -> Text
 renderPage page =
@@ -93,3 +104,20 @@ renderPage page =
         , ("versions", list (map entryAsValue (sortOn entryVersion (pageVersions page))))
         ]
     )
+
+-- | The catalog is sorted by name, so a new package is one inserted line and a
+--   release is one changed version.
+renderCatalog :: [CatalogEntry] -> Text
+renderCatalog entries =
+  renderDocument
+    ( obj
+        [ ("packages", list (map catalogValue (sortOn catalogName entries)))
+        ]
+    )
+  where
+    catalogValue entry =
+      obj
+        [ ("name", text (catalogName entry))
+        , ("version", text (renderVersion (catalogVersion entry)))
+        , ("description", text (catalogDescription entry))
+        ]

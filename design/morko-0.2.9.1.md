@@ -296,7 +296,7 @@ pages:
 ```
 entries/<name>/<version>.av     source of truth, one per version
 index/<name>.av                 generated: the whole entries, oldest first (semver)
-index.av                        generated: the sorted package list
+index.av                        generated: the catalog, one line per package
 ```
 
 An entry is an Av map with fixed keys:
@@ -330,6 +330,17 @@ An entry is an Av map with fixed keys:
 - `description`, `license` and `repository` are required at publish: an entry
   without them is a name with no owner and no legal statement.
 
+The generated files are written by `morko index build` and proved by
+`morko index check` (§8.3).  The checker renders what `entries/` says and
+compares it byte for byte, so a page a person edited by hand is a failed check.
+It then downloads every tarball, verifies the `sha256` the entry pins, reads
+the `morko.av` inside and requires the same name, version, compiler range and
+registry dependencies as the entry; `--build` resolves the package in a
+scratch project and compiles every `.marr` file with the compiler on `PATH`.
+The catalog is `{ packages: [ { name, version, description } ] }`, sorted by
+name, where `version` is the newest one the package has; a resolution never
+reads it.
+
 `publish` (D15):
 
 1. builds the tarball deterministically (sorted entries, fixed mtime, no
@@ -343,10 +354,11 @@ An entry is an Av map with fixed keys:
 The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the tool never
 stores it.
 
-CI on the index repository: download the tarball, verify `sha256`, verify that
-`morko.av` inside has the same `name` and `version` and no `path` or `git`
-dependency, that no reserved name is used, and that the package builds on a
-compiler inside the declared `marr` range.  Nothing is merged by a machine.
+CI on the index repository runs `morko index check --build`: the entry schema,
+the reserved names, the generated pages, the tarball digest, the `morko.av`
+inside it (same name, version, range and registry dependencies, no `path` or
+`git` source) and a build of every module on a compiler inside the declared
+`marr` range.  Nothing is merged by a machine.
 There is no module-path check to run: with D5 narrowed and the `@package`
 marker of §11, the package's files sit at its root and their paths are the
 caller's business, not a naming scheme.
@@ -506,6 +518,8 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
 | `morko add --git <url> --rev <rev> <name>` | adds a git dependency, then resolves and clones it; the name is explicit because the repository is not read until the manifest names it |
 | `morko remove <name>` | drops the dependency from the manifest, then resolves |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves |
+| `morko index build` | renders `index/<name>.av` and `index.av` from `entries/`; writes nothing if any entry is unreadable |
+| `morko index check [--build]` | proves a registry pull request: the entries, the generated pages, every tarball and its manifest; `--build` also resolves and compiles each package |
 | `morko fetch` | downloads what the cache lacks and materialises `.marran/packages/` from the lock |
 | `morko build` | resolves and fetches when the lock is missing or stale (D14), then runs the compiler |
 | `morko check` | never resolves and never fetches: verifies that the lock is fresh and materialised, then runs `marran check` |
@@ -524,6 +538,13 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
 - `marran build` and `marran check` compile what is already materialised.  On a
   stale lock `marran build` fails and points at `morko fetch` rather than
   resolving behind the user's back.
+- `morko index` reads a registry checkout, not a project: no manifest, no
+  lock and no configuration, and it runs where it was started.  `build` is
+  what a maintainer runs before a pull request; `check` is what CI runs, and
+  the two share the readers the resolver uses, so the generator and the
+  consumer cannot drift apart.  `--build` resolves a package's dependencies
+  against `MORKO_REGISTRY` or the built-in registry; the user configuration is
+  not read, because an index is not a project.
 - `morko init` arrives with the project template in `0.2.9.2`; `marran new`
   (`0.2.9.3`) creates a source file, not a project.
 - Both binaries carry one version and ship in the same release assets.  `morko`
@@ -550,8 +571,8 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
 |---|---|---|
 | M0 | the `morko` binary, `morko.av`, `morko.lock`, ranges and the resolver, path dependencies, `morko build`/`fetch`/`check`, package roots and containment (D18) in the loader | unit tests for ranges and the resolver; a project builds through `morko build` from a path dependency; suite green and the differential byte-identical |
 | M1 | registry dependencies over a local `file://` index, the index and tarball caches, `sha256`, `morko add`/`update`/`remove`, `--locked`, `--offline` | a project builds from a local index; suite green and the differential byte-identical |
-| M2 | the hosted index on Pages and the Codeberg mirror, git dependencies | a project builds from Pages |
-| M3 | `morko publish`, `morko yank`, index CI, documentation | one real package published end to end |
+| M2 | the hosted index on Pages and the Codeberg mirror, `morko index`, git dependencies | a project builds from Pages, and `morko index check --build` accepts the hosted repository |
+| M3 | `morko publish`, `morko yank`, the index's pull-request gate, documentation | one real package published end to end |
 | M4 | traversal and archive hardening, Windows paths, `--locked` and `--offline` in CI | the release checklist of the line |
 
 The differential and the benchmark are unaffected by construction: Mörkö

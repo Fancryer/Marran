@@ -25,6 +25,17 @@ morkoPageSpec = describe "index page" $ do
     parsePage "index/tui.av" (renderPage (PackagePage "tui" [older]))
       `shouldBe` Right (PackagePage "tui" [older])
 
+  it "writes a catalog sorted by name" $ do
+    let catalog =
+          renderCatalog
+            [ CatalogEntry "tui" (mkVersion 0 2 0 []) "Widgets"
+            , CatalogEntry "map" (mkVersion 1 0 0 []) "Maps"
+            ]
+    catalog `shouldSatisfy` T.isInfixOf "packages: ["
+    catalog `shouldSatisfy` T.isInfixOf "name: \"map\""
+    let (_, afterMap) = T.breakOn "name: \"map\"" catalog
+    afterMap `shouldSatisfy` T.isInfixOf "name: \"tui\""
+
   it "rejects an entry of another package" $
     messageOf (pageWith [entry "core" (mkVersion 0 1 0 [])])
       `shouldSatisfy` T.isInfixOf "`core` is an entry of `tui`"

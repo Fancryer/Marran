@@ -105,6 +105,28 @@ morkoCliSpec = describe "the morko command line" $ do
     it "refuses two package names" $
       problemOf ["add", "tui", "core"] `shouldBe` "`add` takes one package name"
 
+  describe "index" $ do
+    it "reads index build" $
+      fmap optionCommand (parseMorkoOptions ["index", "build"])
+        `shouldBe` Right (MorkoIndex IndexBuild)
+
+    it "reads index check" $
+      fmap optionCommand (parseMorkoOptions ["index", "check"])
+        `shouldBe` Right (MorkoIndex (IndexCheck False))
+
+    it "reads --build for index check" $
+      fmap optionCommand (parseMorkoOptions ["index", "check", "--build"])
+        `shouldBe` Right (MorkoIndex (IndexCheck True))
+
+    it "refuses a bare index" $
+      problemOf ["index"] `shouldBe` "`index` needs `build` or `check`"
+
+    it "refuses an unknown index command" $
+      problemOf ["index", "publish"] `shouldBe` "unknown `index` command `publish`"
+
+    it "refuses --build elsewhere" $
+      problemOf ["check", "--build"] `shouldBe` "`--build` is only for `index check`"
+
   describe "flags" $ do
     it "accepts a flag before the command" $ do
       let options = parseMorkoOptions ["--locked", "build"]
