@@ -6,6 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.1 - 2026-12-13
+
+Mörkö: a package manager, shipped as a second binary next to the compiler.  A
+project lists its dependencies in `morko.av`, pins the resolved set in
+`morko.lock`, and takes a package from a registry of author-hosted tarballs, a
+git commit or a directory.  No syntax, static semantics or evaluated value
+changes: the compiler still never reads `morko.av`, so a missing module is
+`cannot find the module` and a package problem is a `morko` message.
+
+- `marran` and `morko` are separate programs of one version.  `marran build`
+  only compiles and never resolves; `morko build` resolves first, then runs the
+  compiler in the project directory with the lock's package roots.  `morko`
+  looks for `marran`, then `marran-exe`, on `PATH`.
+- A range is semver with the Cargo spellings: `^`, `~`, `=`, `>=`, `>`, `<=`,
+  `<`, `*`, and a conjunction by space or comma.  A bare `1.2.3` is `^1.2.3`;
+  `1.2` is `>=1.2.0 <2.0.0`.  A prerelease is a candidate only when a bound
+  names it or the resolver was asked for one.
+- The resolver keeps one version per name and backtracks.  It prefers a locked
+  version, visits names in ascending order and candidates in descending order,
+  and a yanked version is not a candidate; `--locked` refuses a lock that the
+  manifest has outgrown, and `--offline` never touches the network.
+- A tarball is fetched by its `sha256`, its digest is verified before it is
+  unpacked, and the tree is cached by that digest.  Pages and validator files
+  live beside it, and a page is refreshed with `If-None-Match`.
+- A git dependency is an `https://` URL and a full commit: a commit is cloned
+  once into `$XDG_CACHE_HOME/marr/git/<sha256(url)>/<commit>/`, and the tree
+  without `.git` is what a project sees.
+- `morko check`, `fetch`, `build`, `add`, `remove` and `update` read the
+  manifest; `add` and `remove` splice the text of the manifest and restore it
+  when the resolution they trigger fails.  `morko --version` needs neither a
+  project nor a configuration.
+- The loader takes a package's module as `<package>/<module>` inside that
+  package's root and refuses a path that leaves it (D18), so a package cannot
+  reach a file its author did not ship.
+- `morko index build` renders the registry's pages and its catalog from
+  `entries/`; `morko index check --build` proves a pull request by comparing the
+  generated pages, verifying every tarball and its `morko.av`, and compiling
+  each package.  Both share the reader the resolver uses.
+- A release attaches both executables for every platform and lists `morko` next
+  to `assets` in `server-manifest.json`; an older reader sees the compiler
+  exactly as before.
+- Fixed: the page reader compared versions as text, so `0.9.0` sorted after
+  `0.10.0` and a prerelease sorted after its release.  Fixed: a `FILE` entry
+  held the unit's key rather than the module's path, so a diagnostic on Windows
+  printed `vm/x.marr` where the interpreter printed `vm\x.marr`, and a cycle's
+  span named no file at all.
+
+Planned, not in this version: `morko publish`, `morko yank` and `morko init`,
+the hosted registry's first package, and the `0.3.x` import surface.
+
 ## 0.2.9.0 - 2026-12-12
 
 The last stage of the `0.2.9.0` series: the performance pass and its report,
