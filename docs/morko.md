@@ -22,9 +22,12 @@ morko check|fetch|build|add|remove|update [name]
       [--locked] [--offline] [--manifest FILE]
 morko add <name>[@<range>]
 morko add --path <dir> [<name>]
+morko --version | -V
 ```
 
-Flags may appear before or after the command.
+Flags may appear before or after the command.  `--version` prints
+`morko <version>` and needs neither a project nor a configuration; it is the
+same number the compiler next to it reports.
 
 ## 1. Commands
 
@@ -37,6 +40,7 @@ Flags may appear before or after the command.
 | `morko add --path <dir> [<name>]` | declares a path dependency.  Without a name it is read from that directory's manifest. |
 | `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
+| `morko --version` | prints the version shared with the compiler. |
 
 Planned, not in this version: `morko publish`, `morko yank`, `morko init`, and
 `morko add --git`.
@@ -52,7 +56,9 @@ command that failed leaves the project as it found it.
 
 `morko build` passes no target to the compiler.  The entry file is the
 compiler's own business (`inputFile` in `marr.av`, `main.marr` by default), so
-Mörkö does not add a second rule.  The compiler's exit code becomes `morko`'s.
+Mörkö does not add a second rule.  The compiler's terminal is its own: its
+diagnostics are printed by the compiler, in its order, and `morko` neither
+collects nor reprints them.  Its exit code becomes `morko`'s.
 
 ## 2. `morko.av`
 

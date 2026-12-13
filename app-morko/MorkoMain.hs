@@ -49,6 +49,7 @@ import Morko.Project
   )
 import Morko.Registry (registryFrom)
 import qualified Morko.Tool as Tool
+import Release (releaseVersion)
 import Version (parseRange, renderVersion)
 
 main :: IO ()
@@ -59,7 +60,15 @@ main = do
     Right options -> run options
 
 run :: Options -> IO ()
-run options = do
+run options = case optionCommand options of
+  -- The version needs neither a project nor a configuration: it answers the
+  -- same question anywhere, which is what a script that picks a binary asks.
+  MorkoVersion -> printVersion
+  _ -> withProject options
+
+-- | Everything but the version needs a manifest, a lock and a configuration.
+withProject :: Options -> IO ()
+withProject options = do
   let projectDir = takeDirectory (optionManifest options)
   configResult <- resolveConfig (CliOptions Nothing Nothing EngineTroll False (CommandCheck Nothing))
   case configResult of
@@ -81,6 +90,7 @@ run options = do
 
 dispatch :: Fetcher -> Options -> Project -> IO ()
 dispatch fetcher options project = case optionCommand options of
+  MorkoVersion -> printVersion
   MorkoCheck -> check
   MorkoFetch -> fetch
   MorkoBuild -> build
@@ -215,20 +225,50 @@ dispatch fetcher options project = case optionCommand options of
 --   diagnostics the compiler already printed.
 runCompiler :: FilePath -> [String] -> IO ()
 runCompiler root arguments = do
-  result <-
-    withCurrentDirectory root $
-      Tool.runCommand
-        Tool.Command
-          { Tool.commandName = "marran " <> T.pack (unwords arguments)
-          , Tool.commandExecutable = "marran"
-          , Tool.commandArguments = arguments
-          }
+  result <- tryPrograms compilerNames
   case result of
     Right _ -> pure ()
     Left (Tool.ToolFailed _ code _) -> exitWith (ExitFailure code)
     Left toolError -> do
-      TIO.hPutStrLn stderr (Tool.renderToolError toolError)
+      TIO.hPutStrLn stderr (renderCompilerError toolError)
       exitWith (ExitFailure 2)
+  where
+    tryPrograms [] = pure (Left unavailable)
+    tryPrograms (name : rest) = do
+      outcome <- withCurrentDirectory root $ Tool.runProgram (command name)
+      case outcome of
+        Left Tool.ToolUnavailable{} -> tryPrograms rest
+        _ -> pure outcome
+
+    command name =
+      Tool.Command
+        { Tool.commandName = name <> " " <> T.pack (unwords arguments)
+        , Tool.commandExecutable = T.unpack name
+        , Tool.commandArguments = arguments
+        }
+
+    unavailable =
+      Tool.ToolUnavailable (command preferredCompiler) "it is not on PATH"
+
+    renderCompilerError toolError = case toolError of
+      Tool.ToolUnavailable _ _ ->
+        "cannot run the compiler: tried "
+          <> T.intercalate " and " (map (\name -> "`" <> name <> "`") compilerNames)
+          <> ".  Put the compiler on PATH, or name it `" <> preferredCompiler <> "`."
+      _ -> Tool.renderToolError toolError
+
+printVersion :: IO ()
+printVersion = TIO.putStrLn ("morko " <> releaseVersion)
+
+-- | What the compiler is called.  The release names it @marran-exe@, so a
+--   downloaded pair works as it is unpacked; @marran@ is what a link or a
+--   source build calls it, and is tried first because it is the name the
+--   documentation of the package manager uses.
+compilerNames :: [Text]
+compilerNames = [preferredCompiler, "marran-exe"]
+
+preferredCompiler :: Text
+preferredCompiler = "marran"
 
 -- | The manifest as text, byte for byte: the editor splices it and writes it
 --   back, and UTF-8 is the encoding on every platform, which the locale is

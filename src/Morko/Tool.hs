@@ -7,6 +7,9 @@
 --   of arguments, never a shell line, so a package name or a URL cannot become
 --   a command.  A tool that cannot be started is reported by name, and a tool
 --   that fails is reported with its exit code and whatever it said on stderr.
+--   'runCommand' captures that output because a page or an exit code is data;
+--   'runProgram' hands the terminal over, because a compiler diagnostic is not
+--   data the package manager should collect and reprint later.
 --
 --   This module is deliberately small: it knows how to spell the commands the
 --   rest of @morko@ needs, and how to run one.  It does not know what a package
@@ -16,6 +19,7 @@ module Morko.Tool (
   ToolError(..),
   renderToolError,
   runCommand,
+  runProgram,
   curlPage,
   curlDownload,
   tarExtract
@@ -25,7 +29,16 @@ import Control.Exception (IOException, try)
 import Data.Text (Text)
 import qualified Data.Text as T
 import System.Exit (ExitCode(..))
-import System.Process (readProcessWithExitCode)
+import System.IO (Handle)
+import System.Process
+  ( CreateProcess(..)
+  , ProcessHandle
+  , StdStream(Inherit)
+  , createProcess
+  , proc
+  , readProcessWithExitCode
+  , waitForProcess
+  )
 
 -- | One invocation.  'commandName' is what a message calls it, because "curl"
 --   alone does not say which request failed.
@@ -68,6 +81,28 @@ runCommand command = do
     Left ioe -> Left (ToolUnavailable command (T.pack (show ioe)))
     Right (ExitSuccess, out, _) -> Right (T.pack out)
     Right (ExitFailure code, _, err) -> Left (ToolFailed command code (T.pack err))
+
+-- | Run one command with the caller's own standard streams and wait for it.
+--   This is for programs the user is meant to read: the compiler prints a
+--   diagnostic where the source is, and a program it runs prints to the same
+--   terminal.  Nothing is captured, so a failure carries only the exit code.
+runProgram :: Command -> IO (Either ToolError ())
+runProgram command = do
+  started <-
+    try
+      ( createProcess
+          (proc (commandExecutable command) (commandArguments command))
+            { std_in = Inherit
+            , std_out = Inherit
+            , std_err = Inherit
+            }
+      ) :: IO (Either IOException (Maybe Handle, Maybe Handle, Maybe Handle, ProcessHandle))
+  case started of
+    Left ioe -> pure (Left (ToolUnavailable command (T.pack (show ioe))))
+    Right (_, _, _, handle) -> waitForProcess handle >>= pure . exit
+  where
+    exit ExitSuccess = Right ()
+    exit (ExitFailure code) = Left (ToolFailed command code "")
 
 -- ---------------------------------------------------------------------------
 -- The commands

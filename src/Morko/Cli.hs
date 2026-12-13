@@ -21,7 +21,8 @@ import qualified Data.Text as T
 
 -- | What @morko@ was asked to do.
 data MorkoCommand
-  = MorkoCheck
+  = MorkoVersion
+  | MorkoCheck
   | MorkoFetch
   | MorkoBuild
   | MorkoUpdate (Maybe Text)
@@ -50,13 +51,14 @@ data Flags = Flags
   , flagLocked :: Bool
   , flagOffline :: Bool
   , flagPath :: Maybe FilePath
+  , flagVersion :: Bool
   } deriving (Eq, Show)
 
 -- | The whole command line: flags anywhere, then one command word and its
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing) args
+  (flags, words') <- collect (Flags "morko.av" False False Nothing False) args
   command <- commandOf flags words'
   pure
     Options
@@ -67,17 +69,20 @@ parseMorkoOptions args = do
       }
 
 commandOf :: Flags -> [String] -> Either Text MorkoCommand
-commandOf flags words' = case words' of
-  [] -> Left "no command"
-  ["check"] -> Right MorkoCheck
-  ["fetch"] -> Right MorkoFetch
-  ["build"] -> Right MorkoBuild
-  ["update"] -> Right (MorkoUpdate Nothing)
-  ["update", name] -> Right (MorkoUpdate (Just (T.pack name)))
-  "add" : rest -> addCommand flags rest
-  ["remove", name] -> Right (MorkoRemove (T.pack name))
-  ["remove"] -> Left "`remove` needs a package name"
-  (word : _) -> Left ("unknown command `" <> T.pack word <> "`")
+commandOf flags words'
+  | flagVersion flags, null words' = Right MorkoVersion
+  | flagVersion flags = Left "`--version` takes no command"
+  | otherwise = case words' of
+      [] -> Left "no command"
+      ["check"] -> Right MorkoCheck
+      ["fetch"] -> Right MorkoFetch
+      ["build"] -> Right MorkoBuild
+      ["update"] -> Right (MorkoUpdate Nothing)
+      ["update", name] -> Right (MorkoUpdate (Just (T.pack name)))
+      "add" : rest -> addCommand flags rest
+      ["remove", name] -> Right (MorkoRemove (T.pack name))
+      ["remove"] -> Left "`remove` needs a package name"
+      (word : _) -> Left ("unknown command `" <> T.pack word <> "`")
 
 -- | @add \<name\>[@\<range\>]@ or @add --path \<dir\> [\<name\>]@.
 addCommand :: Flags -> [String] -> Either Text MorkoCommand
@@ -103,6 +108,8 @@ collect :: Flags -> [String] -> Either Text (Flags, [String])
 collect flags [] = Right (flags, [])
 collect flags ("--locked" : rest) = collect flags {flagLocked = True} rest
 collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
+collect flags ("--version" : rest) = collect flags {flagVersion = True} rest
+collect flags ("-V" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--manifest" : path : rest) =
   collect flags {flagManifest = path} rest
 collect _ ("--manifest" : []) = Left "`--manifest` needs a file"
@@ -119,6 +126,7 @@ collect flags (word : rest) = do
 usageLines :: [Text]
 usageLines =
   [ "usage: morko check|fetch|build|add|remove|update [name] [--locked] [--offline] [--manifest FILE]"
+  , "       morko --version | -V"
   , "       morko add <name>[@<range>] [--locked] [--offline]"
   , "       morko add --path <dir> [<name>]"
   ]

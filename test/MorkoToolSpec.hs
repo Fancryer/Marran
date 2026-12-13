@@ -5,7 +5,8 @@
 --   The commands are checked as text so a change to an invocation is visible
 --   here rather than only in a network run.  The runner is checked with
 --   commands that need no network: a true, a false and a name that is not a
---   program.
+--   program.  The capturing runner and the inheriting one are checked apart,
+--   because they answer differently on purpose.
 module MorkoToolSpec (morkoToolSpec) where
 
 import Data.Text (Text)
@@ -66,6 +67,21 @@ morkoToolSpec = describe "tools" $ do
       result <- runCommand (Command "missing" "morko-no-such-program" [])
       case result of
         Left (ToolUnavailable _ reason) -> T.null reason `shouldBe` False
+        other -> expectationFailure ("unexpected result: " <> show other)
+
+  describe "runProgram" $ do
+    it "succeeds without a word of its own" $ do
+      result <- runProgram (Command "true" "true" [])
+      result `shouldBe` Right ()
+
+    it "reports a non-zero exit with the code, and nothing else" $ do
+      result <- runProgram (Command "false" "false" [])
+      result `shouldBe` Left (ToolFailed (Command "false" "false" []) 1 "")
+
+    it "names a command that is not a program" $ do
+      result <- runProgram (Command "missing" "morko-no-such-program" [])
+      case result of
+        Left (ToolUnavailable command _) -> commandName command `shouldBe` "missing"
         other -> expectationFailure ("unexpected result: " <> show other)
 
     it "names the command in an error" $

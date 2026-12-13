@@ -12,6 +12,13 @@ import Morko.Cli
 morkoCliSpec :: Spec
 morkoCliSpec = describe "the morko command line" $ do
   describe "commands" $ do
+    it "reads --version and -V" $ do
+      fmap optionCommand (parseMorkoOptions ["--version"]) `shouldBe` Right MorkoVersion
+      fmap optionCommand (parseMorkoOptions ["-V"]) `shouldBe` Right MorkoVersion
+
+    it "refuses --version with a command" $
+      problemOf ["build", "--version"] `shouldBe` "`--version` takes no command"
+
     it "reads the four commands that take no argument" $
       map (fmap optionCommand . parseMorkoOptions)
         [["check"], ["fetch"], ["build"], ["update"]]
