@@ -11,7 +11,9 @@ jobs:
   build-and-test:
     name: stack build / stack test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # The Windows runner starts cold and the suite is 1276 examples; 90 minutes
+    # cancelled a job that was still in the TROLL differentials.
+    timeout-minutes: 150
     env:
       STACK_ROOT: ${{ github.workspace }}/.stack-root
     strategy:
