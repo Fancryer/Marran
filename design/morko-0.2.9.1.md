@@ -1,8 +1,8 @@
 # Mörkö: the package manager of `0.2.9.1`
 
 Status: **design in progress**, 2026-12-13.  D1–D18 are accepted by the
-maintainer.  The `0.3.x` surface directions in §11, §12 and §13 are fixed, but
-their release is not assigned.  Nothing is implemented
+maintainer.  The `0.3.x` surface directions in §11–§13 are fixed and their release is not
+assigned; §14 is an idea, not a decision.  Nothing is implemented
 and no version is opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
@@ -531,7 +531,8 @@ import @tui 'widgets/buttons/' [Buttons [draw] Util]
   consumer's files with `import '../../secret'`.
 - A qualified name is still module-based (`Buttons::draw`).  Two packages with
   a module of the same name collide in the qualified table; the module `as` of
-  §12 is the answer, and the package marker does not change the spelling.
+  §12 is the answer today, and a package segment in a qualified name is an
+  idea recorded in §14, not a decision.
 - The directory form currently concatenates the string and the unit name, so
   `'lib' [Base]` looks for `libBase.marr`; the guide therefore writes
   `'lib/'`.  `0.3.0` fixes the join in `ImportDir` and makes the trailing `/`
@@ -669,3 +670,48 @@ spelling of an existing form, not a replacement for this one.
   needs migrating.
 
 The release is `0.3.0`: `0.2.9.x` keeps `#`, because the surface is frozen.
+
+## 14. Idea, not decided: a package in a qualified name
+
+Today `::` is binary: `Module::name`, and `qualifiedName` in `src/Parser.hs`
+takes at most one `::`.  A package could add a third level, so that one
+reference names all three:
+
+```marr
+import @tui widgets
+...
+widgets::draw              //| the module alone, as today
+tui::widgets::draw         //| the same, with the package named
+```
+
+The reason to consider it is the collision §12 exists for: two packages may
+ship a module called `widgets`, and `widgets::draw` is then ambiguous.  A third
+segment would settle that at the reference, without a binder at the import.
+
+Every point below is a language decision, so none of them is taken here.
+
+1. **Does `tui::widgets::draw` stand alone?**  If a three-segment name selects
+   the package root and the module by itself, a reference can reach a module
+   the program never imported, and the import only declares the dependency.
+   If it does not, it is sugar for `widgets::draw` after `import @tui widgets`
+   and adds spelling without reach.
+2. **How is it parsed?**  `::` is one token and `qualifiedName` reads one
+   optional continuation.  A chain `a::b::c` is either right-associative (a
+   qualified name may continue) or a flat three-part production of its own;
+   both change the grammar and every place that splits a qualified name.
+3. **What may the package segment be?**  A bare name, or the `@`-marked form
+   of §11 (`@tui::widgets::draw`)?  The second keeps one spelling for "this is
+   a package" and puts `@` inside a reference; the first does not.
+4. **How does it meet `as`?**  §12's `import module @tui widgets as W` already
+   answers the collision with `W::draw`, and a package-level `as`
+   (`import @tui as T`) would give `T::widgets::draw` without widening `::`.
+5. **Imports.**  Does a qualified selector inside an import list exist
+   (`import a [m::d]`)?  Today an import list holds plain names.
+6. **Diagnostics.**  Every message that prints `Module::name` must decide
+   whether it prints the package as well, and when.
+
+The alternative that needs no new grammar is §12's module `as`, plus a
+package-level `as` if a package needs one binder rather than one per module.
+The three-segment form is recorded because it is the natural reading of "fully
+qualified", and because choosing the binder alone should be a decision rather
+than an omission.
