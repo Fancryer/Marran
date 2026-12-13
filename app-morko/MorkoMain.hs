@@ -9,20 +9,35 @@
 --   as a type error.
 module Main (main) where
 
+import qualified Data.ByteString as BS
 import qualified Data.Set as Set
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
+import System.Directory (withCurrentDirectory)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode(ExitFailure), exitWith)
-import System.Directory (withCurrentDirectory)
-import System.FilePath (takeDirectory)
+import System.FilePath (takeDirectory, (</>))
 import System.IO (stderr)
 
 import Cli (CliOptions(..), Command(CommandCheck), Engine(..))
 import Config (Config(..), ConfigError, renderConfigError, resolveConfig)
 import Morko.Cache (cacheRoot)
+import Morko.Cli (Add(..), MorkoCommand(..), Options(..), parseMorkoOptions, usageLines)
+import Morko.Edit
+  ( EditError
+  , addPathDependency
+  , addRegistry
+  , removeDependency
+  , renderEditError
+  , replaceRegistryRange
+  )
 import Morko.Fetch (Fetcher(..))
+import Morko.Lock (Lock, LockPackage(..), findLockPackage)
+import Morko.Manifest (Manifest(..))
+import Morko.Name (packageNameProblem)
 import Morko.Project
   ( Project(..)
   , ProjectError(..)
@@ -34,32 +49,12 @@ import Morko.Project
   )
 import Morko.Registry (registryFrom)
 import qualified Morko.Tool as Tool
-
--- | What @morko@ was asked to do.
-data MorkoCommand
-  = MorkoCheck
-  | MorkoFetch
-  | MorkoBuild
-  | MorkoUpdate (Maybe Text)
-  deriving (Eq, Show)
-
-data Options = Options
-  { optionCommand :: MorkoCommand
-  , optionManifest :: FilePath
-  , optionLocked :: Bool
-  , optionOffline :: Bool
-  } deriving (Eq, Show)
-
-data Flags = Flags
-  { flagManifest :: FilePath
-  , flagLocked :: Bool
-  , flagOffline :: Bool
-  } deriving (Eq, Show)
+import Version (parseRange, renderVersion)
 
 main :: IO ()
 main = do
   args <- getArgs
-  case parseOptions args of
+  case parseMorkoOptions args of
     Left problem -> usage problem
     Right options -> run options
 
@@ -90,8 +85,11 @@ dispatch fetcher options project = case optionCommand options of
   MorkoFetch -> fetch
   MorkoBuild -> build
   MorkoUpdate name -> update name
+  MorkoAdd request -> add request
+  MorkoRemove name -> remove name
   where
     root = projectRoot project
+    manifestPath = root </> "morko.av"
 
     check = case projectLock project of
       Nothing -> failWith (ProjectNoLock root)
@@ -116,23 +114,97 @@ dispatch fetcher options project = case optionCommand options of
       case resolved of
         Left err -> failWith err
         Right (lock, warnings) -> do
-          mapM_ (TIO.putStrLn . ("warning: " <>)) warnings
-          fetched <- materialise fetcher root lock
-          case fetched of
-            Left err -> failWith err
-            Right () -> runCompiler root ["build"]
+          settle lock warnings
+          runCompiler root ["build"]
 
     update name = do
       let names = maybe Set.empty Set.singleton name
       resolved <- resolveProject fetcher (optionLocked options) names project
       case resolved of
         Left err -> failWith err
+        Right (lock, warnings) -> settle lock warnings
+
+    -- | Write the lock and the trees, printing whatever the resolver warned
+    --   about.  Every command that resolves ends here.
+    settle lock warnings = do
+      mapM_ (TIO.putStrLn . ("warning: " <>)) warnings
+      fetched <- materialise fetcher root lock
+      case fetched of
+        Left err -> failWith err
+        Right () -> pure ()
+
+    -- | Change the manifest, then resolve as @build@ would.  A manifest that
+    --   cannot be satisfied is restored: the command failed, so it leaves the
+    --   project as it found it (design §8.3).
+    editManifest
+      :: (Text -> Either EditError Text)
+      -> (Text -> Lock -> IO ())
+      -> IO ()
+    editManifest change thenUse = do
+      original <- readManifestText manifestPath
+      edited <- either (failMessage . renderEditError) pure (change original)
+      writeManifestText manifestPath edited
+      -- The project in hand was read before the edit, so the resolver would
+      -- see the old dependency list.  What is on disk now is the truth.
+      reloaded <- loadProject root
+      resolved <- case reloaded of
+        Left err -> do
+          writeManifestText manifestPath original
+          failWith err
+        Right project' -> resolveProject fetcher (optionLocked options) Set.empty project'
+      case resolved of
+        Left err -> do
+          writeManifestText manifestPath original
+          failWith err
         Right (lock, warnings) -> do
-          mapM_ (TIO.putStrLn . ("warning: " <>)) warnings
-          fetched <- materialise fetcher root lock
-          case fetched of
-            Left err -> failWith err
-            Right () -> pure ()
+          thenUse edited lock
+          settle lock warnings
+
+    add request = case request of
+      AddRegistry name range -> do
+        checkRequirement name range
+        editManifest (\source -> addRegistry source name (fromMaybe "*" range)) $ \edited lock ->
+          case range of
+            Just _ -> pure ()
+            Nothing -> pinRange name edited lock
+      AddPath directory wanted -> do
+        name <- case wanted of
+          Just given -> pure given
+          Nothing -> dependencyName directory
+        case packageNameProblem name of
+          Just problem -> failMessage problem
+          Nothing ->
+            editManifest (\source -> addPathDependency source name directory) (\_ _ -> pure ())
+
+    remove name =
+      editManifest (\source -> removeDependency source name) (\_ _ -> pure ())
+
+    -- | The name and the requirement are checked before the file is touched,
+    --   so a typo leaves the manifest alone.
+    checkRequirement name range = do
+      case packageNameProblem name of
+        Just problem -> failMessage problem
+        Nothing -> pure ()
+      case parseRange (fromMaybe "*" range) of
+        Left problem ->
+          failMessage ("`" <> fromMaybe "*" range <> "` is not a version range: " <> problem)
+        Right _ -> pure ()
+
+    -- | @morko add tui@ resolved with a wildcard; record the version it found,
+    --   so the manifest names a range a reader can understand.
+    pinRange name edited lock = case findLockPackage name lock of
+      Just locked ->
+        case replaceRegistryRange edited name ("^" <> renderVersion (lockVersion locked)) of
+          Right final -> writeManifestText manifestPath final
+          Left _ -> pure ()
+      Nothing -> pure ()
+
+    -- | The name of a path dependency, read from its own manifest.
+    dependencyName directory = do
+      loaded <- loadProject (root </> directory)
+      case loaded of
+        Left err -> failWith err
+        Right dependency -> pure (manifestName (projectManifest dependency))
 
 -- | Run the compiler in the project directory.
 --
@@ -158,6 +230,15 @@ runCompiler root arguments = do
       TIO.hPutStrLn stderr (Tool.renderToolError toolError)
       exitWith (ExitFailure 2)
 
+-- | The manifest as text, byte for byte: the editor splices it and writes it
+--   back, and UTF-8 is the encoding on every platform, which the locale is
+--   not.
+readManifestText :: FilePath -> IO Text
+readManifestText path = TE.decodeUtf8 <$> BS.readFile path
+
+writeManifestText :: FilePath -> Text -> IO ()
+writeManifestText path = BS.writeFile path . TE.encodeUtf8
+
 failConfig :: ConfigError -> IO a
 failConfig configError = do
   TIO.hPutStrLn stderr (renderConfigError configError)
@@ -168,46 +249,16 @@ failWith err = do
   TIO.hPutStrLn stderr (renderProjectError err)
   exitWith (ExitFailure 1)
 
--- ---------------------------------------------------------------------------
--- The command line
--- ---------------------------------------------------------------------------
+failMessage :: Text -> IO a
+failMessage message = do
+  TIO.hPutStrLn stderr ("morko: " <> message)
+  exitWith (ExitFailure 1)
 
--- | Flags may appear before or after the command; the command is one word
---   plus, for @update@, an optional package name.
-parseOptions :: [String] -> Either Text Options
-parseOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False) args
-  command <- case words' of
-    [] -> Left "no command"
-    ["check"] -> Right MorkoCheck
-    ["fetch"] -> Right MorkoFetch
-    ["build"] -> Right MorkoBuild
-    ["update"] -> Right (MorkoUpdate Nothing)
-    ["update", name] -> Right (MorkoUpdate (Just (T.pack name)))
-    (word : _) -> Left ("unknown command `" <> T.pack word <> "`")
-  pure
-    Options
-      { optionCommand = command
-      , optionManifest = flagManifest flags
-      , optionLocked = flagLocked flags
-      , optionOffline = flagOffline flags
-      }
-  where
-    collect flags [] = Right (flags, [])
-    collect flags ("--locked" : rest) = collect flags {flagLocked = True} rest
-    collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
-    collect flags ("--manifest" : path : rest) =
-      collect flags {flagManifest = path} rest
-    collect _ ("--manifest" : []) = Left "`--manifest` needs a file"
-    collect _ (flag : _)
-      | T.isPrefixOf "--" (T.pack flag) = Left ("unknown flag `" <> T.pack flag <> "`")
-    collect flags (word : rest) = do
-      (final, words') <- collect flags rest
-      pure (final, word : words')
-
+-- | A command line that cannot be read prints the problem and every form the
+--   tool accepts, and exits with 2 — the same status a shell reports for a
+--   usage error.
 usage :: Text -> IO a
 usage problem = do
   TIO.hPutStrLn stderr ("morko: " <> problem)
-  TIO.hPutStrLn stderr
-    "usage: morko check|fetch|build|update [name] [--locked] [--offline] [--manifest FILE]"
+  mapM_ (TIO.hPutStrLn stderr) usageLines
   exitWith (ExitFailure 2)

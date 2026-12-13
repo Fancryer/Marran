@@ -196,6 +196,47 @@ morkoEditSpec = describe "manifest editing" $ do
       messageOf (removeDependency oneLine "absent")
         `shouldBe` "`absent` is not a dependency of this project"
 
+  describe "replaceRegistryRange" $ do
+    it "rewrites one range and leaves the neighbours alone" $
+      expect
+        (replaceRegistryRange twoPairs "map" "^2.0")
+        [ "name \"app\""
+        , "version \"0.1.0\""
+        , "marr \"^0.2.9\""
+        , ""
+        , "deps {"
+        , "  registry { tui \"^0.1\" map \"^2.0\" }"
+        , "}"
+        ]
+
+    it "rewrites the placeholder on the line it was written to" $
+      expect
+        (replaceRegistryRange (T.unlines
+          [ "name \"app\""
+          , "version \"0.1.0\""
+          , "marr \"^0.2.9\""
+          , ""
+          , "deps {"
+          , "  registry {"
+          , "    tui \"*\""
+          , "  }"
+          , "}"
+          ]) "tui" "^0.3.1")
+        [ "name \"app\""
+        , "version \"0.1.0\""
+        , "marr \"^0.2.9\""
+        , ""
+        , "deps {"
+        , "  registry {"
+        , "    tui \"^0.3.1\""
+        , "  }"
+        , "}"
+        ]
+
+    it "refuses a name that is not a registry dependency" $
+      messageOf (replaceRegistryRange onlyPath "local" "^1.0")
+        `shouldBe` "`local` is not a dependency of this project"
+
   describe "the result reads back" $ do
     it "parses after an add, with the name where it was put" $ do
       case addRegistry oneLine "map" "^1.2" of

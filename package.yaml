@@ -138,6 +138,7 @@ tests:
       MorkoFetchSpec
       MorkoProjectSpec
       MorkoEditSpec
+      MorkoCliSpec
       LoaderPackageSpec
       LspPositionSpec
       LspAnalysisSpec

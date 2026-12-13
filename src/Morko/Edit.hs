@@ -22,7 +22,8 @@ module Morko.Edit (
   renderEditError,
   addRegistry,
   addPathDependency,
-  removeDependency
+  removeDependency,
+  replaceRegistryRange
 ) where
 
 import Control.Applicative ((<|>))
@@ -126,16 +127,35 @@ unknownMessage name =
 -- | The offsets of the pair declared under @name@ in @deps.registry@.
 boundsInRegistry :: Source -> Value -> Text -> Maybe (Int, Int)
 boundsInRegistry text deps name = do
-  registry <- findEntry deps "registry"
-  entry <- case registry of
-    Value _ (VMap entries) ->
-      case [ e | e <- entries, entryKey e == name ] of
-        (e : _) -> Just e
-        [] -> Nothing
-    _ -> Nothing
+  entry <- registryEntry deps name
   keyRegion <- region text (entryKeySpan entry)
   valueRegion <- region text (valueSpan (entryValue entry))
   pure (regionStart keyRegion, regionEnd valueRegion)
+
+-- | The pair declared under @name@ in @deps.registry@.
+registryEntry :: Value -> Text -> Maybe Entry
+registryEntry deps name = case findEntry deps "registry" of
+  Just (Value _ (VMap entries)) ->
+    case [ e | e <- entries, entryKey e == name ] of
+      (e : _) -> Just e
+      [] -> Nothing
+  _ -> Nothing
+
+-- | Rewrite the range of a dependency that is already declared.
+--
+--   @morko add@ resolves with a placeholder and then records what it found, so
+--   the manifest ends up naming a range instead of a wildcard.  The key and
+--   everything around it stay as they are; only the quoted range is replaced.
+replaceRegistryRange :: Text -> Text -> Text -> Either EditError Text
+replaceRegistryRange source name range = do
+  let text = loadSource source
+  top <- readTop text
+  deps <- maybe (Left (unknownMessage name)) Right (findEntry top "deps")
+  entry <- maybe (Left (unknownMessage name)) Right (registryEntry deps name)
+  found <- maybe (Left (EditError ("the position of `" <> name <> "` cannot be resolved")))
+                 Right
+                 (region text (valueSpan (entryValue entry)))
+  Right (replace text found (quoted range))
 
 -- | The offsets of the table in @deps.path@ or @deps.git@ named @name@.
 boundsInList :: Source -> Value -> Text -> Text -> Maybe (Int, Int)
