@@ -1,9 +1,12 @@
 # Mörkö: the package manager of `0.2.9.1`
 
-Status: **design in progress**, 2026-12-13.  D1–D18 are accepted by the
+Status: **design in progress**, 2026-12-13.  D1–D19 are accepted by the
 maintainer.  The `0.3.x` surface directions in §11–§13 are fixed and their release is not
-assigned; §14 is an idea, not a decision.  Nothing is implemented
-and no version is opened: this note is the design the release will follow.  A decision here is
+assigned; §14 is an idea, not a decision.  The data model is implemented —
+versions, package names, the manifest, the lock and its staleness check, an
+index entry and the resolver, each with tests — while the `morko` binary, the
+caches, the loader's package roots and `publish` are not.  No version is
+opened: this note is the design the release will follow.  A decision here is
 about the ecosystem, not the language: the surface is frozen until `0.3.0`
 (ROADMAP, "The surface is frozen from `0.2.3.2`"), so no import form, type rule
 or effect changes because of Mörkö.
@@ -98,6 +101,7 @@ require a compatible builtin table.
 | D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `morko add --pre` opts in. | Accepted 2026-12-12 |
 | D17 | One registry URL is built in and `registry` in the user configuration (or `MORKO_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12; variable renamed 2026-12-13 |
 | D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Accepted 2026-12-13 |
+| D19 | **`git`, `curl` and `tar` from `PATH`** are how `morko` moves bytes: the index is a clone, a tarball is a download and an extraction, an upload is a `curl` request.  No TLS stack of our own.  A missing tool is an error naming it; `--offline` needs none of the three. | Accepted 2026-12-13 |
 
 ### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
 
@@ -350,7 +354,27 @@ replaces it (D17).  A table of named registries is later.
 Trust for the MVP: HTTPS plus the `sha256` pinned in the index.  Signatures,
 transparency logs and a review policy beyond CI are later.
 
-## 7. Resolution (D7, proposal)
+### 6.3 How the bytes arrive (D19)
+
+`morko` does not carry a TLS stack.  It runs the three tools every platform
+already has:
+
+- `git` — the index.  The cache is a clone of the registry repository in
+  `$XDG_CACHE_HOME/marr/index/<sha256(url)>/`, refreshed with `git fetch` on
+  every online resolution and read with `git show`; `publish` uses
+  `git clone`/`git push` of the fork the pull request comes from.
+- `curl` — tarballs (`--fail --location`) and the GitHub API.  `--upload-file`
+  sends a release asset; `--header "Authorization: Bearer …"` is how the token
+  travels.  The token is never written to disk or to the lock.
+- `tar` — extraction of a verified tarball into the content-addressed cache.
+
+A tool that is not on `PATH` is reported as itself: "`morko fetch` needs
+`curl`".  `--offline` touches none of the three, which is why a machine without
+them can still build from a warm cache.  Nothing reads a shell: each tool is
+started with an argument vector, so a package name or a URL never becomes a
+command.
+
+## 7. Resolution (D7, implemented)
 
 - Inputs: the manifest, the lock, the index pages of the packages reached and
   the cache.  Not the running compiler: `marr` is checked at build time (§4).

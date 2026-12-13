@@ -1,0 +1,73 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | The tool layer: the argument vectors, and what a failure looks like.
+--
+--   The commands are checked as text so a change to an invocation is visible
+--   here rather than only in a network run.  The runner is checked with
+--   commands that need no network: a true, a false and a name that is not a
+--   program.
+module MorkoToolSpec (morkoToolSpec) where
+
+import Data.Text (Text)
+import qualified Data.Text as T
+import Test.Hspec
+
+import Morko.Tool
+
+morkoToolSpec :: Spec
+morkoToolSpec = describe "tools" $ do
+  describe "commands" $ do
+    it "clones the index shallowly" $
+      facts (gitClone "https://example.test/index" "/cache/index")
+        `shouldBe` ("git clone", ["clone", "--quiet", "--depth", "1", "https://example.test/index", "/cache/index"])
+
+    it "fetches into the clone without checking anything out" $
+      facts (gitFetch "/cache/index")
+        `shouldBe` ("git fetch", ["-C", "/cache/index", "fetch", "--quiet", "--depth", "1", "origin"])
+
+    it "reads one file out of the fetched index" $
+      facts (gitShow "/cache/index" "index/tui.av")
+        `shouldBe` ("git show", ["-C", "/cache/index", "show", "FETCH_HEAD:index/tui.av"])
+
+    it "downloads a tarball with failures as exit codes" $
+      facts (curlDownload "https://example.test/a.tar.gz" "/cache/a.tar.gz")
+        `shouldBe` ( "curl"
+                   , [ "--fail"
+                     , "--location"
+                     , "--silent"
+                     , "--show-error"
+                     , "--output"
+                     , "/cache/a.tar.gz"
+                     , "https://example.test/a.tar.gz"
+                     ]
+                   )
+
+    it "extracts into a directory" $
+      facts (tarExtract "/cache/a.tar.gz" "/cache/a")
+        `shouldBe` ("tar", ["-xzf", "/cache/a.tar.gz", "-C", "/cache/a"])
+
+  describe "runCommand" $ do
+    it "returns the output of a command that succeeds" $ do
+      result <- runCommand (Command "true" "true" [])
+      result `shouldBe` Right ""
+
+    it "reports a non-zero exit with the code" $ do
+      result <- runCommand (Command "false" "false" [])
+      result `shouldBe` Left (ToolFailed (Command "false" "false" []) 1 "")
+
+    it "reports a command that is not a program" $ do
+      result <- runCommand (Command "missing" "morko-no-such-program" [])
+      case result of
+        Left (ToolUnavailable _ reason) -> T.null reason `shouldBe` False
+        other -> expectationFailure ("unexpected result: " <> show other)
+
+    it "names the command in an error" $
+      renderToolError (ToolFailed (Command "git fetch" "git" []) 128 "fatal: no such remote")
+        `shouldBe` "git fetch failed with exit code 128: fatal: no such remote"
+
+    it "says which tool could not be started" $
+      renderToolError (ToolUnavailable (Command "curl" "curl" []) "not found")
+        `shouldBe` "cannot run curl: not found"
+
+facts :: Command -> (Text, [String])
+facts command = (commandName command, commandArguments command)
