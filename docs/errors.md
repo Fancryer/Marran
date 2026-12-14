@@ -95,7 +95,7 @@ The cases the loader reports:
 | an import or export list names the wrong kind | ``` `f` is a function in a.marr, not a type ```, with the advice to write the kind it is |
 | an import names a native module that is not there | ``there is no native module `Nosuch` ``, with the list of native modules |
 | two imports bring one name | ``two imports bring `f`: a.marr (a function) and b.marr (a function)``, with the advice to rename one |
-| the entry file is not `module Main` | ``` `Lib` is a library, not a program: a file that is run must say `module Main` ``` |
+| a file that is run is not `module Main` | ``` `Lib` is a library, not a program: a file that is run must say `module Main` ``` |
 
 A name an import list writes is a claim about another file, so the loader checks
 it at the line that makes it. Waiting for the checker to say the name is not in

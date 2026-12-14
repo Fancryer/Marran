@@ -550,6 +550,8 @@ firstJustM (action : rest) = action >>= \case
   Just x -> pure (Just x)
   Nothing -> firstJustM rest
 
+-- | Check a file without running it.  The file may be a library: the
+--   @module Main@ rule belongs to execution, not to reading a module.
 checkSource :: FilePath -> T.Text -> IO (Either Failure ())
 checkSource path src = do
   result <- runUntilPhase PhaseInfer FormatPretty path src
@@ -596,16 +598,16 @@ runUntilPhase phase format path src = case phase of
   PhaseLex -> pure $ case parseTokensNamed path src of
     Left err -> Left (Failure 3 err)
     Right tokens -> Right (renderLex format tokens)
-  PhaseParse -> loadStage path src >>= \case
+  PhaseParse -> loadStageRead path src >>= \case
     Left failure -> pure (Left failure)
     Right (_, program) -> pure (Right (renderValue format program))
-  PhaseElaborate -> loadStage path src >>= \case
+  PhaseElaborate -> loadStageRead path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
       elaborateStage sources program >>= \case
         Left failure -> pure (Left failure)
         Right elaborated -> pure (Right (renderValue format elaborated))
-  PhaseInfer -> loadStage path src >>= \case
+  PhaseInfer -> loadStageRead path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
       elaborateStage sources program >>= \case
@@ -616,8 +618,23 @@ runUntilPhase phase format path src = case phase of
             Right inferred -> pure (Right (renderValue format inferred))
   PhaseInterpret -> runSourceDetailed path "" [] src
 
+-- | Load the file as a program: the path @run@ and @test@ take, which
+--   requires @module Main@.
 loadStage :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
-loadStage path src = loadText path src >>= \case
+loadStage = loadStageWith loadText
+
+-- | Load the file as a module, which is what reading it means: @check@ and
+--   the dump phases up to @infer@ take this path, so a library is checkable
+--   where it is written and a package without a @Main@ can be checked at all.
+loadStageRead :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
+loadStageRead = loadStageWith loadModuleText
+
+loadStageWith ::
+     (FilePath -> T.Text -> IO (Either LoadError (Program Ast.TopLevelStat)))
+  -> FilePath
+  -> T.Text
+  -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
+loadStageWith loader path src = loader path src >>= \case
   Left err -> pure (Left (loadFailure path src err))
   Right program -> pure (Right (sourcesFor path src program, program))
 

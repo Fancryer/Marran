@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.2 - 2026-12-14
+
+The first real package went through the registry and found three defects that
+would have blocked every library package.  No syntax, static semantics or
+evaluated value changes.
+
+- `marran check` reads a module, not only a program.  The file may be a library
+  such as `module List`, and the check covers it and every module it imports;
+  `dump lex`, `parse`, `elaborate` and `infer` read the file the same way.
+  `run`, `test` and `dump interpret` still require `module Main`: the rule
+  belongs to running a file, not to reading it.  Before this, a package whose
+  entry module was a library could not pass the index gate at all.
+- `morko index check --build` builds each package with `marran build` instead
+  of `marran check`, which is what a consumer does and what the gate is for.
+- `morko publish` resumes a run that stopped after uploading the asset or after
+  pushing the branch.  The asset is compared by its `sha256` digest, so the
+  same bytes are not uploaded twice and a different digest is still an error;
+  a branch that already carries the same entry is reused with its pages rebuilt
+  on top of it, and an open pull request for that branch is reported instead of
+  opened a second time.
+- The `0.2.9.2` packages work — the split stdlib, `morko init` and the project
+  template — moves to `0.2.9.5`; this release takes the number for the fixes.
+
 ## 0.2.9.1 - 2026-12-14
 
 Mörkö: a package manager, shipped as a second binary next to the compiler.  A

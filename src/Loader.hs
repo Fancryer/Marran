@@ -145,9 +145,10 @@ loadText = loadTextWith True
 --   An editor opens whichever file the reader is looking at, and that file is
 --   usually a library: `module List`, `module Maybe`.  Checking it is the same
 --   work as checking a program, but the `module Main` rule belongs to running a
---   file, not to reading it.  Keeping the two paths separate means a stray
---   `check` still says why a library cannot be run while the language server
---   can answer questions about every module.
+--   file, not to reading it.  The reader that does not run the file therefore
+--   turns the rule off: that is the language server, `check`, and the dump
+--   phases up to `infer`.  `run`, `test` and `dump interpret` execute the file
+--   and still require the header.
 loadModuleText :: FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
 loadModuleText = loadTextWith False
 
@@ -444,8 +445,9 @@ resolveGraph requireMain entry nodes = do
   -- Only `module Main` is a program.  A file that names itself otherwise is a
   -- library, and running it would mean running something the writer wrote to be
   -- imported; saying so is better than finding no `main` and starting anyway.
-  -- An editor is not running the file, so 'loadModuleText' turns this check
-  -- off and every module can be checked where it is written.
+  -- Reading a file is not running it: 'loadModuleText' turns this check off, so
+  -- an editor, `check` and the dump phases up to `infer` can read any module
+  -- where it is written, and a package that is a library is checkable at all.
   when requireMain $
     case Map.lookup entry nodes of
       Just n | Ast.mhName (Ast.modHeader (nChunk n)) /= "Main" ->

@@ -29,9 +29,13 @@ module Morko.Tool (
   gitClone,
   gitRevParse,
   gitCheckout,
+  gitCheckoutAt,
   gitCreateBranch,
   gitAddAll,
   gitCommit,
+  gitStatus,
+  gitFetch,
+  gitShowFile,
   gitPush
 ) where
 
@@ -200,6 +204,51 @@ gitCreateBranch directory branch =
     { commandName = "git checkout -b " <> branch
     , commandExecutable = "git"
     , commandArguments = ["-C", directory, "checkout", "--quiet", "-B", T.unpack branch]
+    }
+
+-- | Start (or reset) a branch at a commit already in the clone, which is how a
+--   repeated publish continues from a branch an earlier run pushed.
+gitCheckoutAt :: FilePath -> Text -> Text -> Command
+gitCheckoutAt directory branch revision =
+  Command
+    { commandName = "git checkout -B " <> branch <> " " <> revision
+    , commandExecutable = "git"
+    , commandArguments =
+        ["-C", directory, "checkout", "--quiet", "-B", T.unpack branch, T.unpack revision]
+    }
+
+-- | Fetch one branch into @FETCH_HEAD@ without touching the working tree.  A
+--   repeated publish asks what the branch an earlier run pushed carries.
+gitFetch :: FilePath -> Text -> Text -> Maybe Text -> Command
+gitFetch directory target branch authorization =
+  Command
+    { commandName = "git fetch " <> target <> " " <> branch
+    , commandExecutable = "git"
+    , commandArguments =
+        ["-C", directory]
+          <> maybe
+            []
+            (\header -> ["-c", "http.extraHeader=" <> T.unpack header])
+            authorization
+          <> ["fetch", "--quiet", "--no-tags", T.unpack target, T.unpack branch]
+    }
+
+-- | One file of a revision on standard output: @git show rev:path@.
+gitShowFile :: FilePath -> Text -> Command
+gitShowFile directory revision =
+  Command
+    { commandName = "git show " <> revision
+    , commandExecutable = "git"
+    , commandArguments = ["-C", directory, "show", T.unpack revision]
+    }
+
+-- | The working tree's changes, one path per line; empty output means clean.
+gitStatus :: FilePath -> Command
+gitStatus directory =
+  Command
+    { commandName = "git status"
+    , commandExecutable = "git"
+    , commandArguments = ["-C", directory, "status", "--porcelain"]
     }
 
 -- | Stage everything, including a generated page the entry changed.

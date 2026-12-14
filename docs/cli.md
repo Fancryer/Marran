@@ -21,7 +21,7 @@ marran-exe --version | -V
 | `run [FILE] [-- ARGS...]` | elaborate, type-check and run a program |
 | `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
 | `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
-| `check [FILE]` | elaborate and type-check without running |
+| `check [FILE]` | elaborate and type-check without running; the file may be a library |
 | `build [FILE]` | write the `ilyn` and BAMSE artifacts of a program |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
@@ -48,6 +48,12 @@ one failed.
 
 `--` ends option parsing.  Everything after it is passed to the interpreted
 program as `System.args`; it overrides the configured `args` for this run.
+
+`check` reads a module, not only a program: the file may be a library such as
+`module List`, and the check covers that file and every module it imports.  A
+file that is executed still has to be a program: `run`, `test` and `dump
+interpret` require `module Main`, while `dump lex`, `parse`, `elaborate` and
+`infer` read the file the way `check` does.
 
 ### `dump` phases
 
@@ -124,10 +130,10 @@ This release provides:
   A module reached under another directory is not suggested, because its import
   needs the directory form.
 
-The server opens any module, not only `module Main`: it checks the file and the
-imports it reaches, which is what a multi-file project needs.  `run` still
-requires a `Main` module, because that is a rule about running a file rather
-than about reading it.
+The server opens any module, not only `module Main`: like `check`, it reads
+the file and the imports it reaches, which is what a multi-file project needs.
+`run` and `test` still require a `Main` module, because that is a rule about
+running a file rather than about reading it.
 
 Hover uses the value scope, so a parameter, `val`, `let`, match pattern or
 handler argument describes itself and not a built-in of the same spelling.  A

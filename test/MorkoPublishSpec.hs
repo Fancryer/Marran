@@ -123,6 +123,38 @@ morkoPublishSpec = describe "publish" $ do
             }
       result `shouldSatisfy` hasProblem "GITHUB_TOKEN"
 
+  describe "resuming a run" $ do
+    let digest = "sha256:" <> T.replicate 64 "a"
+        asset name value = Asset {assetName = name, assetDigest = value}
+
+    it "uploads when the release has no such asset" $
+      assetOutcome [] "tui-0.1.0.tar.gz" digest `shouldBe` AssetAbsent
+
+    it "skips the upload when the release already has those bytes" $
+      assetOutcome
+        [asset "tui-0.1.0.tar.gz" (Just digest)]
+        "tui-0.1.0.tar.gz"
+        digest
+        `shouldBe` AssetMatches
+
+    it "refuses an asset with a different digest" $
+      assetOutcome
+        [asset "tui-0.1.0.tar.gz" (Just "sha256:bbb")]
+        "tui-0.1.0.tar.gz"
+        digest
+        `shouldBe` AssetDiffers "sha256:bbb"
+
+    it "refuses an asset it cannot verify" $
+      assetOutcome
+        [asset "tui-0.1.0.tar.gz" Nothing]
+        "tui-0.1.0.tar.gz"
+        digest
+        `shouldBe` AssetUnverifiable
+
+    it "spells the slashes of a branch in an API path" $
+      encodeBranchName "morko/publish/tui-0.1.0"
+        `shouldBe` "morko%2Fpublish%2Ftui-0.1.0"
+
 -- ---------------------------------------------------------------------------
 
 version :: Text -> Version

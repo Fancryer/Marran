@@ -79,7 +79,7 @@ path collision must be a resolution error, not a silent precedence rule.
 
 Native modules are compiled into the executable (`src/Builtins.hs`,
 `builtinVersion = 1`).  A third-party package cannot add a native module
-before FFI (`0.3.0`); the stdlib packages of `0.2.9.2` are source packages that
+before FFI (`0.3.0`); the stdlib packages of `0.2.9.5` are source packages that
 require a compatible builtin table.
 
 ## 3. Decisions
@@ -90,12 +90,12 @@ require a compatible builtin table.
 | D2 | **One version per package name** in a program.  Requirements that do not intersect are an error naming both dependents. | Accepted 2026-12-12 (forced by §2.4) |
 | D3 | The manifest is a **separate `morko.av`** beside `marr.av`; the lockfile is **`morko.lock`**. | Accepted 2026-12-12 |
 | D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
-| D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.2` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
+| D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.5` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
 | D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents; a yanked version is never a candidate except when the lock pins it or when an offline resolution has nothing else, which it reports as a warning (§7). | Accepted 2026-12-13 |
 | D8 | An index entry carries the **dependency list and the `marr` range**, so resolution never downloads a tarball to learn its edges; every dependency is a registry name and range, because `publish` rejects a `path` or `git` dependency (§6.2). | Accepted 2026-12-13 |
 | D9 | A fetched tarball is cached by `sha256` as an extracted tree; a git dependency is cached by repository URL and resolved commit, also as a tree; index pages are cached **per package name and registry** and refreshed on every online resolution; `fetch` **copies** the selected packages into `.marran/packages/<name>/`, while a `path` dependency is read in place; the lock and the caches are the only inputs of an offline resolution (§8.1). | Accepted 2026-12-13 |
-| D10 | Two binaries from one repository: `marran` is the compiler and knows nothing about the manifest, `morko` is the package manager and owns `add/remove/update/fetch/build/publish/yank` (and `init` from `0.2.9.2`); `morko build` is the entry point of a project build (§8.3). | Accepted 2026-12-13 |
+| D10 | Two binaries from one repository: `marran` is the compiler and knows nothing about the manifest, `morko` is the package manager and owns `add/remove/update/fetch/build/publish/yank` (and `init` from `0.2.9.5`); `morko build` is the entry point of a project build (§8.3). | Accepted 2026-12-13 |
 | D11 | A package name is 1–64 characters: a lowercase letter, then letters, digits, `-` or `_`, where `-` and `_` are single separators — they never start, end or repeat.  The only dotted form is `std.<name>`, reserved to the official stdlib.  Reserved: every Mårran keyword, `native`, `std`/`std.*`, `marran`, `morko`, `marr`.  Native module names differ by case and are not reserved; flat stdlib module names are module names, not package names. | Accepted 2026-12-12 |
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
 | D13 | The range language is caret, tilde, an exact version and `*`, with Cargo's `0.x` rules: `^0.2.9` is `>=0.2.9 <0.3`, `~1.2.3` is `>=1.2.3 <1.3`. | Accepted 2026-12-12 |
@@ -113,7 +113,7 @@ the MVP sentence is "Mörkö delivers source; the compiler produces the BAMSE
 archive TROLL executes".  The old sentence describes the later stage in which
 a package may ship BAMSE as an accelerator; that stage is not `0.2.9.1`.
 
-### 3.2 D5, the stdlib of `0.2.9.2` and the `@` form
+### 3.2 D5, the stdlib of `0.2.9.5` and the `@` form
 
 In the `0.2` line a package is materialised under its name in the packages
 root (`.marran/packages/<name>/`), so its module paths are `<name>/<path>`
@@ -133,7 +133,7 @@ the `tui` root.  No package is renamed, and the prefix rule is no longer part
 of the surface.
 
 Whether a project that depends on some `std.*` packages may still fall back to
-the embedded copy of the others is a `0.2.9.2` decision (open question Q1).
+the embedded copy of the others is a `0.2.9.5` decision (open question Q1).
 
 ## 4. The manifest: `morko.av`
 
@@ -349,12 +349,19 @@ reads it.
    with a PAX record for a long path, and a gzip wrapper with stored deflate
    blocks, so neither a `tar` nor a compressor version can change them;
 2. uploads it to the author's release `v<version>` with the token from the
-   environment.  An existing release is used, a missing one is created, and an
-   asset with the same name is an error: a version is immutable;
+   environment.  An existing release is used, a missing one is created.  A
+   version is immutable: an asset with the same name is accepted only when its
+   digest is the one this tarball has (GitHub reports it as `sha256:`), and
+   anything else is an error.  A run that stopped after uploading the asset
+   resumes instead of refusing (amended 2026-12-14: the first published
+   package hit a network failure between the upload and the pull request);
 3. writes `entries/<name>/<version>.av`, regenerates the pages with the same
    renderer as `morko index build`, and opens a pull request against the index
-   repository.  A token that can push to the index opens the branch there; a
-   token that cannot forks the index first.  `--index` overrides the built-in
+   repository.  A branch that already carries the same entry is reused, with
+   its pages rebuilt on top of it, so a repeated run only has to open the pull
+   request; a branch with a different entry is an error.  A token that can
+   push to the index opens the branch there; a token that cannot forks the
+   index first.  `--index` overrides the built-in
    `https://github.com/Fancryer/marran-index`; the Pages address of D17 moves
    pages, not pull requests.
 
@@ -570,7 +577,7 @@ launches `marran-exe` by default.
   consumer cannot drift apart.  `--build` resolves a package's dependencies
   against `MORKO_REGISTRY` or the built-in registry; the user configuration is
   not read, because an index is not a project.
-- `morko init` arrives with the project template in `0.2.9.2`; `marran new`
+- `morko init` arrives with the project template in `0.2.9.5`; `marran new`
   (`0.2.9.3`) creates a source file, not a project.  The template carries a
   `marr.av` with `inputFile` set for the layout it creates, so a project built
   by `init` compiles without a hand-edit of the compiler's configuration: a
@@ -579,7 +586,10 @@ launches `marran-exe` by default.
   `run_main`, so the first test run is green instead of "program not found".
   Decided 2026-12-14.  `marr.av` stays optional everywhere else, `tests.marr`
   stays a convention of the command rather than a name the compiler invents,
-  and `marran` still never writes a file it reads.
+  and `marran` still never writes a file it reads.  The release number moved
+  from `0.2.9.2` to `0.2.9.5` on 2026-12-14: publishing the first real package
+  found that the index gate could not check a library, and that release took
+  the number for the fixes.  The template itself is unchanged.
 - Both binaries carry one version and ship in the same release assets.  `morko`
   reads the manifest, and the user configuration that `marran` already reads
   supplies the registry (D17).
@@ -593,7 +603,7 @@ launches `marran-exe` by default.
 
 ## 9. Open questions
 
-- **Q1.** **Stdlib mixing** (`0.2.9.2`): when a project depends on some `std.*`
+- **Q1.** **Stdlib mixing** (`0.2.9.5`): when a project depends on some `std.*`
   packages, may the others still come from the embedded copy, or is the
   switch all-or-nothing?
 - **Q2.** Signing the index: later, or a signed commit policy in the MVP?

@@ -355,20 +355,24 @@ compileIn fetcher compiler label scratch = do
           installed <- materialise fetcher scratch lock
           case installed of
             Left err -> pure [label <> ": " <> renderProjectError err]
-            Right () -> runModules compiler label scratch
+            Right () -> buildModules compiler label scratch
 
-runModules :: FilePath -> Text -> FilePath -> IO [Text]
-runModules compiler label scratch = do
+buildModules :: FilePath -> Text -> FilePath -> IO [Text]
+buildModules compiler label scratch = do
   files <- marrFiles scratch
   if null files
     then pure [label <> " has no `.marr` files"]
     else withCurrentDirectory scratch $ fmap concat $ forM files $ \file -> do
+      -- `build`, not `check`: a package is a library, and `check` used to
+      -- require `module Main` because it was the command for a program.  A
+      -- build is also the honest gate — it is what a consumer runs — and it
+      -- type-checks the file's whole import graph either way.
       outcome <-
         runCommand
           Command
-            { commandName = "marran check " <> T.pack file
+            { commandName = "marran build " <> T.pack file
             , commandExecutable = compiler
-            , commandArguments = ["check", file]
+            , commandArguments = ["build", file]
             }
       pure $ case outcome of
         Right _ -> []

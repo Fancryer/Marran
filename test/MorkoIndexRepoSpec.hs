@@ -145,11 +145,26 @@ morkoIndexRepoSpec = describe "index repository" $ do
         cache <- cacheFor root
         checkIndex (fetcher cache) root True `shouldReturn` Right ()
 
+    it "builds rather than checks, because a package is a library" $
+      withRecordedBuild $ \record -> withRepositoryFixture $ \root -> do
+        buildIndex root `shouldReturn` Right ()
+        cache <- cacheFor root
+        checkIndex (fetcher cache) root True `shouldReturn` Right ()
+        arguments <- T.lines <$> TIO.readFile record
+        arguments `shouldSatisfy` elem "build"
+        arguments `shouldSatisfy` notElem "check"
+
     it "reports the compiler's diagnostic" $
       withBuild 1 $ withRepositoryFixture $ \root -> do
         buildIndex root `shouldReturn` Right ()
         cache <- cacheFor root
         checkIndex (fetcher cache) root True `shouldMention` "boom"
+
+    it "reports the build's exit code" $
+      withBuild 3 $ withRepositoryFixture $ \root -> do
+        buildIndex root `shouldReturn` Right ()
+        cache <- cacheFor root
+        checkIndex (fetcher cache) root True `shouldMention` "failed with exit code 3"
 
   it "needs a compiler for --build" $ withRepositoryFixture $ \root -> do
     buildIndex root `shouldReturn` Right ()
@@ -267,6 +282,29 @@ withBuild status action =
       bracket (getEnv "PATH") (\old -> setEnv "PATH" old) $ \old -> do
         setEnv "PATH" (bin <> ":" <> old)
         action
+
+-- | A @marran@ on PATH that records its arguments and succeeds, so a test can
+--   see which command the index gate asks for.
+withRecordedBuild :: (FilePath -> IO a) -> IO a
+withRecordedBuild action =
+  if os == "mingw32"
+    then do
+      pendingWith "a stand-in compiler needs a POSIX shell"
+      action ""
+    else withTemporary $ \bin -> do
+      let record = bin </> "arguments"
+          binary = bin </> "marran"
+      writeFile
+        binary
+        ( "#!/bin/sh\n"
+            <> "printf '%s\\n' \"$@\" > " <> record <> "\n"
+            <> "exit 0\n"
+        )
+      permissions <- getPermissions binary
+      setPermissions binary permissions {executable = True}
+      bracket (getEnv "PATH") (\old -> setEnv "PATH" old) $ \old -> do
+        setEnv "PATH" (bin <> ":" <> old)
+        action record
 
 -- | A PATH that holds neither name the compiler answers to.
 withoutCompiler :: IO a -> IO a

@@ -73,7 +73,7 @@ release themes, ordering and exit criteria.
    its chapter and tested examples in the same release.
 4. **Package boundaries from the start.** From 0.2.6 each standard-library
    group lives as a separate package in the repository, even before Mörkö
-   exists. The split in 0.2.9.2 is publication, not repackaging.
+   exists. The split in 0.2.9.5 is publication, not repackaging.
 5. **No dead options.** A configuration field exists only when something
    reads it; a flag exists only when it changes something.
 6. **One trunk, tags on releases.** After 0.2.2, releases come from one
@@ -122,9 +122,10 @@ release themes, ordering and exit criteria.
 | 0.2.8.6 | trampoline | defunctionalized continuations and a driver loop; no surface change | released 2026-12-06: constant-space tail calls, report in `design/bench-0.2.8.6.md` |
 | 0.2.9.0 | TROLL | the VM MVP: `TypedIR` → ANF → CPS → BAMSE → TROLL; the interpreter stays the reference | differential tests green; a measured speedup |
 | 0.2.9.1 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
-| 0.2.9.2 | Packages | the stdlib becomes seven packages, semver, publication, project template | the stdlib installs through Mörkö |
+| 0.2.9.2 | Packages | the first real package: `check` reads a library, the index gate builds, `publish` resumes | `range` installs from the registry |
 | 0.2.9.3 | UX | `marran new`/`fmt`, errors, `--color`, completions | everyday work |
 | 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value |
+| 0.2.9.5 | Packages | the stdlib becomes seven packages and `morko init` ships the project template | the stdlib installs through Mörkö |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -367,12 +368,17 @@ of our own is needed.  The release carries both binaries of one version,
 `morko` section next to `assets`.  The constraints, the decisions D1–D19 and
 the open questions are in `design/morko-0.2.9.1.md`.
 
-**0.2.9.2. Packages.** Split the stdlib into seven packages (`std.core`,
-`std.text`, …), publish them in the index and add `morko init` and a project
-template.  The template carries `morko.av`, the source of the entry module, a
-`marr.av` with `inputFile` and a `tests.marr` whose `main` calls `run_main`, so
-a fresh project builds and tests as it is.  This is the first real test of
-Mörkö.
+**0.2.9.2. The first real package.** Publishing `range` through `morko
+publish` found the defect the rest of the ecosystem would have hit first: the
+index gate checked every module of a package with `marran check`, and `check`
+required `module Main`, so no library package could pass at all.  The command
+now reads a module, not only a program: `check` and the dump phases up to
+`infer` accept a library, while `run`, `test` and `dump interpret` still
+require a `Main` header, because the rule belongs to running a file.  The gate
+builds each package with `marran build`, which is what a consumer does, and
+`morko publish` resumes a run that stopped after uploading the asset or pushing
+the branch instead of refusing to continue.  No syntax, static semantics or
+evaluated value changes.
 
 **0.2.9.3. UX.** `marran new`, `marran fmt`, coloured diagnostics,
 shell completions, editor settings and better suggestions.
@@ -417,6 +423,14 @@ need Mörkö, and graphics needs FFI, but keeping them here would put the VM
 behind another year of ecosystem work; they live in `0.3.x` (see "After
 0.2.9.9").  The `tui` package is still the first external package when it
 lands.
+
+**0.2.9.5. Packages.** Split the stdlib into seven packages (`std.core`,
+`std.text`, …), publish them in the index and add `morko init` and a project
+template.  The template carries `morko.av`, the source of the entry module, a
+`marr.av` with `inputFile` and a `tests.marr` whose `main` calls `run_main`, so
+a fresh project builds and tests as it is.  This is the first real test of
+Mörkö.  It was planned for `0.2.9.2`; the first real package took that number
+for the fixes it found.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0
@@ -656,7 +670,7 @@ plan.
   reference should say that the transparency of D3 is temporary.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
   the first candidates to move to 0.3.x are 0.2.9.3 and the second half of
-  0.2.9.2.  The `0.4.x` prover is an additional research task; it is the main
+  0.2.9.5.  The `0.4.x` prover is an additional research task; it is the main
   reason the native backend moves to `0.6–0.7`.
 
 ## Exit criteria for the 0.2 line

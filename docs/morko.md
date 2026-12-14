@@ -48,7 +48,7 @@ same number the compiler next to it reports.
 | `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
 | `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
-| `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also compiles each package. |
+| `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also builds each package. |
 | `morko publish` | builds the tarball, uploads it to the author's release and opens the index pull request. |
 | `morko yank <name>@<version>` | opens the index pull request that marks one version yanked. |
 | `morko --version` | prints the version shared with the compiler. |
@@ -58,12 +58,13 @@ same number the compiler next to it reports.
 started in.  `build` refuses to write anything while one entry is unreadable,
 and removes a page whose entries are gone; `check` compares the pages byte for
 byte, then checks the tarballs.  `--build` additionally resolves each package in
-a scratch project and compiles its modules with the compiler on `PATH`, which
-is how the registry's own CI runs it.  Dependencies of a package being built
-are resolved against `MORKO_REGISTRY` or the built-in registry; no project
-configuration is read.
+a scratch project and builds every `.marr` file with the compiler on `PATH`,
+which is how the registry's own CI runs it.  It builds rather than checks
+because a package is a library: `check` reads a module too, but a build is what
+a consumer runs.  Dependencies of a package being built are resolved against
+`MORKO_REGISTRY` or the built-in registry; no project configuration is read.
 
-`morko init` arrives with the project template in `0.2.9.2`.
+`morko init` arrives with the project template in `0.2.9.5`.
 
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and
@@ -274,11 +275,16 @@ morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
   [Package file formats §4.4](morko-formats.md#44-the-tarball).
 - The release is `v<version>` in the repository named by `repository`
   (`https://github.com/<owner>/<repo>`).  An existing release is used, a
-  missing one is created, and an asset with the same name is an error: a
-  published version is immutable.  GitHub creates a missing tag at the default
-  branch, so tag the commit first when the package is not the head.  An asset
-  left by a run that stopped after uploading is deleted on GitHub, not
-  overwritten.
+  missing one is created, and a published version is immutable: an asset with
+  the same name is accepted only when its `sha256` digest is the one this
+  tarball has, and anything else is an error.  GitHub creates a missing tag at
+  the default branch, so tag the commit first when the package is not the head.
+- A run that stopped after uploading the asset or after pushing the branch
+  finishes on the next run instead of refusing.  The asset is compared by its
+  digest, so the same bytes are not uploaded twice; a branch that already
+  carries the same entry is reused, its pages are rebuilt and the pull request
+  is opened.  A branch with a different entry, or an asset with a different
+  digest, is still an error: delete it on GitHub and run again.
 - The entry is `entries/<name>/<version>.av`; the pull request also carries the
   regenerated `index/<name>.av` and `index.av`, because the index check
   requires them to match `entries/`.

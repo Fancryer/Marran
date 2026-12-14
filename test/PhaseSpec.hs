@@ -11,7 +11,7 @@ import System.IO (hClose, openTempFile)
 import Test.Hspec
 
 import Cli (Phase(..), OutputFormat(..))
-import Suite (Failure(..), checkProgram, dumpProgram)
+import Suite (Failure(..), checkProgram, dumpProgram, runProgram)
 
 phaseSpec :: Spec
 phaseSpec = describe "phase runner" $ do
@@ -34,6 +34,29 @@ phaseSpec = describe "phase runner" $ do
         Left failure ->
           failureText failure `shouldSatisfy` (not . ("error: error" `isInfixOf`))
         Right () -> expectationFailure "expected a syntax error"
+
+  it "checks a library module" $
+    withSource "module Lib\nfunct identity (x Int) : Int = x\n" $ \path -> do
+      checkProgram path >>= \case
+        Right () -> pure ()
+        Left failure -> expectationFailure ("unexpected failure: " ++ show failure)
+
+  it "infers a library module" $
+    withSource "module Lib\nfunct identity (x Int) : Int = x\n" $ \path -> do
+      out <- dumpProgram PhaseInfer FormatPretty path
+      out `shouldSatisfy` rightContains "funct identity"
+
+  it "refuses to interpret a library module" $
+    withSource "module Lib\nfunct identity (x Int) : Int = x\n" $ \path -> do
+      out <- dumpProgram PhaseInterpret FormatPretty path
+      out `shouldSatisfy` leftContains "is a library"
+
+  it "requires module Main to run a file" $
+    withSource "module Lib\nfunct identity (x Int) : Int = x\n" $ \path -> do
+      out <- runProgram path
+      case out of
+        Left message -> message `shouldSatisfy` ("is a library" `isInfixOf`)
+        Right _ -> expectationFailure "expected the library rule"
 
   it "lexes a program" $
     withSource "module Main\nfunct main () : () = ()\n" $ \path -> do
@@ -71,3 +94,8 @@ rightContains :: String -> Either Failure String -> Bool
 rightContains needle = \case
   Right out -> needle `isInfixOf` out
   Left _ -> False
+
+leftContains :: String -> Either Failure String -> Bool
+leftContains needle = \case
+  Left failure -> needle `isInfixOf` failureText failure
+  Right _ -> False

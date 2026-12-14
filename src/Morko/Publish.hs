@@ -12,11 +12,18 @@
 --   The tarball itself is built by "Morko.Tar" rather than by the @tar@ on
 --   @PATH@, so the same tree has the same bytes and therefore the same
 --   @sha256@ on every machine.  A published version is immutable: an asset
---   that already exists is an error, not an overwrite.
+--   with a different digest is an error, not an overwrite.  A run that stopped
+--   after uploading or after pushing the branch finishes on the next run
+--   instead of refusing: the asset is compared by its digest, and the branch is
+--   reused when it carries the same entry.
 module Morko.Publish (
   PublishRequest(..),
   YankRequest(..),
   PublishPlan(..),
+  Asset(..),
+  AssetOutcome(..),
+  assetOutcome,
+  encodeBranchName,
   publishPackage,
   yankVersion,
   preparePublish,
@@ -154,15 +161,7 @@ executePublish token indexUrl plan = do
     let repository = planRepository plan
         version = entryVersion (planEntry plan)
     release <- ensureRelease token repository version
-    when (planAsset plan `elem` releaseAssets release) $
-      throwError
-        [ "the release `v"
-            <> renderVersion version
-            <> "` already has `"
-            <> planAsset plan
-            <> "`; a published version cannot be replaced.  If an earlier run uploaded it and then stopped, delete the asset on GitHub and run again"
-        ]
-    uploadAsset token repository (releaseId release) plan
+    ensureAsset token repository release plan
     submitChange token indexRepository directory change
   where
     change = publishChange plan
@@ -393,14 +392,120 @@ ensureEntryAbsent directory change = do
 --   matters: a page that does not match @entries/@ would fail the index check,
 --   so @buildIndex@ runs before the commit, and the commit is what a push
 --   carries.
+--
+--   A second run resumes instead of refusing: an open pull request for the
+--   branch is the answer, and a branch an earlier run pushed is reused when it
+--   carries the same entry.  The pages are rebuilt on top of it, so a branch
+--   that waited while the index moved does not stay stale.
 submitChange :: Text -> Repository -> FilePath -> Change -> ExceptT [Text] IO Text
 submitChange token repository directory change = do
-  runGit (Tool.gitCreateBranch directory (changeBranch change))
-  applyChange directory change
-  runGit (Tool.gitAddAll directory)
-  runGit (Tool.gitCommit directory (changeMessage change))
-  (headRef, base) <- target token repository directory change
-  createPullRequest token repository headRef base change
+  info <- repositoryInfo token repository
+  publication <- publicationFor token repository info change
+  open <- findOpenPullRequest token publication
+  case open of
+    Just url -> pure url
+    Nothing -> do
+      let base = repoDefaultBranch info
+      known <- branchExists token publication (changeBranch change)
+      if known
+        then do
+          same <- branchCarries token directory publication change
+          unless same (throwError [branchConflict change publication])
+          runGit (Tool.gitCheckoutAt directory (changeBranch change) "FETCH_HEAD")
+          applyChange directory change
+          changed <- hasChanges directory
+          when changed $ do
+            runGit (Tool.gitAddAll directory)
+            runGit (Tool.gitCommit directory (changeMessage change))
+            runGit (Tool.gitPush directory (publicationRemote publication) (changeBranch change) (Just (authorizationHeader token)))
+          createPullRequest token repository (publicationHead publication) base change
+        else do
+          runGit (Tool.gitCreateBranch directory (changeBranch change))
+          applyChange directory change
+          runGit (Tool.gitAddAll directory)
+          runGit (Tool.gitCommit directory (changeMessage change))
+          runGit (Tool.gitPush directory (publicationRemote publication) (changeBranch change) (Just (authorizationHeader token)))
+          createPullRequest token repository (publicationHead publication) base change
+
+-- | Where the branch of this change lives: the index itself when the token
+--   can push there, and a fork otherwise, because a pull request from a fork
+--   is the only thing such a token can open.
+data Publication = Publication
+  { publicationOwner :: Text
+  , publicationName :: Text
+  , publicationRemote :: Text
+  , publicationHead :: Text
+  , publicationQuery :: Text
+  }
+
+publicationFor :: Text -> Repository -> RepoInfo -> Change -> ExceptT [Text] IO Publication
+publicationFor token repository info change
+  | repoCanPush info =
+      pure
+        Publication
+          { publicationOwner = repositoryOwner repository
+          , publicationName = repositoryName repository
+          , publicationRemote = repositoryUrl repository
+          , publicationHead = changeBranch change
+          , publicationQuery = repositoryOwner repository <> ":" <> changeBranch change
+          }
+  | otherwise = do
+      login <- userLogin token
+      ensureFork token repository login
+      pure
+        Publication
+          { publicationOwner = login
+          , publicationName = repositoryName repository
+          , publicationRemote =
+              "https://github.com/" <> login <> "/" <> repositoryName repository
+          , publicationHead = login <> ":" <> changeBranch change
+          , publicationQuery = login <> ":" <> changeBranch change
+          }
+
+branchConflict :: Change -> Publication -> Text
+branchConflict change publication =
+  "the branch `"
+    <> changeBranch change
+    <> "` already exists in "
+    <> publicationOwner publication
+    <> "/"
+    <> publicationName publication
+    <> " and carries a different `"
+    <> T.pack (changePath change)
+    <> "`; delete the branch and run again"
+
+-- | Does the branch an earlier run pushed carry exactly this entry?  The
+--   branch is fetched into @FETCH_HEAD@; the entry is compared after parsing,
+--   so a reformatted file is still the same entry.
+branchCarries :: Text -> FilePath -> Publication -> Change -> ExceptT [Text] IO Bool
+branchCarries token directory publication change = do
+  runGit
+    ( Tool.gitFetch
+        directory
+        (publicationRemote publication)
+        (changeBranch change)
+        (Just (authorizationHeader token))
+    )
+  let path = T.pack (changePath change)
+  outcome <- liftIO (runCommand (Tool.gitShowFile directory ("FETCH_HEAD:" <> path)))
+  case outcome of
+    Left err ->
+      throwError
+        ["cannot read `" <> path <> "` from that branch: " <> renderToolError err]
+    Right source -> case parseEntry (changePath change) source of
+      Left problem ->
+        throwError
+          ["the branch's `" <> path <> "` cannot be read: " <> renderMorkoError problem]
+      Right entry -> pure (entry == changeEntry change)
+
+-- | Whether the working tree has anything to commit.  A resumed branch that
+--   still has the right entry and up-to-date pages has nothing to push.
+hasChanges :: FilePath -> ExceptT [Text] IO Bool
+hasChanges directory = do
+  outcome <- liftIO (runCommand (Tool.gitStatus directory))
+  case outcome of
+    Left err -> throwError [renderToolError err]
+    Right out -> pure (not (T.null (T.strip out)))
 
 applyChange :: FilePath -> Change -> ExceptT [Text] IO ()
 applyChange directory change = do
@@ -419,24 +524,6 @@ cloneIndex indexUrl directory = do
     Right _ -> pure ()
     Left err -> throwError ["cannot clone the index: " <> renderToolError err]
 
--- | The branch the pull request comes from and the branch it targets.  A
---   token that can push to the index pushes a branch there; any other token
---   forks first, because a pull request from a fork is the only thing it can
---   open.
-target :: Text -> Repository -> FilePath -> Change -> ExceptT [Text] IO (Text, Text)
-target token repository directory change = do
-  info <- repositoryInfo token repository
-  if repoCanPush info
-    then do
-      runGit (Tool.gitPush directory (repositoryUrl repository) (changeBranch change) (Just (authorizationHeader token)))
-      pure (changeBranch change, repoDefaultBranch info)
-    else do
-      login <- userLogin token
-      ensureFork token repository login
-      let forkUrl = "https://github.com/" <> login <> "/" <> repositoryName repository
-      runGit (Tool.gitPush directory forkUrl (changeBranch change) (Just (authorizationHeader token)))
-      pure (login <> ":" <> changeBranch change, repoDefaultBranch info)
-
 runGit :: Command -> ExceptT [Text] IO ()
 runGit command = do
   outcome <- liftIO (runCommand command)
@@ -450,8 +537,67 @@ runGit command = do
 
 data Release = Release
   { releaseId :: Integer
-  , releaseAssets :: [Text]
+  , releaseAssets :: [Asset]
   }
+
+-- | One asset of a release.  @digest@ is GitHub's own @sha256:@ of the bytes,
+--   and it is what makes a repeated publish safe: an asset without one cannot
+--   be accepted as the same file.
+data Asset = Asset
+  { assetName :: Text
+  , assetDigest :: Maybe Text
+  } deriving (Eq, Show)
+
+-- | What an asset that already carries the planned name means for this run.
+data AssetOutcome
+  = AssetAbsent
+  | AssetMatches
+  | AssetDiffers Text
+  | AssetUnverifiable
+  deriving (Eq, Show)
+
+assetOutcome :: [Asset] -> Text -> Text -> AssetOutcome
+assetOutcome assets name digest =
+  case [ asset | asset <- assets, assetName asset == name ] of
+    [] -> AssetAbsent
+    asset : _ -> case assetDigest asset of
+      Just existing | existing == digest -> AssetMatches
+      Just existing -> AssetDiffers existing
+      Nothing -> AssetUnverifiable
+
+-- | Upload the tarball unless the release already has these exact bytes.
+--
+--   A run that stopped after uploading has to be able to finish, and a
+--   published version has to stay immutable: the digest is what tells the two
+--   apart.
+ensureAsset :: Text -> Repository -> Release -> PublishPlan -> ExceptT [Text] IO ()
+ensureAsset token repository release plan =
+  case assetOutcome (releaseAssets release) (planAsset plan) digest of
+    AssetAbsent -> uploadAsset token repository (releaseId release) plan
+    AssetMatches -> pure ()
+    AssetDiffers existing ->
+      throwError
+        [ "the release `v"
+            <> renderVersion version
+            <> "` already has `"
+            <> planAsset plan
+            <> "` with a different digest (`"
+            <> existing
+            <> "`, not `"
+            <> digest
+            <> "`); a published version cannot be replaced.  Delete the asset on GitHub and run again"
+        ]
+    AssetUnverifiable ->
+      throwError
+        [ "the release `v"
+            <> renderVersion version
+            <> "` already has `"
+            <> planAsset plan
+            <> "`, and GitHub reported no digest for it, so morko cannot tell whether it is the same tarball.  Delete the asset on GitHub and run again"
+        ]
+  where
+    digest = entrySha256 (planEntry plan)
+    version = entryVersion (planEntry plan)
 
 data RepoInfo = RepoInfo
   { repoCanPush :: Bool
@@ -495,14 +641,13 @@ parseRelease body = do
   value <- jsonBody body
   identifier <- integerField "id" value
   assets <- case field "assets" value >>= asArray of
-    Just items -> mapM assetName items
+    Just items -> mapM assetOf items
     Nothing -> throwError ["the GitHub release has no `assets` array"]
   pure Release {releaseId = identifier, releaseAssets = assets}
   where
-    assetName :: Json -> ExceptT [Text] IO Text
-    assetName item = case field "name" item >>= asText of
-      Just name -> pure name
-      Nothing -> throwError ["a GitHub release asset has no `name`"]
+    assetOf item = do
+      name <- textField "name" item
+      pure Asset {assetName = name, assetDigest = field "digest" item >>= asText}
 
 uploadAsset :: Text -> Repository -> Integer -> PublishPlan -> ExceptT [Text] IO ()
 uploadAsset token repository identifier plan =
@@ -626,6 +771,49 @@ createPullRequest token repository headRef base change = do
       value <- jsonBody body
       textField "html_url" value
     _ -> unexpected "opening the pull request" status body
+
+-- | Is there already an open pull request for this head?  A repeated publish
+--   asks before it touches anything, because the pull request is the whole
+--   result of the command.
+findOpenPullRequest :: Text -> Publication -> ExceptT [Text] IO (Maybe Text)
+findOpenPullRequest token publication = do
+  let path =
+        "/repos/"
+          <> publicationOwner publication
+          <> "/"
+          <> publicationName publication
+          <> "/pulls?state=open&head="
+          <> publicationQuery publication
+  (status, body) <- api token "GET" path Nothing
+  case status of
+    200 -> do
+      value <- jsonBody body
+      case asArray value of
+        Just [] -> pure Nothing
+        Just (item : _) -> Just <$> textField "html_url" item
+        Nothing -> throwError ["GitHub's answer is not a list of pull requests"]
+    _ -> unexpected "looking for an open pull request" status body
+
+-- | Does the branch already exist where the change would be pushed?  The name
+--   contains `/`, which a path segment spells @%2F@; GitHub decodes it before
+--   it looks the ref up.
+branchExists :: Text -> Publication -> Text -> ExceptT [Text] IO Bool
+branchExists token publication branch = do
+  let path =
+        "/repos/"
+          <> publicationOwner publication
+          <> "/"
+          <> publicationName publication
+          <> "/branches/"
+          <> encodeBranchName branch
+  (status, body) <- api token "GET" path Nothing
+  case status of
+    200 -> pure True
+    404 -> pure False
+    _ -> unexpected "looking up the branch a publish uses" status body
+
+encodeBranchName :: Text -> Text
+encodeBranchName = T.replace "/" "%2F"
 
 -- | One API request.  The status is returned rather than thrown because 404
 --   is a question ("is there a release yet?") and not a failure.
