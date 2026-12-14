@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
-## 0.2.9.1 - 2026-12-13
+## 0.2.9.1 - 2026-12-14
 
 Mörkö: a package manager, shipped as a second binary next to the compiler.  A
 project lists its dependencies in `morko.av`, pins the resolved set in
@@ -77,8 +77,9 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   part on every platform.  Fixed: the entry `morko publish` writes into the
   index was named with the platform's separator.
 
-Planned, not in this version: `morko init`, the hosted registry's first
-package, and the `0.3.x` import surface.
+Planned, not in this version: `morko init` (`0.2.9.2`) and the `0.3.x` import
+surface.  The registry's first package, `range`, is published by `morko
+publish` once this line's binaries exist.
 
 ## 0.2.9.0 - 2026-12-12
 

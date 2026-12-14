@@ -22,7 +22,7 @@ import Paths_Marran (version)
 releaseSuffix :: String
 releaseSuffix = ""
 
--- | @0.2.9.0@, as printed by @marran-exe --version@.
+-- | @0.2.9.1@, as printed by @marran-exe --version@.
 releaseBanner :: String
 releaseBanner = showVersion version <> releaseSuffix
 
