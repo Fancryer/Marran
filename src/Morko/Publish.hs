@@ -734,9 +734,13 @@ parseRepository raw
         && part /= ".."
         && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("-_." :: String))) part
 
+-- | The entry's path inside the index repository.  A path in a repository is
+--   spelled with `/` on every platform: that is the name the pull request's
+--   diff shows, the name `createDirectoryIfMissing` gets, and the name the
+--   index reader looks for.
 entriesPath :: Text -> Version -> FilePath
 entriesPath name version =
-  "entries" </> T.unpack name </> (T.unpack (renderVersion version) <> ".av")
+  "entries/" <> T.unpack name <> "/" <> T.unpack (renderVersion version) <> ".av"
 
 authorizationHeader :: Text -> Text
 authorizationHeader token =

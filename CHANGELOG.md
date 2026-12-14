@@ -70,8 +70,12 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   `0.10.0` and a prerelease sorted after its release.  Fixed: a `FILE` entry
   could hold the unit's key rather than a module's path, so a cycle's span
   named no file at all.  A `FILE` entry now spells a module with `/` on every
-  platform: the archive of a tree is the same bytes whatever built it, and a
-  diagnostic names a module one way everywhere.
+  platform, and so does every diagnostic printed from a span: the archive of a
+  tree is the same bytes whatever built it, and a diagnostic names a module one
+  way everywhere.  Fixed: a cache directory was named after the whole digest,
+  colon included, which Windows cannot create; the cache is keyed by the hex
+  part on every platform.  Fixed: the entry `morko publish` writes into the
+  index was named with the platform's separator.
 
 Planned, not in this version: `morko init`, the hosted registry's first
 package, and the `0.3.x` import surface.
