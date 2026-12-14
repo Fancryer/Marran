@@ -558,7 +558,15 @@ compiler, and the compiler never reads `morko.av`, so a missing module stays
   against `MORKO_REGISTRY` or the built-in registry; the user configuration is
   not read, because an index is not a project.
 - `morko init` arrives with the project template in `0.2.9.2`; `marran new`
-  (`0.2.9.3`) creates a source file, not a project.
+  (`0.2.9.3`) creates a source file, not a project.  The template carries a
+  `marr.av` with `inputFile` set for the layout it creates, so a project built
+  by `init` compiles without a hand-edit of the compiler's configuration: a
+  template that needs one is not a template.  It also carries `tests.marr`,
+  the file `marran test` already looks for, with a `main` that calls
+  `run_main`, so the first test run is green instead of "program not found".
+  Decided 2026-12-14.  `marr.av` stays optional everywhere else, `tests.marr`
+  stays a convention of the command rather than a name the compiler invents,
+  and `marran` still never writes a file it reads.
 - Both binaries carry one version and ship in the same release assets.  `morko`
   reads the manifest, and the user configuration that `marran` already reads
   supplies the registry (D17).

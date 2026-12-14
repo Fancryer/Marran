@@ -369,7 +369,10 @@ the open questions are in `design/morko-0.2.9.1.md`.
 
 **0.2.9.2. Packages.** Split the stdlib into seven packages (`std.core`,
 `std.text`, …), publish them in the index and add `morko init` and a project
-template. This is the first real test of Mörkö.
+template.  The template carries `morko.av`, the source of the entry module, a
+`marr.av` with `inputFile` and a `tests.marr` whose `main` calls `run_main`, so
+a fresh project builds and tests as it is.  This is the first real test of
+Mörkö.
 
 **0.2.9.3. UX.** `marran new`, `marran fmt`, coloured diagnostics,
 shell completions, editor settings and better suggestions.
