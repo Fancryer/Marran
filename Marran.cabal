@@ -261,6 +261,7 @@ test-suite marran-test
     , filepath
     , hspec
     , lens
+    , lsp-types
     , megaparsec
     , mtl
     , network

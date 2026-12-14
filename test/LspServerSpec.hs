@@ -9,24 +9,28 @@
 --   > MARRAN_EXE=$(stack path --local-install-root)/bin/marran-exe stack test
 module LspServerSpec (lspServerSpec) where
 
+import Control.Concurrent (threadDelay)
 import Control.Exception (SomeException, bracket, try)
 import qualified Data.ByteString.Char8 as BS
 import Data.Char (isDigit)
 import Data.Maybe (isJust)
+import qualified Data.Text as T
+import GHC.Clock (getMonotonicTime)
 import System.Directory (
     createDirectory, findExecutable, getTemporaryDirectory, removeDirectoryRecursive
   )
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
-import System.IO (Handle, hClose, hFlush, hIsEOF, hSetBinaryMode)
+import System.IO (Handle, hClose, hFlush, hSetBinaryMode, hWaitForInput)
 import System.Process (
-    CreateProcess(..), StdStream(..), ProcessHandle, createProcess, proc,
-    terminateProcess, waitForProcess
+    CreateProcess(..), StdStream(..), ProcessHandle, createProcess,
+    getProcessExitCode, proc, terminateProcess
   )
 import System.Random (randomRIO)
-import System.Timeout (timeout)
 import Test.Hspec
+
+import qualified Language.LSP.Protocol.Types as L
 
 lspServerSpec :: Spec
 lspServerSpec = describe "lsp server" $
@@ -43,13 +47,20 @@ locateServer = do
     Just path -> pure (Just path)
     Nothing -> findExecutable "marran-exe"
 
+-- | The URI a client sends for a path on this platform.  A FilePath is not a
+--   URI: on Windows `file://` and `D:\…` do not parse, and the server ignores
+--   a document whose URI it cannot turn back into a path, so a hand-made
+--   `file://` concatenation made this test look like a hanging server.
+fileUri :: FilePath -> String
+fileUri = T.unpack . L.getUri . L.filePathToUri
+
 smoke :: FilePath -> IO ()
 smoke executable = do
   tmp <- getTemporaryDirectory
   suffix <- randomRIO (100000 :: Int, 999999 :: Int)
   let dir = tmp </> ("marran-lsp-smoke-" ++ show suffix)
       file = dir </> "Smoke.marr"
-      uri = "file://" ++ file
+      uri = fileUri file
       broken = concat
         [ "module Main\n"
         , "\n"
@@ -142,7 +153,7 @@ smoke executable = do
       send hin "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"shutdown\",\"params\":null}"
       _ <- waitFor hout 20 (has "\"id\":11")
       send hin "{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}"
-      exit <- timeout 20000000 (waitForProcess process)
+      exit <- waitForExit process 20
       exit `shouldBe` Just ExitSuccess
 
 start :: FilePath -> FilePath -> IO (Handle, Handle, ProcessHandle)
@@ -167,7 +178,7 @@ stop (hin, hout, process) = do
   ignoreIO (hClose hin)
   ignoreIO (hClose hout)
   ignoreIO (terminateProcess process)
-  ignoreIO (waitForProcess process)
+  ignoreIO (waitForExit process 5)
   pure ()
 
 -- | Closing an already closed pipe is harmless for the test's purpose.
@@ -187,44 +198,103 @@ send handle body = do
   BS.hPut handle payload
   hFlush handle
 
--- | Read frames until one matches, or give up after a bounded number of
---   messages.  The server also sends log messages, so skipping frames is
+-- | Read frames until one matches, or until the wall clock passes the
+--   deadline.  The server also sends log messages, so skipping frames is
 --   normal.
 waitFor :: Handle -> Int -> (BS.ByteString -> Bool) -> IO (Maybe BS.ByteString)
-waitFor handle seconds matches = go (seconds * 1000000)
+waitFor handle seconds matches = do
+  deadline <- deadlineIn seconds
+  go deadline
   where
-    go budget
-      | budget <= 0 = pure Nothing
-      | otherwise = do
-          frame <- timeout budget (nextFrame handle)
-          case frame of
-            Nothing -> pure Nothing
-            Just Nothing -> pure Nothing
-            Just (Just body)
-              | matches body -> pure (Just body)
-              | otherwise -> go (budget - 1000000)
-
-nextFrame :: Handle -> IO (Maybe BS.ByteString)
-nextFrame handle = do
-  header <- readHeader
-  case header of
-    Nothing -> pure Nothing
-    Just length' -> Just <$> BS.hGet handle length'
-  where
-    readHeader = do
-      eof <- hIsEOF handle
-      if eof
+    go deadline = do
+      now <- getMonotonicTime
+      if now >= deadline
         then pure Nothing
         else do
-          line <- BS.hGetLine handle
-          let trimmed = stripCR line
-          if BS.null trimmed
-            then readHeader
-            else case parseLength trimmed of
-              Just n -> do
-                separator <- BS.hGetLine handle
-                if stripCR separator == BS.empty then pure (Just n) else readHeader
-              Nothing -> readHeader
+          frame <- nextFrame handle (deadline - now)
+          case frame of
+            Just body | matches body -> pure (Just body)
+            _ -> go deadline
+
+-- | Wait for the server to leave.  Polling, for the same reason the frames
+--   are polled.
+waitForExit :: ProcessHandle -> Int -> IO (Maybe ExitCode)
+waitForExit process seconds = do
+  deadline <- deadlineIn seconds
+  go deadline
+  where
+    go deadline = do
+      code <- getProcessExitCode process
+      case code of
+        Just exitCode -> pure (Just exitCode)
+        Nothing -> do
+          now <- getMonotonicTime
+          if now >= deadline
+            then pure Nothing
+            else threadDelay 10000 >> go deadline
+
+deadlineIn :: Int -> IO Double
+deadlineIn seconds = (+ fromIntegral seconds) <$> getMonotonicTime
+
+-- | One frame, waiting no longer than @seconds@.  Every read here is a poll:
+--   on Windows a read that blocks is a foreign call the runtime cannot
+--   interrupt, so `timeout` around a blocking read never fires and a server
+--   that said nothing hung the suite instead of failing it.
+nextFrame :: Handle -> Double -> IO (Maybe BS.ByteString)
+nextFrame handle seconds = do
+  deadline <- (+ seconds) <$> getMonotonicTime
+  header <- readHeader deadline
+  case header of
+    Nothing -> pure Nothing
+    Just length' -> readBytes deadline length'
+  where
+    readHeader deadline = do
+      header <- headerLength deadline 0
+      case header of
+        Nothing -> pure Nothing
+        Just length' -> pure (Just length')
+
+    headerLength deadline length' = do
+      line <- readLine deadline
+      case line of
+        Nothing -> pure Nothing
+        Just trimmed
+          | BS.null trimmed ->
+              if length' == 0
+                then headerLength deadline 0
+                else pure (Just length')
+          | otherwise -> headerLength deadline (maybe length' id (parseLength trimmed))
+
+    readLine deadline = go deadline []
+      where
+        go deadline acc = do
+          byte <- nextByte deadline
+          case byte of
+            Nothing -> pure Nothing
+            Just byte'
+              | byte' == '\n' -> pure (Just (stripCR (BS.pack (reverse acc))))
+              | otherwise -> go deadline (byte' : acc)
+
+    readBytes deadline count = go deadline count []
+      where
+        go deadline 0 acc = pure (Just (BS.pack (reverse acc)))
+        go deadline remaining acc = do
+          byte <- nextByte deadline
+          case byte of
+            Nothing -> pure Nothing
+            Just byte' -> go deadline (remaining - 1) (byte' : acc)
+
+    nextByte deadline = do
+      now <- getMonotonicTime
+      if now >= deadline
+        then pure Nothing
+        else do
+          ready <- hWaitForInput handle 0
+          if ready
+            then do
+              byte <- BS.hGet handle 1
+              pure (if BS.null byte then Nothing else Just (BS.head byte))
+            else threadDelay 5000 >> nextByte deadline
 
 parseLength :: BS.ByteString -> Maybe Int
 parseLength line
@@ -245,7 +315,7 @@ stripCR = BS.dropWhileEnd (== '\r')
 initialize :: FilePath -> String
 initialize dir = concat
   [ "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-  , "\"processId\":null,\"rootUri\":\"file://", escape dir, "\",\"capabilities\":{}}}"
+  , "\"processId\":null,\"rootUri\":\"", escape (fileUri dir), "\",\"capabilities\":{}}}"
   ]
 
 didOpen :: String -> String -> String

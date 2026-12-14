@@ -178,3 +178,4 @@ tests:
     - criterion
     - deepseq
     - transformers
+    - lsp-types
