@@ -473,6 +473,15 @@ plan.
   breaking container change.  Criterion: a handle crosses the boundary, cannot
   be forged or matched outside its module, and `release`/`with` define its
   lifetime.  See `design/ffi-interop.md`.
+- **0.3.0.x — the command is `marran`.**  The executable is `marran-exe` in the
+  0.2 line only because hpack names a component `<package>-exe` by default;
+  the tool does not require it, and D10 already calls the program `marran`.
+  The rename lands in the `0.3.0.x` releases, and the changelog says whether
+  the old name still works for a line.  It moves the executable component and
+  `tools/marran-exe`, every page that spells a command, the release assets and
+  the smoke job, and the VS Code extension, which launches `marran-exe` by
+  default; `morko` already prefers `marran`.  Decided 2026-12-14, in
+  `design/morko-0.2.9.1.md` §8.3.
 - **0.3.1 — graphics on FFI.** The `gfx` package through SDL2, the test of FFI
   on a real task, and the first package with a native artifact that Mörkö has
   to distribute.  It follows FFI directly because an SDL binding is the honest

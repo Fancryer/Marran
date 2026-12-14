@@ -523,6 +523,19 @@ Two binaries from one repository and one release: `marran` is the compiler,
 compiler, and the compiler never reads `morko.av`, so a missing module stays
 `cannot find the module` instead of "your dependencies are stale".
 
+The executable file is called `marran-exe` in the `0.2` line because hpack
+names a component `<package>-exe` by default.  That is a convention, not a
+requirement: Cabal accepts a package `Marran` with an executable `marran`
+(checked on a scratch package), and it installs the binary under that name.
+In the `0.3.0.x` releases the command becomes `marran`, the name this section
+and D10 already use for the program.  `morko` is ready for it — it looks for
+`marran` first and falls back to `marran-exe` — and `marran` is already
+reserved as a package name, so no package can take the command's spelling.
+Decided 2026-12-14.  Still open when it lands: whether `marran-exe` remains an
+accepted alias for one line, whether the release assets are renamed with the
+command, and whether the VS Code extension ships in the same release, since it
+launches `marran-exe` by default.
+
 | command | does |
 |---|---|
 | `morko add <name>[@<range>]` | adds a registry dependency, then resolves and fetches |
