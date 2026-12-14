@@ -622,6 +622,17 @@ The differential and the benchmark are unaffected by construction: Mörkö
 changes where sources are found, not what the language means.  Both are still
 run at M1 and M4 because the loader is part of every measurement.
 
+M3 closed on 2026-12-14, later than planned and only after `0.2.9.2`: `range`
+0.1.0 was published against `v0.2.9.1`, and the index gate then failed on
+every module of it, because `marran check` required `module Main` and a
+package is a library.  The release lets `check` read a module and makes the
+gate build with `marran build`, `morko publish` resumes a run that stopped
+between the upload and the pull request, and
+[`Fancryer/marran-index#1`](https://github.com/Fancryer/marran-index/pull/1)
+went green on `v0.2.9.2` and merged.  `morko add range` in an empty project,
+`morko build` and a run of the result are the end-to-end proof the gate asked
+for.
+
 ## 11. Planned surface for `0.3.x`: `@package` imports
 
 Not part of `0.2.9.1` and not implemented: the surface is frozen until
