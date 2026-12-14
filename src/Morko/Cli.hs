@@ -37,12 +37,14 @@ data MorkoCommand
   | MorkoYank Text Text
   deriving (Eq, Show)
 
--- | The two halves of maintaining a registry repository: render it, or prove
---   that a pull request is what the renderer would have written.
+-- | Maintaining a registry repository: render it, prove that a pull request is
+--   what the renderer would have written, or render the site a person reads.
 data Index
   = IndexBuild
   | -- | Also compile each package; @build@ is off for a quick local run.
     IndexCheck Bool
+  | -- | The directory the HTML site is written into.
+    IndexSite FilePath
   deriving (Eq, Show)
 
 -- | The ways @morko add@ names a dependency.
@@ -78,13 +80,14 @@ data Flags = Flags
   , flagToken :: Maybe Text
   , flagIndex :: Maybe Text
   , flagDryRun :: Bool
+  , flagOut :: Maybe FilePath
   } deriving (Eq, Show)
 
 -- | The whole command line: flags anywhere, then one command word and its
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False Nothing Nothing False) args
+  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False Nothing Nothing False Nothing) args
   command <- commandOf flags words'
   pure
     Options
@@ -102,6 +105,7 @@ commandOf flags words'
   | flagVersion flags, null words' = Right MorkoVersion
   | flagVersion flags = Left "`--version` takes no command"
   | flagBuild flags, words' /= ["index", "check"] = Left "`--build` is only for `index check`"
+  | isJust (flagOut flags), words' /= ["index", "site"] = Left "`--out` is only for `index site`"
   | flagDryRun flags, not remote = Left "`--dry-run` is only for `publish` and `yank`"
   | isJust (flagToken flags), not remote = Left "`--token` is only for `publish` and `yank`"
   | isJust (flagIndex flags), not remote = Left "`--index` is only for `publish` and `yank`"
@@ -114,7 +118,10 @@ commandOf flags words'
       ["update", name] -> Right (MorkoUpdate (Just (T.pack name)))
       ["index", "build"] -> Right (MorkoIndex IndexBuild)
       ["index", "check"] -> Right (MorkoIndex (IndexCheck (flagBuild flags)))
-      ["index"] -> Left "`index` needs `build` or `check`"
+      ["index", "site"] -> case flagOut flags of
+        Just directory -> Right (MorkoIndex (IndexSite directory))
+        Nothing -> Left "`index site` needs `--out DIR`"
+      ["index"] -> Left "`index` needs `build`, `check` or `site`"
       ["index", word] -> Left ("unknown `index` command `" <> T.pack word <> "`")
       ["publish"] -> Right MorkoPublish
       "yank" : rest -> yankCommand rest
@@ -177,6 +184,8 @@ collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
 collect flags ("--version" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--build" : rest) = collect flags {flagBuild = True} rest
 collect flags ("--dry-run" : rest) = collect flags {flagDryRun = True} rest
+collect flags ("--out" : directory : rest) = collect flags {flagOut = Just directory} rest
+collect _ ("--out" : []) = Left "`--out` needs a directory"
 collect flags ("--token" : token : rest) = collect flags {flagToken = Just (T.pack token)} rest
 collect _ ("--token" : []) = Left "`--token` needs a value"
 collect flags ("--index" : url : rest) = collect flags {flagIndex = Just (T.pack url)} rest
@@ -209,6 +218,7 @@ usageLines =
   , "       morko add --path <dir> [<name>]"
   , "       morko add --git <url> --rev <rev> <name>"
   , "       morko index build|check [--build] [--offline]"
+  , "       morko index site --out DIR"
   , "       morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]"
   , "       morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]"
   ]

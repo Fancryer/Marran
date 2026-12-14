@@ -24,7 +24,7 @@ import Test.Hspec
 import GitRepository (withTemporary)
 import Morko.Fetch (Fetcher(..))
 import Morko.Index (IndexEntry(..), renderEntry)
-import Morko.IndexRepo (buildIndex, checkIndex)
+import Morko.IndexRepo (buildIndex, buildSite, checkIndex)
 import Version (Range, mkVersion, parseRange, renderVersion)
 
 morkoIndexRepoSpec :: Spec
@@ -48,6 +48,26 @@ morkoIndexRepoSpec = describe "index repository" $ do
       writeFile (root </> "index" </> "gone.av") "{}"
       buildIndex root `shouldReturn` Right ()
       doesFileExist (root </> "index" </> "gone.av") `shouldReturn` False
+
+  it "renders the site into the directory it is given, and nowhere else" $
+    withRepositoryFixture $ \root -> do
+      let out = root </> "_site"
+      buildSite root out `shouldReturn` Right ()
+      catalog <- TIO.readFile (out </> "index.html")
+      catalog `shouldSatisfy` T.isInfixOf "tui.html"
+      page <- TIO.readFile (out </> "tui.html")
+      page `shouldSatisfy` T.isInfixOf "0.2.0"
+      doesFileExist (root </> "index.html") `shouldReturn` False
+
+  it "removes a site page the registry no longer has" $
+    withRepositoryFixture $ \root -> do
+      let out = root </> "_site"
+      createDirectoryIfMissing True out
+      writeFile (out </> "gone.html") ""
+      writeFile (out </> "tui.av") "{}"
+      buildSite root out `shouldReturn` Right ()
+      doesFileExist (out </> "gone.html") `shouldReturn` False
+      doesFileExist (out </> "tui.av") `shouldReturn` True
 
   it "ignores the placeholder files git keeps" $
     withRoot $ \root -> do

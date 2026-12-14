@@ -17,6 +17,7 @@
 --   only trusted if its CI has looked at the bytes, not just at the metadata.
 module Morko.IndexRepo (
   buildIndex,
+  buildSite,
   checkIndex
 ) where
 
@@ -60,6 +61,7 @@ import Morko.Page
   , renderPage
   )
 import Morko.Project (Project(..), materialise, renderProjectError, resolveProject)
+import Morko.Site (renderSite)
 import Morko.Tool (Command(..), renderToolError, runCommand)
 import Release (releaseVersion)
 import Version (Range, Version, parseVersion, renderRange, renderVersion, satisfiesAny)
@@ -90,6 +92,40 @@ buildIndex root = do
       pure $ case written of
         Left problem -> Left ["cannot write the index: " <> T.pack (show problem)]
         Right () -> Right ()
+
+-- | Render the site a person reads into a directory: the catalog as
+--   @index.html@ and one page per package as @<name>.html@.  The machine
+--   files stay where they are; this is the deploy step's own output, which is
+--   why it writes nowhere unless it is told where.
+--
+--   The directory is the site, not a cache: a page the registry no longer has
+--   is removed, so an interrupted run cannot leave a package that was deleted
+--   visible to a reader.  Nothing else in the directory is touched, which is
+--   what lets a deploy step put the @.av@ files next to these.
+buildSite :: FilePath -> FilePath -> IO (Either [Text] ())
+buildSite root out = do
+  loaded <- loadEntries root
+  case loaded of
+    Left problems -> pure (Left problems)
+    Right entries -> do
+      let files = renderSite (map snd (pagesOf entries))
+      written <-
+        try
+          ( do
+              createDirectoryIfMissing True out
+              forM_ files $ \(name, body) -> writeText (out </> name) body
+              pruneSite out (map fst files)
+          ) :: IO (Either IOException ())
+      pure $ case written of
+        Left problem -> Left ["cannot write the site: " <> T.pack (show problem)]
+        Right () -> Right ()
+
+pruneSite :: FilePath -> [FilePath] -> IO ()
+pruneSite out kept = do
+  present <- listDirectory out
+  forM_ present $ \name ->
+    when (takeExtension name == ".html" && name `notElem` kept) $
+      removeFile (out </> name)
 
 -- | Prove that a pull request is the index the generator would write and that
 --   every tarball is the one its entry pins.  With @--build@, each package is

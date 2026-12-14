@@ -341,6 +341,21 @@ The catalog is `{ packages: [ { name, version, description } ] }`, sorted by
 name, where `version` is the newest one the package has; a resolution never
 reads it.
 
+The pages above are for `morko`, not for a person: a browser that opens
+`index.av` sees Av, and the site's front page would be a 404.  `morko index
+site --out DIR` renders the human-facing half at deploy time — `index.html`
+and one `<name>.html` per package — from the same `entries/`, and the deploy
+job serves those next to the `.av` files.  HTML is generated, never committed:
+a pull request carries an entry and the pages the renderer would write, so
+there is no second thing to review, two concurrent publications cannot
+conflict in a page, and what a reader sees is what the commit's entries say.
+The output is deterministic and carries no timestamp or tool version, which is
+what makes it a function of `entries/` alone.  Every string that comes from an
+entry is escaped: a description is author text, and a tag in it must be shown,
+not obeyed.  The deploy step that calls it lands with the release that carries
+the command — `0.2.9.3` — because the index's workflow installs a pinned
+binary, and until that pin moves Pages serves the `.av` files alone.
+
 `publish` (D15):
 
 1. builds the tarball deterministically (sorted entries, fixed mode and mtime,

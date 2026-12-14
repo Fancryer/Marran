@@ -48,6 +48,7 @@ import MorkoProjectSpec (morkoProjectSpec)
 import MorkoEditSpec (morkoEditSpec)
 import MorkoCliSpec (morkoCliSpec)
 import MorkoIndexRepoSpec (morkoIndexRepoSpec)
+import MorkoSiteSpec (morkoSiteSpec)
 import MorkoJsonSpec (morkoJsonSpec)
 import MorkoTarSpec (morkoTarSpec)
 import MorkoPublishSpec (morkoPublishSpec)
@@ -100,6 +101,7 @@ main = hspec $ do
   morkoEditSpec
   morkoCliSpec
   morkoIndexRepoSpec
+  morkoSiteSpec
   morkoJsonSpec
   morkoTarSpec
   morkoPublishSpec

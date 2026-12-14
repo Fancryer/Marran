@@ -135,8 +135,22 @@ morkoCliSpec = describe "the morko command line" $ do
       fmap optionCommand (parseMorkoOptions ["index", "check", "--build"])
         `shouldBe` Right (MorkoIndex (IndexCheck True))
 
+    it "reads index site with the directory it writes" $
+      fmap optionCommand (parseMorkoOptions ["index", "site", "--out", "_site"])
+        `shouldBe` Right (MorkoIndex (IndexSite "_site"))
+
+    it "refuses index site without --out" $
+      problemOf ["index", "site"] `shouldBe` "`index site` needs `--out DIR`"
+
+    it "refuses --out elsewhere" $
+      problemOf ["index", "build", "--out", "_site"]
+        `shouldBe` "`--out` is only for `index site`"
+
+    it "refuses --out without a directory" $
+      problemOf ["index", "site", "--out"] `shouldBe` "`--out` needs a directory"
+
     it "refuses a bare index" $
-      problemOf ["index"] `shouldBe` "`index` needs `build` or `check`"
+      problemOf ["index"] `shouldBe` "`index` needs `build`, `check` or `site`"
 
     it "refuses an unknown index command" $
       problemOf ["index", "publish"] `shouldBe` "unknown `index` command `publish`"

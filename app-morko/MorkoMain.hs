@@ -37,7 +37,7 @@ import Morko.Edit
   , replaceRegistryRange
   )
 import Morko.Fetch (Fetcher(..))
-import Morko.IndexRepo (buildIndex, checkIndex)
+import Morko.IndexRepo (buildIndex, buildSite, checkIndex)
 import Morko.Lock (Lock, LockPackage(..), findLockPackage)
 import Morko.Manifest (Manifest(..))
 import Morko.Name (packageNameProblem)
@@ -322,6 +322,7 @@ runIndex options request = do
   outcome <- case request of
     IndexBuild -> buildIndex ""
     IndexCheck withBuild -> checkIndex fetcher "" withBuild
+    IndexSite out -> buildSite "" out
   case outcome of
     Left problems -> failProblems problems
     Right () -> pure ()
