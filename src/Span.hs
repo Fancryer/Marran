@@ -21,6 +21,7 @@ module Span (
 ) where
 import Data.Text (Text)
 import qualified Data.Text as T
+import System.FilePath (pathSeparator)
 
 -- | A region of one file.  'noSpan' means \"unknown\", which is what nodes
 --   synthesised during elaboration get.
@@ -89,7 +90,14 @@ prettyPoint s
   | isNoSpan s = "?"
   | T.null (spanFile s) = T.pack (show (spanStartLine s) <> ":" <> show (spanStartColumn s))
   | otherwise =
-      spanFile s <> ":" <> T.pack (show (spanStartLine s) <> ":" <> show (spanStartColumn s))
+      displayFile (spanFile s) <> ":" <> T.pack (show (spanStartLine s) <> ":" <> show (spanStartColumn s))
+
+-- | The file name a diagnostic prints.  A module is spelled with `/` on every
+--   platform: a unit's @FILE@ table spells it that way, so a diagnostic the
+--   interpreter prints has to name the same file as one the machine prints out
+--   of that table.
+displayFile :: Text -> Text
+displayFile = T.map (\c -> if c == pathSeparator then '/' else c)
 
 -- | @file:line:column@ or @file:line:column-line:column@.
 prettySpan :: Span -> Text
