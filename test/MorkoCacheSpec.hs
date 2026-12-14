@@ -33,6 +33,20 @@ morkoCacheSpec = describe "cache" $ do
   it "keeps materialised packages inside the project" $
     projectPackagesDir "/work/app" `shouldBe` "/work/app" </> ".marran" </> "packages"
 
+  -- A digest is spelled `sha256:<hex>`, and a colon is not a character a
+  -- directory name may contain on Windows: a cache key is the hex alone, so
+  -- the tree of a tarball, of a git URL and of a registry URL can all be
+  -- created wherever `morko` runs.
+  it "names every cache directory without a colon" $ do
+    let digest = "sha256:" <> T.replicate 64 "a"
+        paths =
+          [ tarballCacheDir "/cache" digest
+          , gitCacheBase "/cache" "https://example.test/repo"
+          , gitCacheDir "/cache" "https://example.test/repo" (T.replicate 40 "b")
+          , indexCacheDir "/cache" "https://example.test/index"
+          ]
+    map (filter (== ':')) paths `shouldBe` replicate (length paths) ""
+
   it "honours XDG_CACHE_HOME" $
     withEnv "XDG_CACHE_HOME" (Just "/tmp/opencode/xdg-cache") $ do
       root <- cacheRoot

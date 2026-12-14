@@ -58,9 +58,11 @@ tarballCacheDir :: FilePath -> Text -> FilePath
 tarballCacheDir root digest = root </> "packages" </> T.unpack (stripDigest digest)
 
 -- | The directory one repository's trees share: a directory per URL, named by
---   the hex digest of the URL, so two repositories cannot collide.
+--   the hex digest of the URL, so two repositories cannot collide.  The digest
+--   is spelled without its @sha256:@ prefix: a colon is not portable in a path,
+--   and a Windows cache could not create the directory.
 gitCacheBase :: FilePath -> Text -> FilePath
-gitCacheBase root url = root </> "git" </> T.unpack (sha256Hex (TE.encodeUtf8 url))
+gitCacheBase root url = root </> "git" </> T.unpack (stripDigest (sha256Hex (TE.encodeUtf8 url)))
 
 -- | The tree of one commit.  A commit is 40 hex digits, so the last component
 --   is a plain name that cannot escape the directory.
@@ -69,7 +71,7 @@ gitCacheDir root url commit = gitCacheBase root url </> T.unpack commit
 
 -- | The page cache of one registry: a directory per registry URL.
 indexCacheDir :: FilePath -> Text -> FilePath
-indexCacheDir root url = root </> "index" </> T.unpack (sha256Hex (TE.encodeUtf8 url))
+indexCacheDir root url = root </> "index" </> T.unpack (stripDigest (sha256Hex (TE.encodeUtf8 url)))
 
 -- | One package page.  The name is already a package name, so it has no
 --   separator that could escape the directory.

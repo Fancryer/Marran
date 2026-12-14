@@ -228,6 +228,11 @@ validator saved beside it; a host that still has the same page answers `304`
 and the file is left alone.  There is no TTL: the page a resolution sees is the
 page the registry served at that moment.
 
+A directory is named by the hex part of a digest.  The `sha256:` prefix belongs
+to the digest a lock and an entry carry, not to a path: a colon is not a
+character Windows allows in a file name, and the cache is one layout on every
+platform.
+
 A tarball is a package author's bytes, so `morko` reads the archive's own
 listing before it extracts anything.  A member whose path is absolute, whose
 path has a `..` component, or whose type is not a regular file or a directory
