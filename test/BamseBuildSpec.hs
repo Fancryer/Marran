@@ -112,8 +112,8 @@ bamseBuildSpec = describe "BAMSE build" $ do
   -- A `FILE` entry names a module, so a unit that holds a cycle has to name
   -- both of its files.  The unit key of such a unit is `A+B`, which is not a
   -- path: a diagnostic printed from the table would name a file that does not
-  -- exist.  On Windows the same table printed a `/` where the platform writes
-  -- `\`, because the key is spelled with `/` and the span's file is not.
+  -- exist.  The table spells a module with `/` on every platform, so a unit
+  -- built on Windows names the same file a unit built on Linux names.
   it "names every module of a cycle in the FILE table" $ do
     dir <- freshDirectory
     createDirectoryIfMissing True (dir </> "src")

@@ -261,8 +261,14 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       missingImports =
         [ k | k <- guImports generated, not (Map.member k importIndex) ]
 
+      -- A module path is spelled with `/` in the table on every platform, so
+      -- the archive is the same bytes wherever it was built.  The lookup a
+      -- span does keeps the platform's spelling, because that is what the
+      -- generator carries.
+      tablePath = T.replace "\\" "/"
+
       strings = dedupOn id (sortOn TE.encodeUtf8
-        ( [ path | (path, _, _, _) <- placed ]
+        ( [ tablePath path | (path, _, _, _) <- placed ]
           <> [ name | (_, _, name) <- pubEntries ]
           <> concat [ [targetKey, name] | (targetKey, _, name) <- allImports ]
           <> guStrings generated
@@ -295,7 +301,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
 
       files =
         [ FileEntry
-            { filePath = strIndex path
+            { filePath = strIndex (tablePath path)
             , fileSourceHash = hashRaw (TE.encodeUtf8 src)
             , fileSourceOffset = off
             , fileSourceLength = len

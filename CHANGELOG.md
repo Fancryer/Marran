@@ -68,9 +68,10 @@ changes: the compiler still never reads `morko.av`, so a missing module is
   format version.
 - Fixed: the page reader compared versions as text, so `0.9.0` sorted after
   `0.10.0` and a prerelease sorted after its release.  Fixed: a `FILE` entry
-  held the unit's key rather than the module's path, so a diagnostic on Windows
-  printed `vm/x.marr` where the interpreter printed `vm\x.marr`, and a cycle's
-  span named no file at all.
+  could hold the unit's key rather than a module's path, so a cycle's span
+  named no file at all.  A `FILE` entry now spells a module with `/` on every
+  platform: the archive of a tree is the same bytes whatever built it, and a
+  diagnostic names a module one way everywhere.
 
 Planned, not in this version: `morko init`, the hosted registry's first
 package, and the `0.3.x` import surface.

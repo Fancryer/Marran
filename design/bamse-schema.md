@@ -112,7 +112,9 @@ entry {
 ```
 
 Source is normalized as in `ilyn`: UTF-8, LF, no BOM.  `pathString` is the
-project-relative path, or the logical `external/<sha256>` path.  The source
+project-relative path, or the logical `external/<sha256>` path.  A path is
+spelled with `/` on every platform, so a module has one name in the table
+wherever the unit was built.  The source
 bytes are stored once in `SRC `; the table points at the range.
 
 ### 4.3 `STR `
