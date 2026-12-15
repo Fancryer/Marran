@@ -14,7 +14,7 @@ observable value.
 |---|---|---|---|
 | 1 | handler bodies on VM frames | closed without code | `design/vm-0.2.9.4-handlers.md` |
 | 2 | the per-instruction frame copy | kept, in the tree; 3–6 % on `grep`, `weblog`, `events` | `design/vm-0.2.9.4-frames.md` |
-| 3 | `frSlots` as a flat vector | open | §3.1 |
+| 3 | `frSlots` as a flat vector | closed without code | `design/vm-0.2.9.4-slots.md` |
 | 4 | the `weblog` `Map`/`format` path | open | §3.2 |
 | 5 | the `grep` peak RSS | open | §3.3 |
 | 6 | start-up | open | §3.4 |
@@ -58,6 +58,12 @@ by the block's static slot count with copy-on-write stores: O(1) reads and no
 `IntMap` nodes, an estimated 1–2 % of the probe's allocation.  Measure first —
 this ceiling is small, and item 1 is the warning that a structural cleanup does
 not have to be a win.
+
+This was written and measured, and it is closed without code: allocation falls
+by 0.1 % and `MUT` rises 12 %, because slots are 43 % of the instructions but
+0.1 % of the allocation, and a copy of a three-to-nine-word vector costs more
+than the two or three `IntMap` nodes it replaces.  Detail in
+`design/vm-0.2.9.4-slots.md`.
 
 ### 3.2 The `weblog` `Map`/`format` path
 
