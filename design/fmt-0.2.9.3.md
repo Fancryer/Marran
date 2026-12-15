@@ -140,7 +140,7 @@ the keyword", never as an alignment to the end of the preceding token.
 | D4 | Base is the column of the first token of the line where the construct begins; a leading `:` does not count. |
 | D5 | A block `( … ; … )` puts its content at `open+1`, aligns the following statements with the first, and closes with `)` on its own line at the column of `(`. A grouping `( e )` of one expression keeps `(` attached to the token before it, its continuation at the indent of the line that carries the `(` plus two, and `)` at the end of its last line. A block or grouping that fits is one line (A1). |
 | D6 | A bracketed group (`[…]`, `#{…}`, `#[…]`, `{…}`, `{|…}`) opens at the end of the line, puts one element per line at `base+2`, ends every element line but the last with `;` or `,`, and closes at `base`. |
-| D7 | Operators (`$`, a backtick operator, `->`, `==>`) break **before** the operator; the operator's line is at `base+2`, and an operand that does not fit after it goes to `base+4`. |
+| D7 | `$` keeps the operator on the line of its left operand while the right operand's leading fragment fits there; the operand lays out its own breaks. The operator starts a line at `base+2` when that makes the whole operand one line, and an operand that is itself a chain starts on the operator's line. A backtick chain that fits is one line; otherwise every operand starts a line at `base+2` and the operator ends the line before it, chopped only at the chain's own operator (a subexpression written with another operator is one operand). `->` and `==>` break **before** the operator; an operand that does not fit after it goes to `base+4`. (Revised for 0.2.9.4.) |
 | D8 | Application breaks before an argument; the argument's line is at `base+2`. |
 | D9 | The body of a construct — a `funct` body, a `then` branch, an `else` branch, an arm's body — is at `base+2` relative to the line that introduces it. |
 | D10 | `funct` has two shapes. If `funct … : T =` fits on one line, the body starts at `base+2`. If it does not, the signature chops: the groups `[T…]`, `{E… \| R…}` and `(a T)…` leave the name's line together, each `(a T)` on its own line at `base+2`, `:` takes its own line at `base+2`, `=` takes its own line at `base+2`, and the body follows `=` on that line when it fits or starts at `base+4`. |
@@ -662,8 +662,12 @@ the line and the value starts at `base+2`.
 
 ```marr
   val head =
-    request@method `++` ' ' `++` request@path `++` ' HTTP/1.1\r\n'
-      `++` render_headers request@headers `++` '\r\n';
+    request@method `++`
+      ' ' `++`
+      request@path `++`
+      ' HTTP/1.1\r\n' `++`
+      render_headers request@headers `++`
+      '\r\n';
 ```
 
 A value that opens with its own delimiter — a record, an array, a lambda, a
@@ -693,22 +697,56 @@ however the author split it (§3.2, D26):
       (Cons (char_of (((b `rem` 32) `*` 64) `+` (b2 `rem` 64))) acc)
 ```
 
-An operator breaks before itself (D7), and an operand that does not fit after
-it goes one step further:
+`$` keeps the operator on the line of its left operand while the right
+operand's leading fragment fits there, and the operand breaks by its own rules
+(D7):
 
 ```marr
-          Right
-            $ three_bytes
-              ((q1 `*` 4) `+` (quot q2 16))
-              (((q2 `rem` 16) `*` 16) `+` (quot q3 4))
+                    Left $ regex_err n after
+                      'a range has its lower bound above its upper bound'
 ```
 
-A chain of backtick operators is the same:
+The operator takes a line of its own at `base+2` when that lets the operand be
+one line:
 
 ```marr
-    'x = ' `++` sub pos (sp@start `-` pos) s
-    `++` repl
-    `++` 'y'
+  some_function_name_with_a_long_name first_argument second_argument
+    $ another_function_name one two three
+```
+
+A backtick chain that fits is one line; when it does not, every operand starts
+a line at `base+2` and the operator ends the line before it.  A chain is chopped
+only at its own operator: a subexpression written with another operator is one
+operand, which is why a comparison inside an `&&` chain stays whole:
+
+```marr
+  if length rest `==` 2 `&&`
+    (byte_at rest 0 `==` 13) `&&`
+    (byte_at rest 1 `==` 10)
+  then
+    i
+```
+
+A chain that is the operand of `$` starts on the operator's line:
+
+```marr
+        replace_go prog len s repl (drop (next `-` pos) cs) next
+          $ acc `++`
+            sub pos (sp@start `-` pos) s `++`
+            repl `++`
+            if sp@stop `==` sp@start then
+              if sp@start `<` len then sub sp@start 1 s else ''
+            else
+              ''
+```
+
+A chain of the same shape without `$` starts from the construct's base:
+
+```marr
+  'x = ' `++`
+    sub pos (sp@start `-` pos) s `++`
+    repl `++`
+    'y'
 ```
 
 ### 5.12 Types
@@ -913,6 +951,14 @@ corpus reads now; the first rows are the size of the rewrite.  Comments and
 blank lines keep their place, every non-comment line is inside the width, and
 the token stream and the abstract syntax are unchanged — `fmt --check app`,
 `keepsTokens` and `keepsAst` assert exactly that.
+
+`0.2.9.4` revises D7 (§5.11): `$` keeps the operator on the line that carries
+its left operand, a chain that does not fit is chopped one operand per line
+with the operator ending the line, and a chain is chopped only at its own
+operator.  It re-shapes the `$` and chain sites of `encoding`, `http`, `json`,
+`regex` and `time`, so the counts above describe the `0.2.9.3` text.  The
+revision and the reformat land in one release, because the released `0.2.9.3`
+would call the new text non-canonical.
 
 ## 9. Points settled during the design
 

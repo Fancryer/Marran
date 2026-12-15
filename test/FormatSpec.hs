@@ -57,9 +57,9 @@ formatSpec = describe "fmt" $ do
       mapM_ withinWidth corpus
 
   -- The shapes below were agreed one by one for 0.2.9.3 (A1-A5, B1-B8,
-  -- C1-C4, D32): they are the canonical form of the corner cases, not
-  -- illustrations, so a change in the formatter that changes one of them has
-  -- to change this list too.
+  -- C1-C4, D32) and for the D7 revision of 0.2.9.4: they are the canonical
+  -- form of the corner cases, not illustrations, so a change in the formatter
+  -- that changes one of them has to change this list too.
   describe "the agreed shapes" $
     mapM_ shapeCase shapes
 
@@ -403,6 +403,78 @@ shapes =
       , "    someVeryLongFunctionNameWithManyArguments 1 2 3 4 5 6 7 8 9 10"
       , "  };"
       , "  g 1 a"
+      ]
+    )
+  , ( "D7: an operator stays with its left operand while the right one starts there"
+    , [ "module M"
+      , ""
+      , "funct g (n Int) (cs [String]) : Either#[String; Int] ="
+      , "  Left"
+      , "    $"
+      , "      regex_err n cs"
+      , "        'a range has its lower bound above its upper bound, which is a long message'"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (n Int) (cs [String]) : Either#[String; Int] ="
+      , "  Left $ regex_err n cs"
+      , "    'a range has its lower bound above its upper bound, which is a long message'"
+      ]
+    )
+  , ( "D7: a chain that does not fit puts each operand on its own line, the operator last"
+    , [ "module M"
+      , ""
+      , "funct g (n Int) : String ="
+      , "  x `++` a_function_name n 'a long string that carries the line past the width for sure indeed'"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (n Int) : String ="
+      , "  x `++`"
+      , "    a_function_name n 'a long string that carries the line past the width for sure indeed'"
+      ]
+    )
+  , ( "D7: a chain is chopped only at its own operator, so a comparison stays whole"
+    , [ "module M"
+      , ""
+      , "funct g (rest Bytes) : Boolean ="
+      , "  length_of_whole rest `==` other_value `&&` (byte_at rest 0 `==` 13) `&&` (byte_at rest 1 `==` 10)"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (rest Bytes) : Boolean ="
+      , "  length_of_whole rest `==` other_value `&&`"
+      , "    (byte_at rest 0 `==` 13) `&&`"
+      , "    (byte_at rest 1 `==` 10)"
+      ]
+    )
+  , ( "D7: a chain that is an operand of $ starts on the operator's line"
+    , [ "module M"
+      , ""
+      , "funct g () : Int ="
+      , "  go a b c $ first_operand_long_name `++` second_operand_long_name `++` third_operand_long_name `++` fourth_operand_long_name"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g () : Int ="
+      , "  go a b c"
+      , "    $ first_operand_long_name `++`"
+      , "      second_operand_long_name `++`"
+      , "      third_operand_long_name `++`"
+      , "      fourth_operand_long_name"
+      ]
+    )
+  , ( "D7: an operator starts a line when that makes its whole operand one line"
+    , [ "module M"
+      , ""
+      , "funct g (n Int) : Int ="
+      , "  some_function_name_with_a_long_name first_argument second_argument $ another_function_name one two three"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (n Int) : Int ="
+      , "  some_function_name_with_a_long_name first_argument second_argument"
+      , "    $ another_function_name one two three"
       ]
     )
   ]

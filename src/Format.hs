@@ -96,6 +96,13 @@ data Doc
     --   otherwise.  The author's breaks are 'Nl'; this is the gap the author
     --   kept on one line (D26).
   | SoftFill
+    -- | A gap that measures only the first line of what follows: the operator
+    --   stays on the line while the next construct's leading fragment fits,
+    --   and the construct lays out its own breaks; it starts a line at @+2@
+    --   when the payload says the whole operand would fit there, and stays
+    --   when a break would buy nothing (D7).  The payload is the operator and
+    --   its operand taken together, @-1@ when the operand cannot be one line.
+  | SoftLead Int
     -- | Render the document expanded, whatever the enclosing group decided.
   | Force Doc
     -- | One line when it fits, the expanded form otherwise.
@@ -133,6 +140,7 @@ flatWidth = \case
   Soft -> Just 1
   SoftZero -> Just 0
   SoftFill -> Just 1
+  SoftLead _ -> Just 1
   Group x -> flatWidth x
   Measured x -> flatWidth x
   Hinge -> Just 0
@@ -145,6 +153,7 @@ hasHard = \case
   Soft -> False
   SoftZero -> False
   SoftFill -> False
+  SoftLead _ -> False
   Nl _ -> True
   Force _ -> True
   Cat a b -> hasHard a || hasHard b
@@ -198,6 +207,19 @@ renderDoc width doc = go 0 0 [(0, Break, doc)]
           | fits width (width - col - 1) rest ->
               T.singleton ' ' <> go (col + 1) lbase rest
           | otherwise -> T.singleton '\n' <> go 0 0 rest
+      SoftLead jump -> case mode of
+        Flat -> T.singleton ' ' <> go (col + 1) lbase rest
+        Break
+          -- The operator and its operand fit where they are.
+          | fits width (width - col - 1) rest ->
+              T.singleton ' ' <> go (col + 1) lbase rest
+          -- Moving the operator to @+2@ would let the operand be one line.
+          | jump >= 0 && jump <= width - ind ->
+              T.singleton '\n' <> go 0 0 rest
+          -- A break buys nothing, so the operator keeps its company.
+          | leadFits (width - col - 1) rest ->
+              T.singleton ' ' <> go (col + 1) lbase rest
+          | otherwise -> T.singleton '\n' <> go 0 0 rest
       Group x
         | hasHard x -> go col lbase ((ind, Break, x) : rest)
         | mode == Flat -> go col lbase ((ind, Flat, x) : rest)
@@ -238,12 +260,41 @@ fits width avail ((ind, mode, d) : rest) = case d of
   SoftFill -> case mode of
     Flat -> fits width (avail - 1) rest
     Break -> True
+  SoftLead _ -> case mode of
+    Flat -> fits width (avail - 1) rest
+    Break -> True
   Group x
     | hasHard x -> fits width avail ((ind, Break, x) : rest)
     | otherwise -> fits width avail ((ind, Flat, x) : rest)
   Txt t -> case rest of
     [] | avail - T.length t < 0 -> False
     _ -> fits width (avail - T.length t) rest
+
+-- | Does the first line of what follows fit in the remaining width?  Unlike
+--   'fits' it measures a nested group by its leading fragment: a construct
+--   that will lay out its own breaks only needs room for the part that stays
+--   on this line (D7).
+leadFits :: Int -> [(Int, Mode, Doc)] -> Bool
+leadFits avail _ | avail < 0 = False
+leadFits _ [] = True
+leadFits avail ((ind, mode, d) : rest) = case d of
+  Empty -> leadFits avail rest
+  Cat a b -> leadFits avail ((ind, mode, a) : (ind, mode, b) : rest)
+  At n x -> leadFits avail ((n, mode, x) : rest)
+  Base x -> leadFits avail ((ind, mode, x) : rest)
+  Nest k x -> leadFits avail ((ind + k, mode, x) : rest)
+  Force _ -> True
+  Measured x -> case flatWidth x of
+    Just w -> leadFits (avail - w) rest
+    Nothing -> False
+  Hinge -> leadFits avail rest
+  Nl _ -> True
+  Soft -> True
+  SoftZero -> True
+  SoftFill -> True
+  SoftLead _ -> True
+  Group x -> leadFits avail ((ind, mode, x) : rest)
+  Txt t -> leadFits (avail - T.length t) rest
 
 -- | The lines of the output: no trailing whitespace, no leading or trailing
 --   blank line, no final newline (D28).
@@ -449,6 +500,23 @@ slot keep flatSep = do
       pure $ if n >= 2 || (n >= 1 && keep) || not (docNull pre)
         then pre <> Nl (max 1 n)
         else pre <> flatSep
+
+-- | 'slot' with the filler left to the caller: @Just n@ when a blank line, a
+--   comment or a kept author break is a barrier, so the caller writes 'Nl' @n@.
+slotParts :: Bool -> R (Doc, Maybe Int)
+slotParts keep = do
+  st <- get
+  let env = stEnv st
+  if stIx st >= V.length (envOff env)
+    then pure (Empty, Nothing)
+    else do
+      let off = envOff env V.! stIx st
+          line = envLine env V.! stIx st
+      (pre, prevLine) <- drainComments off
+      let n = line - prevLine
+      pure $ if n >= 2 || (n >= 1 && keep) || not (docNull pre)
+        then (pre, Just (max 1 n))
+        else (pre, Nothing)
 
 -- | 'slot' that also reports whether a comment stood in the gap.  A comment
 --   is a barrier: the construct cannot be one line any more.
@@ -855,6 +923,7 @@ headWidth = \case
   Soft -> 1
   SoftZero -> 0
   SoftFill -> 1
+  SoftLead _ -> 0
   Group x -> headWidth x
   Measured x -> headWidth x
   Hinge -> 0
@@ -1209,43 +1278,91 @@ applySpine (Exp _ (NApply f x)) =
   let (h, xs) = applySpine f in (h, xs <> [x])
 applySpine e = (e, [])
 
--- | @$@: the operator goes on its own line at @+2@, and an operand that does
---   not fit after it goes one step further (D7).  A chain keeps every
---   operator at the same column.
+-- | @$@: the operator stays on the line that carries the left operand while
+--   the right operand's leading fragment fits there, and the operand lays out
+--   its own breaks; when even that fragment does not fit, the operator starts
+--   a line at @+2@.  An operand that is itself a chain starts on the
+--   operator's line and lays itself out (D7).
 docDollar :: Exp -> R Doc
 docDollar e = do
   let (firstE, rest) = dollarChain e
   fd <- docExp firstE
-  ops <- forM rest $ \x -> do
-    sep <- slot False SoftFill
-    op <- takeKind TDollar
-    dGap <- slot False SoftFill
-    d <- docExp x
-    pure (sep <> Group (txt op <> Nest 2 (dGap <> d)))
-  pure $ Group (fd <> Base (Nest 2 (mconcat ops)))
+  ops <- forM rest $ \x ->
+    if isChain x
+      then do
+        sep <- slot False SoftFill
+        op <- takeKind TDollar
+        (gap, _) <- operandGap
+        d <- docExp x
+        pure (sep <> txt op <> gap <> d)
+      else do
+        (pre, forced) <- slotParts False
+        op <- takeKind TDollar
+        (gap, gapBreak) <- operandGap
+        d <- docExp x
+        pure (pre <> leadSep forced op gap gapBreak d)
+  pure $ Base (Group (fd <> Nest 2 (mconcat ops)))
+
+-- | Is the expression an operator chain?  A chain lays out its own breaks, so
+--   an operator before it starts a line when the chain does not fit whole.
+isChain :: Exp -> Bool
+isChain (Exp _ (NDollar _ _)) = True
+isChain (Exp _ (NBacktick _ _ _)) = True
+isChain _ = False
+
+-- | The operator's leading gap (D7): an author break or a comment keeps the
+--   break; otherwise the operator stays on the line of its left operand while
+--   the right operand's leading fragment fits there, and starts a line at
+--   @+2@ when that lets the whole operand be one line.
+leadSep :: Maybe Int -> Text -> Doc -> Bool -> Doc -> Doc
+leadSep (Just n) _ _ _ _ = Nl n
+leadSep Nothing op gap gapBreak d =
+  SoftLead jump <> txt op <> gap <> d
+  where
+    jump
+      | gapBreak = -1
+      | otherwise = case flatWidth d of
+          Just w -> T.length op + 1 + w
+          Nothing -> -1
+
+-- | The gap after an operator: a space, unless a comment or a blank line
+--   stands between the operator and its right operand, which is a barrier.
+operandGap :: R (Doc, Bool)
+operandGap = do
+  (gap, commented, n) <- slotB False Empty
+  pure (if commented || n >= 2 then (gap, True) else (txt " ", False))
 
 dollarChain :: Exp -> (Exp, [Exp])
 dollarChain (Exp _ (NDollar f x)) =
   let (h, xs) = dollarChain x in (f, h : xs)
 dollarChain e = (e, [])
 
--- | A chain of backtick operators, which the parser builds left-nested.
+-- | A chain of backtick operators, which the parser builds left-nested.  A
+--   chain that fits is one line; when it does not, every operand starts a line
+--   at @+2@ and the operator ends the line that carries the operand before it
+--   (D7).
 docBacktick :: Exp -> R Doc
 docBacktick e = do
   let (firstE, rest) = backtickChain e
   fd <- docExp firstE
   ops <- forM rest $ \(_, x) -> do
-    sep <- slot False SoftFill
+    sep <- slot False (txt " ")
     op <- takeTok
-    dGap <- slot False SoftFill
+    (gap, gapBreak) <- operandGap
     d <- docExp x
-    pure (sep <> Group (txt op <> Nest 2 (dGap <> d)))
-  pure $ Group (fd <> Base (Nest 2 (mconcat ops)))
+    pure (sep <> txt op <> (if gapBreak then gap else Soft) <> d)
+  pure $ Base (Group (fd <> Nest 2 (mconcat ops)))
 
 backtickChain :: Exp -> (Exp, [(Text, Exp)])
-backtickChain (Exp _ (NBacktick op l r)) =
-  let (h, xs) = backtickChain l in (h, xs <> [(op, r)])
+backtickChain e@(Exp _ (NBacktick op _ _)) = spine op e
 backtickChain e = (e, [])
+
+-- | The left spine of one operator: a node of another operator is an operand,
+--   not a link, so @a == b && c@ chops at @&&@ and keeps @a == b@ whole.
+spine :: Text -> Exp -> (Exp, [(Text, Exp)])
+spine top (Exp _ (NBacktick op l r))
+  | op == top = let (h, xs) = spine top l in (h, xs <> [(op, r)])
+spine _ e = (e, [])
 
 docPair :: Exp -> R Doc
 docPair e = do
