@@ -918,6 +918,11 @@ not part of the API (D8).
 the library write `neg 1` or `0 - 1`.  The probe hit this in a `try` handler
 and produced a confusing type error.
 
+Decision 2026-12-15: negative numeric literals are admitted in `0.3.x`
+together with FFI.  The spelling — a signed literal versus a unary minus — is
+still open and belongs to the language owner; this section describes `0.2`,
+where `neg n` remains the only form.
+
 ### 16.5 Import collisions
 
 Every module here exports `map`, `filter`, `insert` or `empty` under a
