@@ -58,8 +58,11 @@ jobs:
       - name: Canonical layout
         run: stack exec -- marran-exe fmt --check app
 
+      # The LSP smoke test drives a real server over pipes; it is skipped
+      # when MARRAN_EXE points at nothing, and the built binary is right here.
       - name: Test
-        run: stack test --no-terminal
+        shell: bash
+        run: MARRAN_EXE="$(stack path --local-install-root)/bin/marran-exe" stack test --no-terminal
 
       - name: Package manager
         shell: bash

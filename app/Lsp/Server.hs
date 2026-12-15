@@ -35,6 +35,7 @@ import Language.LSP.Server
 import Language.LSP.VFS (virtualFileText)
 
 import ErrorContext (Diagnostic(..))
+import qualified Format
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
 import Loader (loadModuleText)
@@ -155,6 +156,7 @@ handlers = mconcat
   , requestHandler M.SMethod_TextDocumentPrepareRename prepareRenameHandler
   , requestHandler M.SMethod_TextDocumentRename renameHandler
   , requestHandler M.SMethod_TextDocumentCodeAction codeActionHandler
+  , requestHandler M.SMethod_TextDocumentFormatting formattingHandler
   , requestHandler M.SMethod_TextDocumentSemanticTokensFull $ \_ respond ->
       -- The `lsp` package always advertises semantic tokens.  Until the
       -- analysis produces them, answer with an empty set instead of letting
@@ -686,6 +688,43 @@ trySync action = do
 
 -- ---------------------------------------------------------------------------
 -- Code actions
+
+-- | @textDocument/formatting@: the whole document in the canonical layout of
+--   @marran fmt@.  Whether a save formats is the editor's setting; the server
+--   only answers the request.  A document that does not parse has no safe
+--   rewrite, so the answer is null and the editor leaves the text alone.
+formattingHandler
+  :: M.TRequestMessage M.Method_TextDocumentFormatting
+  -> (Either (M.TResponseError M.Method_TextDocumentFormatting) (M.MessageResult M.Method_TextDocumentFormatting) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+formattingHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (formattingResult params)
+  respond . Right $ case outcome of
+    Right (Just edits) -> L.InL edits
+    _ -> L.InR L.Null
+
+formattingResult :: L.DocumentFormattingParams -> LspM ServerConfig (Maybe [L.TextEdit])
+formattingResult L.DocumentFormattingParams { L._textDocument = document } = do
+  virtual <- getVirtualFile (L.toNormalizedUri (identifierUri document))
+  pure $ case virtual of
+    Nothing -> Nothing
+    Just file -> do
+      let source = virtualFileText file
+      out <- either (const Nothing) Just (Format.formatSource source)
+      pure
+        [ L.TextEdit
+            { L._range = L.Range (L.Position 0 0) (documentEnd source)
+            , L._newText = out
+            }
+        ]
+
+-- | The position just past the last character, in the UTF-16 code units LSP
+--   counts.
+documentEnd :: Text -> L.Position
+documentEnd text = L.Position
+  { L._line = fromIntegral (T.count "\n" text)
+  , L._character = fromIntegral (P.utf16Length (last (T.splitOn "\n" text)))
+  }
 
 codeActionHandler
   :: M.TRequestMessage M.Method_TextDocumentCodeAction

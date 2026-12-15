@@ -88,6 +88,21 @@ smoke executable = do
         , "funct main () : {} Int =\n"
         , "  mkae ()\n"
         ]
+      unformatted = concat
+        [ "module Main\n"
+        , "\n"
+        , "funct make () : {} Int\n"
+        , "  = 1\n"
+        , "\n"
+        , "funct main () : {} Int =\n"
+        , "  make ()\n"
+        ]
+      unparsable = concat
+        [ "module Main\n"
+        , "\n"
+        , "funct main () : {} () =\n"
+        , "  @\n"
+        ]
   bracket (createDirectory dir >> pure dir) removeDirectoryRecursive $ \_ -> do
     writeFile file broken
     bracket (start executable dir) stop $ \(hin, hout, process) -> do
@@ -149,6 +164,22 @@ smoke executable = do
       quickFix <- waitFor hout 60
         (has "\"id\":10" .&&. has "Change to `make`")
       quickFix `shouldSatisfy` isJust
+
+      -- Formatting answers with the whole document in the canonical layout.
+      -- Saving is the editor's business: `format on save` is its setting, and
+      -- the server only answers the request.
+      send hin (didChange uri unformatted)
+      send hin (formattingRequest uri 12)
+      formatted <- waitFor hout 120
+        (has "\"id\":12"
+          .&&. has "\"newText\":\"module Main\\n\\nfunct make () : {} Int = 1\\n\\nfunct main () : {} Int = make ()\"")
+      formatted `shouldSatisfy` isJust
+
+      -- A document that does not parse has no safe rewrite.
+      send hin (didChange uri unparsable)
+      send hin (formattingRequest uri 13)
+      refused <- waitFor hout 120 (has "\"id\":13" .&&. has "\"result\":null")
+      refused `shouldSatisfy` isJust
 
       send hin "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"shutdown\",\"params\":null}"
       _ <- waitFor hout 20 (has "\"id\":11")
@@ -384,6 +415,13 @@ renameRequest uri ident line character newName = concat
   , "\"textDocument\":{\"uri\":\"", escape uri, "\"},"
   , "\"position\":{\"line\":", show line, ",\"character\":", show character, "},"
   , "\"newName\":\"", escape newName, "\"}}"
+  ]
+
+formattingRequest :: String -> Int -> String
+formattingRequest uri ident = concat
+  [ "{\"jsonrpc\":\"2.0\",\"id\":", show ident, ",\"method\":\"textDocument/formatting\",\"params\":{"
+  , "\"textDocument\":{\"uri\":\"", escape uri, "\"},"
+  , "\"options\":{\"tabSize\":2,\"insertSpaces\":true}}}"
   ]
 
 codeActionRequest
