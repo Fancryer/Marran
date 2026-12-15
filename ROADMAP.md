@@ -445,7 +445,12 @@ template.  The template carries `morko.av`, the source of the entry module, a
 `marr.av` with `inputFile` and a `tests.marr` whose `main` calls `run_main`, so
 a fresh project builds and tests as it is.  This is the first real test of
 Mörkö.  It was planned for `0.2.9.2`; the first real package took that number
-for the fixes it found.
+for the fixes it found.  The same release answers what a host failure is:
+`Error` stays the panic channel with a `String` payload, and a package that
+wants structure returns `Either[FileError; T]` and translates the host's text
+once.  A typed abortive channel (`Fail[E]`) is a library whose first consumer
+introduces it, not `std`; `design/error-0.2.9.5.md` records both halves and
+what a parameterised builtin would cost.
 
 **0.2.9.6. UX.** The everyday-work half `0.2.9.3` was planned to carry and
 did not: `marran new` writes a project skeleton, diagnostics can carry colour,
