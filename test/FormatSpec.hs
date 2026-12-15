@@ -14,7 +14,9 @@ module FormatSpec (formatSpec) where
 
 import Control.Exception (finally)
 import Data.List (isInfixOf)
+import qualified Data.ByteString as BS
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
 import System.Directory (
     createDirectory, findExecutable, getTemporaryDirectory, removeDirectoryRecursive, removeFile
@@ -54,7 +56,7 @@ formatSpec = describe "fmt" $ do
   describe "the command" $ do
     it "rewrites a file in place and says nothing" $ withExe $ \exe -> withTempDir $ \dir -> do
       let file = dir </> "Main.marr"
-      writeFile file (T.unpack nonCanonical)
+      writeSource file nonCanonical
       (code, out, err) <- readProcessWithExitCode exe ["fmt", file] ""
       code `shouldBe` ExitSuccess
       out `shouldBe` ""
@@ -65,8 +67,8 @@ formatSpec = describe "fmt" $ do
       withTempDir $ \dir -> do
         let good = dir </> "Good.marr"
             bad = dir </> "Bad.marr"
-        writeFile good (T.unpack (fmt nonCanonical))
-        writeFile bad (T.unpack nonCanonical)
+        writeSource good (fmt nonCanonical)
+        writeSource bad nonCanonical
         (code, out, _) <- readProcessWithExitCode exe ["fmt", "--check", dir] ""
         code `shouldBe` ExitFailure 1
         lines out `shouldBe` [bad]
@@ -74,7 +76,7 @@ formatSpec = describe "fmt" $ do
     it "--check is silent and exits 0 when everything is canonical" $ withExe $ \exe ->
       withTempDir $ \dir -> do
         let good = dir </> "Good.marr"
-        writeFile good (T.unpack (fmt nonCanonical))
+        writeSource good (fmt nonCanonical)
         (code, out, err) <- readProcessWithExitCode exe ["fmt", "--check", good] ""
         code `shouldBe` ExitSuccess
         out `shouldBe` ""
@@ -89,8 +91,8 @@ formatSpec = describe "fmt" $ do
       withTempDir $ \dir -> do
         let good = dir </> "Good.marr"
             bad = dir </> "Bad.marr"
-        writeFile good (T.unpack nonCanonical)
-        writeFile bad (T.unpack broken)
+        writeSource good nonCanonical
+        writeSource bad broken
         (code, _, err) <- readProcessWithExitCode exe ["fmt", dir] ""
         code `shouldBe` ExitFailure 3
         err `shouldSatisfy` \e -> "E0013" `isInfixOf` e
@@ -312,6 +314,12 @@ withExe action = do
   case found of
     Nothing -> pendingWith "set MARRAN_EXE to a built marran-exe to run the fmt command tests"
     Just path -> action path
+
+-- | Write a source as UTF-8 bytes.  The file a formatter reads is bytes, and
+--   a text-mode write on Windows would turn every line into CRLF, which is not
+--   the canonical layout.
+writeSource :: FilePath -> T.Text -> IO ()
+writeSource path = BS.writeFile path . TE.encodeUtf8
 
 withTempDir :: (FilePath -> IO a) -> IO a
 withTempDir action = do
