@@ -1,0 +1,4 @@
+# The canonical layout is LF and `marran fmt --check` compares text, so a
+# checkout that turned every line into CRLF would report every file.  Keep
+# Mårran sources byte-identical on every platform.
+*.marr text eol=lf
