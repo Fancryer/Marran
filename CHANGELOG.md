@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.3 - 2026-12-15
+
+The canonical layout: `marran fmt` writes it, the language server answers it,
+and every source under `app/` is written in it.  No syntax, static
+semantics or evaluated value changes.
+
+- `marran fmt PATH...` rewrites a file or a directory in the canonical layout
+  and says nothing on success; `fmt -` formats standard input to standard
+  output.  `--check` writes nothing, names every file that is not canonical and
+  exits 1.  A parse failure writes nothing at all and exits 3, because every
+  file is formatted before the first one is written; a file that cannot be
+  read, or that is not valid UTF-8, is refused with the same exit code.
+- The layout is fixed at width 90 and is not configurable: every construct
+  that fits is one line, however the author split it; a construct that does not
+  fit breaks where its rule says; `if` and `else`, the arms of `match` and
+  `handle`, blocks, lambdas and `let ... in` have a fixed shape.  A comment and
+  a blank line stay where the author put them, and a literal is copied from the
+  source, so `0x20` stays hexadecimal.  The token sequence is unchanged, so the
+  program is unchanged.
+- The written file has no trailing whitespace and no final newline, and uses LF
+  on every platform; a source checked out with CRLF is normalised.  CI runs
+  `fmt --check app`, so a file that is not canonical fails the build.
+- The language server answers `textDocument/formatting` with the same text and
+  leaves a document that does not parse alone.  Formatting a save is the
+  editor's setting (`"editor.formatOnSave"` for `marr` in VS Code), not the
+  server's.
+- `morko index site --out DIR` renders the registry's human-facing HTML site
+  from `entries/` at deploy time: a catalog and one page per package, only
+  `*.html` written, a page whose entries are gone removed, and other files in
+  the directory left alone.
+
 ## 0.2.9.2 - 2026-12-14
 
 The first real package went through the registry and found three defects that

@@ -19,7 +19,7 @@ around, is a build error rather than a surprise for a reader.  **Mårran
 modules** are ordinary source files under `app/stdlib`; their sources are
 embedded in the executable and imported by file name, so a downloaded binary
 carries the library with it.  This page documents the interface of release
-`0.2.9.2`.
+`0.2.9.3`.
 
 ## Reading a signature
 

@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.9.2`.  The Av profile itself is described in
+Status: reference for `0.2.9.3`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -23,6 +23,7 @@ marran-exe --version | -V
 | `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
 | `check [FILE]` | elaborate and type-check without running; the file may be a library |
 | `build [FILE]` | write the `ilyn` and BAMSE artifacts of a program |
+| `fmt [--check] PATH...` | rewrite sources in the canonical layout, or report the files that are not |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
@@ -98,6 +99,34 @@ exit code stay those of the interpreter.
 and the hashes that tie them together, printing nothing on success.  An
 invalid, stale or unsupported archive is `E0024`.
 
+### `fmt`
+
+`marran-exe fmt PATH...` rewrites sources in place and says nothing when it
+succeeds.  A path is a `.marr` file or a directory, whose `.marr` files are
+walked in name order; `fmt -` reads standard input and writes the canonical
+text to standard output instead.  `--check` writes nothing: it names every file
+that is not canonical, one per line, and exits 1.
+
+The layout is the one `design/fmt-0.2.9.3.md` specifies at width 90.  Every
+construct that fits is one line, however the author split it; a construct that
+does not fit breaks where its rule says, with the body at `base+2`, and
+`if`/`else`, the arms of `match` and `handle`, blocks, lambdas and `let ... in`
+have a fixed shape.  Two files with the same abstract syntax have the same
+canonical form.  A comment and a blank line stay where the author put them.  A
+literal is copied from the source, so `0x20` stays hexadecimal and `'\t'`
+keeps its escape.  The sequence of tokens does not change, and neither does the
+program.  The form is not configurable in this release.
+
+Every file is parsed before the first one is written, so a parse failure leaves
+the tree alone and exits 3 with the diagnostic.  A file that cannot be read, or
+that is not valid UTF-8, is reported the same way and also writes nothing: the
+formatter works on text and does not guess at bytes.  The written file has no
+trailing whitespace, ends at its last character with no final newline, and
+uses LF on every platform: a file with CRLF is rewritten with LF.
+
+The editor gets the same layout through `textDocument/formatting`; whether a
+save formats is the editor's setting, not the server's.
+
 ### `lsp`
 
 `marran-exe lsp` speaks the Language Server Protocol over stdin/stdout.  It
@@ -128,7 +157,10 @@ This release provides:
 - code actions for `E0007`: the did-you-mean replacement the diagnostic carries
   and an `import` of a name another module in the checked program declares.
   A module reached under another directory is not suggested, because its import
-  needs the directory form.
+  needs the directory form;
+- formatting of the whole document in the canonical layout of `fmt`, which is
+  what an editor's `format on save` asks for.  A document that does not parse
+  is answered with null, so the editor leaves the text alone.
 
 The server opens any module, not only `module Main`: like `check`, it reads
 the file and the imports it reaches, which is what a multi-file project needs.
@@ -274,9 +306,9 @@ exit code `2`.  It never aborts through a Haskell exception.
 | Code | Meaning |
 |---|---|
 | `0` | success |
-| `1` | the interpreted program failed |
+| `1` | the interpreted program failed, or `fmt --check` found a file that is not canonical |
 | `2` | a usage or configuration error |
-| `3` | a lexer, parser, elaboration or type error |
+| `3` | a lexer, parser, elaboration or type error, or `fmt` cannot read or decode a source |
 
 ## 6. Examples
 

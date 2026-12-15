@@ -1,6 +1,6 @@
 # Packages and `morko`
 
-Status: reference for `0.2.9.2`.  The design decisions behind it are in
+Status: reference for `0.2.9.3`.  The design decisions behind it are in
 `design/morko-0.2.9.1.md`; this page is the user-facing reference, and the
 exact bytes of every file are in
 [Package file formats](morko-formats.md).
@@ -26,6 +26,7 @@ morko add <name>[@<range>]
 morko add --path <dir> [<name>]
 morko add --git <url> --rev <rev> <name>
 morko index build|check [--build]
+morko index site --out DIR
 morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko --version | -V
@@ -49,6 +50,7 @@ same number the compiler next to it reports.
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
 | `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
 | `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also builds each package. |
+| `morko index site --out DIR` | in a registry checkout, renders the human-facing HTML site from `entries/` into `DIR`. |
 | `morko publish` | builds the tarball, uploads it to the author's release and opens the index pull request. |
 | `morko yank <name>@<version>` | opens the index pull request that marks one version yanked. |
 | `morko --version` | prints the version shared with the compiler. |
@@ -63,6 +65,17 @@ which is how the registry's own CI runs it.  It builds rather than checks
 because a package is a library: `check` reads a module too, but a build is what
 a consumer runs.  Dependencies of a package being built are resolved against
 `MORKO_REGISTRY` or the built-in registry; no project configuration is read.
+
+`morko index site --out DIR` renders the human half of the same repository:
+`index.html` with every package, its newest version and its description, and
+one `<name>.html` per package with every version, its compiler range, licence,
+repository, dependencies, tarball link and digest.  It reads `entries/` like
+`index build`, and the output is deterministic, so two runs over the same tree
+are the same bytes.  It writes only `*.html`: a page whose entries are gone is
+removed, so a deploy that reuses a directory cannot serve a deleted package,
+and other files in the directory are left alone, which is what lets the deploy
+put the `.av` files beside the HTML.  The site is written at deploy time
+rather than committed, so no generated HTML is reviewed in a pull request.
 
 `morko init` arrives with the project template in `0.2.9.5`.
 
@@ -211,7 +224,9 @@ where each entry carries `name`, `version`, `marr`, `url`, `sha256`,
 listed oldest first by semver, so `0.9.0` precedes `0.10.0` and a prerelease
 precedes the release it leads to.
 
-The root of the same site is `index.av`, a catalog sorted by name:
+The HTML a person reads is generated from `entries/` at deploy time by
+`morko index site` (section 1), not committed.  The root of the same site is
+`index.av`, a catalog sorted by name:
 `{ packages: [ { name, version, description } ] }`, where `version` is the
 newest one the package has.  It is for the site and for a future search; a
 resolution never reads it.

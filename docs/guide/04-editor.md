@@ -44,6 +44,21 @@ did.
 | Code actions | for `E0007`, the did-you-mean replacement and an import of a name another module publishes |
 | Completion | declarations in scope and built-ins |
 | Document symbols | top-level declarations, with the name token as the selection |
+| Formatting | the whole document in the canonical layout of `marran fmt`; a document that does not parse is left alone |
+
+Formatting is the same layout `marran fmt` writes to a file: width 90, a
+construct that fits on one line, and a fixed shape for `if`/`else`, the arms of
+`match` and `handle`, blocks and lambdas; a comment and a blank line stay where
+the author put them.  The server answers `textDocument/formatting`; formatting
+a save is the editor's setting, not the server's.  In VS Code:
+
+```json
+{
+  "[marr]": {
+    "editor.formatOnSave": true
+  }
+}
+```
 
 Hover and go to definition answer only on a name token, so a word inside a
 comment or a string is not mistaken for a name.  A parameter, `val`, match
