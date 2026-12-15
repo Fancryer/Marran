@@ -2,8 +2,7 @@ module Main
 import @native
 
 //| Declarations, recursion, lambdas, closures and partial application.
-funct fact (n Int) : Int =
-  if < n 1 then 1 else * n (fact (- n 1))
+funct fact (n Int) : Int = if < n 1 then 1 else * n (fact (- n 1))
 
 funct add (a Int) (b Int) : Int = + a b
 

@@ -1,5 +1,4 @@
 module Main
 import @native
 
-funct main () : {Output} () =
-  sayn 'Hello, world!'
+funct main () : {Output} () = sayn 'Hello, world!'

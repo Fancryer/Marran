@@ -24,8 +24,7 @@ import @native Numbers [+ - > >= <= neg]
 
 funct separator () : String = '/'
 
-funct is_absolute (path String) : Boolean =
-  (slen path `>` 0) `&&` (sub 0 1 path `==` '/')
+funct is_absolute (path String) : Boolean = (slen path `>` 0) `&&` (sub 0 1 path `==` '/')
 
 funct is_relative (path String) : Boolean = not (is_absolute path)
 
@@ -39,7 +38,8 @@ funct join (a String) (b String) : String =
   else
     (val left = if ends_with_slash a then sub 0 (slen a `-` 1) a else a;
      val right = if starts_with_slash b then sub 1 (slen b `-` 1) b else b;
-     if left `==` '' then '/' `++` right else left `++` '/' `++` right)
+     if left `==` '' then '/' `++` right else left `++` '/' `++` right
+    )
 
 funct join_all (parts [String]) : String = native_join '/' parts
 
@@ -48,8 +48,7 @@ funct normalize (path String) : String =
   val reversed = foldl {acc part = step absolute acc part} (no_parts ()) (split path);
   val parts = reverse reversed;
   if absolute then '/' `++` native_join '/' parts
-  else if alen parts `==` 0 then '.'
-  else native_join '/' parts
+  else if alen parts `==` 0 then '.' else native_join '/' parts
 
 funct basename (path String) : String =
   match reverse (split path) to
@@ -63,8 +62,7 @@ funct dirname (path String) : String =
   | [_] => if absolute then '/' else '.'
   | [_; rest] =>
     val parent = reverse rest;
-    if absolute then '/' `++` native_join '/' parent
-    else native_join '/' parent
+    if absolute then '/' `++` native_join '/' parent else native_join '/' parent
 
 funct extension (path String) : String =
   val name = basename path;
@@ -81,8 +79,7 @@ funct stem (path String) : String =
 funct ends_with_slash (s String) : Boolean =
   (slen s `>` 0) `&&` (sub (slen s `-` 1) 1 s `==` '/')
 
-funct starts_with_slash (s String) : Boolean =
-  (slen s `>` 0) `&&` (sub 0 1 s `==` '/')
+funct starts_with_slash (s String) : Boolean = (slen s `>` 0) `&&` (sub 0 1 s `==` '/')
 
 funct reverse (xs [String]) : [String] =
   foldl {acc x = array_concat [[x], acc]} (no_parts ()) xs
@@ -99,9 +96,9 @@ funct step (absolute Boolean) (acc [String]) (part String) : [String] =
   | '.' => acc
   | '..' =>
     (match acc to
-    | [] => if absolute then [] else ['..']
-    | ['..'; rest] => array_concat [['..'], acc]
-    | [_; rest] => rest)
+      | [] => if absolute then [] else ['..']
+      | ['..'; rest] => array_concat [['..'], acc]
+      | [_; rest] => rest)
   | _ => array_concat [[part], acc]
 
 funct last_dot (s String) (n Int) (i Int) (found Int) : Int =

@@ -23,7 +23,7 @@ enum Level
 | Warn
 | Error
 
-type Logger = #{ val level Level }
+type Logger = #{val level Level}
 
 funct level_from_string (s String) : Maybe#[Level] =
   match lower (trim s) to
@@ -40,11 +40,9 @@ funct default () : {Env} Logger =
 
 //| A record literal carries an open row until something closes it; the typed
 //|   helper keeps `default`'s branches at the same type.
-funct make_logger (level Level) : Logger =
-  #{val level = level}
+funct make_logger (level Level) : Logger = #{val level = level}
 
-funct enabled (logger Logger) (level Level) : Boolean =
-  rank level `>=` rank logger@level
+funct enabled (logger Logger) (level Level) : Boolean = rank level `>=` rank logger@level
 
 funct rank (level Level) : Int =
   match level to
@@ -53,17 +51,13 @@ funct rank (level Level) : Int =
   | #Warn => 2
   | #Error => 3
 
-funct debug (logger Logger) (message String) : {Output} () =
-  write logger Debug message
+funct debug (logger Logger) (message String) : {Output} () = write logger Debug message
 
-funct info (logger Logger) (message String) : {Output} () =
-  write logger Info message
+funct info (logger Logger) (message String) : {Output} () = write logger Info message
 
-funct warn (logger Logger) (message String) : {Output} () =
-  write logger Warn message
+funct warn (logger Logger) (message String) : {Output} () = write logger Warn message
 
-funct error (logger Logger) (message String) : {Output} () =
-  write logger Error message
+funct error (logger Logger) (message String) : {Output} () = write logger Error message
 
 funct write (logger Logger) (level Level) (message String) : {Output} () =
   if enabled logger level then esayn (tag level `++` ' ' `++` message) else ()

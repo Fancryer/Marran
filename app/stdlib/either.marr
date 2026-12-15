@@ -13,15 +13,14 @@ import @native Booleans [not]
 import @native Error [error]
 import maybe [Maybe]
 
-enum Either[L R] | Left  (val value L) | Right (val value R)
+enum Either [L R] | Left (val value L) | Right (val value R)
 
 funct is_left [L R] (e Either#[L; R]) : Boolean =
   match e to | #Left _ => true | _ => false
 
 funct is_right [L R] (e Either#[L; R]) : Boolean = not $ is_left e
 
-funct map [L R C] {| E} (f R -> `E C) (e Either#[L; R]) : `E Either#[L; C] =
-  map_right f e
+funct map [L R C] {| E} (f R -> `E C) (e Either#[L; R]) : `E Either#[L; C] = map_right f e
 
 funct map_left [L R C] {| E} (f L -> `E C) (e Either#[L; R]) : `E Either#[C; R] =
   match e to | #Left l => Left $ f l | #Right r => Right r
@@ -35,20 +34,24 @@ funct map_left_or [A B C] {| E} (default C) (f A -> `E C) (e Either#[A; B]) : `E
 funct map_right_or [A B C] {| E} (default C) (f B -> `E C) (e Either#[A; B]) : `E C =
   match e to | #Right r => f r | _ => default
 
-funct and_then [A B C] {| E} (f B -> `E Either#[A; C]) (e Either#[A; B]) : `E Either#[A; C] =
-  match e to | #Right r => f r | #Left l => Left l
+funct and_then [A B C] {| E} (f B -> `E Either#[A; C]) (e Either#[A; B])
+  : `E Either#[A; C]
+  = match e to | #Right r => f r | #Left l => Left l
 
-funct or_else [A B C] {| E} (f A -> `E Either#[C; B]) (e Either#[A; B]) : `E Either#[C; B] =
-  match e to | #Left l => f l | #Right r => Right r
+funct or_else [A B C] {| E} (f A -> `E Either#[C; B]) (e Either#[A; B])
+  : `E Either#[C; B]
+  = match e to | #Left l => f l | #Right r => Right r
 
 funct flatten [A B] (e Either#[A; Either#[A; B]]) : Either#[A; B] =
   match e to | #Left l => Left l | #Right r => r
 
-funct either [A B C] {| E} (on_left A -> `E C) (on_right B -> `E C) (e Either#[A; B]) : `E C
+funct either [A B C] {| E} (on_left A -> `E C) (on_right B -> `E C) (e Either#[A; B])
+  : `E C
   = match e to | #Left l => on_left l | #Right r => on_right r
 
-funct bimap [A B C D] {| E} (f A -> `E C) (g B -> `E D) (e Either#[A; B]) : `E Either#[C; D] =
-  match e to | #Left l => Left $ f l | #Right r => Right $ g r
+funct bimap [A B C D] {| E} (f A -> `E C) (g B -> `E D) (e Either#[A; B])
+  : `E Either#[C; D]
+  = match e to | #Left l => Left $ f l | #Right r => Right $ g r
 
 funct swap [A B] (e Either#[A; B]) : Either#[B; A] = either Right Left e
 

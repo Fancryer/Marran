@@ -25,14 +25,8 @@ funct pi () : Float = 3.141592653589793
 funct e () : Float = 2.718281828459045
 
 funct clamp (lo Float) (hi Float) (x Float) : Float =
-  if lo `>.` hi then lo
-  else if x `<.` lo then lo
-  else if x `>.` hi then hi
-  else x
+  if lo `>.` hi then lo else if x `<.` lo then lo else if x `>.` hi then hi else x
 
 //| `LT` for a negative number, `EQ` for zero and `GT` for a positive one.
 //| A NaN takes the `GT` branch, as it does in the total order of D10.
-funct sign (x Float) : Ordering =
-  if x `<.` 0.0 then LT
-  else if feq x 0.0 then EQ
-  else GT
+funct sign (x Float) : Ordering = if x `<.` 0.0 then LT else if feq x 0.0 then EQ else GT

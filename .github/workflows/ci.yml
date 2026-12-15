@@ -53,6 +53,11 @@ jobs:
       - name: Build
         run: stack build --no-terminal
 
+      # The tree is canonical, so a file that is written in a shape the
+      # formatter would change says so here rather than in a review diff.
+      - name: Canonical layout
+        run: stack exec -- marran-exe fmt --check app
+
       - name: Test
         run: stack test --no-terminal
 

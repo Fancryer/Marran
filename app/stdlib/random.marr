@@ -19,14 +19,12 @@ import maybe [Maybe Some None]
 funct seed (n Int) : {Random} () = random_seed n
 
 funct checked_random_int (lo Int) (hi Int) : {Random; Error} Int =
-  if lo `>` hi
-    then error 'random_int: the lower bound is greater than the upper bound'
-    else random_int lo hi
+  if lo `>` hi then error 'random_int: the lower bound is greater than the upper bound'
+  else random_int lo hi
 
 funct choose [A] (xs [A]) : {Random; Error} A =
-  if alen xs `==` 0
-    then error 'choose: the array is empty'
-    else at xs (random_int 0 (alen xs `-` 1))
+  if alen xs `==` 0 then error 'choose: the array is empty'
+  else at xs (random_int 0 (alen xs `-` 1))
 
 //| Remove the element at @i@, if there is one.  The shuffle only asks for an
 //| index that exists; the `Maybe` keeps the helper total without an `Error`.
@@ -47,9 +45,9 @@ funct shuffle_go [A] (acc List#[A]) (rest List#[A]) : {Random} List#[A] =
     (val i = random_int 0 (n `-` 1);
      match remove_at i rest to
      | #Some (x, more) => shuffle_go (Cons x acc) more
-     | #None => reverse acc)
+     | #None => reverse acc
+    )
 
 //| Fisher-Yates on an immutable list: each step removes the chosen element
 //| from the remaining list, so the cost is O(n²) in the worst case.
-funct shuffle [A] (xs [A]) : {Random} [A] =
-  to_array $ shuffle_go Nil $ of_array xs
+funct shuffle [A] (xs [A]) : {Random} [A] = to_array $ shuffle_go Nil $ of_array xs

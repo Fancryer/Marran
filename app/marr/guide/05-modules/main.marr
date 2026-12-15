@@ -2,5 +2,4 @@ module Main
 import @native
 import greeting
 
-funct main () : {Output; Input} () =
-  sayn $ greeting::greet 'Ada'
+funct main () : {Output; Input} () = sayn $ greeting::greet 'Ada'

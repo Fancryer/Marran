@@ -27,6 +27,7 @@ import BamseLoadSpec (bamseLoadSpec)
 import BamseSpec (bamseSpec)
 import TrollSpec (trollSpec)
 import CliSpec (cliSpec)
+import FormatSpec (formatSpec)
 import PhaseSpec (phaseSpec)
 import StdlibSpec (stdlibSpec)
 import StdlibVmSpec (stdlibVmSpec)
@@ -73,6 +74,7 @@ main = hspec $ do
   describe "qualified names" qSpec
   describe "Av" avSpec
   describe "CLI" cliSpec
+  describe "fmt" formatSpec
   describe "config" configSpec
   describe "ilyn" ilynSpec
   describe "bamse" bamseSpec

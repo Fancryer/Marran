@@ -30,31 +30,37 @@ funct insertion_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R 
 
 //| Merge two sorted lists.  On `EQ` the left element wins, so equal elements
 //| keep their order.
-funct merge_by [A] {| R} (cmp A -> A -> `R Ordering) (a List#[A]) (b List#[A]) : `R List#[A] =
-  match (a, b) to
-  | #Nil, _ => b
-  | _, #Nil => a
-  | (#Cons x xs), (#Cons y ys) =>
-    (match cmp x y to
-      | #GT => Cons y $ merge_by cmp a ys
-      | _ => Cons x $ merge_by cmp xs b)
-  | _, _ => a
+funct merge_by [A] {| R} (cmp A -> A -> `R Ordering) (a List#[A]) (b List#[A])
+  : `R List#[A]
+  =
+    match (a, b) to
+    | #Nil, _ => b
+    | _, #Nil => a
+    | (#Cons x xs), (#Cons y ys) =>
+      (match cmp x y to
+        | #GT => Cons y $ merge_by cmp a ys
+        | _ => Cons x $ merge_by cmp xs b)
+    | _, _ => a
 
 //| One bottom-up pass: merge the runs in adjacent pairs and carry the last
 //| run over unchanged.  Pairing adjacent runs keeps the merge stable.
-funct merge_pass [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]]) : `R List#[List#[A]] =
-  match runs to
-  | #Nil => Nil
-  | #Cons a rest => (match rest to
-    | #Nil => Cons a Nil
-    | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more)
+funct merge_pass [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]])
+  : `R List#[List#[A]]
+  =
+    match runs to
+    | #Nil => Nil
+    | #Cons a rest => (match rest to
+      | #Nil => Cons a Nil
+      | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more)
 
-funct merge_all [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]]) : `R List#[A] =
-  match runs to
-  | #Nil => Nil
-  | #Cons a rest => (match rest to
-    | #Nil => a
-    | _ => merge_all cmp $ merge_pass cmp runs)
+funct merge_all [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]])
+  : `R List#[A]
+  =
+    match runs to
+    | #Nil => Nil
+    | #Cons a rest => (match rest to
+      | #Nil => a
+      | _ => merge_all cmp $ merge_pass cmp runs)
 
 funct singleton_runs [A] (l List#[A]) : List#[List#[A]] =
   match l to
@@ -66,13 +72,11 @@ funct merge_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List
 
 //| Split @l@ into contiguous chunks of at most @size@ elements.  No division
 //| is needed, so the hybrid stays in the comparator's row.
-funct chunks [A] (size Int) (l List#[A]) : List#[List#[A]] =
-  chunks_go size l Nil
+funct chunks [A] (size Int) (l List#[A]) : List#[List#[A]] = chunks_go size l Nil
 
 //| A single walk takes each chunk and continues with the rest, so splitting
 //| is O(n) instead of recomputing `length` and re-walking both halves.
-funct chunks_go [A] (size Int) (l List#[A]) (acc List#[List#[A]])
-    : List#[List#[A]] =
+funct chunks_go [A] (size Int) (l List#[A]) (acc List#[List#[A]]) : List#[List#[A]] =
   match l to
   | #Nil => reverse acc
   | _ =>
@@ -85,18 +89,16 @@ funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A
 //| Radix sort.  The digits are decimal, and every pass is stable.
 
 funct idiv (a Int) (b Int) : Int =
-  under Error to (a `/` b) handle
+  under Error to (a `/` b)
+  handle
   | error e => 0
   | then q => q
 
-funct pow10 (d Int) : Int =
-  if d `<` 1 then 1 else 10 `*` pow10 (d `-` 1)
+funct pow10 (d Int) : Int = if d `<` 1 then 1 else 10 `*` pow10 (d `-` 1)
 
-funct digits (x Int) : Int =
-  if x `<` 10 then 1 else 1 `+` digits (idiv x 10)
+funct digits (x Int) : Int = if x `<` 10 then 1 else 1 `+` digits (idiv x 10)
 
-funct digit_at (d Int) (x Int) : Int =
-  (idiv x (pow10 d)) `rem` 10
+funct digit_at (d Int) (x Int) : Int = (idiv x (pow10 d)) `rem` 10
 
 funct bucket (d Int) (k Int) (l List#[Int]) : List#[Int] =
   filter {x = digit_at d x `==` k} l
@@ -104,14 +106,12 @@ funct bucket (d Int) (k Int) (l List#[Int]) : List#[Int] =
 funct radix_pass (d Int) (l List#[Int]) : List#[Int] =
   concat $ map {bucket d . l} $ of_array [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
-funct max_digits (l List#[Int]) : Int =
-  foldl {acc x = max acc $ digits x} 0 l
+funct max_digits (l List#[Int]) : Int = foldl {acc x = max acc $ digits x} 0 l
 
 funct radix_go (d Int) (total Int) (l List#[Int]) : List#[Int] =
   if d `>=` total then l else radix_go (d `+` 1) total $ radix_pass d l
 
-funct sort_nonneg (l List#[Int]) : List#[Int] =
-  radix_go 0 (max_digits l) l
+funct sort_nonneg (l List#[Int]) : List#[Int] = radix_go 0 (max_digits l) l
 
 //| A stable least-significant-digit radix sort.  Negative values are sorted
 //| by magnitude in descending order and negated, so the whole result is

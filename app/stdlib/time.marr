@@ -33,24 +33,11 @@ import text [pad_left concat]
 import either [Either Left Right]
 import maybe [Maybe Some None]
 
-type Date = #{
-  val year Int;
-  val month Int;
-  val day Int
-}
+type Date = #{val year Int; val month Int; val day Int}
 
-type Clock = #{
-  val hour Int;
-  val minute Int;
-  val second Int;
-  val millisecond Int
-}
+type Clock = #{val hour Int; val minute Int; val second Int; val millisecond Int}
 
-type DateTime = #{
-  val date Date;
-  val clock Clock;
-  val offset_minutes Int
-}
+type DateTime = #{val date Date; val clock Clock; val offset_minutes Int}
 
 funct cpu_ms () : {Time} Int = native_time_ms ()
 
@@ -58,8 +45,7 @@ funct monotonic_ms () : {Time} Int = time_monotonic_ms ()
 
 funct unix_ms () : {Time} Int = time_unix_ms ()
 
-funct sleep_ms (n Int) : {Time} () =
-  if n `<=` 0 then () else native_sleep (n `*` 1000)
+funct sleep_ms (n Int) : {Time} () = if n `<=` 0 then () else native_sleep (n `*` 1000)
 
 funct local_offset_minutes () : {Time} Int = time_local_offset_minutes ()
 
@@ -92,22 +78,33 @@ funct to_unix_ms (dt DateTime) : Either#[String; Int] =
   match validate dt to
   | #Some msg => Left msg
   | #None =>
-      val d = dt@date;
-      val c = dt@clock;
-      val days = days_from_civil d@year d@month d@day;
-      val ms = ((((days `*` 86400000) `+` (c@hour `*` 3600000))
-                 `+` (c@minute `*` 60000)) `+` (c@second `*` 1000))
-               `+` c@millisecond;
-      Right (ms `-` (dt@offset_minutes `*` 60000))
+    val d = dt@date;
+    val c = dt@clock;
+    val days = days_from_civil d@year d@month d@day;
+    val ms = ((((days `*` 86400000) `+` (c@hour `*` 3600000))
+      `+` (c@minute `*` 60000)) `+` (c@second `*` 1000))
+        `+` c@millisecond;
+    Right (ms `-` (dt@offset_minutes `*` 60000))
 
 funct to_iso8601 (dt DateTime) : String =
   val d = dt@date;
   val c = dt@clock;
-  text::concat [
-    pad_year d@year, '-', pad 2 d@month, '-', pad 2 d@day,
-    'T', pad 2 c@hour, ':', pad 2 c@minute,
-    ':', pad 2 c@second, '.', pad 3 c@millisecond
-  ]
+  text::concat
+    [
+      pad_year d@year,
+      '-',
+      pad 2 d@month,
+      '-',
+      pad 2 d@day,
+      'T',
+      pad 2 c@hour,
+      ':',
+      pad 2 c@minute,
+      ':',
+      pad 2 c@second,
+      '.',
+      pad 3 c@millisecond
+    ]
 
 funct to_rfc3339 (dt DateTime) : String =
   val offset = dt@offset_minutes;
@@ -115,7 +112,9 @@ funct to_rfc3339 (dt DateTime) : String =
   else
     (val sign = if offset `<` 0 then '-' else '+';
      val total = abs offset;
-     to_iso8601 dt `++` sign `++` pad 2 (idiv total 60) `++` ':' `++` pad 2 (irem total 60))
+     to_iso8601 dt `++` sign `++` pad 2 (idiv total 60) `++` ':'
+       `++` pad 2 (irem total 60)
+    )
 
 //| Host-exact helpers stay here; the export list above is the public surface.
 
@@ -172,7 +171,8 @@ funct days_from_civil (year Int) (month Int) (day Int) : Int =
 //|   divides by a nonzero constant, so the fallback is unreachable; it keeps
 //|   the public date functions pure.
 funct idiv (a Int) (b Int) : Int =
-  under Error to (a `/` b) handle
+  under Error to (a `/` b)
+  handle
   | error e => 0
   | then q => q
 

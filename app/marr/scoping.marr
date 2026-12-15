@@ -7,6 +7,5 @@ funct main () : {Output} () =
   val g = {
     val f = {y};
     val y = 2;
-    f ()
-  };
+    f ()};
   sayn (g ())

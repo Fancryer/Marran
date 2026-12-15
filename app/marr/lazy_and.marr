@@ -6,5 +6,4 @@ import @native
 //| Ожидается вывод: false
 funct spin (n Int) : Boolean = spin n
 
-funct main () : {Output} () =
-  sayn (and false (spin 1))
+funct main () : {Output} () = sayn (and false (spin 1))

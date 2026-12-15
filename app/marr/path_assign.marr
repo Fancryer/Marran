@@ -5,7 +5,7 @@ import @native
 //| значение поля, а промежуточные записи пути читаются (их `var`-поля — за Read).
 //| Ожидается: 2, 10, 21
 funct main () : {Output; Var; Cell; Rebind; Read} () =
-  var r = #{ var a = 1; val b = 10; var n = #{ var c = 20 } };
+  var r = #{var a = 1; val b = 10; var n = #{var c = 20}};
   r@a := + r@a 1;
   sayn r@a;
   sayn r@b;

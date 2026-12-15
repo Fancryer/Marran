@@ -119,6 +119,7 @@ tests:
       ConformanceSpec
       AvSpec
       CliSpec
+      FormatSpec
       ConfigSpec
       IlynSpec
       BamseBuildSpec

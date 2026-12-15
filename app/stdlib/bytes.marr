@@ -45,8 +45,7 @@ funct length (bs Bytes) : Int = native_length bs
 
 funct at (bs Bytes) (i Int) : {Error} Int = native_at bs i
 
-funct slice (start Int) (len Int) (bs Bytes) : Bytes =
-  native_slice start len bs
+funct slice (start Int) (len Int) (bs Bytes) : Bytes = native_slice start len bs
 
 funct concat (parts [Bytes]) : Bytes = native_concat parts
 
@@ -59,8 +58,7 @@ funct find (needle Bytes) (hay Bytes) : Int = native_find needle hay
 
 funct split (sep Bytes) (hay Bytes) : [Bytes] = native_split sep hay
 
-funct starts_with (prefix Bytes) (hay Bytes) : Boolean =
-  native_starts_with prefix hay
+funct starts_with (prefix Bytes) (hay Bytes) : Boolean = native_starts_with prefix hay
 
 funct of_array (xs [Int]) : {Error} Bytes = native_of_array xs
 
@@ -80,6 +78,4 @@ funct check (xs [Int]) : Either#[String; Bytes] =
 
 funct compare (a Bytes) (b Bytes) : Ordering =
   val n = native_compare a b;
-  if n `<` 0 then LT
-  else if n `>` 0 then GT
-  else EQ
+  if n `<` 0 then LT else if n `>` 0 then GT else EQ

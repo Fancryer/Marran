@@ -9,5 +9,4 @@ funct f () : {Var; Rebind} Int =
   x := 10;
   y ()
 
-funct main () : {Output; Var; Rebind} () =
-  sayn (f ())
+funct main () : {Output; Var; Rebind} () = sayn (f ())

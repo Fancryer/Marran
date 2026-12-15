@@ -46,4 +46,3 @@ funct read_all () : {Input} String = native_read_all ()
 funct esay (s String) : {Output} () = native_esay s
 
 funct esayn (s String) : {Output} () = native_esayn s
-

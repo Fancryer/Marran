@@ -166,6 +166,18 @@ cliSpec = describe "CLI options" $ do
   it "rejects a missing format name" $
     parseCliOptions ["dump", "infer", "--format"] `shouldSatisfy` isLeft
 
+  it "reads fmt with its paths" $
+    parseCliOptions ["fmt", "a.marr", "lib"]
+      `shouldBe` Right (plain (CommandFmt False ["a.marr", "lib"]))
+
+  it "takes --check out of the paths wherever it stands" $
+    parseCliOptions ["fmt", "a.marr", "--check", "b.marr"]
+      `shouldBe` Right (plain (CommandFmt True ["a.marr", "b.marr"]))
+
+  it "reads standard input as the only path of fmt" $
+    parseCliOptions ["fmt", "-"]
+      `shouldBe` Right (plain (CommandFmt False ["-"]))
+
   it "rejects two commands" $
     parseCliOptions ["--run", "--bench"] `shouldSatisfy` isLeft
 

@@ -54,8 +54,8 @@ funct main () : {Output; Error} () =
   //| `at` за границей — `Error`, пойманная обработчиком: `show` приводит обе
   //| ветки к строке, иначе тип обработчика не совпал бы с типом тела
   sayn (under Error to show (at [1] 5)
-    handle
-    | error e => e
-    | then x => x);
+  handle
+  | error e => e
+  | then x => x);
   //| `show` — текст значения
   sayn (slen (show [1, 2, 3]))

@@ -9,26 +9,26 @@ module List [
   to_array of_array
 ]
 
-import @native Arrays [append as array_append prepend as array_prepend
-  concat as array_concat]
+import @native Arrays [
+  append as array_append prepend as array_prepend
+  concat as array_concat
+]
 import @native Numbers [+ - <]
 import @native Conv [==]
 import @native Booleans [&& ||]
 import maybe [Maybe]
 
-enum List[T]
+enum List [T]
 | Nil
 | Cons (val x T) (val l List#[T])
 
-funct is_empty [A] (l List#[A]) : Boolean =
-  match l to | #Nil => true | _ => false
+funct is_empty [A] (l List#[A]) : Boolean = match l to | #Nil => true | _ => false
 
 funct cons [A] (x A) (l List#[A]) : List#[A] = Cons x l
 
 funct singleton [A] (x A) : List#[A] = Cons x Nil
 
-funct head [A] (l List#[A]) : Maybe#[A] =
-  match l to | #Nil => None | #Cons x _ => Some x
+funct head [A] (l List#[A]) : Maybe#[A] = match l to | #Nil => None | #Cons x _ => Some x
 
 funct tail [A] (l List#[A]) : Maybe#[List#[A]] =
   match l to | #Nil => None | #Cons _ xs => Some xs
@@ -40,7 +40,7 @@ funct length [A] (l List#[A]) : Int = length_go l 0
 funct length_go [A] (l List#[A]) (acc Int) : Int =
   match l to | #Nil => acc | #Cons _ xs => length_go xs (acc `+` 1)
 
-funct map[A B] {| R} (f A -> `R B) (l List#[A]) : `R List#[B] =
+funct map [A B] {| R} (f A -> `R B) (l List#[A]) : `R List#[B] =
   match l to
   | #Nil => Nil
   | #Cons x xs => Cons (f x) $ map f xs
@@ -51,12 +51,12 @@ funct filter [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R List#[A] =
   | #Cons x xs =>
     if p x then Cons x $ filter p xs else filter p xs
 
-funct foldl[A B] {| R} (f B -> A -> `R B) (z B) (l List#[A]) : `R B =
+funct foldl [A B] {| R} (f B -> A -> `R B) (z B) (l List#[A]) : `R B =
   match l to
   | #Nil => z
   | #Cons x xs => foldl f (f z x) xs
 
-funct foldr[A B] {| R} (f A -> B -> `R B) (z B) (l List#[A]) : `R B =
+funct foldr [A B] {| R} (f A -> B -> `R B) (z B) (l List#[A]) : `R B =
   match l to
   | #Nil => z
   | #Cons x xs => f x $ foldr f z xs
@@ -66,13 +66,12 @@ funct append [A] (a List#[A]) (b List#[A]) : List#[A] =
   | #Nil => b
   | #Cons x xs => Cons x $ append xs b
 
-funct concat[T] (l List#[List#[T]]) : List#[T] =
+funct concat [T] (l List#[List#[T]]) : List#[T] =
   match l to
   | #Nil => Nil
   | #Cons xs xss => append xs $ concat xss
 
-funct reverse [A] (a List#[A]) : List#[A] =
-  foldl {acc x = Cons x acc} Nil a
+funct reverse [A] (a List#[A]) : List#[A] = foldl {acc x = Cons x acc} Nil a
 
 funct take [A] (n Int) (l List#[A]) : List#[A] =
   if n `<` 1 then Nil
@@ -111,27 +110,25 @@ funct elem [A] (x A) (l List#[A]) : Boolean = any (== x) l
 //|   the whole result copies the growing array on every element, so its cost is
 //|   quadratic; a chunk bounds that copying at 64 addresses per element, and
 //|   only the much shorter list of chunks is copied once per chunk.
-funct to_array[T] (l List#[T]) : [T] =
-  array_concat (chunk_array (chunks l [] Nil 0) [])
+funct to_array [T] (l List#[T]) : [T] = array_concat (chunk_array (chunks l [] Nil 0) [])
 
 //| Gather the elements into arrays of at most 64, in reverse order.
-funct chunks[T] (l List#[T]) (chunk [T]) (done List#[[T]]) (n Int) : List#[[T]] =
+funct chunks [T] (l List#[T]) (chunk [T]) (done List#[[T]]) (n Int) : List#[[T]] =
   match l to
   | #Nil => if n `==` 0 then done else Cons chunk done
   | #Cons x xs =>
     val grown = array_append x chunk;
-    if n `==` 63 then chunks xs [] (Cons grown done) 0
-    else chunks xs grown done (n `+` 1)
+    if n `==` 63 then chunks xs [] (Cons grown done) 0 else chunks xs grown done (n `+` 1)
 
 //| Turn the reversed list of chunks into the array `concat` takes.  Each
 //| chunk is prepended, which puts the chunks back in order, so the outer array
 //| is copied once per chunk, not once per element.
-funct chunk_array[T] (gs List#[[T]]) (acc [[T]]) : [[T]] =
+funct chunk_array [T] (gs List#[[T]]) (acc [[T]]) : [[T]] =
   match gs to
   | #Nil => acc
   | #Cons g rest => chunk_array rest (array_prepend g acc)
 
-funct of_array[T] (l [T]) : List#[T] =
+funct of_array [T] (l [T]) : List#[T] =
   match l to
   | [] => Nil
   | [x; xs] => Cons x $ of_array xs

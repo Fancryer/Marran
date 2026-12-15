@@ -1,9 +1,9 @@
 module Main
 import @native
 
-enum Maybe[a]
-  | None
-  | Some (val value a)
+enum Maybe [a]
+| None
+| Some (val value a)
 
 funct from_default (m Maybe#[Int]) (d Int) : Int =
   match (m) to

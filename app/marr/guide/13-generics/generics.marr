@@ -2,13 +2,13 @@ module Main
 import @native
 
 //| Generic functions, a generic enum, row polymorphism and `parse`.
-enum Box[a]
-  | Empty
-  | Full (val value a)
+enum Box [a]
+| Empty
+| Full (val value a)
 
-funct identity[T] (x T) : T = x
+funct identity [T] (x T) : T = x
 
-funct pair_of[T] (x T) : (T, T) = (x, x)
+funct pair_of [T] (x T) : (T, T) = (x, x)
 
 funct apply (f `A -> `R `B) (x `A) : `R `B = f x
 

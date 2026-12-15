@@ -1,5 +1,4 @@
 module Main
 import @native
 
-funct main () : {Output; Input} () =
-  sayn $ read_int () `*` 2
+funct main () : {Output; Input} () = sayn $ read_int () `*` 2

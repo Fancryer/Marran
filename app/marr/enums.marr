@@ -3,7 +3,7 @@ import @native
 
 //| Энумы и `match`: конструктор — обычная функция (`Some 5`), а образец
 //| пишет `#`.  Ожидается 6 строк: Some 5 / None / 5 / none / cdef / two
-enum Maybe[a] | Some (val v : a) | None
+enum Maybe [a] | Some (val v : a) | None
 
 funct value (m Maybe#[Int]) : Int =
   match (m) to

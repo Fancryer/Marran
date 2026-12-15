@@ -18,13 +18,9 @@ import array [filter foldl alen at concat]
 import list [List Nil Cons reverse to_array as list_to_array]
 import sort [sort_by]
 
-type Set [T] = #{
-  val cmp T -> T -> Ordering;
-  val ts [T]
-}
+type Set [T] = #{val cmp T -> T -> Ordering; val ts [T]}
 
-funct empty [T] (cmp T -> T -> Ordering) : Set#[T] =
-  #{val cmp = cmp; val ts = []}
+funct empty [T] (cmp T -> T -> Ordering) : Set#[T] = #{val cmp = cmp; val ts = []}
 
 funct singleton [T] (cmp T -> T -> Ordering) (t T) : Set#[T] =
   #{val cmp = cmp; val ts = [t]}
@@ -32,18 +28,13 @@ funct singleton [T] (cmp T -> T -> Ordering) (t T) : Set#[T] =
 
 //| Internal operations
 
-funct member_in [T]
-  (cmp T -> T -> Ordering)
-  (t T)
-  (ts [T])
-  : Boolean =
-    search cmp t ts 0 (alen ts `-` 1)
+funct member_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : Boolean =
+  search cmp t ts 0 (alen ts `-` 1)
 
 //| The array is sorted by `cmp`, so membership halves the interval.  `at`
 //|   performs `Error` out of range; every index here is inside the array, and
 //|   `element_at` keeps the search total.
-funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int)
-    : Boolean =
+funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int) : Boolean =
   if lo `>` hi then false
   else
     (val mid = lo `+` ((hi `-` lo) `quot` 2);
@@ -53,65 +44,52 @@ funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int)
        match cmp t x to
        | #EQ => true
        | #LT => search cmp t ts lo (mid `-` 1)
-       | #GT => search cmp t ts (mid `+` 1) hi)
+       | #GT => search cmp t ts (mid `+` 1) hi
+    )
 
 funct element_at [T] (ts [T]) (i Int) : Maybe#[T] =
-  under Error to (Some (at ts i)) handle
+  under Error to (Some (at ts i))
+  handle
   | error e => None
   | then value => value
 
-funct insert_in [T]
-  (cmp T -> T -> Ordering)
-  (t T)
-  (ts [T])
-  : [T] =
-    match ts to
-    | [] => [t]
-    | [x; xs] =>
-      match cmp t x to
-      | #EQ => ts
-      | #LT => concat [[t], ts]
-      | #GT => concat [[x], insert_in cmp t xs]
+funct insert_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : [T] =
+  match ts to
+  | [] => [t]
+  | [x; xs] =>
+    match cmp t x to
+    | #EQ => ts
+    | #LT => concat [[t], ts]
+    | #GT => concat [[x], insert_in cmp t xs]
 
-funct delete_in [T]
-  (cmp T -> T -> Ordering)
-  (t T)
-  (ts [T])
-  : [T] =
-    match ts to
-    | [] => []
-    | [x; xs] =>
-      match cmp t x to
-      | #EQ => xs
-      | #LT => ts
-      | #GT => concat [[x], delete_in cmp t xs]
+funct delete_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : [T] =
+  match ts to
+  | [] => []
+  | [x; xs] =>
+    match cmp t x to
+    | #EQ => xs
+    | #LT => ts
+    | #GT => concat [[x], delete_in cmp t xs]
 
 
 //| Public operations
 
-funct member [T] (t T) (s Set#[T]) : Boolean =
-  member_in s@cmp t s@ts
+funct member [T] (t T) (s Set#[T]) : Boolean = member_in s@cmp t s@ts
 
-funct insert [T] (t T) (s Set#[T]) : Set#[T] =
-  #{s | val ts = insert_in s@cmp t s@ts}
+funct insert [T] (t T) (s Set#[T]) : Set#[T] = #{s | val ts = insert_in s@cmp t s@ts}
 
-funct delete [T] (t T) (s Set#[T]) : Set#[T] =
-  #{s | val ts = delete_in s@cmp t s@ts}
+funct delete [T] (t T) (s Set#[T]) : Set#[T] = #{s | val ts = delete_in s@cmp t s@ts}
 
 funct size [T] (s Set#[T]) : Int = alen s@ts
 
 funct to_array [T] (s Set#[T]) : [T] = s@ts
 
-funct of_array [T]
-  (cmp T -> T -> Ordering)
-  (a [T])
-  : Set#[T]
-  = #{val cmp = cmp; val ts = dedup_sorted cmp (sort_by cmp a) Nil}
+funct of_array [T] (cmp T -> T -> Ordering) (a [T]) : Set#[T] =
+  #{val cmp = cmp; val ts = dedup_sorted cmp (sort_by cmp a) Nil}
 
 //| A stable sort makes equal elements adjacent; the first one wins, matching
 //| `insert`.
-funct dedup_sorted [T] (cmp T -> T -> Ordering) (entries [T])
-    (acc List#[T]) : [T] =
+funct dedup_sorted [T] (cmp T -> T -> Ordering) (entries [T]) (acc List#[T]) : [T] =
   match entries to
   | [] => list_to_array (reverse acc)
   | [x; rest] =>
@@ -123,48 +101,24 @@ funct dedup_sorted [T] (cmp T -> T -> Ordering) (entries [T])
       else
         dedup_sorted cmp rest (Cons x acc)
 
-funct union [T]
-  (a Set#[T])
-  (b Set#[T])
-  : Set#[T]
-  = foldl {acc x = insert x acc} a b@ts
+funct union [T] (a Set#[T]) (b Set#[T]) : Set#[T] = foldl {acc x = insert x acc} a b@ts
 
-funct intersection [T]
-  (a Set#[T])
-  (b Set#[T])
-  : Set#[T]
-  = #{a | val ts = array::filter {x = member_in b@cmp x b@ts} a@ts}
+funct intersection [T] (a Set#[T]) (b Set#[T]) : Set#[T] =
+  #{a | val ts = array::filter {x = member_in b@cmp x b@ts} a@ts}
 
-funct difference [T]
-  (a Set#[T])
-  (b Set#[T])
-  : Set#[T]
-  = #{a | val ts = array::filter {x = not (member_in b@cmp x b@ts)} a@ts}
+funct difference [T] (a Set#[T]) (b Set#[T]) : Set#[T] =
+  #{a | val ts = array::filter {x = not (member_in b@cmp x b@ts)} a@ts}
 
-funct subset [T]
-  (a Set#[T])
-  (b Set#[T])
-  : Boolean
-  = foldl {acc x = acc `&&` member_in b@cmp x b@ts} true a@ts
+funct subset [T] (a Set#[T]) (b Set#[T]) : Boolean =
+  foldl {acc x = acc `&&` member_in b@cmp x b@ts} true a@ts
 
-funct map [T U] {| R}
-  (cmp U -> U -> Ordering)
-  (f T -> `R U)
-  (s Set#[T])
-  : `R Set#[U]
-  = foldl {acc x = insert (f x) acc} (empty cmp) s@ts
+funct map [T U] {| R} (cmp U -> U -> Ordering) (f T -> `R U) (s Set#[T]) : `R Set#[U] =
+  foldl {acc x = insert (f x) acc} (empty cmp) s@ts
 
-funct filter [T] {| R}
-  (p T -> `R Boolean)
-  (s Set#[T])
-  : `R Set#[T]
-  = foldl {acc x = if p x then insert x acc else acc} (empty s@cmp) s@ts
+funct filter [T] {| R} (p T -> `R Boolean) (s Set#[T]) : `R Set#[T] =
+  foldl {acc x = if p x then insert x acc else acc} (empty s@cmp) s@ts
 
-funct fold [T B] {| R}
-  (f B -> T -> `R B)
-  (z B)
-  (s Set#[T])
-  : `R B = array::foldl f z s@ts
+funct fold [T B] {| R} (f B -> T -> `R B) (z B) (s Set#[T]) : `R B = array::foldl f z s@ts
 
 funct show [T] (s Set#[T]) : String = show_value s@ts
 funct equal [T] (a Set#[T]) (b Set#[T]) : Boolean = a@ts `==` b@ts

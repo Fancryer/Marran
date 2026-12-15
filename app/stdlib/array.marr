@@ -21,8 +21,7 @@ funct last [A] (a [A]) : {Error} A = at a (alen a `-` 1)
 
 //| Reverse in linear time through the list representation; a direct
 //|   index-by-index copy would read `at` in a loop and stay quadratic.
-funct reverse [A] (a [A]) : [A] =
-  to_array (list_reverse (of_array a))
+funct reverse [A] (a [A]) : [A] = to_array (list_reverse (of_array a))
 
 funct find [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[A] =
   match a to
@@ -30,7 +29,8 @@ funct find [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[A] =
   | [x; xs] => if p x then Some x else find p xs
 
 funct find_index [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[Int] =
-  val go : Int -> [A] -> Maybe#[Int] = {(i Int) (xs [A]) =
+  val go : Int -> [A] -> Maybe#[Int] = {(i Int)
+  (xs [A]) =
     match xs to
     | [] => None
     | [x; rest] => if p x then Some i else go (i `+` 1) rest};

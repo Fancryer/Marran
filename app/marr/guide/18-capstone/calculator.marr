@@ -4,10 +4,10 @@ import @native
 //| A small expression evaluator: an enum, records, arrays, recursion,
 //| `Error`, `try` and the collection functions working together.
 enum Expr
-  | Lit (val value Int)
-  | Add (val left Expr) (val right Expr)
-  | Mul (val left Expr) (val right Expr)
-  | Div (val left Expr) (val right Expr)
+| Lit (val value Int)
+| Add (val left Expr) (val right Expr)
+| Mul (val left Expr) (val right Expr)
+| Div (val left Expr) (val right Expr)
 
 type Report = #{val source String; val result String}
 
@@ -28,8 +28,7 @@ funct eval (e Expr) : {Error} Int =
 funct eval_text (e Expr) () : {Error} String = show (eval e)
 
 funct report (e Expr) : Report =
-  #{val source = render e;
-    val result = try (eval_text e) {msg = 'error: ' `++` msg}}
+  #{val source = render e; val result = try (eval_text e) {msg = 'error: ' `++` msg}}
 
 funct main () : {Output} () =
   val exprs = [

@@ -43,6 +43,7 @@ data Command
   | CommandBench [String]
   | CommandEdges [String]
   | CommandLsp
+  | CommandFmt Bool [FilePath]
   | CommandHelp
   | CommandVersion
   deriving (Eq, Show)
@@ -87,6 +88,7 @@ parseCliOptions args
     go opts ("build" : rest) = build opts rest
     go opts ("dump" : rest) = dump opts rest
     go opts ("lsp" : rest) = lsp opts rest
+    go opts ("fmt" : rest) = fmt opts rest
     go opts ("--version" : rest) = versionCommand opts rest
     go opts ("-V" : rest) = versionCommand opts rest
     go opts ("bench" : rest) = setCommand opts (CommandBench rest)
@@ -163,6 +165,11 @@ parseCliOptions args
       noRest rest
       setCommand opts CommandLsp
 
+    -- `fmt` takes any number of paths, and `--check` among them.
+    fmt opts rest = do
+      let (checking, paths) = fmtPaths False rest
+      setCommand opts (CommandFmt checking paths)
+
     versionCommand opts rest = do
       noRest rest
       setCommand opts CommandVersion
@@ -177,6 +184,15 @@ parseCliOptions args
     setCommand opts command = case cliCommand opts of
       CommandSuite -> Right opts { cliCommand = command }
       _ -> Left "only one command may be given"
+
+-- | The paths of @fmt@, with @--check@ taken out of the list wherever it
+--   stands.  Everything else is a path, including @-@ for standard input.
+fmtPaths :: Bool -> [String] -> (Bool, [FilePath])
+fmtPaths asked [] = (asked, [])
+fmtPaths _ ("--check" : rest) = fmtPaths True rest
+fmtPaths asked (x : rest) =
+  let (asked', paths) = fmtPaths asked rest
+  in (asked', x : paths)
 
 -- | @--help@ or @-h@ before the @--@ separator asks for the usage.  A
 --   @--help@ after it belongs to the program and must reach it unchanged.
@@ -228,6 +244,7 @@ usage = unlines
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
   , "       marran-exe dump bamse [--check] [FILE|DIR]"
   , "       marran-exe lsp"
+  , "       marran-exe fmt [--check] FILE... | -"
   , "       marran-exe --help | -h"
   , "       marran-exe --version | -V"
   , "       marran-exe bench [CRITERION_ARGS...]"

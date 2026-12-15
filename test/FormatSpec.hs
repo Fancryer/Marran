@@ -1,0 +1,323 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | @marran fmt@: the canonical layout, the properties it must keep, and the
+--   command's exit codes.
+--
+--   The properties are the contract of the design note (D1–D31): formatting is
+--   idempotent, it does not change the program the parser reads, it does not
+--   change the token stream, and it keeps every comment.  The command tests run
+--   @marran-exe@ itself, because an exit code is not something a library call
+--   can promise: they are skipped unless @MARRAN_EXE@ points at a built
+--   executable (or @marran-exe@ is on @PATH@).
+module FormatSpec (formatSpec) where
+
+import Control.Exception (finally)
+import Data.List (isInfixOf)
+import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
+import System.Directory (
+    createDirectory, findExecutable, getTemporaryDirectory, removeDirectoryRecursive, removeFile
+  )
+import System.Environment (lookupEnv)
+import System.Exit (ExitCode (ExitFailure, ExitSuccess))
+import System.FilePath ((</>))
+import System.IO (hClose, openTempFile)
+import System.Process (readProcessWithExitCode)
+import Test.Hspec
+
+import Format (formatText)
+import FormatCli (duplicates, fmtFiles)
+import Lexer (LToken (..))
+import Parser (chunk, parseFromTextInfo, parseTokens)
+import Utils (Pretty (..))
+
+formatSpec :: Spec
+formatSpec = describe "fmt" $ do
+
+  describe "the canonical layout" $ do
+    it "is idempotent on every construct" $
+      mapM_ (\src -> fmt src `shouldBe` fmt (fmt src)) corpus
+
+    it "keeps the program the parser reads" $
+      mapM_ keepsAst corpus
+
+    it "keeps the token stream" $
+      mapM_ keepsTokens corpus
+
+    it "keeps every comment, in order" $
+      mapM_ keepsComments corpus
+
+    it "ends without a trailing blank line and without trailing spaces" $
+      mapM_ cleanEnding corpus
+
+  describe "the command" $ do
+    it "rewrites a file in place and says nothing" $ withExe $ \exe -> withTempDir $ \dir -> do
+      let file = dir </> "Main.marr"
+      writeFile file (T.unpack nonCanonical)
+      (code, out, err) <- readProcessWithExitCode exe ["fmt", file] ""
+      code `shouldBe` ExitSuccess
+      out `shouldBe` ""
+      err `shouldBe` ""
+      TIO.readFile file `shouldReturn` fmt nonCanonical
+
+    it "--check names the files that are not canonical and exits 1" $ withExe $ \exe ->
+      withTempDir $ \dir -> do
+        let good = dir </> "Good.marr"
+            bad = dir </> "Bad.marr"
+        writeFile good (T.unpack (fmt nonCanonical))
+        writeFile bad (T.unpack nonCanonical)
+        (code, out, _) <- readProcessWithExitCode exe ["fmt", "--check", dir] ""
+        code `shouldBe` ExitFailure 1
+        lines out `shouldBe` [bad]
+
+    it "--check is silent and exits 0 when everything is canonical" $ withExe $ \exe ->
+      withTempDir $ \dir -> do
+        let good = dir </> "Good.marr"
+        writeFile good (T.unpack (fmt nonCanonical))
+        (code, out, err) <- readProcessWithExitCode exe ["fmt", "--check", good] ""
+        code `shouldBe` ExitSuccess
+        out `shouldBe` ""
+        err `shouldBe` ""
+
+    it "reads standard input and writes the canonical text" $ withExe $ \exe -> do
+      (code, out, _) <- readProcessWithExitCode exe ["fmt", "-"] (T.unpack nonCanonical)
+      code `shouldBe` ExitSuccess
+      out `shouldBe` T.unpack (fmt nonCanonical)
+
+    it "writes nothing and exits 3 when a file does not parse" $ withExe $ \exe ->
+      withTempDir $ \dir -> do
+        let good = dir </> "Good.marr"
+            bad = dir </> "Bad.marr"
+        writeFile good (T.unpack nonCanonical)
+        writeFile bad (T.unpack broken)
+        (code, _, err) <- readProcessWithExitCode exe ["fmt", dir] ""
+        code `shouldBe` ExitFailure 3
+        err `shouldSatisfy` \e -> "E0013" `isInfixOf` e
+        -- D22: the good file is not rewritten either, because every file is
+        -- formatted before the first one is written.
+        TIO.readFile good `shouldReturn` nonCanonical
+
+  describe "the file walk" $ do
+    it "finds *.marr files below a directory, sorted, skipping dot-directories" $
+      withTempDir $ \dir -> do
+        createDirectory (dir </> "sub")
+        createDirectory (dir </> ".hidden")
+        writeFile (dir </> "b.marr") ""
+        writeFile (dir </> "sub" </> "a.marr") ""
+        writeFile (dir </> ".hidden" </> "x.marr") ""
+        writeFile (dir </> "notes.txt") ""
+        found <- fmtFiles dir
+        found `shouldBe` [dir </> "b.marr", dir </> "sub" </> "a.marr"]
+
+    it "names a file twice when it is given twice" $
+      duplicates ["a.marr", "b.marr", "a.marr"] `shouldBe` ["a.marr"]
+
+    it "finds no duplicate in a plain list" $
+      duplicates ["a.marr", "b.marr"] `shouldBe` []
+
+-- ---------------------------------------------------------------------------
+-- The properties
+-- ---------------------------------------------------------------------------
+
+-- | The formatting of a source, which every property below starts from.
+fmt :: T.Text -> T.Text
+fmt src = case formatText "<test>" src of
+  Left err -> error ("fmt failed: " <> T.unpack (T.pack (show err)))
+  Right out -> out
+
+keepsAst :: T.Text -> Expectation
+keepsAst src = case (parseFromTextInfo "<test>" chunk src, parseFromTextInfo "<test>" chunk (fmt src)) of
+  (Right original, Right formatted) -> pretty formatted `shouldBe` pretty original
+  (Left err, _) -> expectationFailure ("the sample does not parse: " <> show err)
+  (_, Left err) -> expectationFailure ("the formatted text does not parse: " <> show err)
+
+keepsTokens :: T.Text -> Expectation
+keepsTokens src = case (parseTokens src, parseTokens (fmt src)) of
+  (Right original, Right formatted) ->
+    map ltToken formatted `shouldBe` map ltToken original
+  (Left err, _) -> expectationFailure ("the sample does not lex: " <> err)
+  (_, Left err) -> expectationFailure ("the formatted text does not lex: " <> err)
+
+-- | Every comment of the source is in the output, in the same order.  The
+--   lexer skips comments, so they are read from the text itself: a line that
+--   starts with @//|@ and a block that starts with @/|@.
+keepsComments :: T.Text -> Expectation
+keepsComments src = comments (fmt src) `shouldBe` comments src
+
+comments :: T.Text -> [T.Text]
+comments = filter isComment . map T.stripStart . T.lines
+  where
+    isComment line = "//|" `T.isPrefixOf` line
+      || "/|" `T.isPrefixOf` line && not ("/|\\" `T.isPrefixOf` line) && not ("/||" `T.isPrefixOf` line)
+
+cleanEnding :: T.Text -> Expectation
+cleanEnding src = do
+  let out = fmt src
+      ls = T.lines out
+  ls `shouldSatisfy` (not . null)
+  last ls `shouldSatisfy` (not . T.null)
+  out `shouldSatisfy` (not . T.isSuffixOf "\n")
+  mapM_ (\line -> line `shouldSatisfy` (not . T.isSuffixOf " ")) ls
+
+-- ---------------------------------------------------------------------------
+-- The samples
+-- ---------------------------------------------------------------------------
+
+-- | A construct from every family: the header and its lists, the declarations,
+--   a signature that fits and one that does not, every expression with a fixed
+--   shape (D12, D13, D30), comments in every gap, and blank lines.
+corpus :: [T.Text]
+corpus = [header, decls, expressions, commentsEverywhere, oneLine]
+
+header :: T.Text
+header = T.unlines
+  [ "module Main [run helper]"
+  , "import @native"
+  , "import Arrays [alen empty head]"
+  , ""
+  , "row Io = {Input; Output}"
+  , ""
+  , "funct run () : Io () = ()"
+  , ""
+  , "funct helper (a Int) : Int = a"
+  ]
+
+decls :: T.Text
+decls = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "type Pair = #{val fst Int; val snd Int}"
+  , "type Wide = #{val alpha Int; val beta Int; val gamma Int; val delta Int; val epsilon Int; val zeta Int}"
+  , "enum Maybe [T] | None | Some (val value T)"
+  , "enum Tiny | A | B"
+  , "effect Loop [T]"
+  , "  continue : () -> ();"
+  , "  break : `T -> `T"
+  , "end"
+  , ""
+  , "funct map [A B] (f A -> B) (xs [A]) : [B] ="
+  , "  match xs to"
+  , "  | [] => []"
+  , "  | [x; rest] => f x :: map f rest"
+  ]
+
+expressions :: T.Text
+expressions = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "funct cond (a Int) : Int ="
+  , "  if a `==` 0 then 1"
+  , "  else if a `>` 0 then 2"
+  , "  else 3"
+  , ""
+  , "funct short (a Int) : Int = if a `==` 0 then 1 else 2"
+  , ""
+  , "funct hand (a Int) : Int ="
+  , "  under Error to a"
+  , "  handle"
+  , "  | error e => 0"
+  , "  | then n => n"
+  , ""
+  , "funct bound (a Int) : Int ="
+  , "  let x = a in x"
+  , ""
+  , "funct block (a Int) : Int ="
+  , "  (val x = a;"
+  , "   x)"
+  , ""
+  , "funct rec (p #{val x Int}) : #{val x Int} ="
+  , "  #{p | val x = + p@x 1}"
+  , ""
+  , "funct vals () : () ="
+  , "  val xs = [1, 2, 3];"
+  , "  val m = #{val a = 1};"
+  , "  sayn (show (alen xs));"
+  , "  sayn (show m@a)"
+  , ""
+  , "funct ops (a Int) : Int ="
+  , "  a +"
+  , "    1"
+  ]
+
+-- | A comment before a declaration, inside a body, after a statement on the
+--   same line, between statements, and one block comment.  Blank lines around
+--   them tell the formatter where a comment belongs.
+commentsEverywhere :: T.Text
+commentsEverywhere = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "//| The function."
+  , "//| A second line."
+  , "funct f (a Int) : Int ="
+  , "  //| At the start of the body."
+  , "  val x = a; //| After the statement."
+  , "  //| Between the statements."
+  , "  x"
+  , ""
+  , "/| A block comment."
+  , "   It keeps its interior. |\\"
+  , "type T = #{val a Int}"
+  , ""
+  , "//| The last comment."
+  ]
+
+-- | A whole declaration on one line, which is the shape D10 asks for when the
+--   body fits: the formatter joins what the author split.
+oneLine :: T.Text
+oneLine = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "funct f (a Int) : Int ="
+  , "  a"
+  , ""
+  , "funct g (a Int) : Int ="
+  , "  if a `==` 0 then 1 else 2"
+  ]
+
+-- | A file the formatter rewrites: the `=` at the end of a split signature,
+--   a one-line body, and a line with a trailing space.
+nonCanonical :: T.Text
+nonCanonical = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct f (a Int) : Int "
+  , "  = if a `==` 0 then 1 else 2"
+  ]
+
+broken :: T.Text
+broken = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct b () : Int ="
+  , "  @"
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+
+withExe :: (FilePath -> IO ()) -> IO ()
+withExe action = do
+  fromEnv <- lookupEnv "MARRAN_EXE"
+  found <- case fromEnv of
+    Just path -> pure (Just path)
+    Nothing -> findExecutable "marran-exe"
+  case found of
+    Nothing -> pendingWith "set MARRAN_EXE to a built marran-exe to run the fmt command tests"
+    Just path -> action path
+
+withTempDir :: (FilePath -> IO a) -> IO a
+withTempDir action = do
+  tmp <- getTemporaryDirectory
+  (path, handle) <- openTempFile tmp "marran-fmt-"
+  hClose handle
+  removeFile path
+  createDirectory path
+  action path `finally` removeDirectoryRecursive path

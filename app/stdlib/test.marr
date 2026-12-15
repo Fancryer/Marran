@@ -20,15 +20,9 @@ import @native Numbers [+]
 import @native System [exit]
 import either [Either Left Right]
 
-type Case [R] = #{
-  val name String;
-  val body () -> {Error; Output | `R} ()
-}
+type Case [R] = #{val name String; val body () -> {Error; Output | `R} ()}
 
-type Report = #{
-  val passed Int;
-  val failed Int
-}
+type Report = #{val passed Int; val failed Int}
 
 funct test [R] (name String) (body () -> {Error; Output | `R} ()) : Case#[R] =
   make_case name body
@@ -46,8 +40,8 @@ funct assert_eq [A] (expected A) (actual A) : {Error} () =
   else error ('expected ' `++` show expected `++` ', got ' `++` show actual)
 
 funct assert_ne [A] (unexpected A) (actual A) : {Error} () =
-  if unexpected `==` actual
-  then error ('expected values to differ, both are ' `++` show actual)
+  if unexpected `==` actual then
+    error ('expected values to differ, both are ' `++` show actual)
   else ()
 
 funct assert_true (condition Boolean) (message String) : {Error} () =
@@ -65,17 +59,13 @@ funct assert_error [A] (body () -> {Error; Output} A) : {Error; Output} () =
   | #Right value => error ('expected an error, got ' `++` show value)
   | #Left _ => ()
 
-funct run [R] (cases [Case#[R]]) : {Output | `R} Report =
-  go cases 0 0
+funct run [R] (cases [Case#[R]]) : {Output | `R} Report = go cases 0 0
 
-funct go [R] (cases [Case#[R]]) (passed Int) (failed Int)
-    : {Output | `R} Report =
+funct go [R] (cases [Case#[R]]) (passed Int) (failed Int) : {Output | `R} Report =
   match cases to
   | [] => make_report passed failed
   | [c; rest] =>
-    if report_one c
-    then go rest (passed `+` 1) failed
-    else go rest passed (failed `+` 1)
+    if report_one c then go rest (passed `+` 1) failed else go rest passed (failed `+` 1)
 
 funct report_one [R] (c Case#[R]) : {Output | `R} Boolean =
   match outcome c to

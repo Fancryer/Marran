@@ -12,7 +12,7 @@ import @native Booleans [&& ||]
 import list [List Nil Cons reverse to_array as list_to_array]
 import maybe [Maybe]
 
-enum Iter[T]
+enum Iter [T]
 | Done
 | Yield (val item T) (val rest Iter#[T])
 
@@ -50,15 +50,13 @@ funct take_while [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
   match it to
   | #Done => Done
   | #Yield x xs =>
-    if p x then Yield x $ take_while p xs
-    else Done
+    if p x then Yield x $ take_while p xs else Done
 
 funct drop_while [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
   match it to
   | #Done => Done
   | #Yield x xs =>
-    if p x then drop_while p xs
-    else Yield x xs
+    if p x then drop_while p xs else Yield x xs
 
 //| All of the first iterator, then all of the second, without building an
 //|   intermediate array.
@@ -67,31 +65,30 @@ funct chain [A] (a Iter#[A]) (b Iter#[A]) : Iter#[A] =
   | #Done => b
   | #Yield x xs => Yield x $ chain xs b
 
-funct map[A B] {| R} (f A -> `R B) (it Iter#[A]) : `R Iter#[B] =
+funct map [A B] {| R} (f A -> `R B) (it Iter#[A]) : `R Iter#[B] =
   match it to
   | #Done => Done
   | #Yield x xs => Yield (f x) $ map f xs
 
-funct filter[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
+funct filter [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
   match it to
   | #Done => Done
   | #Yield x xs =>
-    if p x then Yield x $ filter p xs
-    else filter p xs
+    if p x then Yield x $ filter p xs else filter p xs
 
-funct take[A] (n Int) (it Iter#[A]) : Iter#[A] =
+funct take [A] (n Int) (it Iter#[A]) : Iter#[A] =
   if n `<` 1 then Done
   else match it to
     | #Done => Done
     | #Yield x xs => Yield x $ take (n `-` 1) xs
 
-funct drop[A] (n Int) (it Iter#[A]) : Iter#[A] =
+funct drop [A] (n Int) (it Iter#[A]) : Iter#[A] =
   if n `<` 1 then it
   else match it to
     | #Done => Done
     | #Yield _ xs => drop (n `-` 1) xs
 
-funct zip[A B] (a Iter#[A]) (b Iter#[B]) : Iter#[(A, B)] =
+funct zip [A B] (a Iter#[A]) (b Iter#[B]) : Iter#[(A, B)] =
   match a to
   | #Done => Done
   | #Yield x xs =>
@@ -99,32 +96,32 @@ funct zip[A B] (a Iter#[A]) (b Iter#[B]) : Iter#[(A, B)] =
     | #Done => Done
     | #Yield y ys => Yield (x, y) $ zip xs ys
 
-funct foldl[A B] {| R} (f B -> A -> `R B) (z B) (it Iter#[A]) : `R B =
+funct foldl [A B] {| R} (f B -> A -> `R B) (z B) (it Iter#[A]) : `R B =
   match it to
   | #Done => z
   | #Yield x xs => foldl f (f z x) xs
 
-funct any[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Boolean =
+funct any [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Boolean =
   match it to
   | #Done => false
   | #Yield x xs => p x `||` any p xs
 
-funct all[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Boolean =
+funct all [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Boolean =
   match it to
   | #Done => true
   | #Yield x xs => p x `&&` all p xs
 
-funct find[A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Maybe#[A] =
+funct find [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Maybe#[A] =
   match it to
   | #Done => None
   | #Yield x xs => if p x then Some x else find p xs
 
-funct to_array[A] (it Iter#[A]) : [A] = to_array_go it Nil
+funct to_array [A] (it Iter#[A]) : [A] = to_array_go it Nil
 
 //| Collect into a list and copy once.  `array_concat [[x], to_array xs]`
 //|   copies the whole tail per element, so draining a long iterator moved
 //|   gigabytes.
-funct to_array_go[A] (it Iter#[A]) (acc List#[A]) : [A] =
+funct to_array_go [A] (it Iter#[A]) (acc List#[A]) : [A] =
   match it to
   | #Done => list_to_array (reverse acc)
   | #Yield x xs => to_array_go xs (Cons x acc)

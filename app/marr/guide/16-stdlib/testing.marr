@@ -5,8 +5,7 @@ import log [Logger Level enabled]
 import @native Numbers [+]
 import @native Output [sayn]
 
-funct logger (level Level) : Logger =
-  #{val level = level}
+funct logger (level Level) : Logger = #{val level = level}
 
 funct main () : {Output} () =
   val cases = [

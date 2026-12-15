@@ -10,15 +10,12 @@ row Mutation = {Var; Cell; Read; Rebind}
 row Io = {Input; Output}
 row Main = {... Mutation; ... Io | `R}
 
-effect Loop[T]
+effect Loop [T]
   continue : () -> ();
   break : `T -> `T
 end
 
-funct loop[T]
-  (pred () -> Main Boolean)
-  (do () -> {Loop#[`T]; ... Main} `T)
-  (or_else `T)
+funct loop [T] (pred () -> Main Boolean) (do () -> {Loop#[`T]; ... Main} `T) (or_else `T)
   : Main `T
   =
     under Loop#[`T] to
@@ -30,10 +27,9 @@ funct loop[T]
 funct main () : Main () =
   var x = 0;
   sayn $ loop {< x 10}
-  {
-    val y = read_int ();
-    if ieq y 5 then
-      break 7
-    else
-      (x := + x 1; x)
-  } 0
+    {
+      val y = read_int ();
+      if ieq y 5 then
+        break 7
+      else
+        (x := + x 1; x)} 0

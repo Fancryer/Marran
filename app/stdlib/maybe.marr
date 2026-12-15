@@ -10,15 +10,13 @@ module Maybe [
 import @native Booleans [not]
 import @native Error [error]
 
-enum Maybe[T]
+enum Maybe [T]
 | None
 | Some (val value T)
 
-funct is_none [T] (m Maybe#[T]) : Boolean =
-  match m to | #None => true | _ => false
+funct is_none [T] (m Maybe#[T]) : Boolean = match m to | #None => true | _ => false
 
-funct is_some [T] (m Maybe#[T]) : Boolean =
-  not $ is_none m
+funct is_some [T] (m Maybe#[T]) : Boolean = not $ is_none m
 
 funct map [A B] {| R} (f A -> `R B) (m Maybe#[A]) : `R Maybe#[B] =
   match m to | #Some x => Some $ f x | _ => None
@@ -41,19 +39,16 @@ funct flatten [T] (m Maybe#[Maybe#[T]]) : Maybe#[T] =
 funct filter [T] {| R} (p T -> `R Boolean) (m Maybe#[T]) : `R Maybe#[T] =
   match m to
   | #Some x => if p x then Some x else None
-  | _       => None
+  | _ => None
 
-funct unwrap [T] (m Maybe#[T]) : {Error} T =
-  expect 'cannot unwrap None' m
+funct unwrap [T] (m Maybe#[T]) : {Error} T = expect 'cannot unwrap None' m
 
 funct expect [T] (msg String) (m Maybe#[T]) : {Error} T =
   match m to | #Some x => x | _ => error msg
 
-funct unwrap_or [T] (default T) (m Maybe#[T]) : T =
-  unwrap_or_else {default} m
+funct unwrap_or [T] (default T) (m Maybe#[T]) : T = unwrap_or_else {default} m
 
 funct unwrap_or_else [T] {| R} (default () -> `R T) (m Maybe#[T]) : `R T =
   match m to | #Some x => x | _ => default ()
 
-funct to_array [A] (m Maybe#[A]) : [A] =
-  match m to | #Some x => [x] | _ => []
+funct to_array [A] (m Maybe#[A]) : [A] = match m to | #Some x => [x] | _ => []

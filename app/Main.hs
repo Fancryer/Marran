@@ -26,6 +26,7 @@ import Config
 import qualified Ilyn
 import Lsp.Server (runLanguageServer)
 import Module (Program)
+import FormatCli (runFmt)
 import Release (releaseBanner)
 import Suite (Failure(..), Backend(..), checkProgram, dumpProgram, frontendSource,
               Frontend(..), FrontendFailure(..), prepareInterfaces,
@@ -64,6 +65,8 @@ dispatch cli = case cliCommand cli of
   CommandLsp ->
     runLanguageServer >>= \code ->
       exitWith (if code == 0 then ExitSuccess else ExitFailure code)
+  CommandFmt check paths ->
+    runFmt check paths
   CommandHelp ->
     putStr usage
   CommandVersion ->
