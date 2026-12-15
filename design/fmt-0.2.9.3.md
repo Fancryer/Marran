@@ -861,9 +861,9 @@ marran fmt --check FILE…    print the files that are not canonical
 - `--check` and a rewrite can be combined on one command line only for
   separate paths; naming the same file twice is an error.
 - The written file has no trailing whitespace, no trailing blank line and no
-  final newline (D28); blank lines between lines are preserved exactly.  On
-  the current tree that is 67 files losing their final newline, one file losing
-  a trailing blank line, and one line losing its trailing spaces.
+  final newline (D28); blank lines between lines are preserved exactly.  Across
+  the release that is 67 files losing their final newline, one file losing a
+  trailing blank line, and one line losing its trailing spaces.
 
 The command has no configuration file.  There is one canonical form, and the
 width is not a knob: a per-project style would make the CI gate meaningless.
@@ -887,27 +887,32 @@ width is not a knob: a per-project style would make the CI gate meaningless.
 ## 8. What the tree looks like after the release
 
 The diff is large because the canonical form re-shapes constructions all over
-the tree, not because anything about the program moves: 62 of the 82 sources
-under `app/` change, +1171 and −1094 lines.  D25 lands the CI gate in the same
-release so that the tree cannot drift back.
+the tree, not because anything about the program moves: 81 of the 82 sources
+under `app/` change across the release, +2645 and −2539 lines, and two Haskell
+files join them (`app/Main.hs` registers the command, `app/Lsp/Server.hs`
+answers the formatting request).  D25 lands the CI gate in the same release so
+that the tree cannot drift back.
 
 | Change | Count |
 |---|---|
 | Sources under `app/` | 82 |
-| Sources rewritten | 62 |
-| Lines added / removed | +1171 / −1094 |
-| Lines that are not a comment and pass 90 | 0 before, 0 after |
+| Sources rewritten | 81 |
+| Lines added / removed | +2645 / −2539 |
+| Lines that are not a comment and pass 90 | 23 before, 0 after |
 | Comments that pass 90 (copied as they are) | 4 |
+| Files that lose their final newline (D28) | 67 |
+| Files that lose a trailing blank line | 1 |
+| Lines that lose trailing spaces | 1 |
 | `then` that ends its line (the expanded `if`) | 191 |
 | `if … then … else` that stay on one line | 138 |
 | `match`/`handle` that stay on the keyword's line with their arms | 124 |
 | Arms that stand on their own line | 811 |
 
-The table counts lines in the finished tree, so the `if` and arm rows say how
-the corpus reads now; the point of the first rows is the size of the rewrite.
-Comments and blank lines keep their place, every non-comment line is inside the
-width, and the token stream and the abstract syntax are unchanged — `fmt
---check app`, `keepsTokens` and `keepsAst` assert exactly that.
+The last four rows count lines in the finished tree, so they say how the
+corpus reads now; the first rows are the size of the rewrite.  Comments and
+blank lines keep their place, every non-comment line is inside the width, and
+the token stream and the abstract syntax are unchanged — `fmt --check app`,
+`keepsTokens` and `keepsAst` assert exactly that.
 
 ## 9. Points settled during the design
 
