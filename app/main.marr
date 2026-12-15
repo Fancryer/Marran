@@ -19,16 +19,10 @@ funct guess_game () : Main () =
     {
       val guess = force $ read_int ();
       attempts := + 1 attempts;
-      if ieq guess secret then (
-        guessed := true;
-        say 'Correct! You took '; say attempts; sayn ' attempts.'
-      )
-      else if < guess secret then
-        sayn 'Too low!'
-      else
-        sayn 'Too high!'}
+      if ieq guess secret then
+        (guessed := true; say 'Correct! You took '; say attempts; sayn ' attempts.')
+      else if < guess secret then sayn 'Too low!' else sayn 'Too high!'
+    }
 
-funct main () : Main () =
-  val add = {a b = + a b};
-  sayn $ add 5 3
+funct main () : Main () = val add = {a b = + a b}; sayn $ add 5 3
   //|force $ guess_game ()

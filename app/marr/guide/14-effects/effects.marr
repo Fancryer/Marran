@@ -17,8 +17,8 @@ funct report (label String) : Console () = sayn label
 
 funct main () : {Output} () =
   report 'before';
-  sayn (under Math to calc 4
-  handle
-  | add a b => resume (pure_add a b)
-  | scale a b => resume (* a b));
+  sayn
+    (under Math to calc 4
+     handle | add a b => resume (pure_add a b) | scale a b => resume (* a b)
+    );
   report 'after'

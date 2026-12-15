@@ -1,7 +1,14 @@
 module Test [
-  Case Report test
-  assert_eq assert_ne assert_true assert_false assert_error
-  run run_main
+  Case
+  Report
+  test
+  assert_eq
+  assert_ne
+  assert_true
+  assert_false
+  assert_error
+  run
+  run_main
 ]
 
 //| A small test runner: cases are values, failures are data, and the process
@@ -36,13 +43,16 @@ funct make_report (passed Int) (failed Int) : Report =
   #{val passed = passed; val failed = failed}
 
 funct assert_eq [A] (expected A) (actual A) : {Error} () =
-  if expected `==` actual then ()
-  else error ('expected ' `++` show expected `++` ', got ' `++` show actual)
+  if expected `==` actual then
+    ()
+  else
+    error ('expected ' `++` show expected `++` ', got ' `++` show actual)
 
 funct assert_ne [A] (unexpected A) (actual A) : {Error} () =
   if unexpected `==` actual then
     error ('expected values to differ, both are ' `++` show actual)
-  else ()
+  else
+    ()
 
 funct assert_true (condition Boolean) (message String) : {Error} () =
   if condition then () else error message

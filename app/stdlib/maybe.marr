@@ -1,18 +1,25 @@
 module Maybe [
   Maybe
-  is_none is_some
-  map map_or map_or_else
-  and_then or_else flatten filter
-  unwrap unwrap_or unwrap_or_else expect
+  is_none
+  is_some
+  map
+  map_or
+  map_or_else
+  and_then
+  or_else
+  flatten
+  filter
+  unwrap
+  unwrap_or
+  unwrap_or_else
+  expect
   to_array
 ]
 
 import @native Booleans [not]
 import @native Error [error]
 
-enum Maybe [T]
-| None
-| Some (val value T)
+enum Maybe [T] | None | Some (val value T)
 
 funct is_none [T] (m Maybe#[T]) : Boolean = match m to | #None => true | _ => false
 
@@ -37,9 +44,7 @@ funct flatten [T] (m Maybe#[Maybe#[T]]) : Maybe#[T] =
   match m to | #Some m => m | _ => None
 
 funct filter [T] {| R} (p T -> `R Boolean) (m Maybe#[T]) : `R Maybe#[T] =
-  match m to
-  | #Some x => if p x then Some x else None
-  | _ => None
+  match m to | #Some x => if p x then Some x else None | _ => None
 
 funct unwrap [T] (m Maybe#[T]) : {Error} T = expect 'cannot unwrap None' m
 

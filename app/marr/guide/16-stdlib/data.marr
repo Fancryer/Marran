@@ -8,9 +8,7 @@ import either [Either Left Right]
 //| Turn a parse result into something printable; this keeps the example
 //| total without an unwrap that could fail.
 funct rendered (e Either#[String; Json]) : String =
-  match e to
-  | #Left msg => 'error: ' `++` msg
-  | #Right j => show_json j
+  match e to | #Left msg => 'error: ' `++` msg | #Right j => show_json j
 
 funct main () : {Output; Error} () =
   sayn (length 'héllo');

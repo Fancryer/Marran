@@ -1,6 +1,4 @@
-module Csv [
-  parse_csv show_csv
-]
+module Csv [parse_csv show_csv]
 
 import @native Strings [++ slen sub join contains replace ord chars]
 import @native Numbers [+ - <]
@@ -14,19 +12,12 @@ import text [starts_with ends_with]
 
 //| `ord` on a one-character string always succeeds; the `Error` branch keeps
 //| the helper pure.
-funct code (c String) : Int =
-  under Error to (ord c)
-  handle
-  | error e => 0
-  | then n => n
+funct code (c String) : Int = under Error to (ord c) handle | error e => 0 | then n => n
 
 funct csv_err (line Int) (col Int) (what String) : String =
   'line ' `++` show line `++` ', column ' `++` show col `++` ': ' `++` what
 
-funct is_nil [A] (l List#[A]) : Boolean =
-  match l to
-  | #Nil => true
-  | _ => false
+funct is_nil [A] (l List#[A]) : Boolean = match l to | #Nil => true | _ => false
 
 funct row_of (fields List#[String]) (cur List#[String]) : [String] =
   to_array (reverse (Cons (join '' (to_array (reverse cur))) fields))
@@ -77,8 +68,8 @@ funct csv_quoted
           | [d; more] =>
             (match d to
               | '"' =>
-                csv_quoted more line (col `+` 2) rows fields (Cons '"' cur)
-                  start_line start_col
+                csv_quoted more line (col `+` 2) rows fields (Cons '"' cur) start_line
+                  start_col
               | _ => csv_after_quote rest line (col `+` 1) rows fields cur)
           | [] => csv_after_quote rest line (col `+` 1) rows fields cur)
       | '\n' =>
@@ -88,18 +79,18 @@ funct csv_quoted
           | [d; more] =>
             (match d to
               | '\n' =>
-                csv_quoted more (line `+` 1) 1 rows fields (Cons '\r\n' cur)
-                  start_line start_col
+                csv_quoted more (line `+` 1) 1 rows fields (Cons '\r\n' cur) start_line
+                  start_col
               | _ =>
-                csv_quoted rest (line `+` 1) 1 rows fields (Cons c cur)
-                  start_line start_col)
+                csv_quoted rest (line `+` 1) 1 rows fields (Cons c cur) start_line
+                  start_col)
           | [] =>
-            csv_quoted rest (line `+` 1) 1 rows fields (Cons c cur)
-              start_line start_col)
+            csv_quoted rest (line `+` 1) 1 rows fields (Cons c cur) start_line start_col)
       | _ =>
-        if code c `<` 0x20 then Left $ csv_err line col 'a control character'
-        else csv_quoted rest line (col `+` 1) rows fields (Cons c cur)
-          start_line start_col
+        if code c `<` 0x20 then
+          Left $ csv_err line col 'a control character'
+        else
+          csv_quoted rest line (col `+` 1) rows fields (Cons c cur) start_line start_col
 
 funct csv_go
   (cs [String])
@@ -114,7 +105,8 @@ funct csv_go
     | [] =>
       if is_nil fields `&&` is_nil cur then
         (if is_nil rows then Right [] else Right $ to_array $ reverse rows)
-      else Right $ to_array $ reverse (Cons (row_of fields cur) rows)
+      else
+        Right $ to_array $ reverse (Cons (row_of fields cur) rows)
     | [c; rest] =>
       match c to
       | ',' =>
@@ -129,11 +121,15 @@ funct csv_go
               | _ => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil Nil)
           | [] => Right $ to_array $ reverse $ Cons (row_of fields cur) rows)
       | '"' =>
-        if is_nil cur then csv_quoted rest line (col `+` 1) rows fields Nil line col
-        else Left $ csv_err line col 'a quote inside an unquoted field'
+        if is_nil cur then
+          csv_quoted rest line (col `+` 1) rows fields Nil line col
+        else
+          Left $ csv_err line col 'a quote inside an unquoted field'
       | _ =>
-        if code c `<` 0x20 then Left $ csv_err line col 'a control character'
-        else csv_go rest line (col `+` 1) rows fields (Cons c cur)
+        if code c `<` 0x20 then
+          Left $ csv_err line col 'a control character'
+        else
+          csv_go rest line (col `+` 1) rows fields (Cons c cur)
 
 //| RFC 4180 CSV.  A record ends at CRLF, LF or CR; a trailing newline adds no
 //| empty final row, and a quoted field may contain delimiters and newlines.

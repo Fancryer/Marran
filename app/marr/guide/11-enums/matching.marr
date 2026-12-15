@@ -9,8 +9,7 @@ funct describe (n Int) : String =
   | _ => 'big'
 
 funct pair_label (p (Int, String)) : String =
-  match (p) to
-  | (n, label) => label `++` ' ' `++` show n
+  match (p) to | (n, label) => label `++` ' ' `++` show n
 
 funct array_kind (xs [Int]) : String =
   match (xs) to
@@ -20,9 +19,7 @@ funct array_kind (xs [Int]) : String =
   | [x; rest] => 'first: ' `++` show x `++` ', rest: ' `++` show rest
 
 funct same_as (expected Int) (n Int) : Boolean =
-  match (n) to
-  | val expected => true
-  | _ => false
+  match (n) to | val expected => true | _ => false
 
 funct main () : {Output} () =
   sayn (describe 0);

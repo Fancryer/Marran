@@ -1,7 +1,15 @@
 module Path [
-  separator join join_all split normalize
-  basename dirname extension stem
-  is_absolute is_relative
+  separator
+  join
+  join_all
+  split
+  normalize
+  basename
+  dirname
+  extension
+  stem
+  is_absolute
+  is_relative
 ]
 
 //| Lexical paths.
@@ -12,11 +20,7 @@ module Path [
 //|   rules wait for a native `Path`; a program that needs them spells the
 //|   separator itself.
 
-import @native Strings [
-  ++ slen sub
-  split as native_split
-  join as native_join
-]
+import @native Strings [++ slen sub split as native_split join as native_join]
 import @native Arrays [concat as array_concat filter as array_filter foldl alen]
 import @native Booleans [not &&]
 import @native Conv [==]
@@ -32,9 +36,12 @@ funct split (path String) : [String] =
   array_filter {part = not (part `==` '')} (native_split '/' path)
 
 funct join (a String) (b String) : String =
-  if is_absolute b then b
-  else if a `==` '' then b
-  else if b `==` '' then a
+  if is_absolute b then
+    b
+  else if a `==` '' then
+    b
+  else if b `==` '' then
+    a
   else
     (val left = if ends_with_slash a then sub 0 (slen a `-` 1) a else a;
      val right = if starts_with_slash b then sub 1 (slen b `-` 1) b else b;
@@ -47,7 +54,8 @@ funct normalize (path String) : String =
   val absolute = is_absolute path;
   val reversed = foldl {acc part = step absolute acc part} (no_parts ()) (split path);
   val parts = reverse reversed;
-  if absolute then '/' `++` native_join '/' parts
+  if absolute then
+    '/' `++` native_join '/' parts
   else if alen parts `==` 0 then '.' else native_join '/' parts
 
 funct basename (path String) : String =
@@ -102,6 +110,9 @@ funct step (absolute Boolean) (acc [String]) (part String) : [String] =
   | _ => array_concat [[part], acc]
 
 funct last_dot (s String) (n Int) (i Int) (found Int) : Int =
-  if i `>=` n then found
-  else if sub i 1 s `==` '.' then last_dot s n (i `+` 1) i
-  else last_dot s n (i `+` 1) found
+  if i `>=` n then
+    found
+  else if sub i 1 s `==` '.' then
+    last_dot s n (i `+` 1) i
+  else
+    last_dot s n (i `+` 1) found

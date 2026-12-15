@@ -1,16 +1,52 @@
 module Math [
-  pi e
-  sqrt cbrt pow exp log log2 log10
-  sin cos tan asin acos atan atan2
-  floor ceil round trunc
-  clamp sign
+  pi
+  e
+  sqrt
+  cbrt
+  pow
+  exp
+  log
+  log2
+  log10
+  sin
+  cos
+  tan
+  asin
+  acos
+  atan
+  atan2
+  floor
+  ceil
+  round
+  trunc
+  clamp
+  sign
 ]
 
 import @native Numbers [
-  sqrt cbrt exp log log2 log10 pow
-  sin cos tan asin acos atan atan2
-  floor ceil round trunc
-  <. <=. >. >=. feq
+  sqrt
+  cbrt
+  exp
+  log
+  log2
+  log10
+  pow
+  sin
+  cos
+  tan
+  asin
+  acos
+  atan
+  atan2
+  floor
+  ceil
+  round
+  trunc
+  <.
+  <=.
+  >.
+  >=.
+  feq
 ]
 import @native Booleans [not]
 import ordering [Ordering LT EQ GT]

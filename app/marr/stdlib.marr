@@ -16,36 +16,56 @@ import @native
 //| можно поймать), поэтому ряд `main` тоже содержит `Error`.
 funct main () : {Output; Error} () =
   //| целые
-  say (+ 1 2); say ' ';
-  say (- 5 3); say ' ';
-  say (* 4 6); say ' ';
-  say (/ 7 2); say ' ';
+  say (+ 1 2);
+  say ' ';
+  say (- 5 3);
+  say ' ';
+  say (* 4 6);
+  say ' ';
+  say (/ 7 2);
+  say ' ';
   sayn (% 7 2);
   //| вещественные и преобразования
-  say (+. 1.5 2.25); say ' ';
-  say (/. 1.0 4.0); say ' ';
-  say (to_int 3.9); say ' ';
+  say (+. 1.5 2.25);
+  say ' ';
+  say (/. 1.0 4.0);
+  say ' ';
+  say (to_int 3.9);
+  say ' ';
   sayn (to_float 3);
   //| строки
-  say (++ 'ab' 'cd'); say ' ';
-  say (slen 'hello'); say ' ';
-  say (sub 1 3 'abcdef'); say ' ';
-  say (split ',' 'a,b,c'); say ' ';
+  say (++ 'ab' 'cd');
+  say ' ';
+  say (slen 'hello');
+  say ' ';
+  say (sub 1 3 'abcdef');
+  say ' ';
+  say (split ',' 'a,b,c');
+  say ' ';
   sayn (join '-' ['a', 'b']);
   //| строки без скобок вокруг аргумента: `trim`, `upper`, `lower`
-  say (trim '  x  '); say ' ';
-  say (upper 'abc'); say ' ';
-  say (lower 'ABC'); say ' ';
-  say (contains 'ell' 'hello'); say ' ';
+  say (trim '  x  ');
+  say ' ';
+  say (upper 'abc');
+  say ' ';
+  say (lower 'ABC');
+  say ' ';
+  say (contains 'ell' 'hello');
+  say ' ';
   sayn (replace 'l' 'L' 'hello');
   //| булевы операции
-  say (not true); say ' ';
-  say (|| false true); say ' ';
-  say (&& true false); say ' ';
+  say (not true);
+  say ' ';
+  say (|| false true);
+  say ' ';
+  say (&& true false);
+  say ' ';
   sayn (nor false false);
   //| `and` — та же конъюнкция, что `&&`
-  say (nand true true); say ' ';
+  say (nand true true);
+  say ' ';
   sayn (and true true);
   //| арифметика через приведения — то же, что напрямую
-  say (to_int (+. 1.5 1.5)); say ' ';
+  say (to_int (+. 1.5 1.5));
+  say ' ';
   sayn (abs (neg 5))

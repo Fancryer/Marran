@@ -1,7 +1,4 @@
 module Main
 import @native
 
-funct main () : {Read; Var} Int =
-  var x = 10;
-  val f = {x};
-  f ()
+funct main () : {Read; Var} Int = var x = 10; val f = {x}; f ()

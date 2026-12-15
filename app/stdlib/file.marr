@@ -1,10 +1,24 @@
 module File [
-  read_text write_text append_text
-  read_bytes write_bytes append_bytes
-  read_lines write_lines
-  exists is_file is_dir delete rename list walk
-  make_directory make_directory_all remove_directory
-  size modified_ms
+  read_text
+  write_text
+  append_text
+  read_bytes
+  write_bytes
+  append_bytes
+  read_lines
+  write_lines
+  exists
+  is_file
+  is_dir
+  delete
+  rename
+  list
+  walk
+  make_directory
+  make_directory_all
+  remove_directory
+  size
+  modified_ms
 ]
 
 //| Files and directories.
@@ -65,9 +79,7 @@ funct append_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
   try {native_append_bytes path bytes; Right ()} Left
 
 funct read_lines (path String) : {File} Either#[String; [String]] =
-  match read_text path to
-  | #Left msg => Left msg
-  | #Right text => Right (text_lines text)
+  match read_text path to | #Left msg => Left msg | #Right text => Right (text_lines text)
 
 funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
   write_text path (join '\n' lines `++` (if alen lines `==` 0 then '' else '\n'))

@@ -34,7 +34,9 @@ import @native
 //| 9
 funct main () : {Output; Error} () =
   //| `id` возвращает аргумент как есть, `const` игнорирует второй
-  sayn (id 5); sayn (const 'hello' 1); sayn (id 3);
+  sayn (id 5);
+  sayn (const 'hello' 1);
+  sayn (id 3);
   //| `flip` меняет местами первые два аргумента: `flip - 4 8` — это `- 8 4`
   sayn (flip - 4 8);
   //| `compose` применяет справа налево
@@ -43,19 +45,23 @@ funct main () : {Output; Error} () =
   sayn (curry {p = + (fst p) (snd p)} 1 1);
   sayn (uncurry + (4, 6));
   //| массивы
-  sayn (head [1, 2, 3]); sayn (alen [1, 2, 3]); sayn (tail [1, 2, 3]);
-  sayn (take 2 [1, 2, 3]); sayn (drop 1 [1, 2, 3]);
-  sayn (map {x = * x 2} [1, 2, 3]); sayn (filter {x = > x 1} [1, 2, 3]);
-  sayn (any {x = > x 3} [1, 2, 3]); sayn (all {x = > x 0} [1, 2, 3]);
-  sayn (foldl + 0 [1, 2, 3, 4]); sayn (foldr * 1 [2, 3, 4]);
-  sayn (concat [[1], [2, 3]]); sayn (zip [1, 2] ['a', 'b']);
+  sayn (head [1, 2, 3]);
+  sayn (alen [1, 2, 3]);
+  sayn (tail [1, 2, 3]);
+  sayn (take 2 [1, 2, 3]);
+  sayn (drop 1 [1, 2, 3]);
+  sayn (map {x = * x 2} [1, 2, 3]);
+  sayn (filter {x = > x 1} [1, 2, 3]);
+  sayn (any {x = > x 3} [1, 2, 3]);
+  sayn (all {x = > x 0} [1, 2, 3]);
+  sayn (foldl + 0 [1, 2, 3, 4]);
+  sayn (foldr * 1 [2, 3, 4]);
+  sayn (concat [[1], [2, 3]]);
+  sayn (zip [1, 2] ['a', 'b']);
   //| `at` в пределах массива
   sayn (at [10, 20, 30] 1);
   //| `at` за границей — `Error`, пойманная обработчиком: `show` приводит обе
   //| ветки к строке, иначе тип обработчика не совпал бы с типом тела
-  sayn (under Error to show (at [1] 5)
-  handle
-  | error e => e
-  | then x => x);
+  sayn (under Error to show (at [1] 5) handle | error e => e | then x => x);
   //| `show` — текст значения
   sayn (slen (show [1, 2, 3]))

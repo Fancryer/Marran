@@ -1,6 +1,4 @@
-module Args [
-  Spec Parsed parse has_flag option positional
-]
+module Args [Spec Parsed parse has_flag option positional]
 
 //| Command-line options over the strings `System.args` returns.
 //|
@@ -64,8 +62,7 @@ funct go
   =
     match tokens to
     | [] => Right (make_parsed flags options positional)
-    | ['--'; rest] =>
-      Right (make_parsed flags options (array_concat [positional, rest]))
+    | ['--'; rest] => Right (make_parsed flags options (array_concat [positional, rest]))
     | [token; rest] =>
       if starts_with '--' token then
         parse_long spec token rest flags options positional

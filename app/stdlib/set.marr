@@ -1,12 +1,22 @@
 module Set [
   Set
-  empty singleton
-  insert member delete
+  empty
+  singleton
+  insert
+  member
+  delete
   size
-  to_array of_array
-  union intersection difference subset
-  map filter fold
-  show equal
+  to_array
+  of_array
+  union
+  intersection
+  difference
+  subset
+  map
+  filter
+  fold
+  show
+  equal
 ]
 
 import @native Conv [== show as show_value]
@@ -35,7 +45,8 @@ funct member_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : Boolean =
 //|   performs `Error` out of range; every index here is inside the array, and
 //|   `element_at` keeps the search total.
 funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int) : Boolean =
-  if lo `>` hi then false
+  if lo `>` hi then
+    false
   else
     (val mid = lo `+` ((hi `-` lo) `quot` 2);
      match element_at ts mid to
@@ -48,10 +59,7 @@ funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int) : Boo
     )
 
 funct element_at [T] (ts [T]) (i Int) : Maybe#[T] =
-  under Error to (Some (at ts i))
-  handle
-  | error e => None
-  | then value => value
+  under Error to (Some (at ts i)) handle | error e => None | then value => value
 
 funct insert_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : [T] =
   match ts to
@@ -66,10 +74,7 @@ funct delete_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : [T] =
   match ts to
   | [] => []
   | [x; xs] =>
-    match cmp t x to
-    | #EQ => xs
-    | #LT => ts
-    | #GT => concat [[x], delete_in cmp t xs]
+    match cmp t x to | #EQ => xs | #LT => ts | #GT => concat [[x], delete_in cmp t xs]
 
 
 //| Public operations

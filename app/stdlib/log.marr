@@ -1,8 +1,4 @@
-module Log [
-  Level Logger
-  level_from_string default enabled
-  debug info warn error
-]
+module Log [Level Logger level_from_string default enabled debug info warn error]
 
 //| Leveled logging to standard error.
 //|
@@ -17,11 +13,7 @@ import text [trim lower]
 import env [get_or]
 import maybe [Maybe Some None]
 
-enum Level
-| Debug
-| Info
-| Warn
-| Error
+enum Level | Debug | Info | Warn | Error
 
 type Logger = #{val level Level}
 
@@ -45,11 +37,7 @@ funct make_logger (level Level) : Logger = #{val level = level}
 funct enabled (logger Logger) (level Level) : Boolean = rank level `>=` rank logger@level
 
 funct rank (level Level) : Int =
-  match level to
-  | #Debug => 0
-  | #Info => 1
-  | #Warn => 2
-  | #Error => 3
+  match level to | #Debug => 0 | #Info => 1 | #Warn => 2 | #Error => 3
 
 funct debug (logger Logger) (message String) : {Output} () = write logger Debug message
 

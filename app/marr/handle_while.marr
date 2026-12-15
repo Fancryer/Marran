@@ -18,18 +18,10 @@ end
 funct loop [T] (pred () -> Main Boolean) (do () -> {Loop#[`T]; ... Main} `T) (or_else `T)
   : Main `T
   =
-    under Loop#[`T] to
-      if pred () then (do (); loop pred do or_else) else or_else
-    handle
-    | break x => x
-    | continue c => (do (); loop pred do or_else)
+    under Loop#[`T] to if pred () then (do (); loop pred do or_else) else or_else
+    handle | break x => x | continue c => (do (); loop pred do or_else)
 
 funct main () : Main () =
   var x = 0;
-  sayn $ loop {< x 10}
-    {
-      val y = read_int ();
-      if ieq y 5 then
-        break 7
-      else
-        (x := + x 1; x)} 0
+  sayn
+    $ loop {< x 10} {val y = read_int (); if ieq y 5 then break 7 else (x := + x 1; x)} 0

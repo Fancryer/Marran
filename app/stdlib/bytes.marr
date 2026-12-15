@@ -1,9 +1,20 @@
 module Bytes [
   Bytes
-  empty length at slice concat repeat
-  append find split starts_with
-  of_array to_array
-  is_byte check compare
+  empty
+  length
+  at
+  slice
+  concat
+  repeat
+  append
+  find
+  split
+  starts_with
+  of_array
+  to_array
+  is_byte
+  check
+  compare
 ]
 
 //| Byte strings.
@@ -77,5 +88,4 @@ funct check (xs [Int]) : Either#[String; Bytes] =
   | #None => try {match of_array xs to | b => Right b} Left
 
 funct compare (a Bytes) (b Bytes) : Ordering =
-  val n = native_compare a b;
-  if n `<` 0 then LT else if n `>` 0 then GT else EQ
+  val n = native_compare a b; if n `<` 0 then LT else if n `>` 0 then GT else EQ

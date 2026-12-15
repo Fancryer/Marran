@@ -3,9 +3,4 @@ import @native
 
 //| Лексическая область: f видит внешний y. Ожидается: 1
 funct main () : {Output} () =
-  val y = 1;
-  val g = {
-    val f = {y};
-    val y = 2;
-    f ()};
-  sayn (g ())
+  val y = 1; val g = {val f = {y}; val y = 2; f ()}; sayn (g ())

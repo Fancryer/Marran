@@ -1,9 +1,18 @@
 module Format [
   Builder
-  empty text int float boolean
-  pad_left pad_right
-  append concat build
-  format printf printfln
+  empty
+  text
+  int
+  float
+  boolean
+  pad_left
+  pad_right
+  append
+  concat
+  build
+  format
+  printf
+  printfln
 ]
 
 import @native Output [say sayn]
@@ -61,9 +70,7 @@ funct format_go (i Int) (cs [String]) (args [String]) (acc List#[String])
   =
     match cs to
     | [] =>
-      (match args to
-        | [] => join '' (list_to_array (reverse acc))
-        | _ => too_many i)
+      (match args to | [] => join '' (list_to_array (reverse acc)) | _ => too_many i)
     | [c; rest] =>
       match c to
       | '{' =>
@@ -74,8 +81,7 @@ funct format_go (i Int) (cs [String]) (args [String]) (acc List#[String])
               | '}' =>
                 (match args to
                   | [] => too_few i
-                  | [arg; more] =>
-                    format_go (i `+` 2) rest2 more (Cons arg acc))
+                  | [arg; more] => format_go (i `+` 2) rest2 more (Cons arg acc))
               | _ => lone i '{')
           | _ => lone i '{')
       | '}' =>

@@ -1,16 +1,24 @@
-module Sort [
-  sort sort_by
-  insertion_sort_by merge_sort_by timsort_by radix_sort
-]
+module Sort [sort sort_by insertion_sort_by merge_sort_by timsort_by radix_sort]
 
 import @native Numbers [rem * / + - < <= > >= neg max]
 import @native Conv [==]
 import @native Error [error]
 import ordering [Ordering LT EQ GT]
 import list [
-  List Nil Cons
-  length map filter foldl concat take drop append reverse
-  to_array of_array
+  List
+  Nil
+  Cons
+  length
+  map
+  filter
+  foldl
+  concat
+  take
+  drop
+  append
+  reverse
+  to_array
+  of_array
 ]
 
 //| The insertion sort used as the base case of the hybrid.  Inserting @x@
@@ -18,15 +26,10 @@ import list [
 funct insert_by [A] {| R} (cmp A -> A -> `R Ordering) (x A) (l List#[A]) : `R List#[A] =
   match l to
   | #Nil => Cons x Nil
-  | #Cons y ys =>
-    match cmp x y to
-    | #GT => Cons y $ insert_by cmp x ys
-    | _ => Cons x l
+  | #Cons y ys => match cmp x y to | #GT => Cons y $ insert_by cmp x ys | _ => Cons x l
 
 funct insertion_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
-  match l to
-  | #Nil => Nil
-  | #Cons x xs => insert_by cmp x $ insertion_sort_by cmp xs
+  match l to | #Nil => Nil | #Cons x xs => insert_by cmp x $ insertion_sort_by cmp xs
 
 //| Merge two sorted lists.  On `EQ` the left element wins, so equal elements
 //| keep their order.
@@ -49,23 +52,21 @@ funct merge_pass [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]])
   =
     match runs to
     | #Nil => Nil
-    | #Cons a rest => (match rest to
-      | #Nil => Cons a Nil
-      | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more)
+    | #Cons a rest =>
+      (match rest to
+        | #Nil => Cons a Nil
+        | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more)
 
 funct merge_all [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]])
   : `R List#[A]
   =
     match runs to
     | #Nil => Nil
-    | #Cons a rest => (match rest to
-      | #Nil => a
-      | _ => merge_all cmp $ merge_pass cmp runs)
+    | #Cons a rest =>
+      (match rest to | #Nil => a | _ => merge_all cmp $ merge_pass cmp runs)
 
 funct singleton_runs [A] (l List#[A]) : List#[List#[A]] =
-  match l to
-  | #Nil => Nil
-  | #Cons x xs => Cons (Cons x Nil) $ singleton_runs xs
+  match l to | #Nil => Nil | #Cons x xs => Cons (Cons x Nil) $ singleton_runs xs
 
 funct merge_sort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
   merge_all cmp $ singleton_runs l
@@ -79,9 +80,7 @@ funct chunks [A] (size Int) (l List#[A]) : List#[List#[A]] = chunks_go size l Ni
 funct chunks_go [A] (size Int) (l List#[A]) (acc List#[List#[A]]) : List#[List#[A]] =
   match l to
   | #Nil => reverse acc
-  | _ =>
-    val chunk = take size l;
-    chunks_go size (drop size l) (Cons chunk acc)
+  | _ => val chunk = take size l; chunks_go size (drop size l) (Cons chunk acc)
 
 funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
   merge_all cmp $ map (insertion_sort_by cmp) $ chunks 32 l
@@ -89,10 +88,7 @@ funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A
 //| Radix sort.  The digits are decimal, and every pass is stable.
 
 funct idiv (a Int) (b Int) : Int =
-  under Error to (a `/` b)
-  handle
-  | error e => 0
-  | then q => q
+  under Error to (a `/` b) handle | error e => 0 | then q => q
 
 funct pow10 (d Int) : Int = if d `<` 1 then 1 else 10 `*` pow10 (d `-` 1)
 

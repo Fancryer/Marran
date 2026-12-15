@@ -1,7 +1,13 @@
 module Io [
-  read_line read_line_opt read_lines read_all
-  read_int read_float read_boolean
-  esay esayn
+  read_line
+  read_line_opt
+  read_lines
+  read_all
+  read_int
+  read_float
+  read_boolean
+  esay
+  esayn
 ]
 
 //| The standard streams.
@@ -24,10 +30,7 @@ import @native Input [
   read_boolean
 ]
 
-import @native Output [
-  esay as native_esay
-  esayn as native_esayn
-]
+import @native Output [esay as native_esay esayn as native_esayn]
 
 import maybe [Maybe Some None]
 

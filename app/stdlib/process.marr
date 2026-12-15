@@ -1,6 +1,4 @@
-module Process [
-  Result ResultBytes run run_in run_bytes run_bytes_in run_with_stdin check
-]
+module Process [Result ResultBytes run run_in run_bytes run_bytes_in run_with_stdin check]
 
 //| Running a child process.
 //|
@@ -32,15 +30,11 @@ type Result = #{val code Int; val stdout String; val stderr String}
 type ResultBytes = #{val code Int; val stdout Bytes; val stderr Bytes}
 
 funct run (command String) (args [String]) : {Process} Either#[String; Result] =
-  try
-    {match native_process_run command args to | r => Right $ to_result r}
-    Left
+  try {match native_process_run command args to | r => Right $ to_result r} Left
 
 funct run_in (cwd String) (command String) (args [String])
   : {Process} Either#[String; Result]
-  = try
-    {match native_process_run_in command args cwd to | r => Right $ to_result r}
-    Left
+  = try {match native_process_run_in command args cwd to | r => Right $ to_result r} Left
 
 //| Run with @input@ written to the child's stdin; the text is encoded as
 //|   UTF-8.  A child that reads a line and exits is the common case.
@@ -50,14 +44,13 @@ funct run_with_stdin (command String) (args [String]) (input String)
     try
       {
         match native_process_run_with_stdin command args input to
-        | r => Right $ to_result r}
-      Left
+        | r => Right $ to_result r
+      } Left
 
 funct run_bytes (command String) (args [String])
   : {Process} Either#[String; ResultBytes]
   =
-    try
-      {match native_process_run_bytes command args to | r => Right $ to_result_bytes r}
+    try {match native_process_run_bytes command args to | r => Right $ to_result_bytes r}
       Left
 
 funct run_bytes_in (cwd String) (command String) (args [String])
@@ -66,8 +59,8 @@ funct run_bytes_in (cwd String) (command String) (args [String])
     try
       {
         match native_process_run_bytes_in command args cwd to
-        | r => Right $ to_result_bytes r}
-      Left
+        | r => Right $ to_result_bytes r
+      } Left
 
 funct check (r Result) : Either#[String; Result] =
   if r@code `==` 0 then Right r else Left ('command failed with code ' `++` show r@code)

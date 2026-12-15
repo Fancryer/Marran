@@ -23,15 +23,14 @@ module Format (
   , canonicalWidth
   ) where
 
-import Control.Monad (forM, unless, when)
+import Control.Monad (forM)
 import Control.Monad.State.Strict (StateT (..), get, gets, modify', runStateT)
 import Data.Char (isSpace)
-import Data.List (sortOn)
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Vector as V
-import Text.Megaparsec.Pos (SourcePos, sourceColumn, sourceLine, unPos)
+import Text.Megaparsec.Pos (sourceColumn, sourceLine, unPos)
 
 import Ast
 import Lexer (Keyword (..), LToken (..), Token (TParenL, TParenR, TBraceL, TBraceR,
@@ -101,6 +100,14 @@ data Doc
   | Force Doc
     -- | One line when it fits, the expanded form otherwise.
   | Group Doc
+    -- | The document measured as one line by an enclosing fit test, whatever
+    --   breaks it contains: a head that cannot be one line is seen as such
+    --   even when its first line would fit (D32).  Rendering is unchanged.
+  | Measured Doc
+    -- | A hinge: everything past it lays itself out, so a fill's own fit test
+    --   stops here.  A group's fit test sees through a hinge, because a group
+    --   that is one line must find the whole of its content one line (D32).
+  | Hinge
 
 instance Semigroup Doc where
   (<>) = Cat
@@ -127,6 +134,8 @@ flatWidth = \case
   SoftZero -> Just 0
   SoftFill -> Just 1
   Group x -> flatWidth x
+  Measured x -> flatWidth x
+  Hinge -> Just 0
 
 -- | Does the document contain a break that cannot be removed?
 hasHard :: Doc -> Bool
@@ -143,6 +152,8 @@ hasHard = \case
   Base x -> hasHard x
   Nest _ x -> hasHard x
   Group x -> hasHard x
+  Measured x -> hasHard x
+  Hinge -> False
 
 -- | A construct whose expanded form is the rule: it is one line only when it
 --   really is one line.
@@ -172,6 +183,8 @@ renderDoc width doc = go 0 0 [(0, Break, doc)]
       Base x -> go col lbase ((lbase, mode, x) : rest)
       Nest k x -> go col lbase ((ind + k, mode, x) : rest)
       Force x -> go col lbase ((ind, Break, x) : rest)
+      Measured x -> go col lbase ((ind, mode, x) : rest)
+      Hinge -> go col lbase rest
       Nl n -> T.replicate n "\n" <> go 0 0 rest
       Soft -> case mode of
         Flat -> T.singleton ' ' <> go (col + 1) lbase rest
@@ -209,6 +222,12 @@ fits width avail ((ind, mode, d) : rest) = case d of
   Base x -> fits width avail ((ind, mode, x) : rest)
   Nest k x -> fits width avail ((ind + k, mode, x) : rest)
   Force _ -> True
+  Measured x -> case flatWidth x of
+    Just w -> fits width (avail - w) rest
+    Nothing -> False
+  Hinge -> case mode of
+    Flat -> fits width avail rest
+    Break -> True
   Nl _ -> True
   Soft -> case mode of
     Flat -> fits width (avail - 1) rest
@@ -467,6 +486,18 @@ slotC flatSep = do
       let sep = if commented then pre <> Nl (max 1 n) else pre <> flatSep
       pure (sep, commented)
 
+-- | The arms of a @match@ or a @handle@: the gap before the first arm decides
+--   whether the whole block shares the line with the keyword, and every arm
+--   stands on its own line when it does not (B1, B7, D32).  A comment or a
+--   blank line before an arm is a barrier: it keeps its place and every arm
+--   stands on its own line (B6).
+armBlock :: [(Doc, Doc)] -> Doc
+armBlock [] = Empty
+armBlock ((gap, first) : rest) =
+  Measured . Group $
+    gap <> Measured first
+      <> mconcat [s <> Measured d | (s, d) <- rest]
+
 docNull :: Doc -> Bool
 docNull = \case
   Empty -> True
@@ -618,7 +649,7 @@ enclosed sep open close items = do
 -- | A type.  Continuation lines sit two columns past the line on which the
 --   construct begins, and a bracketed group closes at that column (D6, §5.12).
 docTyp :: Typ -> R Doc
-docTyp = \case
+docTyp t0 = case t0 of
   TFlat _ -> atomTok
   TVar _ -> atomTok
   TNil -> tnil
@@ -626,12 +657,7 @@ docTyp = \case
   TRecord rt -> docRecordTyp rt
   TParen t -> docParenTyp t
   TPair l r -> Group <$> commaList [docTyp l, docTyp r]
-  TFunct (Funct i o r) -> do
-    a <- docTyp i
-    arr <- takeKind TArrow
-    rowD <- if isNoEffRow r then pure Empty else (<> txt " ") <$> docEffRow r
-    b <- docTyp o
-    pure $ Group $ a <> Nest 2 (Soft <> txt arr <> txt " " <> rowD <> b)
+  TFunct _ -> docFunctTyp t0
   TPending t r -> do
     a <- docTyp t
     at <- takeKind TAt
@@ -648,6 +674,27 @@ docTyp = \case
     a <- atomTok
     apps <- docTypeApps tas
     pure (a <> apps)
+
+-- | A function type: one line when the whole chain fits, otherwise every
+--   @->@ stands at @base+2@ and its operand follows it (D7, §5.12).  The
+--   chain is one group, so the arrows break together and never fill.
+docFunctTyp :: Typ -> R Doc
+docFunctTyp t0 = do
+  (first, rest) <- arrowChain t0
+  pure $ Group $ first
+    <> Nest 2 (mconcat [Soft <> txt arr <> txt " " <> rowD <> d
+                       | (arr, rowD, d) <- rest])
+
+arrowChain :: Typ -> R (Doc, [(Text, Doc, Doc)])
+arrowChain (TFunct (Funct i o r)) = do
+  a <- docTyp i
+  arr <- takeKind TArrow
+  rowD <- if isNoEffRow r then pure Empty else (<> txt " ") <$> docEffRow r
+  (b, rest) <- arrowChain o
+  pure (a, (arr, rowD, b) : rest)
+arrowChain t = do
+  d <- docTyp t
+  pure (d, [])
 
 isNoEffRow :: EffRow -> Bool
 isNoEffRow (ERSugar [] Nothing) = True
@@ -809,6 +856,8 @@ headWidth = \case
   SoftZero -> 0
   SoftFill -> 1
   Group x -> headWidth x
+  Measured x -> headWidth x
+  Hinge -> 0
 
 -- | A binding's value: on the line that introduces it when its first line
 --   fits there, otherwise on the next line two columns in (§5.10).
@@ -817,13 +866,14 @@ placeValue prefix vd
   | headWidth prefix + 1 + headWidth vd <= canonicalWidth = prefix <> txt " " <> vd
   | otherwise = prefix <> Nest 2 (Nl 1 <> vd)
 
--- | 'placeValue' for a binding: a break the author wrote after @=@ is kept
---   (D26); otherwise the value stays on the @=@ line while its first line
---   fits there, and starts at @base+2@ when it does not (§5.10).
+-- | 'placeValue' for a binding: a comment or a blank line after @=@ is a
+--   barrier and the value takes the next line; otherwise the value stays on
+--   the @=@ line while its first line fits there, and starts at @base+2@ when
+--   it does not (A1, D26, §5.10).
 placeValueAt :: Bool -> Exp -> Doc -> Doc -> Doc -> Doc
 placeValueAt hard e gap prefix vd
   | hard = prefix <> Nest 2 (gap <> vd)
-  | bracketHeaded e = prefix <> txt " " <> vd
+  | bracketHeaded e = prefix <> txt " " <> Hinge <> vd
   | otherwise = prefix <> Nest 2 (SoftFill <> vd)
 
 -- | A value that opens with its own delimiter — @[…]@, @#{…}@, @{…}@, @(…@ —
@@ -993,7 +1043,8 @@ docRecord (RecordLiteral mtail props) = do
   pure $ Group $ txt o <> tailD <> Nest 2 (afterOpen <> pd) <> SoftZero <> txt c
 
 -- | @{head = body}@: the head stays on the @{@ line, the body at @base+2@,
---   and the @}@ closes on the body's last line (§5.10).
+--   and the @}@ closes on its own line at the base of the line that carries
+--   @{@ (§5.10, D35).
 docLambda :: LambdaLiteral -> R Doc
 docLambda (LambdaLiteral mts mes mhead body) = do
   o <- takeKind TBraceL
@@ -1013,9 +1064,9 @@ docLambda (LambdaLiteral mts mes mhead body) = do
       pure (psD <> outD <> txt " " <> txt eq)
   bodyD <- docBlock body
   c <- takeKind TBraceR
-  pure $ Group $ txt o <> tsD <> esD <> headD
+  pure $ Group $ Group (txt o <> tsD <> esD <> headD) <> Hinge
     <> Nest 2 ((if isJust mhead then Soft else SoftZero) <> bodyD)
-    <> txt c
+    <> SoftZero <> txt c
 
 -- | A parameter with no parentheses of its own: a name and an optional type.
 docParamName :: LambdaParam -> R Doc
@@ -1072,9 +1123,9 @@ docLambdaParams ps = spaced <$> groups ps
 -- Expressions
 -- ---------------------------------------------------------------------------
 
--- | An expression.  The breaks its author wrote are kept, and further breaks
---   are added where a line would pass the width (D26); the construct's own
---   rule decides where an operator, an argument and a body go.
+-- | An expression.  The construct's own rule decides where an operator, an
+--   argument and a body go; the author's breaks do not (A1, D26), and a break
+--   is added only where a line would pass the width.
 docExp :: Exp -> R Doc
 docExp (Exp sp node) = case node of
   NName n -> docName n
@@ -1141,14 +1192,14 @@ docEffArg = \case
     row <- docEffRow r
     pure (txt e <> row)
 
--- | An application: the callee and its arguments.  A break the author wrote
---   is kept, and an argument that no longer fits starts a line at @+2@ (D8).
+-- | An application: the callee and its arguments.  It is one line when it
+--   fits, and an argument that no longer fits starts a line at @+2@ (D8).
 docApply :: Exp -> R Doc
 docApply e = do
   let (f, args) = applySpine e
   fd <- docExp f
   ads <- forM args $ \a -> do
-    sep <- slot True SoftFill
+    sep <- slot False SoftFill
     d <- docExp a
     pure (sep <> d)
   pure $ Group (fd <> Base (Nest 2 (mconcat ads)))
@@ -1166,9 +1217,9 @@ docDollar e = do
   let (firstE, rest) = dollarChain e
   fd <- docExp firstE
   ops <- forM rest $ \x -> do
-    sep <- slot True SoftFill
+    sep <- slot False SoftFill
     op <- takeKind TDollar
-    dGap <- slot True SoftFill
+    dGap <- slot False SoftFill
     d <- docExp x
     pure (sep <> Group (txt op <> Nest 2 (dGap <> d)))
   pure $ Group (fd <> Base (Nest 2 (mconcat ops)))
@@ -1184,9 +1235,9 @@ docBacktick e = do
   let (firstE, rest) = backtickChain e
   fd <- docExp firstE
   ops <- forM rest $ \(_, x) -> do
-    sep <- slot True SoftFill
+    sep <- slot False SoftFill
     op <- takeTok
-    dGap <- slot True SoftFill
+    dGap <- slot False SoftFill
     d <- docExp x
     pure (sep <> Group (txt op <> Nest 2 (dGap <> d)))
   pure $ Group (fd <> Base (Nest 2 (mconcat ops)))
@@ -1217,9 +1268,10 @@ flattenNPair = \case
 -- Blocks and statements
 -- ---------------------------------------------------------------------------
 
--- | A block: statements and the expression they end with.  A body of one
---   expression keeps the author's own breaks; a statement sequence puts one
---   statement per line at the indent of the block (§5.7).
+-- | A block: statements and the expression they end with.  The whole block is
+--   one line when it fits, and one statement per line otherwise (§5.7, D34).
+--   A comment or a blank line between two statements is a barrier either way:
+--   it keeps its place and the block stays expanded.
 docBlock :: Block -> R Doc
 docBlock (Block [] e) = docExp e
 docBlock b@(Block _ _) = Group <$> docSeqBlock b
@@ -1229,7 +1281,8 @@ docSeqBlock (Block sts e) = docSeq sts e
 
 -- | The lines of a sequence: the separator that stands before each one and
 --   the text of the line itself (@;@ included).  The last line is the
---   expression, and has no @;@.
+--   expression, and has no @;@.  A break the author wrote between two
+--   statements is not a decision: the block decides by its own width (D34).
 docLines :: [BlockStat] -> Exp -> R [(Doc, Doc)]
 docLines sts e = go Empty sts
   where
@@ -1239,7 +1292,7 @@ docLines sts e = go Empty sts
     go pending (s : ss) = do
       d <- docStat s
       semi <- takeKind TSemi
-      sep <- slot True SoftFill
+      sep <- slot False Soft
       rest <- go sep ss
       pure ((pending, d <> txt semi) : rest)
 
@@ -1260,9 +1313,9 @@ docBindDef (BindDef _ lp e) = do
   q <- takeTok
   pd <- docParamName lp
   eq <- takeKind TAssign
-  (vGap, vCommented, n) <- slotB True SoftFill
+  (vGap, vCommented, _) <- slotB False SoftFill
   vd <- docExp e
-  pure (placeValueAt (vCommented || n >= 1) e vGap
+  pure (placeValueAt vCommented e vGap
           (txt q <> txt " " <> pd <> txt " " <> txt eq) vd)
 
 docAssign :: Assign -> R Doc
@@ -1273,90 +1326,102 @@ docAssign (Assign n path e) = do
     x <- atomTok
     pure (txt at <> x)
   op <- takeKind TRebind
-  (vGap, vCommented, n) <- slotB True SoftFill
+  (vGap, vCommented, _) <- slotB False SoftFill
   vd <- docExp e
-  pure (placeValueAt (vCommented || n >= 1) e vGap
+  pure (placeValueAt vCommented e vGap
           (nm <> mconcat ps <> txt " " <> txt op) vd)
 
--- | @( … )@.  One expression is a grouping: the closing paren stays on its
---   last line and the continuations sit at @+2@.  Several statements are a
---   block: content one column past the paren, the paren on its own line at
---   the paren's column (D5).
+-- | @( … )@.  Content that is a statement sequence, or a construct whose
+--   expanded form starts its lines at its own base (@under@, @let@), reads as
+--   a block: it starts on the @(@ line, the following lines sit one column
+--   past the paren, and the paren closes on its own line at the paren's
+--   column (D5).  Any other single expression is a grouping: it keeps to the
+--   paren, its continuations sit at @+2@ and the closing paren ends its last
+--   line (§5.7).  The whole thing is one line when it fits (A1).
 docParenBlock :: Block -> R Doc
 docParenBlock b@(Block sts e) = do
   k <- peekKind
   case k of
     Just TParenL -> do
-      startsLine <- parenStartsLine
       o <- takeKind TParenL
-      (gap, commented, n) <- slotB True (Nl 1)
+      (gap, commented, n) <- slotB False SoftZero
       lines' <- docLines sts e
       c <- takeKind TParenR
-      let nest = if startsLine then 1 else 2
-          hard = commented || n >= 1
-          lead = if hard then gap else SoftZero
+      let barrier = commented || n >= 2
+          gapD = if barrier then gap else Empty
+          body = case lines' of
+            [] -> Empty
+            ((p, x) : rest) ->
+              (if barrier then p else Empty) <> x
+                <> mconcat [sep <> d | (sep, d) <- rest]
+          blockD = Group (Base (txt o <> Nest 1 (gapD <> body) <> SoftZero <> txt c))
       case lines' of
-        [(_, x)] | not commented && null sts ->
-          pure (Group (Base (txt o <> Nest 2 x <> txt c)))
-        ((_, x0) : more) ->
-          let restD = mconcat [sep <> x | (sep, x) <- more]
-              firstD = Group (lead <> x0)
-          in pure $ Group $ Base (txt o <> Nest nest (firstD <> restD)
-                                  <> SoftZero <> txt c)
         [] -> pure (txt o <> txt c)
+        [(_, x)] | not barrier, null sts, not (baseHeaded e) ->
+          pure (Group (Base (txt o <> Nest 2 x <> txt c)))
+        _ -> pure blockD
     _ -> docSeqBlock b
 
--- | Is the parenthesis that comes next the first token on its line?  A block
---   that starts its line keeps its content one column past the @(@; one that
---   ends a line puts its content at @base+2@ and closes at @base@ (D5).
-parenStartsLine :: R Bool
-parenStartsLine = do
-  st <- get
-  let env = stEnv st
-  if stIx st <= 0
-    then pure True
-    else do
-      let here = envLine env V.! stIx st
-          there = envLine env V.! (stIx st - 1)
-      pure (here /= there)
+-- | A construct whose expanded form puts lines at the base of the construct
+--   rather than wrapping a continuation: inside a parenthesis it keeps its
+--   own shape instead of becoming a grouped expression (D5).
+baseHeaded :: Exp -> Bool
+baseHeaded e = case expNode e of
+  NUnder _ -> True
+  NLet {} -> True
+  _ -> False
 
--- | @if c then t else f@.  One line when it fits; otherwise the branch sits
---   at @+2@, @else@ at the base, and an @else if@ stays on one line (D12).
+-- | @if c then t else f@.  One line when it fits; otherwise each branch sits
+--   at @+2@ on its own line and @else@ at the base (A1, D12).  A condition
+--   that does not fit on the @if@ line breaks before @then@, which then stands
+--   at the base (A5).  An @else if@ keeps to the @else@ and collapses on its
+--   own when it fits (A3).  A comment or a blank line in a gap is a barrier
+--   and breaks the @if@ too (A4, D9.1).
 docIf :: ExpNode -> R Doc
 docIf (NIfThenElse c t f) = do
   kw <- takeKind (TKW KWIf)
   cd <- docExp c
+  (thenGap, _, _) <- slotB False Soft
   tkw <- takeKind (TKW KWThen)
-  tGap <- slot True SoftFill
+  tGap <- slot False Soft
   td <- docExp t
+  elseGap <- slot False Soft
   ekw <- takeKind (TKW KWElse)
   fd <- case expNode f of
     n2@NIfThenElse {} -> do
-      (gap, commented, _) <- slotB True Soft
+      (gap, commented, _) <- slotB False SoftFill
       d <- docIf n2
       pure ((if commented then gap else txt " ") <> d)
     _ -> do
-      fGap <- slot True SoftFill
+      fGap <- slot False Soft
       d <- docExp f
       pure (Nest 2 (fGap <> d))
-  pure $ Group $ txt kw <> txt " " <> cd <> txt " " <> txt tkw
-    <> Nest 2 (tGap <> td)
-    <> Soft <> txt ekw <> fd
+  pure $ Group $
+    Group (txt kw <> txt " " <> Measured cd <> thenGap <> txt tkw)
+      <> Nest 2 (tGap <> td)
+      <> elseGap <> txt ekw <> fd
 docIf _ = pure Empty
 
--- | @match e to arms@.  One line when the author wrote one and it fits;
---   otherwise one arm per line at the base (D13).
+-- | @match e to arms@.  One line when the whole of it fits, however the
+--   author broke it (A1); otherwise the head fills over three slots —
+--   @match@, the subject and @to@ — and the arms follow it all on one line
+--   when they fit there, and stand one per line when they do not (B1).  A
+--   subject too long for the @match@ line starts at @+2@ and @to@ ends its
+--   last line (B5).  A comment or a blank line in a gap is a barrier: it keeps
+--   its place and the match stays expanded (B6).
 docMatch :: Exp -> [MatchClause] -> R Doc
 docMatch e cs = do
   kw <- takeTok
   sd <- docExp e
+  toGap <- slot False SoftFill
   to <- takeKind (TKW KWTo)
   arms <- forM cs $ \c -> do
-    sep <- slot True Soft
+    sep <- slot False Soft
     d <- docMatchClause c
-    pure (sep <> d)
-  pure $ Group (txt kw <> Nest 2 (Soft <> sd) <> txt " " <> txt to)
-    <> Group (mconcat arms)
+    pure (sep, d)
+  pure $ Group $
+    Group (txt kw <> Nest 2 (SoftFill <> Measured sd))
+      <> toGap <> txt to <> Hinge <> armBlock arms
 
 docMatchClause :: MatchClause -> R Doc
 docMatchClause (MatchClause ps guard block) = do
@@ -1375,10 +1440,10 @@ docMatchClause (MatchClause ps guard block) = do
       d <- docExp g
       pure (Soft <> txt kw <> txt " " <> d)
   arr <- takeKind TMatchArrow
-  bodyGap <- slot True SoftFill
+  bodyGap <- slot False SoftFill
   body <- docBlock block
   let headD = Group (txt bar <> Nest 2 (txt " " <> spaced pds <> aliasD <> guardD))
-  pure $ Group (headD <> txt " " <> txt arr <> Nest 2 (bodyGap <> body))
+  pure $ Group (headD <> txt " " <> txt arr <> Nest 2 (bodyGap <> Measured body))
 
 -- | The alias of a clause belongs to the clause, not to each of its
 --   alternatives, so it is written once after the last pattern.
@@ -1391,34 +1456,41 @@ clausePattern :: Pattern -> R Doc
 clausePattern (MkPattern _ (PAs p _)) = docPat p
 clausePattern p = docPat p
 
--- | @under E to block handle arms@.  @handle@ stands on its own line at the
---   indent of the line the construct begins on, and every arm stands below it
---   (§5.9).
+-- | @under E to block handle arms@ (B7).  The head has three shapes: the whole
+--   head on the @under@ line; the effect on that line and @to@ at its end, the
+--   block at @+2@; or, when the effect does not fit after @under@, @under@
+--   alone, the effect at @+2@, @to@ at the base and the block at @+2@ (B8).
+--   @handle@ always starts its own line in the expanded form, and the arms
+--   follow it all on one line when they fit there, and stand one per line when
+--   they do not (B1).
 docUnder :: Under -> R Doc
 docUnder (Under ec block hcs n t) = do
   kw <- takeTok
   ecD <- docEffCons (EffCons ec)
+  toGap <- slot False Soft
   to <- takeKind (TKW KWTo)
-  subGap <- slot True Soft
+  subGap <- slot False Soft
   sd <- docBlock block
+  handleGap <- slot False Soft
   hk <- takeKind (TKW KWHandle)
   arms <- forM hcs $ \c -> do
-    sep <- slot True (Nl 1)
+    sep <- slot False Soft
     d <- docHandlerClause c
-    pure (sep <> d)
-  thenD <- if n == "." then pure Empty else do
-    sep <- slot True (Nl 1)
+    pure (sep, d)
+  thenArm <- if n == "." then pure [] else do
+    sep <- slot False (if null hcs then SoftFill else Soft)
     bar <- takeKind TPipe
     tkw <- takeKind (TKW KWThen)
     nm <- atomTok
     arr <- takeKind TMatchArrow
     body <- docBlock t
-    pure $ sep
-      <> Group (txt bar <> txt " " <> txt tkw <> txt " " <> nm <> txt " " <> txt arr
-                <> Nest 2 (Soft <> body))
-  let headD = Group (txt kw <> txt " " <> ecD <> txt " " <> txt to
-                <> Nest 2 (subGap <> sd))
-  pure $ Base (headD <> Nl 1 <> txt hk <> mconcat arms <> thenD)
+    pure [ ( sep
+           , Group (txt bar <> txt " " <> txt tkw <> txt " " <> nm <> txt " " <> txt arr
+                      <> Nest 2 (SoftFill <> Measured body)) ) ]
+  pure $ Group $
+    Group ( Group (txt kw <> Nest 2 (SoftFill <> Measured ecD) <> toGap <> txt to)
+              <> Nest 2 (subGap <> Measured sd) )
+      <> Hinge <> handleGap <> txt hk <> armBlock (arms <> thenArm)
 
 docHandlerClause :: HandlerClause -> R Doc
 docHandlerClause (HandlerClause op ns block) = do
@@ -1426,18 +1498,19 @@ docHandlerClause (HandlerClause op ns block) = do
   nm <- docName op
   args <- mapM (const atomTok) ns
   arr <- takeKind TMatchArrow
-  bodyGap <- slot True SoftFill
+  bodyGap <- slot False SoftFill
   body <- docBlock block
   let headD = Group (txt bar <> txt " " <> nm
                 <> Nest 2 (mconcat (map (\a -> Soft <> a) args)))
-  pure $ Group (headD <> txt " " <> txt arr <> Nest 2 (bodyGap <> body))
+  pure $ Group (headD <> txt " " <> txt arr <> Nest 2 (bodyGap <> Measured body))
 
 -- ---------------------------------------------------------------------------
 -- Declarations
 -- ---------------------------------------------------------------------------
 
 -- | The separator between two names of a list.  A comment or a blank line
---   ends the line, and anything else is a space (§5.1, §5.2, 9.1).
+--   ends the line; otherwise the list decides by its own width (§5.1, §5.2,
+--   §9.1).
 listSep :: R Doc
 listSep = do
   st <- get
@@ -1449,42 +1522,27 @@ listSep = do
           line = envLine env V.! stIx st
       (pre, prevLine) <- drainComments off
       let n = line - prevLine
-      pure $ if n >= 1 then pre <> Nl (max 1 n) else pre <> Soft
+      pure $ if not (docNull pre) || n >= 2 then pre <> Nl (max 1 n) else pre <> Soft
 
--- | The items of a list that keeps the author's grouping: the names the
---   author left on one line are one group that stays one line when it fits,
---   and a line between two groups is where the list breaks (§5.1).
+-- | The items of a name list: one line when the list fits, one name per line
+--   otherwise, and a comment or a blank line in a gap is a barrier (§5.1).
 groupedList :: [a] -> (a -> R Doc) -> R Doc
-groupedList [] _ = pure Empty
-groupedList xs0 f = do
-  items <- collect True xs0
-  pure (layout items)
+groupedList xs f = go True xs
   where
-    collect _ [] = pure []
-    collect first (x : rest) = do
+    go _ [] = pure Empty
+    go first (x : rest) = do
       pre <- if first then pure Empty else listSep
-      line <- peekLine
       d <- f x
-      more <- collect False rest
-      pure ((pre, line, d) : more)
-
-    layout [] = Empty
-    layout ((_, l, d) : rest) = lineGroup l d rest
-
-    lineGroup l d rest =
-      let (same, more) = span (\(_, l', _) -> l' == l) rest
-      in Group (d <> mconcat [p <> x | (p, _, x) <- same])
-        <> case more of
-             [] -> Empty
-             ((p, l', d') : rest') -> p <> lineGroup l' d' rest'
+      more <- go False rest
+      pure (pre <> d <> more)
 
 -- | @[a b c]@: the export list of a module and the names of an import (D15).
 docNameList :: [ExportDecl] -> R Doc
 docNameList ds = do
   o <- takeKind TSquareL
-  gap <- slot True SoftZero
+  gap <- slot False SoftZero
   items <- groupedList ds docExport
-  cGap <- slot True SoftZero
+  cGap <- slot False SoftZero
   c <- takeKind TSquareR
   pure $ Group $ Base (txt o <> Nest 2 (gap <> items) <> cGap <> txt c)
 
@@ -1555,7 +1613,7 @@ docDecl = \case
     nm <- docName n
     ts <- docTypeParams tps
     cds <- forM cases $ \c -> do
-      sep <- slot True Soft
+      sep <- slot False Soft
       d <- docEnumCase c
       pure (sep <> d)
     pure $ Group $ txt kw <> txt " " <> nm <> beforeParams tps ts <> mconcat cds
@@ -1564,11 +1622,11 @@ docDecl = \case
     nm <- docName n
     ts <- docTypeParams tps
     ods <- forM ops $ \op -> do
-      sep <- slot True (Nl 1)
+      sep <- slot False (Nl 1)
       d <- docEffectOp op
       semi <- optSep TSemi
       pure (sep <> d <> semi)
-    sep <- slot True (Nl 1)
+    sep <- slot False (Nl 1)
     end <- takeTok
     pure $ txt kw <> txt " " <> nm <> beforeParams tps ts
       <> Nest 2 (mconcat ods)
@@ -1600,7 +1658,7 @@ docFunct n tps eps args row ty body = do
     Just r -> (<> txt " ") <$> docEffRow r
   tyD <- docTyp ty
   eq <- takeKind TAssign
-  (bodyGap, bodyCommented, _) <- slotB True (Nl 1)
+  (bodyGap, bodyCommented, _) <- slotB False (Nl 1)
   bodyD <- docBlock body
   let groupDocs = (if nullTypeParams tps then [] else [ts])
         <> (if nullEffParams eps then [] else [es])
@@ -1696,12 +1754,12 @@ docLet lp w b = do
   kw <- takeKind (TKW KWLet)
   pd <- docLetPat lp
   eq <- takeKind TAssign
-  (vGap, vCommented, vn) <- slotB True SoftFill
+  (vGap, vCommented, vn) <- slotB False SoftFill
   vd <- docExp w
   inkw <- takeKind (TKW KWIn)
-  bGap <- slot True SoftFill
+  bGap <- slot False SoftFill
   bd <- docExp b
-  pure $ Group $ placeValueAt (vCommented || vn >= 1) w vGap
+  pure $ Group $ placeValueAt (vCommented || vn >= 2) w vGap
       (txt kw <> txt " " <> pd <> txt " " <> txt eq) vd
     <> txt " " <> txt inkw
     <> bGap <> bd
@@ -1769,9 +1827,9 @@ docImportUnit = \case
   ImportDir _ us -> do
     q <- atomTok
     o <- takeKind TSquareL
-    gap <- slot True SoftZero
+    gap <- slot False SoftZero
     units <- groupedList us docImportUnit
-    cGap <- slot True SoftZero
+    cGap <- slot False SoftZero
     c <- takeKind TSquareR
     pure $ Group $ Base (q <> txt " " <> txt o
       <> Nest 2 (gap <> units) <> cGap <> txt c)

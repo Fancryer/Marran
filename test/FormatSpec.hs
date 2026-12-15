@@ -53,6 +53,16 @@ formatSpec = describe "fmt" $ do
     it "ends without a trailing blank line and without trailing spaces" $
       mapM_ cleanEnding corpus
 
+    it "keeps every line inside the width, except a comment" $
+      mapM_ withinWidth corpus
+
+  -- The shapes below were agreed one by one for 0.2.9.3 (A1-A5, B1-B8,
+  -- C1-C4, D32): they are the canonical form of the corner cases, not
+  -- illustrations, so a change in the formatter that changes one of them has
+  -- to change this list too.
+  describe "the agreed shapes" $
+    mapM_ shapeCase shapes
+
   describe "the command" $ do
     it "rewrites a file in place and says nothing" $ withExe $ \exe -> withTempDir $ \dir -> do
       let file = dir </> "Main.marr"
@@ -86,6 +96,17 @@ formatSpec = describe "fmt" $ do
       (code, out, _) <- readProcessWithExitCode exe ["fmt", "-"] (T.unpack nonCanonical)
       code `shouldBe` ExitSuccess
       out `shouldBe` T.unpack (fmt nonCanonical)
+
+    it "refuses a source that is not UTF-8 and writes nothing" $ withExe $ \exe ->
+      withTempDir $ \dir -> do
+        let good = dir </> "Good.marr"
+            bytes = dir </> "Bytes.marr"
+        writeSource good nonCanonical
+        BS.writeFile bytes (TE.encodeUtf8 nonCanonical <> BS.singleton 0x86)
+        (code, _, err) <- readProcessWithExitCode exe ["fmt", dir] ""
+        code `shouldBe` ExitFailure 3
+        err `shouldSatisfy` \e -> "not valid UTF-8" `isInfixOf` e
+        TIO.readFile good `shouldReturn` nonCanonical
 
     it "writes nothing and exits 3 when a file does not parse" $ withExe $ \exe ->
       withTempDir $ \dir -> do
@@ -161,6 +182,230 @@ cleanEnding src = do
   last ls `shouldSatisfy` (not . T.null)
   out `shouldSatisfy` (not . T.isSuffixOf "\n")
   mapM_ (\line -> line `shouldSatisfy` (not . T.isSuffixOf " ")) ls
+
+-- | No line passes the width.  A comment is copied byte for byte and is the
+--   one line that may: there is no place to break it (D2, D17).
+withinWidth :: T.Text -> Expectation
+withinWidth src = mapM_ check (T.lines (fmt src))
+  where
+    check line = do
+      let stripped = T.stripStart line
+          isComment = "//|" `T.isPrefixOf` stripped
+            || "/|" `T.isPrefixOf` stripped
+      (T.length line <= 90 || isComment) `shouldBe` True
+
+-- | A shape test: the source and the canonical text it must become, written as
+--   lines so that the cases read like the design note.
+shapeCase :: (String, [T.Text], [T.Text]) -> Spec
+shapeCase (name, src, want) = it name $ fmt (srcText src) `shouldBe` srcText want
+  where
+    srcText = T.intercalate "\n"
+
+shapes :: [(String, [T.Text], [T.Text])]
+shapes =
+  [ ( "collapses a declaration that fits, however the author broke it"
+    , [ "module M"
+      , ""
+      , "funct f (a Int) : Int ="
+      , "  a"
+      ]
+    , [ "module M"
+      , ""
+      , "funct f (a Int) : Int = a"
+      ]
+    )
+  , ( "A5: a condition that does not fit breaks before then"
+    , [ "module M"
+      , ""
+      , "funct g (c Boolean) : Int ="
+      , "  if someVeryLongConditionFunctionName withManyManyArguments 1 2 3 4 5 6 7 8 9 10 11 12 13 14 then 1 else 2"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (c Boolean) : Int ="
+      , "  if someVeryLongConditionFunctionName withManyManyArguments 1 2 3 4 5 6 7 8 9 10 11 12 13"
+      , "    14"
+      , "  then"
+      , "    1"
+      , "  else"
+      , "    2"
+      ]
+    )
+  , ( "A2/A3: a block branch at +2, and an else if that collapses"
+    , [ "module M"
+      , ""
+      , "funct g (c Boolean) : Int ="
+      , "  var a = 0;"
+      , "  if c then (a := 1; a := 2; a := 3; a := 4; a := 5; a := 6; a := 7; a := 8; 9) else if c then 3 else 4"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (c Boolean) : Int ="
+      , "  var a = 0;"
+      , "  if c then"
+      , "    (a := 1; a := 2; a := 3; a := 4; a := 5; a := 6; a := 7; a := 8; 9)"
+      , "  else if c then 3 else 4"
+      ]
+    )
+  , ( "B1: arms share the line with to only when all of them fit"
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  match x to"
+      , "  | #AlphaLongName => someFunctionWithManyArguments 1 2 3 4 5 6 7 8"
+      , "  | #BetaLongName => someFunctionWithManyArguments 1 2 3 4 5 6 7 8"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  match x to"
+      , "  | #AlphaLongName => someFunctionWithManyArguments 1 2 3 4 5 6 7 8"
+      , "  | #BetaLongName => someFunctionWithManyArguments 1 2 3 4 5 6 7 8"
+      ]
+    )
+  , ( "B5: a subject that does not fit starts at +2 and to ends its last line"
+    , [ "module M"
+      , ""
+      , "funct g (n Int) : Int ="
+      , "  match someVeryLongFunctionNameHereWithManyArgumentsInIt someArgument 1 2 3 4 5 6 7 8 9 10 11 12 to"
+      , "  | 0 => 1"
+      , "  | _ => 2"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (n Int) : Int ="
+      , "  match"
+      , "    someVeryLongFunctionNameHereWithManyArgumentsInIt someArgument 1 2 3 4 5 6 7 8 9 10 11"
+      , "      12 to | 0 => 1 | _ => 2"
+      ]
+    )
+  , ( "B6: a comment before an arm puts every arm on its own line"
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  match x to"
+      , "  //| why"
+      , "  | 1 => 2"
+      , "  | _ => 3"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  match x to"
+      , "  //| why"
+      , "  | 1 => 2"
+      , "  | _ => 3"
+      ]
+    )
+  , ( "B8: an effect that does not fit pushes to to the base"
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  under SomeReallyExtraordinarilyLongEffectNameHere#[SomeVeryLongTypeName; AnotherVeryLongTypeNameHere; ThirdLongName] to x handle | then n => n"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  under"
+      , "    SomeReallyExtraordinarilyLongEffectNameHere#["
+      , "      SomeVeryLongTypeName;"
+      , "      AnotherVeryLongTypeNameHere;"
+      , "      ThirdLongName"
+      , "    ]"
+      , "  to"
+      , "    x"
+      , "  handle | then n => n"
+      ]
+    )
+  , ( "A1: an application the author split collapses when it fits"
+    , [ "module M"
+      , ""
+      , "funct g () : Main () ="
+      , "  sayn"
+      , "    (1)"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g () : Main () = sayn (1)"
+      ]
+    )
+  , ( "A1: a binding the author split collapses when it fits"
+    , [ "module M"
+      , ""
+      , "funct g () : Main () ="
+      , "  val x ="
+      , "    1;"
+      , "  sayn x"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g () : Main () = val x = 1; sayn x"
+      ]
+    )
+  , ( "a lambda keeps { on its line and closes at its own column"
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  val k = {"
+      , "    val z = someVeryLongFunctionName withManyArguments 1 2 3 4 5 6 7 8 9 10;"
+      , "    + z x"
+      , "  };"
+      , "  k"
+      ]
+    , [ "module M"
+      , ""
+      , "funct g (x Int) : Int ="
+      , "  val k = {"
+      , "    val z = someVeryLongFunctionName withManyArguments 1 2 3 4 5 6 7 8 9 10; + z x"
+      , "  };"
+      , "  k"
+      ]
+    )
+  , ( "§5.12: every arrow of a long function type stands at +2"
+    , [ "module M"
+      , ""
+      , "funct f (a Int) : Int ="
+      , "  val g : Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int = 1;"
+      , "  g a"
+      ]
+    , [ "module M"
+      , ""
+      , "funct f (a Int) : Int ="
+      , "  val g : Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int"
+      , "    -> Int = 1;"
+      , "  g a"
+      ]
+    )
+  , ( "D35: a body that breaks keeps the lambda head on the = line"
+    , [ "module M"
+      , ""
+      , "funct f [A] (a [A]) : Int ="
+      , "  val g : Int -> [A] -> Int = {(i Int) (xs [A]) = someVeryLongFunctionNameWithManyArguments 1 2 3 4 5 6 7 8 9 10};"
+      , "  g 1 a"
+      ]
+    , [ "module M"
+      , ""
+      , "funct f [A] (a [A]) : Int ="
+      , "  val g : Int -> [A] -> Int = {(i Int) (xs [A]) ="
+      , "    someVeryLongFunctionNameWithManyArguments 1 2 3 4 5 6 7 8 9 10"
+      , "  };"
+      , "  g 1 a"
+      ]
+    )
+  ]
 
 -- ---------------------------------------------------------------------------
 -- The samples

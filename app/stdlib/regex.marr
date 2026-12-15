@@ -1,8 +1,4 @@
-module Regex [
-  Regex
-  compile
-  matches full_match find find_all replace
-]
+module Regex [Regex compile matches full_match find find_all replace]
 
 import @native Strings [++ slen sub chars ord]
 import @native Numbers [+ - * < <= > >=]
@@ -55,11 +51,7 @@ type Emission = #{val out List#[Int]; val table List#[Int]; val tableLen Int}
 type Span = #{val start Int; val stop Int}
 type Instr = #{val op Int; val a Int; val t Int}
 
-funct code (c String) : Int =
-  under Error to (ord c)
-  handle
-  | error e => 0
-  | then n => n
+funct code (c String) : Int = under Error to (ord c) handle | error e => 0 | then n => n
 
 funct pos_of (n Int) (n0 Int) : Int = n `-` n0
 
@@ -132,7 +124,8 @@ funct read_count (cs [String]) (value Int) : CountRead =
     val n = code c;
     if (n `>=` 48) `&&` (n `<=` 57) then
       read_count rest (value `*` 10 `+` (n `-` 48))
-    else #{val value = value; val rest = cs}
+    else
+      #{val value = value; val rest = cs}
 
 type Counted = #{val lo Int; val hi Maybe#[Int]; val rest [String]}
 
@@ -175,7 +168,8 @@ funct counted_after_comma (n Int) (lo Int) (cs [String]) : Either#[String; Count
          Left $ regex_err n cs 'counted repetition exceeds 1000'
        else if r2@value `<` lo then
          Left $ regex_err n cs 'the upper count is below the lower count'
-       else counted_after_hi n lo r2@value r2@rest
+       else
+         counted_after_hi n lo r2@value r2@rest
       )
 
 funct counted_after_hi (n Int) (lo Int) (hi Int) (cs [String])
@@ -212,9 +206,7 @@ funct parse_class (n Int) (cs [String]) : Either#[String; Parsed] =
   match cs to
   | [] => Left (regex_err n cs 'unterminated character class')
   | [c; rest] =>
-    match c to
-    | '^' => class_items n true rest []
-    | _ => class_items n false cs []
+    match c to | '^' => class_items n true rest [] | _ => class_items n false cs []
 
 funct class_items (n Int) (neg Boolean) (cs [String]) (ranges [Int])
   : Either#[String; Parsed]
@@ -234,8 +226,7 @@ funct class_items (n Int) (neg Boolean) (cs [String]) (ranges [Int])
           (match rest to
             | [e; more] =>
               (match class_ranges e to
-                | #Some extra =>
-                  class_items n neg more $ concat [ranges, extra]
+                | #Some extra => class_items n neg more $ concat [ranges, extra]
                 | #None => class_range n neg cs ranges)
             | [] => Left $ regex_err n cs 'unterminated character class')
         | _ => class_range n neg cs ranges
@@ -316,8 +307,7 @@ funct parse_rep (n Int) (cs [String]) : Either#[String; Parsed] =
           | '{' =>
             (match parse_counted n rest to
               | #Left e => Left e
-              | #Right c =>
-                Right #{val node = counted_node c p@node; val rest = c@rest})
+              | #Right c => Right #{val node = counted_node c p@node; val rest = c@rest})
           | _ => Right p)
       | [] => Right p)
 
@@ -334,10 +324,7 @@ funct cat_go (n Int) (acc Node) (cs [String]) : Either#[String; Parsed] =
       | #Left e => Left e
       | #Right p => cat_go n (cat_add acc p@node) p@rest
 
-funct cat_add (acc Node) (n Node) : Node =
-  match acc to
-  | #NEmpty => n
-  | _ => NCat acc n
+funct cat_add (acc Node) (n Node) : Node = match acc to | #NEmpty => n | _ => NCat acc n
 
 funct parse_alt (n Int) (cs [String]) : Either#[String; Parsed] =
   match parse_cat n cs to
@@ -350,8 +337,7 @@ funct parse_alt (n Int) (cs [String]) : Either#[String; Parsed] =
       | '|' =>
         (match parse_alt n rest to
           | #Left e => Left e
-          | #Right q =>
-            Right #{val node = NAlt p@node q@node; val rest = q@rest})
+          | #Right q => Right #{val node = NAlt p@node q@node; val rest = q@rest})
       | _ => Right p
 
 //| Compiling: each node is compiled with the label of its continuation, so a
@@ -382,8 +368,8 @@ funct compile_node (node Node) (k Int) (next Int) : Comp =
     val ra = compile_node a k (next `+` 1);
     val rb = compile_node b k ra@next;
     #{
-      val code = list_append
-        (l2 (ILabel next) (ISplit ra@entry rb@entry))
+      val code =
+        list_append (l2 (ILabel next) (ISplit ra@entry rb@entry))
           $ list_append ra@code rb@code;
       val entry = next;
       val next = rb@next
@@ -392,9 +378,9 @@ funct compile_node (node Node) (k Int) (next Int) : Comp =
     val j = next `+` 1;
     val rn = compile_node n next (next `+` 2);
     #{
-      val code = list_append
-        (l2 (ILabel next) (ISplit rn@entry j))
-          $ list_append rn@code $ Cons (ILabel j) Nil;
+      val code =
+        list_append (l2 (ILabel next) (ISplit rn@entry j)) $ list_append rn@code
+          $ Cons (ILabel j) Nil;
       val entry = next;
       val next = rn@next
     }
@@ -402,34 +388,27 @@ funct compile_node (node Node) (k Int) (next Int) : Comp =
     val j = next `+` 1;
     val rn = compile_node n next (next `+` 2);
     #{
-      val code = list_append
-        (l2 (ILabel next) (ISplit rn@entry j))
-          $ list_append rn@code $ Cons (ILabel j) Nil;
+      val code =
+        list_append (l2 (ILabel next) (ISplit rn@entry j)) $ list_append rn@code
+          $ Cons (ILabel j) Nil;
       val entry = rn@entry;
       val next = rn@next
     }
   | #NOpt n =>
     val rn = compile_node n k (next `+` 1);
     #{
-      val code = list_append
-        (l2 (ILabel next) (ISplit rn@entry k))
-        rn@code;
+      val code = list_append (l2 (ILabel next) (ISplit rn@entry k)) rn@code;
       val entry = next;
       val next = rn@next
     }
 
 funct list_append [A] (a List#[A]) (b List#[A]) : List#[A] =
-  match a to
-  | #Nil => b
-  | #Cons x rest => Cons x $ list_append rest b
+  match a to | #Nil => b | #Cons x rest => Cons x $ list_append rest b
 
 funct inst_count (code List#[Inst]) : Int =
   match code to
   | #Nil => 0
-  | #Cons i rest =>
-    (match i to
-      | #ILabel _ => 0
-      | _ => 1) `+` inst_count rest
+  | #Cons i rest => (match i to | #ILabel _ => 0 | _ => 1) `+` inst_count rest
 
 funct labels_of (code List#[Inst]) (pc Int) : List#[(Int, Int)] =
   match code to
@@ -442,9 +421,7 @@ funct labels_of (code List#[Inst]) (pc Int) : List#[(Int, Int)] =
 funct label_pc (l Int) (labels List#[(Int, Int)]) : Int =
   match labels to
   | #Nil => 0
-  | #Cons p rest =>
-    match p to
-    | (k, v) => if k `==` l then v else label_pc l rest
+  | #Cons p rest => match p to | (k, v) => if k `==` l then v else label_pc l rest
 
 funct push3 (op Int) (a Int) (b Int) (out List#[Int]) : List#[Int] =
   Cons b $ Cons a $ Cons op out
@@ -466,8 +443,9 @@ funct assemble_go (code List#[Inst]) (labels List#[(Int, Int)]) (base Int) (acc 
       | #IClass neg ranges k =>
         assemble_go rest labels base
           #{acc |
-            val out = push3 (if neg then 8 else 2)
-              (base `+` acc@tableLen) (label_pc k labels) acc@out;
+            val out =
+              push3 (if neg then 8 else 2) (base `+` acc@tableLen) (label_pc k labels)
+                acc@out;
             val table = list_append acc@table (Cons (alen ranges) (of_array ranges));
             val tableLen = acc@tableLen `+` alen ranges `+` 1
           }
@@ -483,15 +461,13 @@ funct assemble_go (code List#[Inst]) (labels List#[(Int, Int)]) (base Int) (acc 
       | #IJump a =>
         assemble_go rest labels base
           #{acc | val out = push3 4 (label_pc a labels) 0 acc@out}
-      | #IMatch =>
-        assemble_go rest labels base
-          #{acc | val out = push3 5 0 0 acc@out}
+      | #IMatch => assemble_go rest labels base #{acc | val out = push3 5 0 0 acc@out}
 
 funct assemble (code List#[Inst]) : [Int] =
   val base = 3 `*` inst_count code;
   val labels = labels_of code 0;
-  val acc = assemble_go code labels base
-    #{val out = Nil; val table = Nil; val tableLen = 0};
+  val acc =
+    assemble_go code labels base #{val out = Nil; val table = Nil; val tableLen = 0};
   concat [to_array (reverse acc@out), to_array acc@table]
 
 funct build_program (node Node) : [Int] =
@@ -499,9 +475,9 @@ funct build_program (node Node) : [Int] =
   //| The root label is followed by a jump to the fragment's entry, because a
   //| compiled fragment does not always start at its own entry (`+` starts at
   //| the body after emitting the loop split first).
-  val code = Cons (ILabel 0)
-    $ Cons (IJump comp@entry)
-    $ list_append comp@code $ l2 (ILabel 1) IMatch;
+  val code =
+    Cons (ILabel 0) $ Cons (IJump comp@entry) $ list_append comp@code
+      $ l2 (ILabel 1) IMatch;
   assemble code
 
 //| The design calls this function `match`; `match` is a keyword of the
@@ -529,10 +505,7 @@ funct compile (src String) : Either#[String; Regex] =
 //|   whole simulation again at every position and re-dropped the string for
 //|   each attempt, which made a scan of 10 KB take minutes.
 
-funct nth_int (i Int) (xs [Int]) : Int =
-  match drop i xs to
-  | [x; _] => x
-  | [] => 0
+funct nth_int (i Int) (xs [Int]) : Int = match drop i xs to | [x; _] => x | [] => 0
 
 //| One instruction read at once: the opcode and its two operands.  The three
 //|   used to be three separate walks over the program prefix, which was the
@@ -558,7 +531,8 @@ funct class_has (prog [Int]) (off Int) (c Int) : Boolean =
 //|   stores the number of range ints before the pairs, so the walk stops
 //|   after exactly that many.
 funct class_ranges_has (ranges [Int]) (count Int) (c Int) : Boolean =
-  if count `<` 2 then false
+  if count `<` 2 then
+    false
   else
     match ranges to
     | [lo hi; rest] =>
@@ -578,11 +552,8 @@ funct add_thread_new (prog [Int]) (pc Int) (pos Int) (len Int) (seen List#[Int])
     val i = instr pc prog;
     match i@op to
     | 4 => add_thread prog i@a pos len $ Cons pc seen
-    | 3 =>
-      add_thread prog i@a pos len
-        $ add_thread prog i@t pos len $ Cons pc seen
-    | 6 =>
-      if pos `==` 0 then add_thread prog i@t pos len $ Cons pc seen else Cons pc seen
+    | 3 => add_thread prog i@a pos len $ add_thread prog i@t pos len $ Cons pc seen
+    | 6 => if pos `==` 0 then add_thread prog i@t pos len $ Cons pc seen else Cons pc seen
     | 7 =>
       if pos `==` len then add_thread prog i@t pos len $ Cons pc seen else Cons pc seen
     | _ => Cons pc seen
@@ -611,26 +582,34 @@ funct step_go
        | 0 =>
          (match cs to
            | [ch; _] =>
-             if ch `==` i@a then step_advance prog pos len cs rest acc i@t
-             else step_go prog pos len cs rest acc
+             if ch `==` i@a then
+               step_advance prog pos len cs rest acc i@t
+             else
+               step_go prog pos len cs rest acc
            | [] => step_go prog pos len cs rest acc)
        | 1 =>
          (match cs to
            | [ch; _] =>
-             if not (ch `==` 10) then step_advance prog pos len cs rest acc i@t
-             else step_go prog pos len cs rest acc
+             if not (ch `==` 10) then
+               step_advance prog pos len cs rest acc i@t
+             else
+               step_go prog pos len cs rest acc
            | [] => step_go prog pos len cs rest acc)
        | 2 =>
          (match cs to
            | [ch; _] =>
-             if class_has prog i@a ch then step_advance prog pos len cs rest acc i@t
-             else step_go prog pos len cs rest acc
+             if class_has prog i@a ch then
+               step_advance prog pos len cs rest acc i@t
+             else
+               step_go prog pos len cs rest acc
            | [] => step_go prog pos len cs rest acc)
        | 8 =>
          (match cs to
            | [ch; _] =>
-             if not (class_has prog i@a ch) then step_advance prog pos len cs rest acc i@t
-             else step_go prog pos len cs rest acc
+             if not (class_has prog i@a ch) then
+               step_advance prog pos len cs rest acc i@t
+             else
+               step_go prog pos len cs rest acc
            | [] => step_go prog pos len cs rest acc)
        | _ => step_go prog pos len cs rest acc
       )
@@ -644,14 +623,12 @@ funct step_advance
   (acc List#[Int])
   (target Int)
   : List#[Int]
-  = step_go prog pos len cs rest
-    $ add_thread prog target (pos `+` 1) len acc
+  = step_go prog pos len cs rest $ add_thread prog target (pos `+` 1) len acc
 
 funct any_match (prog [Int]) (threads List#[Int]) : Boolean =
   match threads to
   | #Nil => false
-  | #Cons pc rest =>
-    if nth_int pc prog `==` 5 then true else any_match prog rest
+  | #Cons pc rest => if nth_int pc prog `==` 5 then true else any_match prog rest
 
 //| Simulate from `start` and report the longest end where a match completes.
 funct eat
@@ -664,24 +641,22 @@ funct eat
   : Maybe#[Int]
   =
     val best1 = if any_match prog threads then Some pos else best;
-    if pos `>=` len then best1
+    if pos `>=` len then
+      best1
     else
       match cs to
       | [] => best1
-      | [ch; rest] =>
-        eat prog len (pos `+` 1) rest (step prog pos len cs threads) best1
+      | [ch; rest] => eat prog len (pos `+` 1) rest (step prog pos len cs threads) best1
 
 funct run_at (prog [Int]) (start Int) (len Int) (cs [Int]) : Maybe#[Int] =
-  val threads = add_thread prog 0 start len Nil;
-  eat prog len start cs threads None
+  val threads = add_thread prog 0 start len Nil; eat prog len start cs threads None
 
 
 funct thread_member (pc Int) (ts List#[(Int, Int)]) : Boolean =
   match ts to
   | #Nil => false
   | #Cons t rest =>
-    match t to
-    | (st, p) => if p `==` pc then true else thread_member pc rest
+    match t to | (st, p) => if p `==` pc then true else thread_member pc rest
 
 //| Add a thread for @pc@ that started at @st@, following its epsilon
 //| transitions at @pos@.  A thread already present is kept: threads are
@@ -707,20 +682,20 @@ funct add_threads_new
   =
     val i = instr pc prog;
     match i@op to
-    | 4 => add_threads prog st i@a pos len
-      $ Cons (st, pc) seen
+    | 4 => add_threads prog st i@a pos len $ Cons (st, pc) seen
     | 3 =>
-      add_threads prog st i@a pos len
-        $ add_threads prog st i@t pos len
+      add_threads prog st i@a pos len $ add_threads prog st i@t pos len
         $ Cons (st, pc) seen
     | 6 =>
-      if pos `==` 0 then add_threads prog st i@t pos len
-        $ Cons (st, pc) seen
-      else Cons (st, pc) seen
+      if pos `==` 0 then
+        add_threads prog st i@t pos len $ Cons (st, pc) seen
+      else
+        Cons (st, pc) seen
     | 7 =>
-      if pos `==` len then add_threads prog st i@t pos len
-        $ Cons (st, pc) seen
-      else Cons (st, pc) seen
+      if pos `==` len then
+        add_threads prog st i@t pos len $ Cons (st, pc) seen
+      else
+        Cons (st, pc) seen
     | _ => Cons (st, pc) seen
 
 //| Consume one character with every thread of both sets.  The two sets are
@@ -758,28 +733,34 @@ funct step_threads_go
          | 0 =>
            (match cs to
              | [ch; _] =>
-               if ch `==` i@a then step_threads_adv prog pos len cs rest acc st i@t
-               else step_threads_go prog pos len cs rest acc
+               if ch `==` i@a then
+                 step_threads_adv prog pos len cs rest acc st i@t
+               else
+                 step_threads_go prog pos len cs rest acc
              | [] => step_threads_go prog pos len cs rest acc)
          | 1 =>
            (match cs to
              | [ch; _] =>
-               if not (ch `==` 10) then step_threads_adv prog pos len cs rest acc st i@t
-               else step_threads_go prog pos len cs rest acc
+               if not (ch `==` 10) then
+                 step_threads_adv prog pos len cs rest acc st i@t
+               else
+                 step_threads_go prog pos len cs rest acc
              | [] => step_threads_go prog pos len cs rest acc)
          | 2 =>
            (match cs to
              | [ch; _] =>
                if class_has prog i@a ch then
                  step_threads_adv prog pos len cs rest acc st i@t
-               else step_threads_go prog pos len cs rest acc
+               else
+                 step_threads_go prog pos len cs rest acc
              | [] => step_threads_go prog pos len cs rest acc)
          | 8 =>
            (match cs to
              | [ch; _] =>
                if not (class_has prog i@a ch) then
                  step_threads_adv prog pos len cs rest acc st i@t
-               else step_threads_go prog pos len cs rest acc
+               else
+                 step_threads_go prog pos len cs rest acc
              | [] => step_threads_go prog pos len cs rest acc)
          | _ => step_threads_go prog pos len cs rest acc
         )
@@ -794,8 +775,7 @@ funct step_threads_adv
   (st Int)
   (target Int)
   : List#[(Int, Int)]
-  = step_threads_go prog pos len cs rest
-    $ add_threads prog st target (pos `+` 1) len acc
+  = step_threads_go prog pos len cs rest $ add_threads prog st target (pos `+` 1) len acc
 
 funct any_match_thread (prog [Int]) (ts List#[(Int, Int)]) : Maybe#[Int] =
   match ts to
@@ -816,14 +796,15 @@ funct note_match (prog [Int]) (pos Int) (ts List#[(Int, Int)]) (found Maybe#[Spa
       match found to
       | #None => Some #{val start = st; val stop = pos}
       | #Some sp =>
-        if st `<` sp@start then Some #{val start = st; val stop = pos}
-        else if st `==` sp@start then Some #{val start = sp@start; val stop = pos}
-        else found
+        if st `<` sp@start then
+          Some #{val start = st; val stop = pos}
+        else if st `==` sp@start then
+          Some #{val start = sp@start; val stop = pos}
+        else
+          found
 
 funct start_of (found Maybe#[Span]) : Maybe#[Int] =
-  match found to
-  | #None => None
-  | #Some sp => Some sp@start
+  match found to | #None => None | #Some sp => Some sp@start
 
 //| Drop every thread that started after the leftmost match: it cannot be the
 //| leftmost any more, and its work is wasted.
@@ -858,18 +839,17 @@ funct search
     match append_threads live fresh1 to
     | #Nil => found1
     | #Cons _ _ =>
-      if pos `>=` len then found1
+      if pos `>=` len then
+        found1
       else
         match cs to
         | [] => found1
         | [ch; rest] =>
-          search prog len (pos `+` 1) rest
-            (step_threads prog pos len cs live fresh1) found1
+          search prog len (pos `+` 1) rest (step_threads prog pos len cs live fresh1)
+            found1
 
 funct append_threads (a List#[(Int, Int)]) (b List#[(Int, Int)]) : List#[(Int, Int)] =
-  match a to
-  | #Nil => b
-  | #Cons x rest => Cons x $ append_threads rest b
+  match a to | #Nil => b | #Cons x rest => Cons x $ append_threads rest b
 
 //| Public operations.
 
@@ -880,34 +860,32 @@ funct has_match (prog [Int]) (len Int) (pos Int) (cs [Int]) (threads List#[(Int,
   : Boolean
   =
     val fresh = add_threads prog pos 0 pos len Nil;
-    if any_match_bool prog threads then true
-    else if any_match_bool prog fresh then true
-    else if pos `>=` len then false
+    if any_match_bool prog threads then
+      true
+    else if any_match_bool prog fresh then
+      true
+    else if pos `>=` len then
+      false
     else
       match cs to
       | [] => false
       | [ch; rest] =>
-        has_match prog len (pos `+` 1) rest
-          (step_threads prog pos len cs threads fresh)
+        has_match prog len (pos `+` 1) rest (step_threads prog pos len cs threads fresh)
 
 funct any_match_bool (prog [Int]) (ts List#[(Int, Int)]) : Boolean =
   match ts to
   | #Nil => false
   | #Cons t rest =>
     match t to
-    | (st, pc) =>
-      if nth_int pc prog `==` 5 then true else any_match_bool prog rest
+    | (st, pc) => if nth_int pc prog `==` 5 then true else any_match_bool prog rest
 
 funct matches (r Regex) (s String) : Boolean =
-  val cs = codes_of (chars s);
-  has_match r@program (alen cs) 0 cs Nil
+  val cs = codes_of (chars s); has_match r@program (alen cs) 0 cs Nil
 
 funct full_match (r Regex) (s String) : Boolean =
   val cs = codes_of (chars s);
   val len = alen cs;
-  match run_at r@program 0 len cs to
-  | #Some en => en `==` len
-  | #None => false
+  match run_at r@program 0 len cs to | #Some en => en `==` len | #None => false
 
 funct find (r Regex) (s String) : Maybe#[String] =
   val cs = codes_of (chars s);
@@ -924,7 +902,8 @@ funct find_all_go
   (acc List#[String])
   : List#[String]
   =
-    if pos `>` len then acc
+    if pos `>` len then
+      acc
     else
       match search prog len pos cs Nil None to
       | #None => acc
@@ -947,21 +926,21 @@ funct replace_go
   (acc String)
   : String
   =
-    if pos `>` len then acc
+    if pos `>` len then
+      acc
     else
       match search prog len pos cs Nil None to
       | #None => acc `++` sub pos (len `-` pos) s
       | #Some sp =>
         val next = if sp@stop `==` sp@start then sp@start `+` 1 else sp@stop;
         replace_go prog len s repl (drop (next `-` pos) cs) next
-          $ acc
-            `++` sub pos (sp@start `-` pos) s
-            `++` repl
-            `++`
-              (if sp@stop `==` sp@start then
-                  (if sp@start `<` len then sub sp@start 1 s else '')
-                else '')
+          $
+            acc `++` sub pos (sp@start `-` pos) s `++` repl
+              `++`
+                (if sp@stop `==` sp@start then
+                    (if sp@start `<` len then sub sp@start 1 s else '')
+                  else
+                    '')
 
 funct replace (r Regex) (repl String) (s String) : String =
-  val cs = codes_of (chars s);
-  replace_go r@program (alen cs) s repl cs 0 ''
+  val cs = codes_of (chars s); replace_go r@program (alen cs) s repl cs 0 ''

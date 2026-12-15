@@ -1,12 +1,22 @@
 module Map [
   Map
-  empty singleton
-  insert lookup member delete
-  size keys values
-  to_array of_array
-  map filter fold
+  empty
+  singleton
+  insert
+  lookup
+  member
+  delete
+  size
+  keys
+  values
+  to_array
+  of_array
+  map
+  filter
+  fold
   union
-  show equal
+  show
+  equal
 ]
 
 import @native Pairs [fst snd]
@@ -28,8 +38,10 @@ funct singleton [K V] (cmp K -> K -> Ordering) (k K) (v V) : Map#[K; V] =
 funct insert [K V] (k K) (v V) (r Map#[K; V]) : Map#[K; V] =
   match r@m to
   | [] => singleton r@cmp k v
-  | [(key, value); xs] => #{r |
-      val m = match r@cmp k key to
+  | [(key, value); xs] =>
+    #{r |
+      val m =
+        match r@cmp k key to
         | #EQ => concat [[(k, v)], xs]
         | #LT => concat [[(k, v)], r@m]
         | #GT => concat [[(key, value)], (insert k v #{r | val m = xs})@m]
@@ -41,7 +53,8 @@ funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] = search k r 0 (alen r@m `-`
 //| scanning it.  `at` performs `Error` out of range; every index here is inside
 //| the array, and `entry_at` keeps `lookup` total.
 funct search [K V] (k K) (r Map#[K; V]) (lo Int) (hi Int) : Maybe#[V] =
-  if lo `>` hi then None
+  if lo `>` hi then
+    None
   else
     (val mid = lo `+` ((hi `-` lo) `quot` 2);
      match entry_at r@m mid to
@@ -54,10 +67,7 @@ funct search [K V] (k K) (r Map#[K; V]) (lo Int) (hi Int) : Maybe#[V] =
     )
 
 funct entry_at [K V] (a [K, V]) (i Int) : Maybe#[(K, V)] =
-  under Error to (Some (at a i))
-  handle
-  | error e => None
-  | then entry => entry
+  under Error to (Some (at a i)) handle | error e => None | then entry => entry
 
 funct member [K V] (k K) (r Map#[K; V]) : Boolean = is_some $ lookup k r
 
@@ -104,14 +114,11 @@ funct map [K V W] {| R} (f K -> V -> `R W) (r Map#[K; V]) : `R Map#[K; W] =
   | [] => #{r | val m = []}
   | [e0; rest] =>
     val first = (fst e0, f (fst e0) (snd e0));
-    val out = foldl
-      {acc e = concat [[(fst e, f (fst e) (snd e))], acc]}
-      [first] rest;
+    val out = foldl {acc e = concat [[(fst e, f (fst e) (snd e))], acc]} [first] rest;
     #{r | val m = array_reverse out}
 
 funct filter [K V] {| R} (p K -> V -> `R Boolean) (r Map#[K; V]) : `R Map#[K; V] =
-  foldl
-    {acc e = if p (fst e) (snd e) then insert (fst e) (snd e) acc else acc}
+  foldl {acc e = if p (fst e) (snd e) then insert (fst e) (snd e) acc else acc}
     (empty r@cmp) r@m
 
 funct fold [K V W] {| R} (f W -> K -> V -> `R W) (w W) (r Map#[K; V]) : `R W =

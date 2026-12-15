@@ -1,9 +1,17 @@
 module Time [
-  Date Clock DateTime
-  cpu_ms monotonic_ms unix_ms sleep_ms
-  local_offset_minutes now
-  from_unix_ms to_unix_ms
-  to_iso8601 to_rfc3339
+  Date
+  Clock
+  DateTime
+  cpu_ms
+  monotonic_ms
+  unix_ms
+  sleep_ms
+  local_offset_minutes
+  now
+  from_unix_ms
+  to_unix_ms
+  to_iso8601
+  to_rfc3339
 ]
 
 //| Clocks and civil dates.
@@ -81,9 +89,9 @@ funct to_unix_ms (dt DateTime) : Either#[String; Int] =
     val d = dt@date;
     val c = dt@clock;
     val days = days_from_civil d@year d@month d@day;
-    val ms = ((((days `*` 86400000) `+` (c@hour `*` 3600000))
-      `+` (c@minute `*` 60000)) `+` (c@second `*` 1000))
-        `+` c@millisecond;
+    val ms =
+      ((((days `*` 86400000) `+` (c@hour `*` 3600000)) `+` (c@minute `*` 60000))
+        `+` (c@second `*` 1000)) `+` c@millisecond;
     Right (ms `-` (dt@offset_minutes `*` 60000))
 
 funct to_iso8601 (dt DateTime) : String =
@@ -108,7 +116,8 @@ funct to_iso8601 (dt DateTime) : String =
 
 funct to_rfc3339 (dt DateTime) : String =
   val offset = dt@offset_minutes;
-  if offset `==` 0 then to_iso8601 dt `++` 'Z'
+  if offset `==` 0 then
+    to_iso8601 dt `++` 'Z'
   else
     (val sign = if offset `<` 0 then '-' else '+';
      val total = abs offset;
@@ -121,24 +130,26 @@ funct to_rfc3339 (dt DateTime) : String =
 funct validate (dt DateTime) : Maybe#[String] =
   val d = dt@date;
   val c = dt@clock;
-  if (d@month `<` 1) `||` (d@month `>` 12) then Some 'month is not in 1..12'
+  if (d@month `<` 1) `||` (d@month `>` 12) then
+    Some 'month is not in 1..12'
   else if (d@day `<` 1) `||` (d@day `>` days_in_month d@year d@month) then
     Some 'day is not in the month'
-  else if (c@hour `<` 0) `||` (c@hour `>` 23) then Some 'hour is not in 0..23'
-  else if (c@minute `<` 0) `||` (c@minute `>` 59) then Some 'minute is not in 0..59'
-  else if (c@second `<` 0) `||` (c@second `>` 59) then Some 'second is not in 0..59'
+  else if (c@hour `<` 0) `||` (c@hour `>` 23) then
+    Some 'hour is not in 0..23'
+  else if (c@minute `<` 0) `||` (c@minute `>` 59) then
+    Some 'minute is not in 0..59'
+  else if (c@second `<` 0) `||` (c@second `>` 59) then
+    Some 'second is not in 0..59'
   else if (c@millisecond `<` 0) `||` (c@millisecond `>` 999) then
     Some 'millisecond is not in 0..999'
-  else None
+  else
+    None
 
 funct is_leap (year Int) : Boolean =
   ((irem year 4 `==` 0) `&&` (irem year 100 `!=` 0)) `||` (irem year 400 `==` 0)
 
 funct days_in_month (year Int) (month Int) : Int =
-  match month to
-  | 2 => if is_leap year then 29 else 28
-  | 4 6 9 11 => 30
-  | _ => 31
+  match month to | 2 => if is_leap year then 29 else 28 | 4 6 9 11 => 30 | _ => 31
 
 //| Howard Hinnant's civil-from-days algorithm.  The floor division keeps
 //|   dates before 1970 correct: `/` in Mårran truncates toward zero.
@@ -171,10 +182,7 @@ funct days_from_civil (year Int) (month Int) (day Int) : Int =
 //|   divides by a nonzero constant, so the fallback is unreachable; it keeps
 //|   the public date functions pure.
 funct idiv (a Int) (b Int) : Int =
-  under Error to (a `/` b)
-  handle
-  | error e => 0
-  | then q => q
+  under Error to (a `/` b) handle | error e => 0 | then q => q
 
 funct irem (a Int) (b Int) : Int = a `rem` b
 

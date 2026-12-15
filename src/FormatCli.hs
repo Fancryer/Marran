@@ -13,6 +13,7 @@ module FormatCli (
   , duplicates
   ) where
 
+import Control.Exception (IOException, try)
 import Control.Monad (unless)
 import Data.List (nub, sort)
 import qualified Data.ByteString as BS
@@ -42,36 +43,64 @@ runFmt check paths
         (dup : _) -> badInput ("the same file is named twice: " ++ dup)
         [] -> do
           pairs <- mapM (\file -> (,) file <$> readFmtSource file) files
-          let results = [ (file, src, formatText file src) | (file, src) <- pairs ]
-          case [ (file, src, err) | (file, src, Left err) <- results ] of
-            ((file, src, err) : _) -> do
-              hPutStrLn stderr
-                (T.unpack (renderParseErrorIn (sourceMapFor file src) err))
+          case [ (file, problem) | (file, Left problem) <- pairs ] of
+            ((_, problem) : _) -> do
+              hPutStrLn stderr problem
               exitWith (ExitFailure 3)
             [] -> do
-              let changed = [ (file, out)
-                            | (file, src, Right out) <- results, out /= src ]
-              if check
-                then do
-                  mapM_ (putStrLn . fst) changed
-                  unless (null changed) (exitWith (ExitFailure 1))
-                else mapM_ (\(file, out) -> BS.writeFile file (TE.encodeUtf8 out)) changed
+              let sources = [ (file, src) | (file, Right src) <- pairs ]
+                  results = [ (file, src, formatText file src) | (file, src) <- sources ]
+              case [ (file, src, err) | (file, src, Left err) <- results ] of
+                ((file, src, err) : _) -> do
+                  hPutStrLn stderr
+                    (T.unpack (renderParseErrorIn (sourceMapFor file src) err))
+                  exitWith (ExitFailure 3)
+                [] -> do
+                  let changed = [ (file, out)
+                                | (file, src, Right out) <- results, out /= src ]
+                  if check
+                    then do
+                      mapM_ (putStrLn . fst) changed
+                      unless (null changed) (exitWith (ExitFailure 1))
+                    else mapM_ (\(file, out) -> BS.writeFile file (TE.encodeUtf8 out)) changed
 
 -- | @fmt -@: standard input in, standard output out.
 fmtStdin :: Bool -> IO ()
 fmtStdin check = do
-  src <- TE.decodeUtf8 <$> BS.getContents
-  case formatText "<stdin>" src of
-    Left err -> do
-      hPutStrLn stderr
-        (T.unpack (renderParseErrorIn (sourceMapFor "<stdin>" src) err))
-      exitWith (ExitFailure 3)
-    Right out
-      | check -> unless (out == src) (putStrLn "-" >> exitWith (ExitFailure 1))
-      | otherwise -> BS.putStr (TE.encodeUtf8 out)
+  bytes <- BS.getContents
+  case decodeSource "<stdin>" bytes of
+    Left problem -> badSource problem
+    Right src -> case formatText "<stdin>" src of
+      Left err -> do
+        hPutStrLn stderr
+          (T.unpack (renderParseErrorIn (sourceMapFor "<stdin>" src) err))
+        exitWith (ExitFailure 3)
+      Right out
+        | check -> unless (out == src) (putStrLn "-" >> exitWith (ExitFailure 1))
+        | otherwise -> BS.putStr (TE.encodeUtf8 out)
 
-readFmtSource :: FilePath -> IO T.Text
-readFmtSource path = TE.decodeUtf8 <$> BS.readFile path
+-- | The text of a source, or why the formatter cannot read it.  A formatter
+--   works on text, so a file that is not UTF-8 is refused rather than guessed
+--   at, and an unreadable file is named with the operating system's reason.
+--   Both are source errors: nothing has been written when either is reported.
+readFmtSource :: FilePath -> IO (Either String T.Text)
+readFmtSource path = do
+  outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
+  pure $ case outcome of
+    Left problem -> Left (show problem)
+    Right bytes -> decodeSource path bytes
+
+decodeSource :: FilePath -> BS.ByteString -> Either String T.Text
+decodeSource name bytes = case TE.decodeUtf8' bytes of
+  Left _ -> Left (name ++ ": the file is not valid UTF-8")
+  Right src -> Right src
+
+-- | A source the formatter cannot decode is a source error, like a lexer
+--   failure: nothing is written, and the exit code says so.
+badSource :: String -> IO a
+badSource problem = do
+  hPutStrLn stderr problem
+  exitWith (ExitFailure 3)
 
 -- | The files a path names: itself, or the @*.marr@ files below a directory in
 --   sorted order.  Dot-directories are skipped, and @.marran/@ among them.

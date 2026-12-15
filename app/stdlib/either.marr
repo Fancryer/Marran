@@ -1,12 +1,27 @@
 module Either [
   Either
-  is_left is_right
-  map map_left map_right map_left_or map_right_or
-  and_then or_else flatten
-  either bimap swap
-  unwrap_left unwrap_right expect_left expect_right
-  unwrap_left_or unwrap_right_or
-  to_maybe to_maybe_left from_maybe
+  is_left
+  is_right
+  map
+  map_left
+  map_right
+  map_left_or
+  map_right_or
+  and_then
+  or_else
+  flatten
+  either
+  bimap
+  swap
+  unwrap_left
+  unwrap_right
+  expect_left
+  expect_right
+  unwrap_left_or
+  unwrap_right_or
+  to_maybe
+  to_maybe_left
+  from_maybe
 ]
 
 import @native Booleans [not]

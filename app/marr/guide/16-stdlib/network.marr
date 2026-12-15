@@ -11,6 +11,4 @@ funct main () : {Output} () =
   match parse_response_text 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi' to
   | #Left e => sayn e
   | #Right response =>
-    match body_text response@body to
-    | #Left e => sayn e
-    | #Right body => sayn body
+    match body_text response@body to | #Left e => sayn e | #Right body => sayn body

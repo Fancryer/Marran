@@ -1,9 +1,10 @@
 # `marran fmt`: the canonical layout of `0.2.9.3`
 
-Status: **design in progress**, 2026-12-14.  D1–D29 are the maintainer's
-decisions, taken while the release was open; §9 records the four points that
-were derived first and confirmed afterwards.  No syntax, no static semantics and
-no evaluated value changes: `fmt` rewrites whitespace, and only whitespace.
+Status: **accepted**, 2026-12-15.  D1–D35 are the maintainer's decisions,
+taken while the release was open; §9 records the four points that were derived
+first and confirmed afterwards, and §4.1 records the corner-case answers that
+fixed the shapes in §5.  No syntax, no static semantics and no evaluated value
+changes: `fmt` rewrites whitespace, and only whitespace.
 
 ## 1. Scope
 
@@ -58,35 +59,27 @@ so the number is close to how the code is written already.
 
 ### 3.2 Where a break comes from
 
-A line break in the output comes from one of two places, and which one applies
-depends on the construct.
+`fmt` is fully canonical: the width and the rule for the construct decide every
+break, and a break the author wrote survives only where it carries a comment or
+a blank line (D3, D26, A1).
 
-- **Declarations and delimited groups are re-flowed.**  A `type`, an `enum`, a
-  `row`, a record, a type application, a type parameter list, an effect row and
-  a tuple are rendered in the form the renderer picks — one line when the
-  one-line form fits, the broken form when it does not — no matter how the
-  author wrote them (D3).  "Fits" means: the one-line form, together with the
+- **A construct that fits is one line.**  A declaration, a body, a block, an
+  `if`, a `match`, a lambda, an application, a chain of operators, a binding —
+  each is rendered on one line when its whole one-line form, together with the
   delimiter that ends the line (`;`, `,`, `)`, `]`, `}`), ends at column 90 or
-  before.
-- **Expressions keep the breaks their author wrote.**  A `match`, a block, a
-  `$` chain, an application, an arm: a break in the source is a break in the
-  output, and a line the author kept whole is broken only when it no longer
-  fits (D26).  `fmt` re-indents those lines and breaks them further; it never
-  joins a line the author split.  The constructs whose shape is fixed are the
-  exception: `if`/`else` (D12), `match`/`handle` arms (D13) and `let … in`
-  (D30) put their keywords where the rule says, so a break the author wrote
-  before a keyword is not preserved.
+  before, however the author wrote it (D1, D3).  A line the author split is
+  joined; a line the author kept is broken when it does not fit.
+- **Otherwise the construct's own rule decides.**  Where a construct puts its
+  continuation, its keyword and its delimiters is fixed by §5; the author
+  cannot choose a different shape.  The same expression written across three
+  lines and on one line has the same canonical form.
+- **A comment or a blank line is a barrier.**  It has no width to fit into and
+  cannot be moved, so the group that contains it expands and the comment keeps
+  its place (D17, D18, §9.1).
 
-`module` and `import` lists are the one exception on the declaration side: they
-keep the author's grouping of names and only break further when a line no
-longer fits (D15).
-
-So `fmt` is canonical about indentation, spacing, delimiters, the width, the
-two `funct` shapes and the declarations that collapse — and it is not canonical
-about where the author chose to break an expression.  Two files with the same
-abstract syntax may break their arms differently and both be canonical; they
-may not differ in indentation, in the placement of `;`, `]`, `}` or `)`, in a
-line longer than 90, or in the shape of a signature.
+So two files with the same abstract syntax have the same canonical form.  The
+only freedom left in the tree is the content of a program's comments and blank
+lines.
 
 ### 3.3 Base
 
@@ -116,19 +109,26 @@ funct combine (a A) (b B)
 Base is what every rule below is relative to; it is not the column of the
 bracket, and it is not the column of the operator.
 
-### 3.4 Two kinds of indentation
+### 3.4 Where a construct aligns
 
-Only one family of constructs aligns to a column, and it is the parenthesised
-one:
+Two constructs align to a column of their own, and both are delimited:
 
-- **A block** `( … ; … )` puts its content one column past the `(`, aligns
-  every further statement with the first, and closes with `)` on its own line
-  at the column of `(` (D5).
-- **A grouping** `( e )` of a single expression keeps `)` on the last line of
-  `e`, and the continuation lines of `e` sit at the indent of the line that
-  carries the `(` plus two — the shape every handler in the corpus already has.
-- **Everything else** is expressed as "base + 2", "base + 4" or "the column of
-  the keyword", never as an alignment to the end of the preceding token.
+- **A block** `( … ; … )` — a parenthesised statement sequence, or a
+  parenthesised `under` or `let` whose expanded form starts its lines at its
+  own base — puts its content one column past the `(`, aligns every further
+  statement with the first, and closes with `)` on its own line at the column
+  of `(` (D5).
+- **A grouping** `( e )` of a single expression keeps `(` attached to the
+  token before it, its continuation at the indent of the line that carries the
+  `(` plus two, and `)` at the end of its last line.
+
+A lambda is a brace group of the same shape: `{` ends the line, its body sits
+two columns past the base of the line that carries `{`, and `}` stands on its
+own line at that base (D35).  A block, a grouping and a lambda that fit are one
+line (A1).
+
+**Everything else** is expressed as "base + 2", "base + 4" or "the column of
+the keyword", never as an alignment to the end of the preceding token.
 
 ## 4. Decisions
 
@@ -136,17 +136,17 @@ one:
 |---|---|
 | D1 | The canonical width is 90 columns, counted with the delimiter that ends the line. |
 | D2 | An atomic unit — a name, a literal, `#Name`, `r@field`, a keyword — is never split. A line that cannot fit one exceeds the width. |
-| D3 | A declaration and a delimited group are rendered on one line when the one-line form fits; otherwise the rule for the construct applies. Expressions are not re-flowed: they keep the breaks their author wrote. |
+| D3 | Every construct — a declaration, a body, a block, an `if`, a `match`, a lambda, an application, a chain of operators, a binding — is rendered on one line when its whole one-line form fits, however the author broke it (A1). Otherwise the rule for the construct applies. |
 | D4 | Base is the column of the first token of the line where the construct begins; a leading `:` does not count. |
-| D5 | A block `( … ; … )` puts its content at `open+1`, aligns the following statements with the first, and closes with `)` on its own line at the column of `(`. A grouping `( e )` of one expression keeps `)` attached to the last line of `e`, and the continuation of `e` sits at the indent of the line that carries the `(` plus two. |
+| D5 | A block `( … ; … )` puts its content at `open+1`, aligns the following statements with the first, and closes with `)` on its own line at the column of `(`. A grouping `( e )` of one expression keeps `(` attached to the token before it, its continuation at the indent of the line that carries the `(` plus two, and `)` at the end of its last line. A block or grouping that fits is one line (A1). |
 | D6 | A bracketed group (`[…]`, `#{…}`, `#[…]`, `{…}`, `{|…}`) opens at the end of the line, puts one element per line at `base+2`, ends every element line but the last with `;` or `,`, and closes at `base`. |
 | D7 | Operators (`$`, a backtick operator, `->`, `==>`) break **before** the operator; the operator's line is at `base+2`, and an operand that does not fit after it goes to `base+4`. |
 | D8 | Application breaks before an argument; the argument's line is at `base+2`. |
 | D9 | The body of a construct — a `funct` body, a `then` branch, an `else` branch, an arm's body — is at `base+2` relative to the line that introduces it. |
 | D10 | `funct` has two shapes. If `funct … : T =` fits on one line, the body starts at `base+2`. If it does not, the signature chops: the groups `[T…]`, `{E… \| R…}` and `(a T)…` leave the name's line together, each `(a T)` on its own line at `base+2`, `:` takes its own line at `base+2`, `=` takes its own line at `base+2`, and the body follows `=` on that line when it fits or starts at `base+4`. |
 | D11 | A return type that does not fit after `:` chops the signature first (D10); the type itself then chops by D6/D7 from the base after `:`. |
-| D12 | `if`: `if c then` ends the line, the branch is at `base+2`, `else` is at `base`, `else if` stays on one line, the final `else` branch is at `base+2`. |
-| D13 | `match` and `handle`: `to` and `handle` end their line; arms are at the base of the construct; a `match` inside an arm has its arms at the arm's column +2. |
+| D12 | `if`: one line when it fits. Otherwise `if c then` ends the line, the then branch is at `base+2`, `else` is at `base` and the else branch at `base+2`. A condition that does not fit on the `if` line breaks before `then`, which then stands on its own line at `base` (A5). `else if` collapses on its own when it fits (A3). A comment or a blank line in a gap is a barrier (A4). |
+| D13 | `match` and `handle`: the head fills over `match`, the subject and `to`; a subject that does not fit after `match` starts at `base+2` and `to` ends its last line (B5). Arms all share the `to`/`handle` line when all of them fit there and stand one per line at the base when they do not (B1). `handle` starts its own line in the expanded form. A comment or a blank line before an arm is a barrier and puts every arm on its own line (B6). |
 | D14 | Records have one shape everywhere: `#{` at the end of the line, one field per line at `base+2`, `;` at the end of every line but the last, `}` at `base`. A record that fits is `#{val f = e; val g = e}`, with no space inside the braces. |
 | D15 | `module` and `import` lists: one line when the declaration fits; otherwise one name per line at `base+2` and `]` on its own line at `base`. |
 | D16 | `type` and `enum` declarations collapse to one line when they fit. |
@@ -159,12 +159,50 @@ one:
 | D23 | Invariants: `fmt` is idempotent, and the output parses to the same AST as the input. Both are tested on every example program. |
 | D24 | `fmt` never changes a program: the tokens and their order are those of the input, including the spelling of every literal. |
 | D25 | CI runs `marran fmt --check` from the same commit that lands `fmt`; the tree is brought to the canonical form in that commit. |
-| D26 | An expression keeps the author's breaks: a break in the source is a break in the output, and a break is added only where the line would exceed the width. The shapes of D12, D13 and D30 are fixed and override this. |
+| D26 | The author's line breaks decide nothing: a line the author split is joined when the construct fits, and a line the author kept is broken when it does not. Only a comment or a blank line keeps a break of its own (D17, D18). |
 | D27 | A declaration's parameter list is separated from its name by one space: `funct find [A]`, `type Map [K V]`, `enum Maybe [T]`, `effect Loop [T]`, `row Console [T]`. |
 | D28 | The output has no trailing whitespace and no final newline: a line ends where its last character ends, and the file ends with the last line's last character. Blank lines between lines are preserved exactly. |
 | D29 | A clause head that does not fit wraps its patterns with the continuation aligned at the column of the first pattern; the guard and `=>` end the last head line, a guard that no longer fits starting a new line at that same column. A handler clause's head wraps the same way. |
 | D30 | `let p = e in` ends the line and its body follows at the base of the `let`, not at `base+2`. |
 | D31 | A record with a row tail opens as `#{tail \|`, puts its fields at `base+2` and closes at `base`. |
+| D32 | A fit test measures a head as one line even where the head itself breaks (`Measured`); a `Hinge` stops a group's or a fill's own fit test, so a head and the construct below it decide independently.  One stands before a bracket-headed value after `=`, and one after a lambda head, so a body that breaks does not drag the head or the type annotation into a break. |
+| D33 | `under`: the head has three shapes — the whole head on the `under` line; the effect on that line with `to` at its end and the block at `base+2`; or, when the effect does not fit after `under`, `under` alone, the effect at `base+2`, `to` at the base and the block at `base+2` (B8). |
+| D34 | A statement sequence in a body collapses to one line when the whole of it fits, even when the author wrote its statements on separate lines; a comment or a blank line between two statements is a barrier (A1). |
+| D35 | A lambda: `{` ends the line, the body at `base+2`, `}` on its own line at the base of the line that carries `{`; a lambda never moves to the next line after `=`; a lambda that fits is one line (A1). |
+
+### 4.1 The corner cases
+
+D1–D31 fixed the model; the shapes in §5 were then settled corner by corner.
+These are the answers, and §5 refers to them by their letter:
+
+- **A1** A construct whose whole one-line form fits is one line, however the
+  author split it.  It holds for a declaration, a block, a body, a lambda, an
+  application, an operator chain and a binding (D3, D26, D34).
+- **A2** A block branch of `if` puts `(` on its own line at `base+2`, its
+  content one column past `(`, and `)` at the `(` column (D5).
+- **A3** `else if` collapses on its own when it fits; `else` and `if` are never
+  separated.
+- **A4** A comment or a blank line in the gap before `then` or `else` is a
+  barrier: it keeps its place, the keyword stays at the base and the branch
+  follows at `base+2`.
+- **A5** A condition that does not fit on the `if` line breaks before `then`;
+  `then` then stands on its own line at the base.
+- **B1** The arms of `match` and `handle` share the `to`/`handle` line only
+  when **all** of them fit there; otherwise every arm stands on its own line at
+  the base.  There is no partial packing.
+- **B5** A subject that does not fit after `match` starts at `base+2`, and `to`
+  ends its last line.
+- **B6** A comment or a blank line before an arm is a barrier: it keeps its
+  place and every arm stands on its own line.
+- **B7** `handle` starts its own line in the expanded form; the whole
+  `under … handle …` is one line when it fits.
+- **B8** The head of `under` has the three shapes of D33.
+- **C1** The width counts the delimiter that ends the line — `;`, `,`, `)` or
+  `}`.  It is measured in code points, not display columns, so a wide glyph
+  counts as one.
+- **C3** There is no space before a break, and two spaces become one.
+- **C4** A single token longer than the width overflows; it is never split
+  (D2).
 
 ## 5. Rules, construct by construct
 
@@ -181,15 +219,22 @@ Otherwise names at `base+2`, one per line, `]` at `base`:
 ```marr
 module Json [
   Json
-  parse_json show_json
-  field index
-  as_object as_array as_string as_float as_int as_boolean
+  parse_json
+  show_json
+  field
+  index
+  as_object
+  as_array
+  as_string
+  as_float
+  as_int
+  as_boolean
 ]
 ```
 
-The names keep the author's grouping: `fmt` breaks before a name that does not
-fit, it does not reflow the list into equal lines.  A line inside the list may
-therefore be shorter than the width.
+The list is canonical: one name per line when it does not fit, whatever
+grouping the author used (D15, D26).  A comment or a blank line between two
+names is a barrier and keeps its place.
 
 ### 5.2 Imports
 
@@ -203,9 +248,18 @@ Otherwise `[` ends the line, names at `base+2`, `]` at `base`:
 
 ```marr
 import @native Arrays [
-  alen empty head tail
-  map filter any all
-  foldl foldr concat zip
+  alen
+  empty
+  head
+  tail
+  map
+  filter
+  any
+  all
+  foldl
+  foldr
+  concat
+  zip
 ]
 ```
 
@@ -351,17 +405,18 @@ A body that does not fit there starts two columns further.
 
 ### 5.7 Blocks
 
-A block written on one line stays one line, with `;` between statements and
-none after the last one (the parser rejects a trailing `;`):
+A block that fits is one line, with `;` between statements and none after the
+last one (the parser rejects a trailing `;`), however the author wrote it
+(A1):
 
 ```marr
 funct next () : Main () = (x := + x 1; x)
 ```
 
-A block written across lines keeps its breaks; its statements align one column
-past the `(`, and the `)` closes on its own line at the column of the `(`.
-When the first statement does not fit after `(`, it starts on the next line at
-that same column:
+A block that does not fit puts its statements one per line, one column past the
+`(`, and closes with `)` on its own line at the column of the `(` (D5).  The
+first statement stays on the `(` line when it fits there; otherwise it starts
+on the next line at that same column:
 
 ```marr
 funct decode_go (i Int) (bs Bytes) : Either#[String; String] =
@@ -372,7 +427,8 @@ funct decode_go (i Int) (bs Bytes) : Either#[String; String] =
 ```
 
 A statement sequence in a body is the same rule without the parentheses: one
-statement per line at `base+2`, `;` at the end of every line but the last.
+statement per line at `base+2`, `;` at the end of every line but the last, and
+the whole sequence collapses to one line when it fits (D34):
 
 ```marr
 funct main () : Main () =
@@ -380,16 +436,25 @@ funct main () : Main () =
   sayn $ loop {< x 10} 0
 ```
 
-### 5.8 `if` / `then` / `else`
-
-An `if` has exactly two shapes.  The whole `if` on one line when it fits:
-
 ```marr
-funct take [A] (n Int) (l List#[A]) : List#[A] =
-  if n `<` 1 then Nil else l
+funct index_of (needle String) (hay String) : Maybe#[Int] =
+  val i = native_index_of needle hay; if i `<` 0 then None else Some i
 ```
 
-Otherwise the D12 shape, whichever way the author wrote it:
+A comment or a blank line between two statements is a barrier: the sequence
+stays expanded and the comment keeps its place (D17, D18).
+
+### 5.8 `if` / `then` / `else`
+
+The whole `if` on one line when it fits:
+
+```marr
+funct taken (n Int) : Int = if n `<` 1 then 0 else n
+```
+
+Otherwise the D12 shape, whichever way the author wrote it: `if c then` ends
+the line, the branch is at `base+2`, `else` is at `base`, and the final else
+branch is at `base+2`:
 
 ```marr
     if starts_with '--' token then
@@ -400,44 +465,66 @@ Otherwise the D12 shape, whichever way the author wrote it:
       go spec rest flags options (array_concat [positional, [token]])
 ```
 
-`else if` is one line: the `else` and the `if` are never separated.
+`else if` collapses on its own when it fits (A3): the `else` and the `if` are
+never separated, and the nested `if` fills one line when it can:
+
+```marr
+      if ieq guess secret then
+        (guessed := true; say 'Correct! You took '; say attempts; sayn ' attempts.')
+      else if < guess secret then sayn 'Too low!' else sayn 'Too high!'
+```
+
+A branch that is a block keeps its `(` at `base+2`, its statements one column
+past the `(` and its `)` at the `(` column (A2, D5):
+
+```marr
+  if n `==` 0 then
+    []
+  else
+    (val body =
+       if seq '\n' (native_sub (n `-` 1) 1 s) then native_sub 0 (n `-` 1) s else s;
+     array_map strip_cr (native_split '\n' body)
+    )
+```
+
+A condition that does not fit on the `if` line breaks before `then`; `then`
+then stands on its own line at the base and the branches follow at `base+2`
+(A5):
+
+```marr
+  if someVeryLongConditionFunctionName withManyManyArguments 1 2 3 4 5 6 7 8 9 10 11 12 13
+    14
+  then
+    1
+  else
+    2
+```
+
+A comment or a blank line before a keyword is a barrier (A4): it keeps its
+place at the base, `else` still stands at the base, and the branch follows at
+`base+2`.
 
 ### 5.9 `match` and `handle`
 
-A `match` written on one line stays one line when it fits:
+A `match` that fits is one line, arms and all, however the author broke it
+(A1):
 
 ```marr
-funct head [A] (l List#[A]) : Maybe#[A] =
-  match l to | #Nil => None | #Cons x _ => Some x
+funct value (m Maybe#[Int]) : Int = match (m) to | #Some x => x | #None => 0
 ```
 
-One written across lines has one arm per line at the base (D13):
+When it does not fit, the head fills over `match`, the subject and `to`, and
+the arms share the `to` line only when **all** of them fit there (B1, D13).
+Otherwise every arm stands on its own line at the base:
 
 ```marr
   match l to
-  | #Nil => Nil
-  | #Cons x xs => Cons x $ map f xs
+  | #Nil => Cons x Nil
+  | #Cons y ys => match cmp x y to | #GT => Cons y $ insert_by cmp x ys | _ => Cons x l
 ```
 
-An arm whose body does not fit puts the body at the arm's column +2:
-
-```marr
-        | #Some q4 =>
-          Right
-            $ three_bytes
-              ((q1 `*` 4) `+` (quot q2 16))
-```
-
-A head that does not fit wraps its patterns at the column of the first one
-(D29); the guard and `=>` end the last head line:
-
-```marr
-    | #Some (left, right) (Cons x rest)
-      if ieq left (slen rest) =>
-      Left 'the sizes do not match'
-```
-
-A `match` or `handle` inside an arm opens its own arms at the arm's column +2:
+The nested `match` above fits on the arm's line and collapses there; when it
+does not, it opens its own arms at the column of the arm's `|`:
 
 ```marr
     | #Some q2 => match b64_value url c3 to
@@ -446,17 +533,89 @@ A `match` or `handle` inside an arm opens its own arms at the arm's column +2:
         | #None => b64_invalid (i `+` 3)
 ```
 
-`handle` stands on its own line, and its arms are at the column of `handle`;
-the `| then` arm is an arm like the others:
+An arm whose body does not fit puts the body at the arm's column +2 (D9):
 
 ```marr
-  under Doubt to twice ()
-  handle
-  | ask x => resume x
-  | then s => s
+  | [(key, value); xs] =>
+    #{r |
+      val m =
+        match r@cmp k key to
+        | #EQ => concat [[(k, v)], xs]
+        | #LT => concat [[(k, v)], r@m]
+        | #GT => concat [[(key, value)], (insert k v #{r | val m = xs})@m]
+    }
 ```
 
-A subject that does not fit after `to` starts on the next line at `base+2`.
+A subject that does not fit after `match` starts at `base+2`, and `to` ends
+its last line (B5):
+
+```marr
+  match
+    someVeryLongFunctionNameHereWithManyArgumentsInIt someArgument 1 2 3 4 5 6 7 8 9 10 11
+      12 to | 0 => 1 | _ => 2
+```
+
+A comment or a blank line before an arm is a barrier: it keeps its place and
+every arm stands on its own line (B6):
+
+```marr
+  match x to
+  //| why
+  | 1 => 2
+  | _ => 3
+```
+
+`handle` starts its own line in the expanded form, and its arms obey the same
+rule (B1); the `| then` arm is an arm like the others:
+
+```marr
+  sayn
+    (under Ask to sum_asked ()
+     handle | ask label => resume (slen label) | abort n => n | then x => x
+    );
+```
+
+When the whole `under` fits, `handle` and its arms share the line:
+
+```marr
+funct entry_at [K V] (a [K, V]) (i Int) : Maybe#[(K, V)] =
+  under Error to (Some (at a i)) handle | error e => None | then entry => entry
+```
+
+The head of `under` has three shapes (B8, D33).  When the effect fits after
+`under`, the head fills like a `match` head and a subject that does not fit
+starts at `base+2`:
+
+```marr
+  under SomeVeryLongEffectNameHere#[SomeVeryLongTypeName; AnotherVeryLongTypeNameHere] to
+    x
+  handle | then n => n
+```
+
+When even the effect does not fit after `under`, `under` stands alone, the
+effect starts at `base+2`, `to` stands at the base and the block follows at
+`base+2`:
+
+```marr
+  under
+    SomeReallyExtraordinarilyLongEffectNameHere#[
+      SomeVeryLongTypeName;
+      AnotherVeryLongTypeNameHere;
+      ThirdLongName
+    ]
+  to
+    x
+  handle | then n => n
+```
+
+A clause head that does not fit wraps its patterns at the column of the first
+one (D29); the guard and `=>` end the last head line:
+
+```marr
+    | #Some (left, right) (Cons x rest)
+      if ieq left (slen rest) =>
+      Left 'the sizes do not match'
+```
 
 ### 5.10 Records
 
@@ -493,29 +652,41 @@ val wider = #{p |
 ```
 
 A `val`, `var` or `imm` binding, and an assignment, follow the body rule: the
-`=` or `:=` ends the line and the value starts at `base+2`.
+whole statement is one line when it fits, and otherwise the `=` or `:=` ends
+the line and the value starts at `base+2`.
 
 ```marr
-  val portPart =
-    if url@port `==` 80 then '' else ':' `++` show url@port;
+  val portPart = if url@port `==` 80 then '' else ':' `++` show url@port;
   url@retries := 0
 ```
 
+```marr
+  val head =
+    request@method `++` ' ' `++` request@path `++` ' HTTP/1.1\r\n'
+      `++` render_headers request@headers `++` '\r\n';
+```
+
+A value that opens with its own delimiter — a record, an array, a lambda, a
+parenthesised block — keeps that delimiter on the `=` line (D6), so `val k = #{`
+and `val g = {` never move the opener to the next line.
+
 A lambda keeps its head on the `{` line, puts its body at `base+2` and closes
-with `}` on the last line of the body, not on a line of its own:
+with `}` on its own line at the base of the line that carries `{`.  The head is
+its own group: a body that breaks does not drag the parameters off the `{`
+line.
 
 ```marr
   val go : Int -> [A] -> Maybe#[Int] = {(i Int) (xs [A]) =
-    match xs to
-    | [] => None
-    | [x; rest] => if p x then Some i else go (i `+` 1) rest};
+    match xs to | [] => None | [x; rest] => if p x then Some i else go (i `+` 1) rest
+  };
+  go 0 a
 ```
 
 ### 5.11 Application and operators
 
 An application breaks before an argument it cannot keep on the line; the
-argument's line is at `base+2` (D8).  A break the author wrote is kept, even
-where the line would fit without it:
+argument's line is at `base+2` (D8).  An application that fits is one line,
+however the author split it (§3.2, D26):
 
 ```marr
     decode_go (i `+` 2) bs n
@@ -548,7 +719,9 @@ A type that fits is one line, including its row:
 type Handler = Request -> {Error; Output} Response
 ```
 
-A function type breaks **before** `->` (D7):
+A function type breaks **before** `->` (D7), and the whole chain is one group:
+when it does not fit, every `->` takes its own line at `base+2`, so the arrows
+never fill the line one by one:
 
 ```marr
 type Handler = Request
@@ -711,31 +884,34 @@ width is not a knob: a per-project style would make the CI gate meaningless.
 - **Property test**: for a generated expression, `fmt` is idempotent and
   preserves the token sequence.
 
-## 8. What the current tree will look like
+## 8. What the tree looks like after the release
 
-The numbers below are why this release is a large diff and why D25 lands the
-gate together with the code.
+The diff is large because the canonical form re-shapes constructions all over
+the tree, not because anything about the program moves: 62 of the 82 sources
+under `app/` change, +1171 and −1094 lines.  D25 lands the CI gate in the same
+release so that the tree cannot drift back.
 
 | Change | Count |
 |---|---|
-| Lines longer than 90 columns that gain a break | 27 |
-| Chopped signatures: `:` moves from 4 to 2 and `=` takes its own line | 60 |
-| `type` declarations that collapse to one line | 14 of 18 multi-line |
-| `enum` declarations that collapse to one line | 6 of 10 multi-line |
-| Declarations whose `[T…]` gains the space (D27) | 30 — 22 `funct`, 7 `enum`, 1 `effect` |
-| Blocks whose `)` moves to its own line (D5) | 61 |
-| Files that lose their final newline (D28) | 67 of 82 |
-| Files that lose a trailing blank line | 1 (`app/stdlib/io.marr`) |
-| Lines that lose trailing spaces | 1 (`app/main.marr:15`) |
+| Sources under `app/` | 82 |
+| Sources rewritten | 62 |
+| Lines added / removed | +1171 / −1094 |
+| Lines that are not a comment and pass 90 | 0 before, 0 after |
+| Comments that pass 90 (copied as they are) | 4 |
+| `then` that ends its line (the expanded `if`) | 191 |
+| `if … then … else` that stay on one line | 138 |
+| `match`/`handle` that stay on the keyword's line with their arms | 124 |
+| Arms that stand on their own line | 811 |
 
-Everything else in `app/` is already canonical and does not change: `$` chains,
-the 1036 `|` lines (45 of them inside a one-line `match`), 61 multi-line
-groupings that keep `)` attached, record literals, `module` and `import` lists,
-comments, blank lines and literals.
+The table counts lines in the finished tree, so the `if` and arm rows say how
+the corpus reads now; the point of the first rows is the size of the rewrite.
+Comments and blank lines keep their place, every non-comment line is inside the
+width, and the token stream and the abstract syntax are unchanged — `fmt
+--check app`, `keepsTokens` and `keepsAst` assert exactly that.
 
 ## 9. Points settled during the design
 
-Four rules below were derived first and confirmed by the maintainer on
+The rules below were derived first and confirmed by the maintainer on
 2026-12-14; they are decisions, not proposals.
 
 ### 9.1 A comment or a blank line inside a group
