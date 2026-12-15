@@ -123,9 +123,10 @@ release themes, ordering and exit criteria.
 | 0.2.9.0 | TROLL | the VM MVP: `TypedIR` → ANF → CPS → BAMSE → TROLL; the interpreter stays the reference | differential tests green; a measured speedup |
 | 0.2.9.1 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
 | 0.2.9.2 | Packages | the first real package: `check` reads a library, the index gate builds, `publish` resumes | `range` installs from the registry |
-| 0.2.9.3 | UX | `marran new`/`fmt`, errors, `--color`, completions | everyday work |
+| 0.2.9.3 | Layout | `marran fmt` and the canonical layout; the language server's `textDocument/formatting`; every source under `app/` written in it | `fmt --check app` gates CI (released 2026-12-15) |
 | 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value |
 | 0.2.9.5 | Packages | the stdlib becomes seven packages and `morko init` ships the project template | the stdlib installs through Mörkö |
+| 0.2.9.6 | UX | `marran new`, coloured diagnostics, shell completions, better suggestions | everyday work without a hand-written skeleton |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -380,8 +381,14 @@ builds each package with `marran build`, which is what a consumer does, and
 the branch instead of refusing to continue.  No syntax, static semantics or
 evaluated value changes.
 
-**0.2.9.3. UX.** `marran new`, `marran fmt`, coloured diagnostics,
-shell completions, editor settings and better suggestions.
+**0.2.9.3. Layout.** The canonical layout and the tools that write it:
+`marran fmt` for files, standard input and `--check`, the language server's
+`textDocument/formatting`, and every source under `app/` brought to the form,
+with `fmt --check app` in CI.  The form is fixed at width 90 and is not
+configurable; a construct that fits is one line however the author split it,
+and the token sequence never changes, so the program does not either.
+`marran new`, coloured diagnostics, shell completions, editor settings and
+better suggestions did not fit this release and move to `0.2.9.6`.
 
 **0.2.9.4. VM performance.** The six places the zeta report names as the
 remaining cost of the machine: handler bodies on VM frames, the
@@ -400,6 +407,14 @@ the running frame's program counter and operand stack became loop arguments,
 allocation on the `spin` probe fell from 620 B to 584 B per instruction, and
 `grep` (+5.7 % on `small`), `weblog` (+6.8 %) and `events` (+5.3 %) got faster
 with no other row moving outside drift (`design/vm-0.2.9.4-frames.md`).
+
+One change in this release is not a performance item: the canonical layout
+revises D7 (`design/fmt-0.2.9.3.md`), so `$` keeps the operator on the line
+that carries its left operand, and a chain that does not fit is chopped one
+operand per line with the operator ending the line.  The released `0.2.9.3`
+calls the reformatted files non-canonical, so the revision and the reformat of
+`app/` ship together here; the token sequence does not change, so neither does
+the program.
 
 The four items the version opens with, in the order they should be measured:
 
@@ -431,6 +446,12 @@ template.  The template carries `morko.av`, the source of the entry module, a
 a fresh project builds and tests as it is.  This is the first real test of
 Mörkö.  It was planned for `0.2.9.2`; the first real package took that number
 for the fixes it found.
+
+**0.2.9.6. UX.** The everyday-work half `0.2.9.3` was planned to carry and
+did not: `marran new` writes a project skeleton, diagnostics can carry colour,
+the binary ships shell completions, and a diagnostic suggests the declaration
+it was probably meant to name.  No syntax, static semantics, evaluated value
+or layout changes.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0
@@ -669,7 +690,7 @@ plan.
   that printed or compared a `Map` in 0.2: it breaks at 0.3.2, so the 0.2
   reference should say that the transparency of D3 is temporary.
 - **One person**: 0.2.9.9 is roughly 15–18 months. If it has to be faster,
-  the first candidates to move to 0.3.x are 0.2.9.3 and the second half of
+  the first candidates to move to 0.3.x are 0.2.9.6 and the second half of
   0.2.9.5.  The `0.4.x` prover is an additional research task; it is the main
   reason the native backend moves to `0.6–0.7`.
 
