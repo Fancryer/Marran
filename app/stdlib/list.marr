@@ -52,7 +52,7 @@ funct length [A] (l List#[A]) : Int = length_go l 0
 //| A tail-recursive count: a list of a hundred thousand lines must not cost a
 //| frame per element.
 funct length_go [A] (l List#[A]) (acc Int) : Int =
-  match l to | #Nil => acc | #Cons _ xs => length_go xs (acc `+` 1)
+  match l to | #Nil => acc | #Cons _ xs => length_go xs $ acc `+` 1
 
 funct map [A B] {| R} (f A -> `R B) (l List#[A]) : `R List#[B] =
   match l to | #Nil => Nil | #Cons x xs => Cons (f x) $ map f xs
@@ -106,7 +106,7 @@ funct elem [A] (x A) (l List#[A]) : Boolean = any (== x) l
 //|   the whole result copies the growing array on every element, so its cost is
 //|   quadratic; a chunk bounds that copying at 64 addresses per element, and
 //|   only the much shorter list of chunks is copied once per chunk.
-funct to_array [T] (l List#[T]) : [T] = array_concat (chunk_array (chunks l [] Nil 0) [])
+funct to_array [T] (l List#[T]) : [T] = array_concat $ chunk_array (chunks l [] Nil 0) []
 
 //| Gather the elements into arrays of at most 64, in reverse order.
 funct chunks [T] (l List#[T]) (chunk [T]) (done List#[[T]]) (n Int) : List#[[T]] =
@@ -114,13 +114,13 @@ funct chunks [T] (l List#[T]) (chunk [T]) (done List#[[T]]) (n Int) : List#[[T]]
   | #Nil => if n `==` 0 then done else Cons chunk done
   | #Cons x xs =>
     val grown = array_append x chunk;
-    if n `==` 63 then chunks xs [] (Cons grown done) 0 else chunks xs grown done (n `+` 1)
+    if n `==` 63 then chunks xs [] (Cons grown done) 0 else chunks xs grown done $ n `+` 1
 
 //| Turn the reversed list of chunks into the array `concat` takes.  Each
 //| chunk is prepended, which puts the chunks back in order, so the outer array
 //| is copied once per chunk, not once per element.
 funct chunk_array [T] (gs List#[[T]]) (acc [[T]]) : [[T]] =
-  match gs to | #Nil => acc | #Cons g rest => chunk_array rest (array_prepend g acc)
+  match gs to | #Nil => acc | #Cons g rest => chunk_array rest $ array_prepend g acc
 
 funct of_array [T] (l [T]) : List#[T] =
   match l to | [] => Nil | [x; xs] => Cons x $ of_array xs

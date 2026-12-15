@@ -38,7 +38,7 @@ funct singleton [K V] (cmp K -> K -> Ordering) (k K) (v V) : Map#[K; V] =
 funct insert [K V] (k K) (v V) (r Map#[K; V]) : Map#[K; V] =
   match r@m to
   | [] => singleton r@cmp k v
-  | [(key, value); xs] =>
+  | [key, value; xs] =>
     #{r |
       val m =
         match r@cmp k key to
@@ -47,7 +47,7 @@ funct insert [K V] (k K) (v V) (r Map#[K; V]) : Map#[K; V] =
         | #GT => concat [[(key, value)], (insert k v #{r | val m = xs})@m]
     }
 
-funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] = search k r 0 (alen r@m `-` 1)
+funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] = search k r 0 $ alen r@m `-` 1
 
 //| The array is sorted by `cmp`, so the search halves the interval instead of
 //| scanning it.  `at` performs `Error` out of range; every index here is inside
@@ -67,7 +67,7 @@ funct search [K V] (k K) (r Map#[K; V]) (lo Int) (hi Int) : Maybe#[V] =
     )
 
 funct entry_at [K V] (a [K, V]) (i Int) : Maybe#[(K, V)] =
-  under Error to (Some (at a i)) handle | error e => None | then entry => entry
+  under Error to Some $ at a i handle | error e => None | then entry => entry
 
 funct member [K V] (k K) (r Map#[K; V]) : Boolean = is_some $ lookup k r
 
@@ -77,7 +77,7 @@ funct delete [K V] (k K) (r Map#[K; V]) : Map#[K; V] =
 funct delete_in [K V] (cmp K -> K -> Ordering) (k K) (ts [K, V]) : [K, V] =
   match ts to
   | [] => []
-  | [(key, value); rest] =>
+  | [key, value; rest] =>
     match cmp k key to
     | #EQ => rest
     | #LT => ts
@@ -90,39 +90,36 @@ funct values [K V] (r Map#[K; V]) : [V] = array::map snd r@m
 funct to_array [K V] (r Map#[K; V]) : [K, V] = r@m
 
 funct of_array [K V] (cmp K -> K -> Ordering) (a [K, V]) : Map#[K; V] =
-  val sorted = sort_by {x y = cmp (fst x) (fst y)} a;
+  val sorted = sort_by {x y = cmp (fst x) $ fst y} a;
   #{val cmp = cmp; val m = dedup_sorted cmp sorted Nil}
 
 //| After a stable sort, equal keys are adjacent.  The result keeps the first
 //| position of a key and the last value written for it, matching `insert`.
-funct dedup_sorted [K V] (cmp K -> K -> Ordering) (entries [K, V]) (acc List#[(K, V)])
+funct dedup_sorted [K V] (cmp K -> K -> Ordering) (entries [K, V]) (acc List#[K, V])
   : [K, V]
   =
     match entries to
-    | [] => list_to_array (reverse acc)
+    | [] => list_to_array $ reverse acc
     | [e; rest] =>
       match acc to
-      | #Nil => dedup_sorted cmp rest (Cons e Nil)
+      | #Nil => dedup_sorted cmp rest $ Cons e Nil
       | #Cons p more =>
-        if cmp (fst e) (fst p) `==` EQ then
-          dedup_sorted cmp rest (Cons e more)
-        else
-          dedup_sorted cmp rest (Cons e acc)
+        dedup_sorted cmp rest $ Cons e $ if cmp (fst e) (fst p) `==` EQ then more else acc
 
 funct map [K V W] {| R} (f K -> V -> `R W) (r Map#[K; V]) : `R Map#[K; W] =
   match r@m to
   | [] => #{r | val m = []}
   | [e0; rest] =>
-    val first = (fst e0, f (fst e0) (snd e0));
+    val first = (fst e0, f (fst e0) $ snd e0);
     val out = foldl {acc e = concat [[(fst e, f (fst e) (snd e))], acc]} [first] rest;
     #{r | val m = array_reverse out}
 
 funct filter [K V] {| R} (p K -> V -> `R Boolean) (r Map#[K; V]) : `R Map#[K; V] =
-  foldl {acc e = if p (fst e) (snd e) then insert (fst e) (snd e) acc else acc}
+  foldl {acc e = if p (fst e) $ snd e then insert (fst e) (snd e) acc else acc}
     (empty r@cmp) r@m
 
 funct fold [K V W] {| R} (f W -> K -> V -> `R W) (w W) (r Map#[K; V]) : `R W =
-  array::foldl {acc e = f acc (fst e) (snd e)} w r@m
+  array::foldl {acc e = f acc (fst e) $ snd e} w r@m
 
 funct union [K V] (l Map#[K; V]) (r Map#[K; V]) : Map#[K; V] =
   foldl {acc e = if member (fst e) acc then acc else insert (fst e) (snd e) acc} r l@m

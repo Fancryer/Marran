@@ -46,11 +46,11 @@ funct assert_eq [A] (expected A) (actual A) : {Error} () =
   if expected `==` actual then
     ()
   else
-    error ('expected ' `++` show expected `++` ', got ' `++` show actual)
+    error $ 'expected ' `++` show expected `++` ', got ' `++` show actual
 
 funct assert_ne [A] (unexpected A) (actual A) : {Error} () =
   if unexpected `==` actual then
-    error ('expected values to differ, both are ' `++` show actual)
+    error $ 'expected values to differ, both are ' `++` show actual
   else
     ()
 
@@ -65,8 +65,8 @@ funct assert_false (condition Boolean) (message String) : {Error} () =
 //|   performing the error it hides.  The failure is raised outside the `try`,
 //|   so the handler does not catch its own report.
 funct assert_error [A] (body () -> {Error; Output} A) : {Error; Output} () =
-  match try ({() = (val value = body (); force value; Right value)}) {msg = Left msg} to
-  | #Right value => error ('expected an error, got ' `++` show value)
+  match try {val value = body (); force value; Right value} Left to
+  | #Right value => error $ 'expected an error, got ' `++` show value
   | #Left _ => ()
 
 funct run [R] (cases [Case#[R]]) : {Output | `R} Report = go cases 0 0
@@ -75,20 +75,20 @@ funct go [R] (cases [Case#[R]]) (passed Int) (failed Int) : {Output | `R} Report
   match cases to
   | [] => make_report passed failed
   | [c; rest] =>
-    if report_one c then go rest (passed `+` 1) failed else go rest passed (failed `+` 1)
+    if report_one c then go rest (passed `+` 1) failed else go rest passed $ failed `+` 1
 
 funct report_one [R] (c Case#[R]) : {Output | `R} Boolean =
   match outcome c to
-  | #Right _ => (sayn ('ok ' `++` c@name); true)
-  | #Left msg => (sayn ('FAIL ' `++` c@name `++` ': ' `++` msg); false)
+  | #Right _ => sayn $ 'ok ' `++` c@name; true
+  | #Left msg => sayn $ 'FAIL ' `++` c@name `++` ': ' `++` msg; false
 
 funct outcome [R] (c Case#[R]) : {Error; Output | `R} Either#[String; ()] =
-  try ({() = (c@body (); Right ())}) {msg = Left msg}
+  try {c@body (); Right ()} Left
 
 funct run_main [R] (cases [Case#[R]]) : {Output; System | `R} () =
   val report = run cases;
-  sayn (summary report);
-  exit (if report@failed `==` 0 then 0 else 1)
+  sayn $ summary report;
+  exit $ if report@failed `==` 0 then 0 else 1
 
 funct summary (report Report) : String =
   show report@passed `++` ' passed, ' `++` show report@failed `++` ' failed'

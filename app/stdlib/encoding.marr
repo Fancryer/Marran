@@ -122,8 +122,8 @@ funct decode_go (i Int) (bs Bytes) (n Int) (acc List#[String]) : Either#[String;
             decode_go (i `+` 3) bs n
               (Cons
                 (char_of
-                  (((b `rem` 16) `*` 4096)
-                    `+` (((b2 `rem` 64) `*` 64) `+` (b3 `rem` 64)))) acc)
+                  (((b `rem` 16) `*` 4096) `+`
+                    (((b2 `rem` 64) `*` 64) `+` (b3 `rem` 64)))) acc)
          )
      else if b `<` 0xF5 then
        if n `-` i `<` 4 then
@@ -146,10 +146,9 @@ funct decode_go (i Int) (bs Bytes) (n Int) (acc List#[String]) : Either#[String;
             decode_go (i `+` 4) bs n
               (Cons
                 (char_of
-                  (((b `rem` 8) `*` 262144)
-                    `+`
-                      (((b2 `rem` 64) `*` 4096)
-                        `+` (((b3 `rem` 64) `*` 64) `+` (b4 `rem` 64))))) acc)
+                  (((b `rem` 8) `*` 262144) `+`
+                    (((b2 `rem` 64) `*` 4096) `+`
+                      (((b3 `rem` 64) `*` 64) `+` (b4 `rem` 64))))) acc)
          )
      else
        bad i
@@ -173,8 +172,8 @@ funct encode_hex_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
   else
     (val b = byte_at bs i;
      val piece =
-       native_sub (quot b 16) 1 '0123456789abcdef'
-         `++` native_sub (b `rem` 16) 1 '0123456789abcdef';
+       native_sub (quot b 16) 1 '0123456789abcdef' `++`
+         native_sub (b `rem` 16) 1 '0123456789abcdef';
      encode_hex_go bs (i `+` 1) n (Cons piece acc)
     )
 
@@ -208,8 +207,10 @@ funct b64_char (n Int) : String =
   native_sub n 1 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
 funct b64_chars4 (a Int) (b Int) (c Int) : String =
-  b64_char (quot a 4) `++` b64_char (((a `rem` 4) `*` 16) `+` (quot b 16))
-    `++` b64_char (((b `rem` 16) `*` 4) `+` (quot c 64)) `++` b64_char (c `rem` 64)
+  b64_char (quot a 4) `++`
+    b64_char (((a `rem` 4) `*` 16) `+` (quot b 16)) `++`
+    b64_char (((b `rem` 16) `*` 4) `+` (quot c 64)) `++`
+    b64_char (c `rem` 64)
 
 funct b64_encode_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
   if i `>=` n then
@@ -223,8 +224,10 @@ funct b64_encode_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
     (val a = byte_at bs i;
      val b = byte_at bs (i `+` 1);
      val piece =
-       b64_char (quot a 4) `++` b64_char (((a `rem` 4) `*` 16) `+` (quot b 16))
-         `++` b64_char ((b `rem` 16) `*` 4) `++` '=';
+       b64_char (quot a 4) `++`
+         b64_char (((a `rem` 4) `*` 16) `+` (quot b 16)) `++`
+         b64_char ((b `rem` 16) `*` 4) `++`
+         '=';
      native_join '' (to_array (reverse (Cons piece acc)))
     )
   else
@@ -282,10 +285,8 @@ funct b64_group4 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String) (c4 S
           match b64_value url c4 to
           | #None => b64_invalid (i `+` 3)
           | #Some q4 =>
-            Right
-              $
-                three_bytes ((q1 `*` 4) `+` (quot q2 16))
-                  (((q2 `rem` 16) `*` 16) `+` (quot q3 4)) (((q3 `rem` 4) `*` 64) `+` q4)
+            Right $ three_bytes ((q1 `*` 4) `+` (quot q2 16))
+              (((q2 `rem` 16) `*` 16) `+` (quot q3 4)) (((q3 `rem` 4) `*` 64) `+` q4)
 
 funct b64_group3 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String)
   : Either#[String; [Int]]
@@ -300,10 +301,8 @@ funct b64_group3 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String)
         | #None => b64_invalid (i `+` 2)
         | #Some q3 =>
           if (q3 `rem` 4) `==` 0 then
-            Right
-              $
-                two_bytes ((q1 `*` 4) `+` (quot q2 16))
-                  (((q2 `rem` 16) `*` 16) `+` (quot q3 4))
+            Right $ two_bytes ((q1 `*` 4) `+` (quot q2 16))
+              (((q2 `rem` 16) `*` 16) `+` (quot q3 4))
           else
             Left ('non-zero unused bits at ' `++` show (i `+` 2))
 
@@ -326,15 +325,15 @@ funct b64_decode_go (url Boolean) (i Int) (cs [String]) (acc List#[Int])
     | [] => Right (to_array (reverse acc))
     | [c1 c2 c3 c4; rest] =>
       (match b64_group4 url i c1 c2 c3 c4 to
-        | #Right bytes => b64_decode_go url (i `+` 4) rest (prepend_all bytes acc)
+        | #Right bytes => b64_decode_go url (i `+` 4) rest $ prepend_all bytes acc
         | #Left e => Left e)
     | [c1 c2 c3] =>
       (match b64_group3 url i c1 c2 c3 to
-        | #Right bytes => Right (to_array (reverse (prepend_all bytes acc)))
+        | #Right bytes => Right $ to_array $ reverse $ prepend_all bytes acc
         | #Left e => Left e)
     | [c1 c2] =>
       (match b64_group2 url i c1 c2 to
-        | #Right bytes => Right (to_array (reverse (prepend_all bytes acc)))
+        | #Right bytes => Right $ to_array $ reverse $ prepend_all bytes acc
         | #Left e => Left e)
     | _ => Left $ 'bad base64 length at ' `++` show i
 
@@ -364,7 +363,7 @@ funct b64_decode (url Boolean) (s String) : Either#[String; [Int]] =
     )
 
 funct decode_base64 (s String) : Either#[String; Bytes] =
-  match b64_decode false s to | #Left e => Left e | #Right xs => Right (pack xs)
+  match b64_decode false s to | #Left e => Left e | #Right xs => Right $ pack xs
 
 funct decode_base64url (s String) : Either#[String; Bytes] =
-  match b64_decode true s to | #Left e => Left e | #Right xs => Right (pack xs)
+  match b64_decode true s to | #Left e => Left e | #Right xs => Right $ pack xs

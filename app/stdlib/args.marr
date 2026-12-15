@@ -20,19 +20,14 @@ import text [starts_with index_of]
 
 type Spec = #{val flags [String]; val options [String]}
 
-type Parsed = #{
-  val flags [String];
-  val options [(String, String)];
-  val positional [String]
-}
+type Parsed = #{val flags [String]; val options [String, String]; val positional [String]}
 
 funct parse (spec Spec) (args [String]) : Either#[String; Parsed] =
   match duplicate spec to
   | #Some name => Left $ '`--' `++` name `++` '` is declared as both a flag and an option'
   | #None => go spec args [] [] []
 
-funct has_flag (name String) (parsed Parsed) : Boolean =
-  array_any {flag = flag `==` name} parsed@flags
+funct has_flag (name String) (parsed Parsed) : Boolean = array_any (== name) parsed@flags
 
 funct option (name String) (parsed Parsed) : Maybe#[String] =
   last_option name parsed@options
@@ -48,7 +43,7 @@ funct duplicate (spec Spec) : Maybe#[String] =
 //| A record literal carries an open row until something closes it; building
 //|   `Parsed` in a typed helper keeps the `Right` branches from arguing over
 //|   the row variable.
-funct make_parsed (flags [String]) (options [(String, String)]) (positional [String])
+funct make_parsed (flags [String]) (options [String, String]) (positional [String])
   : Parsed
   = #{val flags = flags; val options = options; val positional = positional}
 
@@ -56,7 +51,7 @@ funct go
   (spec Spec)
   (tokens [String])
   (flags [String])
-  (options [(String, String)])
+  (options [String, String])
   (positional [String])
   : Either#[String; Parsed]
   =
@@ -69,14 +64,14 @@ funct go
       else if starts_with '-' token then
         Left $ 'unknown option `' `++` token `++` '`'
       else
-        go spec rest flags options (array_concat [positional, [token]])
+        go spec rest flags options $ array_concat [positional, [token]]
 
 funct parse_long
   (spec Spec)
   (token String)
   (rest [String])
   (flags [String])
-  (options [(String, String)])
+  (options [String, String])
   (positional [String])
   : Either#[String; Parsed]
   =
@@ -105,13 +100,11 @@ funct parse_long
       else
         Left $ 'unknown option `--' `++` name `++` '`'
 
-funct put_option (name String) (value String) (options [(String, String)])
-  : [(String, String)]
-  =
-    array_concat
-      [array_filter {entry = not (fst entry `==` name)} options, [(name, value)]]
+funct put_option (name String) (value String) (options [String, String])
+  : [String, String]
+  = array_concat [array_filter {not $ fst . `==` name} options, [(name, value)]]
 
-funct last_option (name String) (entries [(String, String)]) : Maybe#[String] =
+funct last_option (name String) (entries [String, String]) : Maybe#[String] =
   match entries to
   | [] => None
   | [entry; rest] =>
@@ -119,5 +112,4 @@ funct last_option (name String) (entries [(String, String)]) : Maybe#[String] =
     | #Some value => Some value
     | #None => if fst entry `==` name then Some (snd entry) else None
 
-funct member (name String) (names [String]) : Boolean =
-  array_any {candidate = candidate `==` name} names
+funct member (name String) (names [String]) : Boolean = array_any (== name) names

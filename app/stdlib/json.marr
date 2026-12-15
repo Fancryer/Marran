@@ -30,15 +30,14 @@ enum Json
 | JNumber (val value Float)
 | JString (val value String)
 | JArray (val value [Json])
-| JObject (val value [(String, Json)])
+| JObject (val value [String, Json])
 
 //| Character helpers.  `chars` and `chr` guarantee a valid code point, so the
 //| `Error` branch is unreachable here.
 
-funct code (c String) : Int = under Error to (ord c) handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to ord c handle | error e => 0 | then n => n
 
-funct char_of (n Int) : String =
-  under Error to (chr n) handle | error e => '' | then c => c
+funct char_of (n Int) : String = under Error to chr n handle | error e => '' | then c => c
 
 //| The offset of the remaining input, for an error message.  Every parser
 //| works on a suffix of the original character array, so the total length
@@ -65,27 +64,27 @@ funct hex_value (c String) : Maybe#[Int] =
     Some (n `-` 87)
   else if (65 `<=` n) `&&` (n `<=` 70) then Some (n `-` 55) else None
 
-funct hex4_go (n Int) (k Int) (acc Int) (cs [String]) : Either#[String; (Int, [String])] =
+funct hex4_go (n Int) (k Int) (acc Int) (cs [String]) : Either#[String; Int, [String]] =
   if k `==` 0 then
     Right (acc, cs)
   else
-    (match cs to
-      | [] => Left (err (pos n cs) 'unexpected end of input in a \\u escape')
-      | [c; rest] =>
-        (match hex_value c to
-          | #Some d => hex4_go n (k `-` 1) (acc `*` 16 `+` d) rest
-          | #None => Left (err (pos n cs) 'invalid hex digit in a \\u escape')))
+    match cs to
+    | [] => Left $ err (pos n cs) 'unexpected end of input in a \\u escape'
+    | [c; rest] =>
+      match hex_value c to
+      | #Some d => hex4_go n (k `-` 1) (acc `*` 16 `+` d) rest
+      | #None => Left $ err (pos n cs) 'invalid hex digit in a \\u escape'
 
-funct hex4 (n Int) (cs [String]) : Either#[String; (Int, [String])] = hex4_go n 4 0 cs
+funct hex4 (n Int) (cs [String]) : Either#[String; Int, [String]] = hex4_go n 4 0 cs
 
 funct simple_escape (c String) : Maybe#[String] =
   match c to
   | '"' '\\' '/' => Some c
-  | 'b' => Some (char_of 8)
-  | 'f' => Some (char_of 12)
-  | 'n' => Some (char_of 10)
-  | 'r' => Some (char_of 13)
-  | 't' => Some (char_of 9)
+  | 'b' => Some $ char_of 8
+  | 'f' => Some $ char_of 12
+  | 'n' => Some $ char_of 10
+  | 'r' => Some $ char_of 13
+  | 't' => Some $ char_of 9
   | _ => None
 
 funct is_high (n Int) : Boolean = (0xD800 `<=` n) `&&` (n `<=` 0xDBFF)
@@ -102,25 +101,25 @@ funct join_chars (xs [String]) : String =
   match xs to | [] => '' | [x; rest] => x `++` join_chars rest
 
 funct str_go (n Int) (acc List#[String]) (cs [String])
-  : Either#[String; (String, [String])]
+  : Either#[String; String, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated string')
+    | [] => Left $ err (pos n cs) 'unterminated string'
     | [c; rest] =>
       match c to
-      | '"' => Right (join_chars (to_array (reverse acc)), rest)
+      | '"' => Right (join_chars $ to_array $ reverse acc, rest)
       | '\\' => unicode_or_simple n acc rest
       | _ =>
         if code c `<` 0x20 then
-          Left (err (pos n cs) 'unescaped control character')
+          Left $ err (pos n cs) 'unescaped control character'
         else
           str_go n (Cons c acc) rest
 
 funct unicode_or_simple (n Int) (acc List#[String]) (cs [String])
-  : Either#[String; (String, [String])]
+  : Either#[String; String, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated escape')
+    | [] => Left $ err (pos n cs) 'unterminated escape'
     | [c; rest] =>
       match c to
       | 'u' =>
@@ -131,97 +130,101 @@ funct unicode_or_simple (n Int) (acc List#[String]) (cs [String])
               (match rest2 to
                 | [bs u; rest3] =>
                   if (bs `==` '\\') `&&` (u `==` 'u') then
-                    (match hex4 n rest3 to
-                      | #Left e => Left e
-                      | #Right (lo, rest4) =>
-                        if is_low lo then
-                          str_go n (Cons (char_of (combine cp lo)) acc) rest4
-                        else
-                          Left (err (pos n rest2) 'unpaired high surrogate'))
+                    match hex4 n rest3 to
+                    | #Left e => Left e
+                    | #Right (lo, rest4) =>
+                      if is_low lo then
+                        str_go n (Cons (char_of $ combine cp lo) acc) rest4
+                      else
+                        Left $ err (pos n rest2) 'unpaired high surrogate'
                   else
-                    Left (err (pos n rest2) 'unpaired high surrogate')
-                | _ => Left (err (pos n rest2) 'unpaired high surrogate'))
+                    Left $ err (pos n rest2) 'unpaired high surrogate'
+                | _ => Left $ err (pos n rest2) 'unpaired high surrogate')
             else if is_low cp then
-              Left (err (pos n rest) 'unpaired low surrogate')
+              Left $ err (pos n rest) 'unpaired low surrogate'
             else
               str_go n (Cons (char_of cp) acc) rest2)
       | _ =>
-        (match simple_escape c to
-          | #Some s => str_go n (Cons s acc) rest
-          | #None => Left (err (pos n cs) 'invalid escape'))
+        match simple_escape c to
+        | #Some s => str_go n (Cons s acc) rest
+        | #None => Left $ err (pos n cs) 'invalid escape'
 
 //| Numbers: the grammar is checked before the native float parser sees the
 //| token, so `1.` and `01` are rejected rather than half-read.
 
 funct is_number_char (c String) : Boolean =
-  is_digit c `||` (c `==` '-') `||` (c `==` '+') `||` (c `==` '.') `||` (c `==` 'e')
-    `||` (c `==` 'E')
+  is_digit c `||`
+    (c `==` '-') `||`
+    (c `==` '+') `||`
+    (c `==` '.') `||`
+    (c `==` 'e') `||`
+    (c `==` 'E')
 
 funct take_number (tok List#[String]) (cs [String]) : String =
   match cs to
-  | [] => join '' (to_array (reverse tok))
+  | [] => join '' $ to_array $ reverse tok
   | [c; rest] =>
     if is_number_char c then
       take_number (Cons c tok) rest
     else
-      join '' (to_array (reverse tok))
+      join '' $ to_array $ reverse tok
 
 funct number_ok_go (state Int) (cs [String]) : Boolean =
   match cs to
   | [] => (match state to | 2 3 5 8 => true | _ => false)
   | [c; rest] =>
-    (match state to
-      | 0 =>
-        (match c to
-          | '-' => number_ok_go 1 rest
-          | '0' => number_ok_go 2 rest
-          | _ => if is_digit c then number_ok_go 3 rest else false)
-      | 1 =>
-        (match c to
-          | '0' => number_ok_go 2 rest
-          | _ => if is_digit c then number_ok_go 3 rest else false)
-      | 2 =>
-        (match c to
-          | '.' => number_ok_go 4 rest
-          | 'e' 'E' => number_ok_go 6 rest
-          | _ => false)
-      | 3 =>
-        (match c to
-          | '.' => number_ok_go 4 rest
-          | 'e' 'E' => number_ok_go 6 rest
-          | _ => if is_digit c then number_ok_go 3 rest else false)
-      | 4 => if is_digit c then number_ok_go 5 rest else false
-      | 5 =>
-        (match c to
-          | 'e' 'E' => number_ok_go 6 rest
-          | _ => if is_digit c then number_ok_go 5 rest else false)
-      | 6 =>
-        (match c to
-          | '+' => number_ok_go 7 rest
-          | '-' => number_ok_go 7 rest
-          | _ => if is_digit c then number_ok_go 8 rest else false)
-      | 7 => if is_digit c then number_ok_go 8 rest else false
-      | _ => if is_digit c then number_ok_go 8 rest else false)
+    match state to
+    | 0 =>
+      (match c to
+        | '-' => number_ok_go 1 rest
+        | '0' => number_ok_go 2 rest
+        | _ => if is_digit c then number_ok_go 3 rest else false)
+    | 1 =>
+      (match c to
+        | '0' => number_ok_go 2 rest
+        | _ => if is_digit c then number_ok_go 3 rest else false)
+    | 2 =>
+      (match c to
+        | '.' => number_ok_go 4 rest
+        | 'e' 'E' => number_ok_go 6 rest
+        | _ => false)
+    | 3 =>
+      (match c to
+        | '.' => number_ok_go 4 rest
+        | 'e' 'E' => number_ok_go 6 rest
+        | _ => if is_digit c then number_ok_go 3 rest else false)
+    | 4 => if is_digit c then number_ok_go 5 rest else false
+    | 5 =>
+      (match c to
+        | 'e' 'E' => number_ok_go 6 rest
+        | _ => if is_digit c then number_ok_go 5 rest else false)
+    | 6 =>
+      (match c to
+        | '+' => number_ok_go 7 rest
+        | '-' => number_ok_go 7 rest
+        | _ => if is_digit c then number_ok_go 8 rest else false)
+    | 7 => if is_digit c then number_ok_go 8 rest else false
+    | _ => if is_digit c then number_ok_go 8 rest else false
 
 funct number_ok (cs [String]) : Boolean = number_ok_go 0 cs
 
 //| The match forces the parse inside the handler; a lazy `Some` field would
 //| otherwise perform its effect after the handler has been popped.
 funct token_float (tok String) : Maybe#[Float] =
-  under Error to (match (parse with [Float] tok) to | f => Some f)
+  under Error to match parse with [Float] tok to | f => Some f
   handle | error e => None | then v => v
 
 funct pair_float (x Float) (rest [String]) : (Float, [String]) = (x, rest)
 
-funct parse_number (n Int) (cs [String]) : Either#[String; (Float, [String])] =
+funct parse_number (n Int) (cs [String]) : Either#[String; Float, [String]] =
   val tok = take_number Nil cs;
   val rest = drop (slen tok) cs;
   if number_ok (chars tok) then
-    (match token_float tok to
-      | #Some f => Right (pair_float f rest)
-      | #None => Left (err (pos n cs) 'invalid number'))
+    match token_float tok to
+    | #Some f => Right $ pair_float f rest
+    | #None => Left $ err (pos n cs) 'invalid number'
   else
-    Left (err (pos n cs) 'invalid number')
+    Left $ err (pos n cs) 'invalid number'
 
 //| Values.
 
@@ -229,22 +232,22 @@ funct eat_word (n Int) (word String) (cs [String]) : Either#[String; [String]] =
   match chars word to
   | [] => Right cs
   | [w; wr] =>
-    (match cs to
-      | [] => Left (err (pos n cs) 'unexpected end of input')
-      | [c; cr] =>
-        if w `==` c then
-          eat_word n (of_chars wr) cr
-        else
-          Left (err (pos n cs) 'invalid literal'))
+    match cs to
+    | [] => Left $ err (pos n cs) 'unexpected end of input'
+    | [c; cr] =>
+      if w `==` c then
+        eat_word n (of_chars wr) cr
+      else
+        Left $ err (pos n cs) 'invalid literal'
 
 funct reverse_json (l List#[Json]) : [Json] = to_array (reverse l)
 
-funct reverse_pairs (l List#[(String, Json)]) : [(String, Json)] = to_array (reverse l)
+funct reverse_pairs (l List#[String, Json]) : [String, Json] = to_array (reverse l)
 
-funct parse_value (n Int) (cs [String]) : Either#[String; (Json, [String])] =
+funct parse_value (n Int) (cs [String]) : Either#[String; Json, [String]] =
   val go = skip_ws cs;
   match go to
-  | [] => Left (err (pos n go) 'unexpected end of input')
+  | [] => Left $ err (pos n go) 'unexpected end of input'
   | [c; rest] =>
     match c to
     | '{' => parse_object n rest Nil
@@ -267,53 +270,53 @@ funct parse_value (n Int) (cs [String]) : Either#[String; (Json, [String])] =
         | #Right rest2 => Right (JNull, rest2))
     | _ =>
       if (c `==` '-') `||` is_digit c then
-        (match parse_number n go to
-          | #Left e => Left e
-          | #Right (f, rest2) => Right (JNumber f, rest2))
+        match parse_number n go to
+        | #Left e => Left e
+        | #Right (f, rest2) => Right (JNumber f, rest2)
       else
-        Left (err (pos n go) ('unexpected character `' `++` c `++` '`'))
+        Left $ err (pos n go) $ 'unexpected character `' `++` c `++` '`'
 
 funct parse_array (n Int) (cs [String]) (acc List#[Json])
-  : Either#[String; (Json, [String])]
+  : Either#[String; Json, [String]]
   =
     val go = skip_ws cs;
     match go to
-    | [] => Left (err (pos n go) 'unterminated array')
+    | [] => Left $ err (pos n go) 'unterminated array'
     | [c; rest] =>
       match c to
-      | ']' => Right (JArray (reverse_json acc), rest)
+      | ']' => Right (JArray $ reverse_json acc, rest)
       | _ =>
-        (match parse_value n go to
-          | #Left e => Left e
-          | #Right (v, rest2) => array_after_value n (skip_ws rest2) v acc)
+        match parse_value n go to
+        | #Left e => Left e
+        | #Right (v, rest2) => array_after_value n (skip_ws rest2) v acc
 
 funct array_after_value (n Int) (cs [String]) (v Json) (acc List#[Json])
-  : Either#[String; (Json, [String])]
+  : Either#[String; Json, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated array')
+    | [] => Left $ err (pos n cs) 'unterminated array'
     | [d; rest] =>
       match d to
       | ',' => array_after_comma n (skip_ws rest) v acc
-      | ']' => Right (JArray (reverse_json (Cons v acc)), rest)
-      | _ => Left (err (pos n cs) 'expected `,` or `]` in an array')
+      | ']' => Right (JArray (reverse_json $ Cons v acc), rest)
+      | _ => Left $ err (pos n cs) 'expected `,` or `]` in an array'
 
 funct array_after_comma (n Int) (cs [String]) (v Json) (acc List#[Json])
-  : Either#[String; (Json, [String])]
+  : Either#[String; Json, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated array')
+    | [] => Left $ err (pos n cs) 'unterminated array'
     | [e; rest] =>
       match e to
-      | ']' => Left (err (pos n cs) 'trailing comma in an array')
-      | _ => parse_array n cs (Cons v acc)
+      | ']' => Left $ err (pos n cs) 'trailing comma in an array'
+      | _ => parse_array n cs $ Cons v acc
 
-funct parse_object (n Int) (cs [String]) (acc List#[(String, Json)])
-  : Either#[String; (Json, [String])]
+funct parse_object (n Int) (cs [String]) (acc List#[String, Json])
+  : Either#[String; Json, [String]]
   =
     val go = skip_ws cs;
     match go to
-    | [] => Left (err (pos n go) 'unterminated object')
+    | [] => Left $ err (pos n go) 'unterminated object'
     | [c; rest] =>
       match c to
       | '}' => Right (JObject (reverse_pairs acc), rest)
@@ -321,20 +324,20 @@ funct parse_object (n Int) (cs [String]) (acc List#[(String, Json)])
         (match str_go n Nil rest to
           | #Left e => Left e
           | #Right (key, rest2) => object_after_key n (skip_ws rest2) key acc)
-      | _ => Left (err (pos n go) 'expected a string key in an object')
+      | _ => Left $ err (pos n go) 'expected a string key in an object'
 
-funct object_after_key (n Int) (cs [String]) (key String) (acc List#[(String, Json)])
-  : Either#[String; (Json, [String])]
+funct object_after_key (n Int) (cs [String]) (key String) (acc List#[String, Json])
+  : Either#[String; Json, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated object')
+    | [] => Left $ err (pos n cs) 'unterminated object'
     | [colon; rest] =>
       match colon to
       | ':' => object_after_colon n (skip_ws rest) key acc
-      | _ => Left (err (pos n cs) 'expected `:` after an object key')
+      | _ => Left $ err (pos n cs) 'expected `:` after an object key'
 
-funct object_after_colon (n Int) (cs [String]) (key String) (acc List#[(String, Json)])
-  : Either#[String; (Json, [String])]
+funct object_after_colon (n Int) (cs [String]) (key String) (acc List#[String, Json])
+  : Either#[String; Json, [String]]
   =
     match parse_value n cs to
     | #Left e => Left e
@@ -345,31 +348,31 @@ funct object_after_value
   (cs [String])
   (key String)
   (v Json)
-  (acc List#[(String, Json)])
-  : Either#[String; (Json, [String])]
+  (acc List#[String, Json])
+  : Either#[String; Json, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated object')
+    | [] => Left $ err (pos n cs) 'unterminated object'
     | [d; rest] =>
       match d to
       | ',' => object_after_comma n (skip_ws rest) key v acc
-      | '}' => Right (JObject (reverse_pairs (Cons (key, v) acc)), rest)
-      | _ => Left (err (pos n cs) 'expected `,` or `}` in an object')
+      | '}' => Right (JObject $ reverse_pairs $ Cons (key, v) acc, rest)
+      | _ => Left $ err (pos n cs) 'expected `,` or `}` in an object'
 
 funct object_after_comma
   (n Int)
   (cs [String])
   (key String)
   (v Json)
-  (acc List#[(String, Json)])
-  : Either#[String; (Json, [String])]
+  (acc List#[String, Json])
+  : Either#[String; Json, [String]]
   =
     match cs to
-    | [] => Left (err (pos n cs) 'unterminated object')
+    | [] => Left $ err (pos n cs) 'unterminated object'
     | [e; rest] =>
       match e to
-      | '}' => Left (err (pos n cs) 'trailing comma in an object')
-      | _ => parse_object n cs (Cons (key, v) acc)
+      | '}' => Left $ err (pos n cs) 'trailing comma in an object'
+      | _ => parse_object n cs $ Cons (key, v) acc
 
 funct parse_json (s String) : Either#[String; Json] =
   val cs = chars s;
@@ -380,14 +383,14 @@ funct parse_json (s String) : Either#[String; Json] =
     val more = skip_ws rest;
     match more to
     | [] => Right j
-    | _ => Left (err (pos n more) 'trailing characters after the JSON value')
+    | _ => Left $ err (pos n more) 'trailing characters after the JSON value'
 
 //| Accessors.
 
-funct field_lookup (key String) (ps [(String, Json)]) : Either#[String; Json] =
+funct field_lookup (key String) (ps [String, Json]) : Either#[String; Json] =
   match ps to
-  | [] => Left ('missing field `' `++` key `++` '`')
-  | [p; rest] => if fst p `==` key then Right (snd p) else field_lookup key rest
+  | [] => Left $ 'missing field `' `++` key `++` '`'
+  | [p; rest] => if fst p `==` key then Right $ snd p else field_lookup key rest
 
 funct field (key String) (j Json) : Either#[String; Json] =
   match j to
@@ -401,13 +404,13 @@ funct nth_json (i Int) (xs [Json]) : Either#[String; Json] =
 //| rather than the counter left after walking off the end.
 funct nth_json_go (want Int) (i Int) (xs [Json]) : Either#[String; Json] =
   match xs to
-  | [] => Left ('index: `' `++` show want `++` '` is out of range')
+  | [] => Left $ 'index: `' `++` show want `++` '` is out of range'
   | [x; rest] => if i `==` 0 then Right x else nth_json_go want (i `-` 1) rest
 
 funct index (i Int) (j Json) : Either#[String; Json] =
   match j to | #JArray xs => nth_json i xs | _ => Left 'index: the value is not an array'
 
-funct as_object (j Json) : Either#[String; [(String, Json)]] =
+funct as_object (j Json) : Either#[String; [String, Json]] =
   match j to | #JObject ps => Right ps | _ => Left 'as_object: the value is not an object'
 
 funct as_array (j Json) : Either#[String; [Json]] =
@@ -430,7 +433,7 @@ funct as_int (j Json) : Either#[String; Int] =
   match j to
   | #JNumber x =>
     if is_finite x then
-      (under Error to (match int_or_fail x to | k => Right k)
+      (under Error to match int_or_fail x to | k => Right k
        handle
        | error e => Left 'as_int: the number is fractional or not finite'
        | then v => v
@@ -457,20 +460,20 @@ funct escape_char (c String) : String =
   | '\\' => '\\\\'
   | _ =>
     val n = code c;
-    (match n to
-      | 8 => '\\b'
-      | 9 => '\\t'
-      | 10 => '\\n'
-      | 12 => '\\f'
-      | 13 => '\\r'
-      | _ => if n `<` 0x20 then '\\u00' `++` hex_byte n else c)
+    match n to
+    | 8 => '\\b'
+    | 9 => '\\t'
+    | 10 => '\\n'
+    | 12 => '\\f'
+    | 13 => '\\r'
+    | _ => if n `<` 0x20 then '\\u00' `++` hex_byte n else c
 
 funct escape_chars (cs [String]) : String = escape_go cs Nil
 
 funct escape_go (cs [String]) (acc List#[String]) : String =
   match cs to
-  | [] => join '' (to_array (reverse acc))
-  | [c; rest] => escape_go rest (Cons (escape_char c) acc)
+  | [] => join '' $ to_array $ reverse acc
+  | [c; rest] => escape_go rest $ Cons (escape_char c) acc
 
 funct quote (s String) : String = '"' `++` escape_chars (chars s) `++` '"'
 
@@ -478,7 +481,7 @@ funct number_text (x Float) : String =
   if is_finite x then
     (val a = fabs x;
      if a `<.` 1.0e308 then
-       (under Error to (int_text x) handle | error e => show x | then s => s)
+       under Error to int_text x handle | error e => show x | then s => s
      else
        show x
     )
@@ -497,5 +500,5 @@ funct show_json (j Json) : String =
   | #JArray xs => '[' `++` join ',' (map show_json xs) `++` ']'
   | #JObject ps => '{' `++` join ',' (map member_text ps) `++` '}'
 
-funct member_text (p (String, Json)) : String =
+funct member_text (p String, Json) : String =
   quote (fst p) `++` ':' `++` show_json (snd p)

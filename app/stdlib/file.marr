@@ -53,6 +53,7 @@ import @native File [
 ]
 
 import @native Error [try]
+import @native Memory [force]
 import @native Strings [++ join]
 import @native Arrays [alen]
 import @native Conv [==]
@@ -61,7 +62,7 @@ import bytes [Bytes]
 import text [lines as text_lines]
 
 funct read_text (path String) : {File} Either#[String; String] =
-  try {match native_read_file path to | text => Right text} Left
+  try {force $ Right $ native_read_file path} Left
 
 funct write_text (path String) (text String) : {File} Either#[String; ()] =
   try {native_write_file path text; Right ()} Left
@@ -70,7 +71,7 @@ funct append_text (path String) (text String) : {File} Either#[String; ()] =
   try {native_append_file path text; Right ()} Left
 
 funct read_bytes (path String) : {File} Either#[String; Bytes] =
-  try {match native_read_bytes path to | bytes => Right bytes} Left
+  try {force $ Right $ native_read_bytes path} Left
 
 funct write_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
   try {native_write_bytes path bytes; Right ()} Left
@@ -79,10 +80,10 @@ funct append_bytes (path String) (bytes Bytes) : {File} Either#[String; ()] =
   try {native_append_bytes path bytes; Right ()} Left
 
 funct read_lines (path String) : {File} Either#[String; [String]] =
-  match read_text path to | #Left msg => Left msg | #Right text => Right (text_lines text)
+  match read_text path to | #Left msg => Left msg | #Right text => Right $ text_lines text
 
 funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
-  write_text path (join '\n' lines `++` (if alen lines `==` 0 then '' else '\n'))
+  write_text path $ join '\n' lines `++` (if alen lines `==` 0 then '' else '\n')
 
 funct exists (path String) : {File} Boolean = file_exists path
 
@@ -97,7 +98,7 @@ funct is_dir (path String) : {File} Boolean = file_is_dir path
 //|   directory is skipped, and the walk never descends into a link, so a
 //|   link cycle cannot hang it.  The paths include @path@ as a prefix.
 funct walk (path String) : {File} Either#[String; [String]] =
-  try {match native_file_walk path to | names => Right names} Left
+  try {force $ Right $ native_file_walk path} Left
 
 funct delete (path String) : {File} Either#[String; ()] =
   try {native_delete_file path; Right ()} Left
@@ -106,7 +107,7 @@ funct rename (source String) (target String) : {File} Either#[String; ()] =
   try {native_rename_file source target; Right ()} Left
 
 funct list (path String) : {File} Either#[String; [String]] =
-  try {match native_list_directory path to | names => Right names} Left
+  try {force $ Right $ native_list_directory path} Left
 
 funct make_directory (path String) : {File} Either#[String; ()] =
   try {native_make_directory path; Right ()} Left
@@ -118,7 +119,7 @@ funct remove_directory (path String) : {File} Either#[String; ()] =
   try {native_remove_directory path; Right ()} Left
 
 funct size (path String) : {File} Either#[String; Int] =
-  try {match native_file_size path to | n => Right n} Left
+  try {force $ Right $ native_file_size path} Left
 
 funct modified_ms (path String) : {File} Either#[String; Int] =
-  try {match native_file_modified_ms path to | n => Right n} Left
+  try {force $ Right $ native_file_modified_ms path} Left

@@ -34,7 +34,7 @@ funct of_array [A] (a [A]) : Iter#[A] =
 funct repeat [A] (a A) : Iter#[A] = Yield a $ repeat a
 
 //| `a`, `f a`, `f (f a)`, ... forever.
-funct iterate [A] (f A -> A) (a A) : Iter#[A] = Yield a $ iterate f (f a)
+funct iterate [A] (f A -> A) (a A) : Iter#[A] = Yield a $ iterate f $ f a
 
 //| Repeat a finite iterator forever.  An already-empty iterator stays empty
 //|   rather than becoming a busy loop.
@@ -47,9 +47,9 @@ funct cycle_go [A] (original Iter#[A]) (current Iter#[A]) : Iter#[A] =
   | #Yield x xs => Yield x $ cycle_go original xs
 
 //| Pair every item with its position, starting at zero.
-funct enumerate [A] (it Iter#[A]) : Iter#[(Int, A)] = enumerate_from 0 it
+funct enumerate [A] (it Iter#[A]) : Iter#[Int, A] = enumerate_from 0 it
 
-funct enumerate_from [A] (n Int) (it Iter#[A]) : Iter#[(Int, A)] =
+funct enumerate_from [A] (n Int) (it Iter#[A]) : Iter#[Int, A] =
   match it to | #Done => Done | #Yield x xs => Yield (n, x) $ enumerate_from (n `+` 1) xs
 
 funct take_while [A] {| R} (p A -> `R Boolean) (it Iter#[A]) : `R Iter#[A] =
@@ -82,7 +82,7 @@ funct take [A] (n Int) (it Iter#[A]) : Iter#[A] =
 funct drop [A] (n Int) (it Iter#[A]) : Iter#[A] =
   if n `<` 1 then it else match it to | #Done => Done | #Yield _ xs => drop (n `-` 1) xs
 
-funct zip [A B] (a Iter#[A]) (b Iter#[B]) : Iter#[(A, B)] =
+funct zip [A B] (a Iter#[A]) (b Iter#[B]) : Iter#[A, B] =
   match a to
   | #Done => Done
   | #Yield x xs => match b to | #Done => Done | #Yield y ys => Yield (x, y) $ zip xs ys

@@ -53,14 +53,14 @@ funct monotonic_ms () : {Time} Int = time_monotonic_ms ()
 
 funct unix_ms () : {Time} Int = time_unix_ms ()
 
-funct sleep_ms (n Int) : {Time} () = if n `<=` 0 then () else native_sleep (n `*` 1000)
+funct sleep_ms (n Int) : {Time} () = if n `<=` 0 then () else native_sleep $ n `*` 1000
 
 funct local_offset_minutes () : {Time} Int = time_local_offset_minutes ()
 
 funct now () : {Time} DateTime =
   val offset = time_local_offset_minutes ();
   val utc = time_unix_ms ();
-  val local = from_unix_ms (utc `+` (offset `*` 60000));
+  val local = from_unix_ms $ utc `+` (offset `*` 60000);
   with_offset local offset
 
 //| A record literal in an effectful block takes the block's row; building it
@@ -90,8 +90,9 @@ funct to_unix_ms (dt DateTime) : Either#[String; Int] =
     val c = dt@clock;
     val days = days_from_civil d@year d@month d@day;
     val ms =
-      ((((days `*` 86400000) `+` (c@hour `*` 3600000)) `+` (c@minute `*` 60000))
-        `+` (c@second `*` 1000)) `+` c@millisecond;
+      ((((days `*` 86400000) `+` (c@hour `*` 3600000)) `+` (c@minute `*` 60000)) `+`
+        (c@second `*` 1000)) `+`
+        c@millisecond;
     Right (ms `-` (dt@offset_minutes `*` 60000))
 
 funct to_iso8601 (dt DateTime) : String =
@@ -121,8 +122,11 @@ funct to_rfc3339 (dt DateTime) : String =
   else
     (val sign = if offset `<` 0 then '-' else '+';
      val total = abs offset;
-     to_iso8601 dt `++` sign `++` pad 2 (idiv total 60) `++` ':'
-       `++` pad 2 (irem total 60)
+     to_iso8601 dt `++`
+       sign `++`
+       pad 2 (idiv total 60) `++`
+       ':' `++`
+       pad 2 (irem total 60)
     )
 
 //| Host-exact helpers stay here; the export list above is the public surface.
@@ -191,7 +195,7 @@ funct floor_div (a Int) (b Int) : Int =
   val r = irem a b;
   if r `!=` 0 `&&` ((r `<` 0) `!=` (b `<` 0)) then q `-` 1 else q
 
-funct pad (width Int) (n Int) : String = pad_left width '0' (show n)
+funct pad (width Int) (n Int) : String = pad_left width '0' $ show n
 
 funct pad_year (year Int) : String =
   if year `<` 0 then '-' `++` pad 4 (abs year) else pad 4 year

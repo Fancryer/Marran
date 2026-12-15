@@ -53,17 +53,16 @@ funct merge_pass [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]])
     match runs to
     | #Nil => Nil
     | #Cons a rest =>
-      (match rest to
-        | #Nil => Cons a Nil
-        | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more)
+      match rest to
+      | #Nil => Cons a Nil
+      | #Cons b more => Cons (merge_by cmp a b) $ merge_pass cmp more
 
 funct merge_all [A] {| R} (cmp A -> A -> `R Ordering) (runs List#[List#[A]])
   : `R List#[A]
   =
     match runs to
     | #Nil => Nil
-    | #Cons a rest =>
-      (match rest to | #Nil => a | _ => merge_all cmp $ merge_pass cmp runs)
+    | #Cons a rest => match rest to | #Nil => a | _ => merge_all cmp $ merge_pass cmp runs
 
 funct singleton_runs [A] (l List#[A]) : List#[List#[A]] =
   match l to | #Nil => Nil | #Cons x xs => Cons (Cons x Nil) $ singleton_runs xs
@@ -80,7 +79,7 @@ funct chunks [A] (size Int) (l List#[A]) : List#[List#[A]] = chunks_go size l Ni
 funct chunks_go [A] (size Int) (l List#[A]) (acc List#[List#[A]]) : List#[List#[A]] =
   match l to
   | #Nil => reverse acc
-  | _ => val chunk = take size l; chunks_go size (drop size l) (Cons chunk acc)
+  | _ => val chunk = take size l; chunks_go size (drop size l) $ Cons chunk acc
 
 funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A] =
   merge_all cmp $ map (insertion_sort_by cmp) $ chunks 32 l
@@ -88,7 +87,7 @@ funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A
 //| Radix sort.  The digits are decimal, and every pass is stable.
 
 funct idiv (a Int) (b Int) : Int =
-  under Error to (a `/` b) handle | error e => 0 | then q => q
+  under Error to a `/` b handle | error e => 0 | then q => q
 
 funct pow10 (d Int) : Int = if d `<` 1 then 1 else 10 `*` pow10 (d `-` 1)
 
@@ -96,8 +95,7 @@ funct digits (x Int) : Int = if x `<` 10 then 1 else 1 `+` digits (idiv x 10)
 
 funct digit_at (d Int) (x Int) : Int = (idiv x (pow10 d)) `rem` 10
 
-funct bucket (d Int) (k Int) (l List#[Int]) : List#[Int] =
-  filter {x = digit_at d x `==` k} l
+funct bucket (d Int) (k Int) (l List#[Int]) : List#[Int] = filter {digit_at d . `==` k} l
 
 funct radix_pass (d Int) (l List#[Int]) : List#[Int] =
   concat $ map {bucket d . l} $ of_array [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -114,8 +112,8 @@ funct sort_nonneg (l List#[Int]) : List#[Int] = radix_go 0 (max_digits l) l
 //| ascending.
 funct radix_sort (xs [Int]) : [Int] =
   val l = of_array xs;
-  val negs = filter {x = x `<` 0} l;
-  val pos = filter {x = 0 `<=` x} l;
+  val negs = filter {. `<` 0} l;
+  val pos = filter (<= 0) l;
   val neg_sorted = map neg $ reverse $ sort_nonneg $ map neg negs;
   to_array $ append neg_sorted $ sort_nonneg pos
 

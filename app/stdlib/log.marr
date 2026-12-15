@@ -26,7 +26,7 @@ funct level_from_string (s String) : Maybe#[Level] =
   | _ => None
 
 funct default () : {Env} Logger =
-  match level_from_string (get_or 'MARR_LOG_LEVEL' 'info') to
+  match level_from_string $ get_or 'MARR_LOG_LEVEL' 'info' to
   | #Some level => make_logger level
   | #None => make_logger Info
 
@@ -48,7 +48,7 @@ funct warn (logger Logger) (message String) : {Output} () = write logger Warn me
 funct error (logger Logger) (message String) : {Output} () = write logger Error message
 
 funct write (logger Logger) (level Level) (message String) : {Output} () =
-  if enabled logger level then esayn (tag level `++` ' ' `++` message) else ()
+  if enabled logger level then esayn $ tag level `++` ' ' `++` message else ()
 
 funct tag (level Level) : String =
   match level to

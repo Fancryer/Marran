@@ -12,7 +12,7 @@ import text [starts_with ends_with]
 
 //| `ord` on a one-character string always succeeds; the `Error` branch keeps
 //| the helper pure.
-funct code (c String) : Int = under Error to (ord c) handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to ord c handle | error e => 0 | then n => n
 
 funct csv_err (line Int) (col Int) (what String) : String =
   'line ' `++` show line `++` ', column ' `++` show col `++` ': ' `++` what
@@ -20,7 +20,7 @@ funct csv_err (line Int) (col Int) (what String) : String =
 funct is_nil [A] (l List#[A]) : Boolean = match l to | #Nil => true | _ => false
 
 funct row_of (fields List#[String]) (cur List#[String]) : [String] =
-  to_array (reverse (Cons (join '' (to_array (reverse cur))) fields))
+  to_array $ reverse $ Cons (join '' $ to_array $ reverse cur) fields
 
 funct csv_after_quote
   (cs [String])
@@ -32,11 +32,11 @@ funct csv_after_quote
   : Either#[String; [[String]]]
   =
     match cs to
-    | [] => Right (to_array (reverse (Cons (row_of fields cur) rows)))
+    | [] => Right $ to_array $ reverse $ Cons (row_of fields cur) rows
     | [c; rest] =>
       match c to
       | ',' =>
-        csv_go rest line (col `+` 1) rows (Cons (join '' (to_array (reverse cur))) fields)
+        csv_go rest line (col `+` 1) rows (Cons (join '' $ to_array $ reverse cur) fields)
           Nil
       | '\n' => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil Nil
       | '\r' =>
@@ -60,7 +60,7 @@ funct csv_quoted
   : Either#[String; [[String]]]
   =
     match cs to
-    | [] => Left (csv_err start_line start_col 'unclosed quoted field')
+    | [] => Left $ csv_err start_line start_col 'unclosed quoted field'
     | [c; rest] =>
       match c to
       | '"' =>
@@ -106,11 +106,11 @@ funct csv_go
       if is_nil fields `&&` is_nil cur then
         (if is_nil rows then Right [] else Right $ to_array $ reverse rows)
       else
-        Right $ to_array $ reverse (Cons (row_of fields cur) rows)
+        Right $ to_array $ reverse $ Cons (row_of fields cur) rows
     | [c; rest] =>
       match c to
       | ',' =>
-        csv_go rest line (col `+` 1) rows (Cons (join '' (to_array (reverse cur))) fields)
+        csv_go rest line (col `+` 1) rows (Cons (join '' $ to_array $ reverse cur) fields)
           Nil
       | '\n' => csv_go rest (line `+` 1) 1 (Cons (row_of fields cur) rows) Nil Nil
       | '\r' =>
@@ -129,7 +129,7 @@ funct csv_go
         if code c `<` 0x20 then
           Left $ csv_err line col 'a control character'
         else
-          csv_go rest line (col `+` 1) rows fields (Cons c cur)
+          csv_go rest line (col `+` 1) rows fields $ Cons c cur
 
 //| RFC 4180 CSV.  A record ends at CRLF, LF or CR; a trailing newline adds no
 //| empty final row, and a quoted field may contain delimiters and newlines.

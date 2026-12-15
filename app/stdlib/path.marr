@@ -30,10 +30,10 @@ funct separator () : String = '/'
 
 funct is_absolute (path String) : Boolean = (slen path `>` 0) `&&` (sub 0 1 path `==` '/')
 
-funct is_relative (path String) : Boolean = not (is_absolute path)
+funct is_relative (path String) : Boolean = not $ is_absolute path
 
 funct split (path String) : [String] =
-  array_filter {part = not (part `==` '')} (native_split '/' path)
+  array_filter {not $ . `==` ''} $ native_split '/' path
 
 funct join (a String) (b String) : String =
   if is_absolute b then
@@ -52,7 +52,7 @@ funct join_all (parts [String]) : String = native_join '/' parts
 
 funct normalize (path String) : String =
   val absolute = is_absolute path;
-  val reversed = foldl {acc part = step absolute acc part} (no_parts ()) (split path);
+  val reversed = foldl {acc part = step absolute acc part} (no_parts ()) $ split path;
   val parts = reverse reversed;
   if absolute then
     '/' `++` native_join '/' parts
@@ -65,7 +65,7 @@ funct basename (path String) : String =
 
 funct dirname (path String) : String =
   val absolute = is_absolute path;
-  match reverse (split path) to
+  match reverse $ split path to
   | [] => if absolute then '/' else '.'
   | [_] => if absolute then '/' else '.'
   | [_; rest] =>
@@ -74,12 +74,12 @@ funct dirname (path String) : String =
 
 funct extension (path String) : String =
   val name = basename path;
-  val dot = last_dot name (slen name) 0 (neg 1);
+  val dot = last_dot name (slen name) 0 $ neg 1;
   if dot `<=` 0 then '' else sub dot (slen name `-` dot) name
 
 funct stem (path String) : String =
   val name = basename path;
-  val dot = last_dot name (slen name) 0 (neg 1);
+  val dot = last_dot name (slen name) 0 $ neg 1;
   if dot `<=` 0 then name else sub 0 dot name
 
 //| Helpers that the signatures above do not export.

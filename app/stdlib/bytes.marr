@@ -85,7 +85,7 @@ funct first_bad (i Int) (xs [Int]) : Maybe#[Int] =
 funct check (xs [Int]) : Either#[String; Bytes] =
   match first_bad 0 xs to
   | #Some i => Left $ 'byte at index ' `++` (show i `++` ' is not in 0..255')
-  | #None => try {match of_array xs to | b => Right b} Left
+  | #None => try {Right $ of_array xs} Left
 
 funct compare (a Bytes) (b Bytes) : Ordering =
   val n = native_compare a b; if n `<` 0 then LT else if n `>` 0 then GT else EQ
