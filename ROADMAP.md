@@ -406,7 +406,18 @@ variant cannot remove the nesting it was meant to remove
 the running frame's program counter and operand stack became loop arguments,
 allocation on the `spin` probe fell from 620 B to 584 B per instruction, and
 `grep` (+5.7 % on `small`), `weblog` (+6.8 %) and `events` (+5.3 %) got faster
-with no other row moving outside drift (`design/vm-0.2.9.4-frames.md`).
+with no other row moving outside drift (`design/vm-0.2.9.4-frames.md`).  The
+flat `frSlots` vector was closed without code: slots are 43 % of the `spin`
+probe's instructions but 0.1 % of its allocation, and copying a three-to-nine
+word vector on every store costs more than the `IntMap` nodes it removes — 12 %
+more `MUT` for 0.1 % less allocation
+(`design/vm-0.2.9.4-slots.md`).  The `weblog` `Map` path was kept: `insert`
+finds its place by halving the interval and probes with `drop` instead of `at`,
+so no handler is installed per step, and `lookup` loses its handler too.
+`weblog` falls from 2.21 s to 0.88 s at `small` and `events` to 0.32x, with
+every row printing the same bytes (`design/vm-0.2.9.4-weblog.md`).  The
+representation stays an array: a tree suits maps in the thousands and waits for
+the `0.3.2` opacity, which is where the roadmap puts it.
 
 One change in this release is not a performance item: the canonical layout
 revises D7 (`design/fmt-0.2.9.3.md`), so `$` keeps the operator on the line

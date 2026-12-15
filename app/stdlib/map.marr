@@ -24,7 +24,7 @@ import @native Conv [== != show]
 import @native Numbers [- + < > quot]
 import ordering [Ordering]
 import maybe [Maybe Some None map as map_maybe is_some]
-import array [find alen at concat map foldl filter reverse as array_reverse]
+import array [find alen concat map foldl filter take drop append reverse as array_reverse]
 import list [List Nil Cons reverse to_array as list_to_array]
 import sort [sort_by]
 
@@ -35,23 +35,44 @@ funct empty [K V] (cmp K -> K -> Ordering) : Map#[K; V] = #{val cmp = cmp; val m
 funct singleton [K V] (cmp K -> K -> Ordering) (k K) (v V) : Map#[K; V] =
   #{val cmp = cmp; val m = [(k, v)]}
 
+//| The position the pair belongs at, found by halving the interval: one
+//|   `drop` per step, which is native and total.  `at` would say the same
+//|   thing, but it carries `Error`, and a handler install costs more than the
+//|   whole search; `drop mid a` copies the tail, which is cheap by comparison.
+//|   The array is sorted by `cmp`, which is the order `lookup` already relies
+//|   on, so the first pair that does not compare greater than `k` is the place.
 funct insert [K V] (k K) (v V) (r Map#[K; V]) : Map#[K; V] =
-  match r@m to
-  | [] => singleton r@cmp k v
-  | [key, value; xs] =>
-    #{r |
-      val m =
-        match r@cmp k key to
-        | #EQ => concat [[(k, v)], xs]
-        | #LT => concat [[(k, v)], r@m]
-        | #GT => concat [[(key, value)], (insert k v #{r | val m = xs})@m]
-    }
+  #{r | val m = place r@cmp k v r@m $ lower r@cmp k r@m 0 $ alen r@m `-` 1}
+
+funct lower [K V] (cmp K -> K -> Ordering) (k K) (a [K, V]) (lo Int) (hi Int) : Int =
+  if lo `>` hi then
+    lo
+  else
+    (val mid = lo `+` ((hi `-` lo) `quot` 2);
+     match drop mid a to
+     | [] => lo
+     | [e; _] =>
+       match cmp k (fst e) to
+       | #GT => lower cmp k a (mid `+` 1) hi
+       | _ => lower cmp k a lo (mid `-` 1)
+    )
+
+//| Three pieces and one copy each: the pairs before the position, the new
+//|   pair, and the pairs after it.  A key that compares `EQ` takes the place of
+//|   the pair it found, as it always did, so the array stays sorted.
+funct place [K V] (cmp K -> K -> Ordering) (k K) (v V) (a [K, V]) (i Int) : [K, V] =
+  match drop i a to
+  | [] => append (k, v) a
+  | [e; _] =>
+    match cmp k (fst e) to
+    | #EQ => concat [take i a, [(k, v)], drop (i `+` 1) a]
+    | _ => concat [take i a, [(k, v)], drop i a]
 
 funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] = search k r 0 $ alen r@m `-` 1
 
 //| The array is sorted by `cmp`, so the search halves the interval instead of
-//| scanning it.  `at` performs `Error` out of range; every index here is inside
-//| the array, and `entry_at` keeps `lookup` total.
+//| scanning it.  The probe is `drop`, which is total, so the search needs no
+//| handler and `entry_at` stays inside the array.
 funct search [K V] (k K) (r Map#[K; V]) (lo Int) (hi Int) : Maybe#[V] =
   if lo `>` hi then
     None
@@ -67,7 +88,7 @@ funct search [K V] (k K) (r Map#[K; V]) (lo Int) (hi Int) : Maybe#[V] =
     )
 
 funct entry_at [K V] (a [K, V]) (i Int) : Maybe#[(K, V)] =
-  under Error to Some $ at a i handle | error e => None | then entry => entry
+  match drop i a to | [] => None | [entry; _] => Some entry
 
 funct member [K V] (k K) (r Map#[K; V]) : Boolean = is_some $ lookup k r
 

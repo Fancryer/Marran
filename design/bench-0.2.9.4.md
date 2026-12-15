@@ -15,7 +15,7 @@ observable value.
 | 1 | handler bodies on VM frames | closed without code | `design/vm-0.2.9.4-handlers.md` |
 | 2 | the per-instruction frame copy | kept, in the tree; 3–6 % on `grep`, `weblog`, `events` | `design/vm-0.2.9.4-frames.md` |
 | 3 | `frSlots` as a flat vector | closed without code | `design/vm-0.2.9.4-slots.md` |
-| 4 | the `weblog` `Map`/`format` path | open | §3.2 |
+| 4 | the `weblog` `Map`/`format` path | kept: `insert` searches, `events` 3.1x, `weblog` 2.5x | `design/vm-0.2.9.4-weblog.md` |
 | 5 | the `grep` peak RSS | open | §3.3 |
 | 6 | start-up | open | §3.4 |
 
@@ -72,6 +72,19 @@ is 0.80 s at `tiny` and 3.08 s at `small`.  This is the algorithmic item of the
 set rather than a frame micro-optimisation, and the expected win is the
 largest.  Start with a profile of `weblog` to separate the `Map` operations
 from `format` and from the sort, and only then design.
+
+The profile cannot name a Mårran function (the compiled code runs inside
+TROLL), so the stages were separated by removing them: `format` and the sort
+are noise, the map is 80 % of the run and `lookup` a further 11 %.  The fix
+keeps the sorted array and makes `insert` find its place by halving the
+interval, probing with `drop` — which is total and native — instead of `at`,
+which would charge an `Error` handler at every step.  `lookup`'s `entry_at`
+uses the same trick and loses its handler too.  `weblog` falls from 2.210 s to
+0.882 s and from 10.57 GB to 3.99 GB at `small`; `events` falls to 0.32x,
+`sales`/`ledger`/`walk`/`typed` stay inside drift, and every row prints the
+same bytes.  A tree representation would suit maps in the thousands and waits
+for opaque types, as the roadmap orders it.  Detail in
+`design/vm-0.2.9.4-weblog.md`.
 
 ### 3.3 The `grep` peak RSS
 
