@@ -8,14 +8,17 @@ module Lexer (
   Keyword(..),
   keywordNames,
   tokens,
+  lexFile,
   token
 )
 where
 import Data.Void
+import qualified Data.Map.Strict as Map
+import Data.Map.Strict (Map)
 import Data.Text(Text)
 import qualified Data.Text as T
 
-import Text.Megaparsec(Parsec, choice, some, MonadParsec (notFollowedBy, try, eof), satisfy, oneOf, between, optional, many, SourcePos, getSourcePos)
+import Text.Megaparsec(Parsec, choice, some, MonadParsec (notFollowedBy, try, eof), satisfy, oneOf, between, optional, many, SourcePos, getSourcePos, getParserState, runParser, State (stateInput), ParseErrorBundle)
 import Text.Megaparsec.Char(space1, char, string)
 import qualified Text.Megaparsec.Char.Lexer as L
 import GHC.Unicode (isAlphaNum, isDigit, isHexDigit)
@@ -29,6 +32,21 @@ type Lexer = Parsec Void Text
 
 tokens :: Lexer [LToken]
 tokens = between sc eof $ many locatedToken
+
+-- | The whole grammar, used when 'tokens' cannot read the file: an
+--   unexpected character is reported by every spelling that could have stood
+--   there, and a token the groups do not know is still read.
+tokensFull :: Lexer [LToken]
+tokensFull = between sc eof $ many locatedTokenFull
+
+-- | Lex a file.  The grouped lexer runs first; a failure re-runs the whole
+--   grammar, so the message is the one this lexer has always produced and a
+--   miss in the grouping costs a second pass, never a meaning.
+lexFile :: FilePath -> Text -> Either (ParseErrorBundle Text Void) [LToken]
+lexFile file input =
+  case runParser tokens file input of
+    Right ts -> Right ts
+    Left _ -> runParser tokensFull file input
 
 sc :: Lexer ()
 sc = L.space
@@ -189,80 +207,141 @@ infixName = lexeme $ TInfixName <$> between (char '`') (char '`') nameText
 locatedToken :: Lexer LToken
 locatedToken = LToken <$> getSourcePos <*> token
 
+locatedTokenFull :: Lexer LToken
+locatedTokenFull = LToken <$> getSourcePos <*> tokenFull
+
 token :: Lexer Token
-token = choice [
-    try infixName,
-    tvar,
-    sym "@" TAt,
-    sym "#[" TSharpSquareL, sym "[" TSquareL, sym "]" TSquareR,
-    sym "#{" TSharpBraceL,  sym "{" TBraceL,  sym "}" TBraceR,
-    sym "${" TDollarBraceL,
-    sym "$" TDollar,
+token = do
+  st <- getParserState
+  case T.uncons (stateInput st) of
+    Just (c, _)
+      | Just branch <- Map.lookup c tokenGroups -> choice branch
+      | normalChar c -> name
+    _ -> tokenFull
+
+-- | The token grammar, each spelling tagged with the characters it can start
+--   with.  A token is one of these spellings or a name, and the first
+--   character already says which spellings are possible: 'token' runs that
+--   group instead of the whole list, which is what the lexer used to do for
+--   every token.
+--
+--   A tag is read off the spelling itself (the first character of the
+--   literal), so a spelling cannot quietly land in the wrong group; the two
+--   backtick forms have no literal spelling, so their tag is written by hand.
+--   Numbers may start with more than one character, which is why a tag is a
+--   list.
+tokenParts :: [([Char], Lexer Token)]
+tokenParts =
+  concat [
+    [ (['`'], try infixName)
+    , (['`'], tvar)
+    , symPart "@" TAt
+    , symPart "#[" TSharpSquareL
+    , symPart "[" TSquareL
+    , symPart "]" TSquareR
+    , symPart "#{" TSharpBraceL
+    , symPart "{" TBraceL
+    , symPart "}" TBraceR
+    , symPart "${" TDollarBraceL
+    , symPart "$" TDollar
     -- A constructor pattern writes `#Some x`.  The two long forms above are
     -- tried first, so `#[` and `#{` never reach this.
-    sym "#" TSharp,
-    sym "(" TParenL,        sym ")" TParenR,
-    sym ":=" TRebind,
+    , symPart "#" TSharp
+    , symPart "(" TParenL
+    , symPart ")" TParenR
+    , symPart ":=" TRebind
     -- `::` is one token: it separates a module from a name and never appears
     -- inside a name, because a name ends before a colon.
-    sym "::" TColonColon,
-    sym ":" TColon,
-    sym ";" TSemi,
-    sym "," TComma,
-    sym "..." TEllipsis,
-    sym "=>" TMatchArrow,
-    sym "==>" THRPArrow,
+    , symPart "::" TColonColon
+    , symPart ":" TColon
+    , symPart ";" TSemi
+    , symPart "," TComma
+    , symPart "..." TEllipsis
+    , symPart "=>" TMatchArrow
+    , symPart "==>" THRPArrow
     -- `==` and `===` are ordinary names, like `+` or `!=`: `== 1 1` applies
-    -- the function `==`.  `sym "="` below would otherwise split them into two
+    -- the function `==`.  The `=` below would otherwise split them into two
     -- assignments, so the longer names are tried first.  `==>` is matched
     -- above and never reaches here.
-    try $ lexeme $ TName <$> L.symbol sc "===",
-    try $ lexeme $ TName <$> L.symbol sc "==",
-    sym "=" TAssign,
-    sym "_" TUnderscore,
-    sym "->" TArrow,
+    , (['='], try (lexeme (TName <$> L.symbol sc "===")))
+    , (['='], try (lexeme (TName <$> L.symbol sc "==")))
+    , symPart "=" TAssign
+    , symPart "_" TUnderscore
+    , symPart "->" TArrow
     -- The split-pattern arrows are tokens of their own, and they are tried
     -- before `<-` so that `<-|` never becomes `<-` followed by `|`.
-    sym "|->" TStartsArrow,
-    sym "<-|" TEndsArrow,
-    sym "<-" TRevArrow,
-    kw "as" KWAs,
-    kw "effect" KWEffect,
-    kw "else" KWElse,
-    kw "end" KWEnd,
-    kw "enum" KWEnum,
-    choice $ map (`kw` KWFalse) ["false", "⊥"],
-    choice $ map (`kw` KWForall) ["forall", "∀"],
-    kw "funct" KWFunct,
-    kw "handle" KWHandle,
-    kw "if" KWIf,
-    choice $ map (`kw` KWIn) ["in", "∈"],
-    kw "imm" KWImm,
-    kw "let" KWLet,
-    kw "match" KWMatch,
-    kw "module" KWModule,
-    kw "import" KWImport,
-    kw "resume" KWResume,
-    kw "row" KWRow,
-    kw "then" KWThen,
-    kw "to" KWTo,
-    choice $ map (`kw` KWTrue) ["true", "⊤"],
-    kw "type" KWType,
-    kw "under" KWUnder,
-    kw "val" KWVal,
-    kw "var" KWVar,
-    kw "with" KWWith,
-    kw "pattern" KWPattern,
-    kw "demands" KWDemands,
-    kw "ensures" KWEnsures,
-    kw "unwinds" KWUnwinds,
-    THexFloat <$> try hexFloatLiteral,
-    TFloat <$> try floatLiteral,
-    THexInt <$> try hexIntLiteral,
-    TInt <$> intLiteral,
-    charString,
-    name
+    , symPart "|->" TStartsArrow
+    , symPart "<-|" TEndsArrow
+    , symPart "<-" TRevArrow
+    , kwPart KWAs "as"
+    , kwPart KWEffect "effect"
+    , kwPart KWElse "else"
+    , kwPart KWEnd "end"
+    , kwPart KWEnum "enum"
+    ]
+    <> map (kwPart KWFalse) ["false", "⊥"]
+    <> map (kwPart KWForall) ["forall", "∀"]
+    <> [
+      kwPart KWFunct "funct"
+    , kwPart KWHandle "handle"
+    , kwPart KWIf "if"
+    ]
+    <> map (kwPart KWIn) ["in", "∈"]
+    <> [
+      kwPart KWImm "imm"
+    , kwPart KWLet "let"
+    , kwPart KWMatch "match"
+    , kwPart KWModule "module"
+    , kwPart KWImport "import"
+    , kwPart KWResume "resume"
+    , kwPart KWRow "row"
+    , kwPart KWThen "then"
+    , kwPart KWTo "to"
+    ]
+    <> map (kwPart KWTrue) ["true", "⊤"]
+    <> [
+      kwPart KWType "type"
+    , kwPart KWUnder "under"
+    , kwPart KWVal "val"
+    , kwPart KWVar "var"
+    , kwPart KWWith "with"
+    , kwPart KWPattern "pattern"
+    , kwPart KWDemands "demands"
+    , kwPart KWEnsures "ensures"
+    , kwPart KWUnwinds "unwinds"
+    , (['0'..'9'], THexFloat <$> try hexFloatLiteral)
+    , (['0'..'9'], TFloat <$> try floatLiteral)
+    , (['0'..'9'], THexInt <$> try hexIntLiteral)
+    , (['0'..'9'], TInt <$> intLiteral)
+    , (['\''], charString)
+    ]
   ]
+
+-- | One tagged spelling, whose first character is the tag.
+symPart :: Text -> Token -> ([Char], Lexer Token)
+symPart s t = ([T.head s], sym s t)
+
+kwPart :: Keyword -> Text -> ([Char], Lexer Token)
+kwPart k s = ([T.head s], kw s k)
+
+-- | The whole choice, in one list.  This is what an unexpected character is
+--   reported against: it is the description of what a token may be, so the
+--   message lists every spelling that could have stood there.
+tokenFull :: Lexer Token
+tokenFull = choice (map snd tokenParts <> [name])
+
+-- | The spellings a character can start, in the order 'tokenParts' gives them.
+--   Every group ends with 'name' when the character can start one, so the
+--   group succeeds exactly where the whole choice would, and with the same
+--   token.
+tokenGroups :: Map Char [Lexer Token]
+tokenGroups = Map.mapWithKey withName
+  (Map.fromListWith (flip (++)) [ (c, [p]) | (cs, p) <- tokenParts, c <- cs ])
+  where
+    withName c ps
+      | normalChar c = ps <> [name]
+      | otherwise = ps
+
 
 stringChar :: Lexer Char
 stringChar =

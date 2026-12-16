@@ -89,7 +89,7 @@ import ErrorContext (
   )
 import Lexer (
     Token (..),
-    tokens,
+    lexFile,
     Keyword (..), LToken (..)
   )
 import Data.Scientific (Scientific)
@@ -277,7 +277,7 @@ parseFromTextInfo file parser txt =
 
 parseTokensInfo :: FilePath -> Text -> Either ParseErrorInfo [LToken]
 parseTokensInfo file input =
-  case runParser tokens file input of
+  case lexFile file input of
     Left err -> Left (fromBundle T.singleton file err)
     Right ts -> Right ts
 
@@ -292,7 +292,7 @@ parseTokensNamed file input = parseTokensIn (sourceMapFor file input) file input
 
 -- | The lexer stage, rendered against the source text it is lexing.
 parseTokensIn :: SourceMap -> FilePath -> Text -> Either String [LToken]
-parseTokensIn sources file input = case runParser tokens file input of
+parseTokensIn sources file input = case lexFile file input of
   Left err -> Left . T.unpack $ renderParseErrorIn sources $
     fromBundle T.singleton file err
   Right ts -> Right ts
