@@ -575,7 +575,8 @@ plan.
   layouts).  The semantics is the input to the `0.4.x` Lean prover.  Whether
   the TROLL VM adopts that runtime or stays on the GHC heap is still open; the
   interpreter remains the reference either way.  See
-  `design/native-backend.md` and `design/prover-0.4.md`.
+  `design/native-backend.md`, `design/heap-0.3.md` (the record layout, base
+  draft) and `design/prover-0.4.md`.
 - Design records written before 2026-12-06 (`design/stdlib-0.2.6.md`,
   `design/stdlib-0.2.7.md`, `design/stdlib-0.2.8.md`) still say `0.3.1` for
   the containers; the opaque declaration form moved to `0.3.0` with FFI and

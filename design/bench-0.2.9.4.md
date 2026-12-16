@@ -16,7 +16,7 @@ observable value.
 | 2 | the per-instruction frame copy | kept, in the tree; 3–6 % on `grep`, `weblog`, `events` | `design/vm-0.2.9.4-frames.md` |
 | 3 | `frSlots` as a flat vector | closed without code | `design/vm-0.2.9.4-slots.md` |
 | 4 | the `weblog` `Map`/`format` path | kept: `insert` searches, `events` 3.1x, `weblog` 2.5x | `design/vm-0.2.9.4-weblog.md` |
-| 5 | the `grep` peak RSS | open | §3.3 |
+| 5 | the `grep` peak RSS | closed without code; the versions are the live set | §3.3 |
 | 6 | start-up | open | §3.4 |
 
 ## 1. Handler bodies on VM frames
@@ -91,7 +91,12 @@ for opaque types, as the roadmap orders it.  Detail in
 Memory rather than time: `grep` is the longest row (50.41 s CPU at `small`)
 and the one whose peak RSS the zeta report calls out.  The regex pass already
 took 3.9x off the wall, so the remaining question is what holds the input and
-the result set at once.
+the result set at once.  Measured and closed without code: the input and the
+result set are not held, the accumulator's versions are, at ~2 KB each, and
+that is a laziness property of a record update (one delayed computation per
+field over the base).  The VM already captures only the free names of a
+delayed expression; forcing the fields does not help.  The record is in
+`design/vm-0.2.9.4-grep.md`.
 
 ### 3.4 Start-up
 
