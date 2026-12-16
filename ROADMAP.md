@@ -125,8 +125,8 @@ release themes, ordering and exit criteria.
 | 0.2.9.2 | Packages | the first real package: `check` reads a library, the index gate builds, `publish` resumes | `range` installs from the registry |
 | 0.2.9.3 | Layout | `marran fmt` and the canonical layout; the language server's `textDocument/formatting`; every source under `app/` written in it | `fmt --check app` gates CI (released 2026-12-15) |
 | 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value (released 2026-12-16) |
-| 0.2.9.5 | Packages | the stdlib becomes seven packages and `morko init` ships the project template | the stdlib installs through Mörkö |
-| 0.2.9.6 | UX | `marran new`, coloured diagnostics, shell completions, better suggestions | everyday work without a hand-written skeleton |
+| 0.2.9.5 | Packages | the stdlib becomes eight packages, and `marran new` and `morko init` ship the project templates | the stdlib installs through Mörkö |
+| 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions | everyday work without a hand-written skeleton |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -388,8 +388,9 @@ evaluated value changes.
 with `fmt --check app` in CI.  The form is fixed at width 90 and is not
 configurable; a construct that fits is one line however the author split it,
 and the token sequence never changes, so the program does not either.
-`marran new`, coloured diagnostics, shell completions, editor settings and
-better suggestions did not fit this release and move to `0.2.9.6`.
+`marran new` moves to `0.2.9.5`, where `morko init` already lived, because the
+package split needs both; coloured diagnostics, shell completions, editor
+settings and better suggestions did not fit this release and move to `0.2.9.6`.
 
 **0.2.9.4. VM performance.** The six places the zeta report names as the
 remaining cost of the machine: handler bodies on VM frames, the
@@ -450,13 +451,21 @@ behind another year of ecosystem work; they live in `0.3.x` (see "After
 0.2.9.9").  The `tui` package is still the first external package when it
 lands.
 
-**0.2.9.5. Packages.** Split the stdlib into seven packages (`std.core`,
-`std.text`, …), publish them in the index and add `morko init` and a project
-template.  The template carries `morko.av`, the source of the entry module, a
-`marr.av` with `inputFile` and a `tests.marr` whose `main` calls `run_main`, so
-a fresh project builds and tests as it is.  This is the first real test of
-Mörkö.  It was planned for `0.2.9.2`; the first real package took that number
-for the fixes it found.  The same release answers what a host failure is:
+**0.2.9.5. Packages.** Split the stdlib into eight packages (`std.core`,
+`std.containers`, `std.text`, `std.regex`, `std.math`, `std.system`,
+`std.test`, `std.net`), publish them in the index and add `marran new`,
+`morko init` and a project template.  `sort` moves to the containers package,
+which is what makes the graph acyclic; `regex` is its own package because it is
+the module expected to grow; `log` moves to `std.system`, which keeps
+`std.test` on `std.core` alone.  The template carries `morko.av`, the source of
+the entry module, a `marr.av` with `inputFile` and a `tests.marr` whose `main`
+calls `run_main`, so a fresh project builds and tests as it is, offline.  The
+built-in copy becomes the same eight packages instead of a flat module map, so
+a downloaded compiler still runs a standard-library import with no project.
+This is the first real test of Mörkö.  It was planned for `0.2.9.2`; the first
+real package took that number for the fixes it found.  `design/stdlib-0.2.9.5.md`
+records the split and the resolution rule; test-only dependencies are left to
+`design/dev-dependencies.md` and `0.2.9.7`.  The same release answers what a host failure is:
 `Error` stays the panic channel with a `String` payload, and a package that
 wants structure returns `Either[FileError; T]` and translates the host's text
 once.  A typed abortive channel (`Fail[E]`) is a library whose first consumer
@@ -464,10 +473,9 @@ introduces it, not `std`; `design/error-0.2.9.5.md` records both halves and
 what a parameterised builtin would cost.
 
 **0.2.9.6. UX.** The everyday-work half `0.2.9.3` was planned to carry and
-did not: `marran new` writes a project skeleton, diagnostics can carry colour,
-the binary ships shell completions, and a diagnostic suggests the declaration
-it was probably meant to name.  No syntax, static semantics, evaluated value
-or layout changes.
+did not: diagnostics can carry colour, the binary ships shell completions, and
+a diagnostic suggests the declaration it was probably meant to name.  No
+syntax, static semantics, evaluated value or layout changes.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0

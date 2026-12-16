@@ -201,7 +201,7 @@
     <rect class="chip" x="786" y="1320" width="112" height="22" rx="11"/>
     <text x="796" y="1335" class="mono chip-ver">0.2.9.4<tspan class="chip-label" dx="5">VM perf</tspan></text>
     <rect class="chip" x="903" y="1320" width="110" height="22" rx="11"/>
-    <text x="913" y="1335" class="mono chip-ver">0.2.9.5<tspan class="chip-label" dx="5">7 pkgs</tspan></text>
+    <text x="913" y="1335" class="mono chip-ver">0.2.9.5<tspan class="chip-label" dx="5">8 pkgs</tspan></text>
     <rect class="chip" x="1018" y="1320" width="82" height="22" rx="11"/>
     <text x="1028" y="1335" class="mono chip-ver">0.2.9.6<tspan class="chip-label" dx="5">UX</tspan></text>
     <rect class="chip" x="1105" y="1320" width="82" height="22" rx="11"/>

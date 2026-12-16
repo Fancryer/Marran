@@ -122,9 +122,10 @@ without a check in `publish`: the directory name is the prefix.  That is why
 
 The prefix cannot be applied to the stdlib: its modules are imported as
 `import map`, `import list`, `import text` in every existing program and in
-the guide.  The seven stdlib packages are therefore named `std.core`,
-`std.text`, … (D11), and their module roots are added directly, so the flat
-names keep working.  A third-party package may ship a file `map.marr`; its
+the guide.  The eight stdlib packages are therefore named `std.core`,
+`std.text`, … (D11; seven when this note was written, eight since
+`design/stdlib-0.2.9.5.md`), and their module roots are added directly, so the
+flat names keep working.  A third-party package may ship a file `map.marr`; its
 module path is `<name>/map`, which cannot collide with the flat `map`.
 
 `0.3.0` replaces the prefix with the marker: `@std.core map` is the unit `map`
@@ -593,7 +594,9 @@ launches `marran-exe` by default.
   against `MORKO_REGISTRY` or the built-in registry; the user configuration is
   not read, because an index is not a project.
 - `morko init` arrives with the project template in `0.2.9.5`; `marran new`
-  (`0.2.9.3`) creates a source file, not a project.  The template carries a
+  writes a bare project in the same release and has no manifest, so the two
+  commands answer different questions (`design/stdlib-0.2.9.5.md` §6–7).  The
+  template carries a
   `marr.av` with `inputFile` set for the layout it creates, so a project built
   by `init` compiles without a hand-edit of the compiler's configuration: a
   template that needs one is not a template.  It also carries `tests.marr`,
