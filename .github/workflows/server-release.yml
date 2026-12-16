@@ -36,7 +36,10 @@ jobs:
   build:
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    # A cold `macos-15-intel` runner spent more than 75 minutes on
+    # `stack build --copy-bins` for 0.2.9.4, while the two runs before it
+    # finished in 46-48 minutes; the timeout cancelled `publish` with it.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
