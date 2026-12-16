@@ -418,7 +418,23 @@ so no handler is installed per step, and `lookup` loses its handler too.
 `weblog` falls from 2.21 s to 0.88 s at `small` and `events` to 0.32x, with
 every row printing the same bytes (`design/vm-0.2.9.4-weblog.md`).  The
 representation stays an array: a tree suits maps in the thousands and waits for
-the `0.3.2` opacity, which is where the roadmap puts it.
+the `0.3.2` opacity, which is where the roadmap puts it.  Start-up was the last
+item: `run` and `check` ran the front end twice — once for the program, once
+inside `writeIlyn` to obtain the program the emitter reads — and the lexer
+built an error object for every failed alternative of its ~40-way `choice` on
+every token.  Both commands now hand the checked program to the emitter, and
+the lexer dispatches on the first character and re-runs the old choice only to
+report an error, so every diagnostic keeps its bytes.  On a 12-unit probe
+`run` falls from 762 ms to 385 ms and from 1387 MB to 440 MB, `check` from
+701 ms to 322 ms and 1329 MB to 381 MB, and a 20 000-token lexer probe from
+785 MB to 87 MB (`design/bench-0.2.9.4.md` §3.4).  Elaboration and type
+checking are untouched; `design/frontend-cache.md` proposes a per-unit cache
+for them.
+
+One observable change comes with the second front end's removal: `check` of a
+library now succeeds and writes its interfaces, as `docs/cli.md` and `0.2.9.2`
+already promised.  The refusal was an artefact of that second front end, which
+re-read the entry as a program after checking it as a module.
 
 One change in this release is not a performance item: the canonical layout
 revises D7 (`design/fmt-0.2.9.3.md`), so `$` keeps the operator on the line
@@ -427,23 +443,6 @@ operand per line with the operator ending the line.  The released `0.2.9.3`
 calls the reformatted files non-canonical, so the revision and the reformat of
 `app/` ship together here; the token sequence does not change, so neither does
 the program.
-
-The four items the version opens with, in the order they should be measured:
-
-1. **`frSlots` as a flat vector.** Slots are 43 % of the `spin` probe's
-   instruction stream (700 k loads, 200 k stores), but a load only walks the
-   `IntMap` and a store cannot stop copying the frame: a mutable frame was
-   rejected in zeta §6 because `HANDLE` closes over the frame and its stack.
-   What is left is a vector sized by the block's static slot count with
-   copy-on-write stores — O(1) reads and no `IntMap` nodes, an estimated 1–2 %
-   of the probe's allocation.  Measure first; the ceiling is small.
-2. **The `weblog` `Map`/`format` path.** `weblog` imports `map` and `format`
-   and spends its time there; this is the algorithmic item of the set, not a
-   frame micro-optimisation, and the largest expected win.
-3. **The `grep` peak RSS.** Memory rather than time; it matters for the large
-   inputs, and the regex pass already took 3.9x off the wall.
-4. **Start-up.** The shared front end, not the machine; the loader's double
-   parse and the assembler's constant table were already fixed in zeta.
 
 TUI, concurrency and graphics are not part of the 0.2 line any more.  They
 need Mörkö, and graphics needs FFI, but keeping them here would put the VM
