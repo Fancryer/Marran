@@ -6,6 +6,7 @@
 module LoaderPackageSpec (loaderPackageSpec) where
 
 import Control.Exception (finally)
+import Data.List (isSuffixOf)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
@@ -20,8 +21,15 @@ import System.FilePath ((</>))
 import System.IO (hClose, openTempFile)
 import Test.Hspec
 
-import Loader (LoadError(..), loadProgram)
-import Module (Program(..))
+import Config
+  ( applyPatch
+  , cfgModules
+  , defaultConfig
+  , parseConfigLayer
+  , renderConfigError
+  )
+import Loader (LoadError(..), loadProgram, loadProgramIn)
+import Module (Program(..), Unit(..))
 import Morko.Lock (Lock(..), LockPackage(..), LockSource(..), renderLock)
 import Version (mkVersion)
 
@@ -59,6 +67,29 @@ loaderPackageSpec = describe "package roots" $ do
       TIO.writeFile (dir </> "main.marr") (mainImporting "tui/../secret")
       result <- loadProgram (dir </> "main.marr")
       result `shouldSatisfy` both "leaves package `tui`"
+
+  it "reads a bare module from the project's module directory" $
+    withTempDir $ \dir -> do
+      createDirectoryIfMissing True (dir </> "src")
+      TIO.writeFile (dir </> "marr.av") "modules \"src\"\n"
+      TIO.writeFile
+        (dir </> "src" </> "widgets.marr")
+        "module Widgets [hit]\n\nfunct hit () : Int = 1\n"
+      TIO.writeFile
+        (dir </> "main.marr")
+        "module Main\nimport widgets [hit]\n\nfunct main () : Int = hit ()\n"
+      layer <- parseConfigLayer (dir </> "marr.av")
+      case layer of
+        Left err -> expectationFailure (T.unpack (renderConfigError err))
+        Right patch -> do
+          let modules = cfgModules (applyPatch defaultConfig patch)
+          result <- loadProgramIn [modules] (dir </> "main.marr")
+          case result of
+            Left err -> expectationFailure (T.unpack (leMessage err))
+            Right program -> do
+              let paths = concatMap unitPaths (progUnits program)
+              paths
+                `shouldSatisfy` any (isSuffixOf ("src" </> "widgets.marr"))
 
   it "reads a path dependency where it lives" $
     withProjectLock $ \dir -> do
