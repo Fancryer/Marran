@@ -1,6 +1,6 @@
-# A front-end cache (`0.3.x`)
+# A front-end cache (backlog)
 
-Status: **proposal**, 2026-12-16.  This is the direction taken after
+Status: **proposal, backlog**, 2026-12-16.  This is the direction taken after
 `0.2.9.4` item 6: cache the elaborated and typed program, not the AST.
 Nothing here is decided; §7 lists the questions that have to be answered
 before a line of it is written.  It follows the rule every item has had: a
