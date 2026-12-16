@@ -197,14 +197,15 @@ published as `Fancryer.marr` on the Visual Studio Marketplace.
 
 ## 2. Interfaces written by `run` and `check`
 
-When `run` or `check` accepts a program, the compiler writes its interfaces to
+When `run` or `check` accepts a file, the compiler writes its interfaces to
 `.marran/ilyn` relative to the working directory:
 
 - one file per compilation unit, usually one module;
 - `marr.ilyn`, the project index.
 
-The directory is generated and is not committed.  `dump` and the bundled
-example suite do not write interfaces.  A write failure is reported as
+A library writes the same interfaces as a program: they describe the unit, not
+a run.  The directory is generated and is not committed.  `dump` and the
+bundled example suite do not write interfaces.  A write failure is reported as
 `E0023`; the file format and hashing rules are in
 [`av-profile.md`](av-profile.md) §3 and [`ilyn-schema.md`](ilyn-schema.md).
 

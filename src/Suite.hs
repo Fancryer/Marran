@@ -21,8 +21,10 @@ module Suite (
   , noCompiledMainMessage
   , runProgramStreaming
   , runProgramStreamingOn
+  , runProgramStreamingKeepingOn
   , Backend(..)
   , checkProgram
+  , checkProgramKeeping
   , dumpProgram
   , runUntilPhase
   , prepareInterfaces
@@ -255,14 +257,39 @@ runProgramStreamingOn backend name input args =
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceWithCaptureOn backend False path input args src
 
--- | Parse, elaborate and type-check without interpreting.
-checkProgram :: FilePath -> IO (Either Failure ())
-checkProgram name =
+-- | 'runProgramStreamingOn', keeping the elaborated program for a caller that
+--   emits the interfaces from it instead of running the front end again.
+runProgramStreamingKeepingOn ::
+     Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> IO (Either Failure (String, Program Types.TopLevelStat))
+runProgramStreamingKeepingOn backend name input args =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      checkSource path src
+      runSourceWithCaptureKeepingOn backend False path input args src
+
+-- | Parse, elaborate and type-check without interpreting.  A library is
+--   checkable where it is written: the @module Main@ rule belongs to running
+--   a file, not to reading it.
+checkProgram :: FilePath -> IO (Either Failure ())
+checkProgram name = fmap (fmap (const ())) (checkProgramKeeping name)
+
+-- | 'checkProgram', keeping the elaborated program.  The command line emits
+--   the interfaces from it, so the front end runs once and the emission does
+--   not have to parse and check every imported file again to find it.  A
+--   library is emitted like any other unit: the interfaces describe the unit,
+--   not a run.
+checkProgramKeeping :: FilePath -> IO (Either Failure (Program Types.TopLevelStat))
+checkProgramKeeping name =
+  programPath name >>= \case
+    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Just path -> do
+      src <- TE.decodeUtf8 <$> BS.readFile path
+      checkSourceKeeping path src
 
 -- | Run one phase and render its result.
 dumpProgram :: Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
@@ -359,6 +386,21 @@ runSourceWithCaptureOn ::
   -> T.Text
   -> IO (Either Failure String)
 runSourceWithCaptureOn backend capture path input args src =
+  fmap (fmap fst) (runSourceWithCaptureKeepingOn backend capture path input args src)
+
+-- | 'runSourceWithCaptureOn', keeping the program the front end checked.  The
+--   CLI writes the interfaces from it: emitting them is a reader of the
+--   elaborated program, and running the front end again to obtain it would
+--   parse, elaborate and type-check every imported file a second time.
+runSourceWithCaptureKeepingOn ::
+     Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure (String, Program Types.TopLevelStat))
+runSourceWithCaptureKeepingOn backend capture path input args src =
   loadStage path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
@@ -367,14 +409,16 @@ runSourceWithCaptureOn backend capture path input args src =
         Right elaborated ->
           inferStage sources elaborated >>= \case
             Left failure -> pure (Left failure)
-            Right inferred -> case backend of
-              ViaInterpreter ->
-                runNow sources (interpretProgram inferred args)
-              ViaTroll -> troll False sources elaborated inferred
-              ViaTrollTraced -> troll True sources elaborated inferred
-              ViaTrollRequired -> trollRequired sources elaborated inferred
-              ViaTrollBuilt -> trollBuilt False sources elaborated inferred
-              ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
+            Right inferred -> do
+              result <- case backend of
+                ViaInterpreter ->
+                  runNow sources (interpretProgram inferred args)
+                ViaTroll -> troll False sources elaborated inferred
+                ViaTrollTraced -> troll True sources elaborated inferred
+                ViaTrollRequired -> trollRequired sources elaborated inferred
+                ViaTrollBuilt -> trollBuilt False sources elaborated inferred
+                ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
+              pure (fmap (\out -> (out, elaborated)) result)
   where
     troll traced sources elaborated inferred =
       vmArchive path elaborated inferred >>= \case
@@ -552,10 +596,17 @@ firstJustM (action : rest) = action >>= \case
 
 -- | Check a file without running it.  The file may be a library: the
 --   @module Main@ rule belongs to execution, not to reading a module.
-checkSource :: FilePath -> T.Text -> IO (Either Failure ())
-checkSource path src = do
-  result <- runUntilPhase PhaseInfer FormatPretty path src
-  pure (() <$ result)
+checkSourceKeeping :: FilePath -> T.Text -> IO (Either Failure (Program Types.TopLevelStat))
+checkSourceKeeping path src =
+  loadStageRead path src >>= \case
+    Left failure -> pure (Left failure)
+    Right (sources, program) ->
+      elaborateStage sources program >>= \case
+        Left failure -> pure (Left failure)
+        Right elaborated ->
+          inferStage sources elaborated >>= \case
+            Left failure -> pure (Left failure)
+            Right _ -> pure (Right elaborated)
 
 -- | Parse, elaborate and type-check a source, returning the elaborated
 --   program.  Interface emission needs exactly this stage; it is exported so
@@ -591,8 +642,9 @@ prepareTyped path src =
         Right elaborated -> inferStage sources elaborated
 
 -- | Run the front end up to and including one phase and render the result.
---   Both @check@ and @dump@ go through here, so a phase cannot behave one way
---   when it is checked and another when it is printed.
+--   Every @dump@ phase goes through here; @check@ runs the same stages
+--   ('checkSourceKeeping') and drops the rendering, so a phase cannot behave
+--   one way when it is checked and another when it is printed.
 runUntilPhase :: Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
 runUntilPhase phase format path src = case phase of
   PhaseLex -> pure $ case parseTokensNamed path src of

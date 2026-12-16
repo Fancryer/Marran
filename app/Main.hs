@@ -28,9 +28,9 @@ import Lsp.Server (runLanguageServer)
 import Module (Program)
 import FormatCli (runFmt)
 import Release (releaseBanner)
-import Suite (Failure(..), Backend(..), checkProgram, dumpProgram, frontendSource,
-              Frontend(..), FrontendFailure(..), prepareInterfaces,
-              programPath, runProgramStreamingOn, runSuite)
+import Suite (Failure(..), Backend(..), checkProgramKeeping, dumpProgram,
+              frontendSource, Frontend(..), FrontendFailure(..),
+              programPath, runProgramStreamingKeepingOn, runSuite)
 import qualified Types
 
 main :: IO ()
@@ -98,11 +98,11 @@ runResolved :: Backend -> Config -> FilePath -> [String] -> IO ()
 runResolved backend cfg name args = do
   applyLogLevel cfg
   let programArgs = if null args then map T.unpack (cfgArgs cfg) else args
-  runProgramStreamingOn backend name "" programArgs >>= \case
+  runProgramStreamingKeepingOn backend name "" programArgs >>= \case
     Left failure -> failFailure failure
-    Right _ -> do
+    Right (_, elaborated) -> do
       putStrLn "(done)"
-      writeIlyn name
+      writeIlynFor elaborated
 
 -- | The configuration is the bridge to the language: the CLI sets the
 --   environment variable that @log.default@ reads.  An absent @log.level@
@@ -115,9 +115,9 @@ applyLogLevel cfg = case cfgLogLevel cfg of
 checkCommand :: CliOptions -> Maybe FilePath -> IO ()
 checkCommand cli target = withConfig cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
-  checkProgram name >>= \case
+  checkProgramKeeping name >>= \case
     Left failure -> failFailure failure
-    Right () -> writeIlyn name
+    Right program -> writeIlynFor program
 
 -- | Build the @ilyn@ and BAMSE artifacts of a program.  The alpha @.1@
 --   archive carries the canonical tables and the symbol table but no code;
@@ -152,19 +152,9 @@ buildCommand cli target = withConfig cli $ \cfg -> do
                 Right (Right ()) ->
                   mapM_ (putStrLn . T.unpack) (buildNotice plan)
 
--- | Write the @ilyn@ interfaces of a program that the front end accepted.
---   The command has already loaded it once; reloading keeps the emission out
---   of the interpreter's hot path and out of the test suite's synthetic
---   programs.
-writeIlyn :: FilePath -> IO ()
-writeIlyn name = programPath name >>= \case
-  Nothing -> pure ()
-  Just path -> do
-    src <- TIO.readFile path
-    prepareInterfaces path src >>= \case
-      Left failure -> failFailure failure
-      Right program -> writeIlynFor program
-
+-- | Write the @ilyn@ interfaces of a program the front end already accepted.
+--   The caller hands over the elaborated program it checked; emitting the
+--   interfaces is a reader of that program, not a second front end.
 writeIlynFor :: Program Types.TopLevelStat -> IO ()
 writeIlynFor program = do
   result <- try (Ilyn.emitProgram options program) :: IO (Either IOException ())
