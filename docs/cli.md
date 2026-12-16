@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.9.4`.  The Av profile itself is described in
+Status: reference for `0.2.9.5`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -23,6 +23,7 @@ marran-exe --version | -V
 | `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
 | `check [FILE]` | elaborate and type-check without running; the file may be a library |
 | `build [FILE]` | write the `ilyn` and BAMSE artifacts of a program |
+| `new NAME` | write a project: `marr.av`, `main.marr` and `.gitignore` |
 | `fmt [--check] PATH...` | rewrite sources in the canonical layout, or report the files that are not |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
@@ -55,6 +56,14 @@ program as `System.args`; it overrides the configured `args` for this run.
 file that is executed still has to be a program: `run`, `test` and `dump
 interpret` require `module Main`, while `dump lex`, `parse`, `elaborate` and
 `infer` read the file the way `check` does.
+
+### `new`
+
+`new NAME` writes a project into `NAME/`: `marr.av` with `inputFile
+"main.marr"`, the quickstart program and a `.gitignore` for `.marran/`.
+Nothing package-related is written — no `morko.av`, no lock — and the compiler
+is not run.  The name is required (the current directory is not a target) and
+the directory must not exist, or must be empty.
 
 ### `dump` phases
 
@@ -251,6 +260,7 @@ string, integer, list or map; there is no application.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `inputFile` | string | `main.marr` | the source file a command starts from |
+| `modules` | string | `.` | the directory whose `*.marr` files are this project's modules |
 | `args` | list of strings | `[]` | arguments passed to the interpreted program |
 | `log` | map | unset | the `log.level` used by the command line |
 
@@ -260,8 +270,14 @@ it runs the program, so `log.default` picks it up; when it is absent, the
 caller's `MARR_LOG_LEVEL` is left alone.  The command line only sets the
 variable for `run` and `test`, not for `check`, `dump` or `lsp`.
 
-`inputFile` must not be empty.  Unknown keys, duplicate keys and values of the
-wrong type are configuration errors (`E0022`).
+`inputFile` must not be empty.  `modules` names the directory, relative to the
+file that declares it, whose `*.marr` files join the search for a bare import;
+it is what lets a `tests.marr` at the root import a module from `src/` by its
+flat name, and `morko` records it in the lock for a dependency because the
+loader reads no package's configuration.  It is a project key: the user
+configuration may not set it, and doing so is an error.  Unknown keys,
+duplicate keys and values of the wrong type are configuration errors
+(`E0022`).
 
 Relative paths in a configuration file are resolved against the directory of
 that file, not against the working directory.  A path on the command line is

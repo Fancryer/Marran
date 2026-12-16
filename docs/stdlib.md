@@ -16,10 +16,13 @@ import maybe [Maybe Some]  //| a Mårran module, by file name
 The names of the native modules are checked against `src/Builtins.hs`; a name
 added to the interpreter and forgotten in the type table, or the other way
 around, is a build error rather than a surprise for a reader.  **Mårran
-modules** are ordinary source files under `app/stdlib`; their sources are
-embedded in the executable and imported by file name, so a downloaded binary
-carries the library with it.  This page documents the interface of release
-`0.2.9.4`.
+modules** are ordinary source files under `packages/std.*/src`; their sources
+are embedded in the executable and imported by file name, so a downloaded
+binary carries the library with it.  The modules are grouped into eight
+packages — `std.core`, `std.containers`, `std.text`, `std.regex`, `std.math`,
+`std.system`, `std.test` and `std.net` — and the import spelling is flat either
+way (`import list`, never `import std.containers/list`).  This page documents
+the interface of release `0.2.9.5`.
 
 ## Reading a signature
 
@@ -2335,7 +2338,7 @@ imported is simply not in scope for the checker; the interpreter's native
 bindings sit below the program's environment and are not reachable without the
 checker's permission.
 
-The Mårran modules are the files under `app/stdlib`.  `src/StdlibSources.hs`
+The Mårran modules are the files under `packages/std.*/src`.  `src/StdlibSources.hs`
 reads them at compile time and embeds the map in the executable;
 `src/Loader.hs` consults that map only after the search on disk finds nothing,
 so a project can override a module with its own file.

@@ -32,14 +32,16 @@ release themes, ordering and exit criteria.
   (`docs/page.ru.md`), so the sources do not move when a language is added.
   The Russian reference pages are translated as they move into the guide.
 - `Either` replaces `Result`; `Result` is not introduced even as an alias.
-- The full standard library is seven groups:
-  1. `prelude`, `maybe`, `either`, `ordering`;
-  2. `array`, `list`, `map`, `set`, `iter`;
-  3. `text`, `bytes`, `encoding`, `parse`, `format`, `json`, `csv`, `regex`;
-  4. `math`, `sort`, `random`;
-  5. `io`, `file`, `path`, `args`, `env`, `process`, `time`;
-  6. `test`, `log`;
-  7. `net`, `http`, `concurrent`, `sync`.
+- The full standard library is eight packages (`design/stdlib-0.2.9.5.md` §1):
+  1. `std.core`: `prelude`, `maybe`, `either`, `ordering`;
+  2. `std.containers`: `array`, `list`, `map`, `set`, `iter`, `sort`;
+  3. `std.text`: `text`, `bytes`, `encoding`, `parse`, `format`, `json`, `csv`;
+  4. `std.regex`: `regex`;
+  5. `std.math`: `math`, `random`;
+  6. `std.system`: `io`, `file`, `path`, `args`, `env`, `process`, `time`, `log`;
+  7. `std.test`: `test`;
+  8. `std.net`: `net`, `http`.
+  `concurrent` and `sync` are not part of the split: they do not exist yet.
 - The exit criterion for 0.2 is closed P0 items. Everything else may move to
   0.3.x without blocking 0.2.9.9.
 - FFI stays in 0.3.0. Graphics that needs SDL comes after FFI or remains a
@@ -71,9 +73,11 @@ release themes, ordering and exit criteria.
 3. **Documentation ships with the feature.** The guide is not written in one
    push at the end: every standard-library group and every capability gets
    its chapter and tested examples in the same release.
-4. **Package boundaries from the start.** From 0.2.6 each standard-library
-   group lives as a separate package in the repository, even before Mörkö
-   exists. The split in 0.2.9.5 is publication, not repackaging.
+4. **Package boundaries from the start.** From 0.2.9.5 each standard-library
+   group lives as a separate package under `packages/`, and the same eight are
+   published in the index: the split is a repackaging as well as a publication.
+   Before it, `app/stdlib/` was one directory and Mörkö had no library to
+   serve.
 5. **No dead options.** A configuration field exists only when something
    reads it; a flag exists only when it changes something.
 6. **One trunk, tags on releases.** After 0.2.2, releases come from one
@@ -125,7 +129,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.2 | Packages | the first real package: `check` reads a library, the index gate builds, `publish` resumes | `range` installs from the registry |
 | 0.2.9.3 | Layout | `marran fmt` and the canonical layout; the language server's `textDocument/formatting`; every source under `app/` written in it | `fmt --check app` gates CI (released 2026-12-15) |
 | 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value (released 2026-12-16) |
-| 0.2.9.5 | Packages | the stdlib becomes eight packages, and `marran new` and `morko init` ship the project templates | the stdlib installs through Mörkö |
+| 0.2.9.5 | Packages | the stdlib becomes eight packages, and `marran new` and `morko init` ship the project templates | the stdlib installs through Mörkö (released 2026-12-16) |
 | 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions, `morko list` | everyday work without a hand-written skeleton |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 

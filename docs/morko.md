@@ -1,6 +1,6 @@
 # Packages and `morko`
 
-Status: reference for `0.2.9.4`.  The design decisions behind it are in
+Status: reference for `0.2.9.5`.  The design decisions behind it are in
 `design/morko-0.2.9.1.md`; this page is the user-facing reference, and the
 exact bytes of every file are in
 [Package file formats](morko-formats.md).
@@ -25,6 +25,7 @@ morko check|fetch|build|add|remove|update [name]
 morko add <name>[@<range>]
 morko add --path <dir> [<name>]
 morko add --git <url> --rev <rev> <name>
+morko init [DIR]
 morko index build|check [--build]
 morko index site --out DIR
 morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
@@ -48,6 +49,7 @@ same number the compiler next to it reports.
 | `morko add --git <url> --rev <rev> <name>` | declares a git dependency, clones it and pins the commit `rev` resolves to.  The name is explicit: the repository is not read until the manifest names it. |
 | `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
+| `morko init [DIR]` | writes a package project: manifest, configuration, a program, a test and a lock resolved without the network. |
 | `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
 | `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also builds each package. |
 | `morko index site --out DIR` | in a registry checkout, renders the human-facing HTML site from `entries/` into `DIR`. |
@@ -77,7 +79,13 @@ and other files in the directory are left alone, which is what lets the deploy
 put the `.av` files beside the HTML.  The site is written at deploy time
 rather than committed, so no generated HTML is reviewed in a pull request.
 
-`morko init` arrives with the project template in `0.2.9.5`.
+`morko init [DIR]` writes a package project at `DIR` — the current directory
+when the name is omitted — and resolves its lock once without the network:
+`std.core` and `std.test` at the compiler's version are recorded as `builtin`,
+so the template builds before anything is downloaded.  The package name is the
+directory name and is validated by the rules in section 8; a directory that is
+not empty is refused rather than written over.  The file list is in
+[the design §7](https://github.com/Fancryer/Marran/blob/0.2/design/stdlib-0.2.9.5.md).
 
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and
@@ -123,7 +131,10 @@ deps {
 
 - `name`, `version` and `marr` are required.  `description`, `license` and
   `repository` are optional locally; `publish` will require them.
-- `version` is semver without build metadata.
+- `version` is a semver core of three numbers with an optional fourth, and no
+  build metadata.  The fourth number is for a package that wants to publish a
+  fix without claiming a new minor: `0.2.9.5` is a version, it sorts after
+  `0.2.9` and before `0.2.9.6`, and `^0.2.9.5` still means `<0.3.0`.
 - `marr` is a compiler range.  The resolver does not read it; the compiler
   refuses to build when its own version is outside.
 - `deps` holds up to three tables.  `registry` maps a name to a range, `path`
@@ -147,7 +158,10 @@ operators, and a range is a conjunction written with spaces or commas.
 | `>=0.2.9 <0.3` | as written |
 | `*` | any stable version |
 
-A prerelease is selected only when a requirement names one (design D16).
+A prerelease is selected only when a requirement names one (design D16).  Four
+numbers are accepted anywhere three are: `>=0.2.9.5 <0.3` excludes `0.2.9` and
+admits `0.2.9.6`, and a three-number version sorts below the same three with a
+fourth.
 
 ## 3. `morko.lock`
 
@@ -159,7 +173,7 @@ and not a hash of the manifest — so a comment edit cannot make it stale.
 ```av
 {
   format: "morko-lock"
-  formatVersion: 1
+  formatVersion: 2
   packages: [
     {
       name: "tui"
@@ -169,16 +183,33 @@ and not a hash of the manifest — so a comment edit cannot make it stale.
         url: "https://example.test/tui-0.1.0.tar.gz"
         sha256: "sha256:…"
       }
+      modules: "src"
       deps: []
     }
   ]
 }
 ```
 
-`kind` is `registry` (with `url` and `sha256`), `path` (with `path`) or `git`
-(with `url` and `commit`).  A `path` dependency also records the version its
-own manifest declares, so a local edit that changes it breaks the build loudly
-instead of being silently accepted.
+`kind` is `registry` (with `url` and `sha256`), `path` (with `path`), `git`
+(with `url` and `commit`) or `builtin` (with nothing else).  A `path`
+dependency also records the version its own manifest declares, so a local edit
+that changes it breaks the build loudly instead of being silently accepted.
+
+`modules` is the package's module directory, copied from its `marr.av`
+(section 7); an absent key means `.`.  A `builtin` entry names a package and a
+version and nothing else: it means *this* compiler carries exactly that
+version, so `morko fetch` creates no tree for it and the loader reads the
+binary.  Version 1 of the format is still read — absent `modules` is `.`, and
+no source is built in — while a `morko` from `0.2.9.4` says it reads version 1
+instead of failing on a key it does not know.
+
+The standard library is one snapshot: a lock whose standard-library packages
+are all `builtin` at the compiler's version uses the binary, and a lock that
+names any of them at another version turns the built-in set off for the whole
+library, so every standard-library import comes from the locked trees.  A
+`builtin` entry at a version this compiler does not carry is materialised from
+the index like a registry package and verified against the entry's digest.
+The built-in set is never a second answer beside the lock.
 
 Commit the lock for a program and for a library.  It is not part of a published
 tarball.
@@ -220,9 +251,12 @@ package name:
 ```
 
 where each entry carries `name`, `version`, `marr`, `url`, `sha256`,
-`description`, `license`, `repository`, `deps` and `yanked`.  Versions are
-listed oldest first by semver, so `0.9.0` precedes `0.10.0` and a prerelease
-precedes the release it leads to.
+`description`, `license`, `repository`, `modules`, `deps` and `yanked`.
+`modules` is the package's module directory (`morko publish` writes it from
+`marr.av`); an entry written before the key existed reads as `.`.  Versions are
+listed oldest first by semver, so `0.9.0` precedes `0.10.0`, a prerelease
+precedes the release it leads to, and three numbers precede the same three
+with a fourth.
 
 The HTML a person reads is generated from `entries/` at deploy time by
 `morko index site` (section 1), not committed.  The root of the same site is
@@ -324,6 +358,13 @@ Neither command resolves the project: the bytes are the working tree and the
 metadata is what the manifest says.  Run `morko build` first when the package
 has dependencies that must compile.
 
+`std.*` is published by the compiler's repository and by no other: the name
+space is what makes `std.core` mean "the library this compiler carries", so
+`morko publish` refuses a `std.*` name whose `repository` is not
+`https://github.com/Fancryer/Marran`, and `morko index check` refuses such an
+entry, naming the owner.  The check is in the index gate rather than in the
+entry reader, so a local registry can still serve `std.*` fixtures.
+
 ## 7. How the compiler sees a package
 
 The loader looks for a module next to the importer, in the project, in the
@@ -331,8 +372,17 @@ roots the lock names, in the bundled directories and finally in the standard
 library compiled into the executable.
 
 - A registry package is found under its own name: `import tui/widgets` is
-  `<root of tui>/widgets.marr`.  A bare name is never a package path, so a
-  package's own imports stay relative to it.
+  `<root of tui>/<modules>/widgets.marr`, where `modules` comes from the lock.
+  A bare name is never a package path, so a package's own imports stay
+  relative to it.
+- `modules` is declared in the package's `marr.av` (`modules "src"`), and
+  `morko` records it in the lock so the loader reads no package configuration.
+  Absent means `.`, which is what every package written before `0.2.9.5`
+  means.  The project's own `marr.av` may declare it too: a `tests.marr` at
+  the root then imports a module from `src/` by its flat name.
+- The directory resolves against the file that declares it, and containment
+  is still checked against the package root: a module under `src/` may import
+  `../shared` and stays inside the package.
 - A module path two roots provide is an error naming both, not a precedence
   rule.
 - Every file inside a package must stay inside that package after
@@ -349,4 +399,6 @@ A name is 1–64 characters: a lowercase letter first, then letters, digits, `-`
 and `_`, and a separator never repeats and never ends the name.
 
 `std.<name>` is reserved for the standard library, and so are `native`, `std`,
-`marran`, `morko` and `marr`.
+`marran`, `morko` and `marr`.  A `std.*` package is publishable only from
+`https://github.com/Fancryer/Marran`; both `morko publish` and
+`morko index check` refuse any other repository.

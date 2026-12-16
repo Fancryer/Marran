@@ -6,6 +6,72 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.5 - 2026-12-16
+
+Packages: the standard library becomes eight packages, the compiler carries the
+same eight as its built-in set, and both project templates ship.  The library a
+compiler ships is now the library the registry serves, byte for byte.  Imports
+stay flat, and no syntax, static semantics or evaluated value changes; the two
+observable differences are called out at the end.
+
+- The 31 modules move from `app/stdlib/` to `packages/std.<name>/src/`, one
+  directory per package: `std.core` (prelude, maybe, either, ordering),
+  `std.containers` (array, list, map, set, iter, sort), `std.text` (text, bytes,
+  encoding, parse, format, json, csv), `std.regex`, `std.math` (math, random),
+  `std.system` (io, file, path, args, env, process, time, log), `std.test` and
+  `std.net` (net, http).  Each has a `morko.av` at the compiler's version, an
+  exact pin on each package it depends on (`std.core "=0.2.9.5"`) and a
+  `marr.av` that declares `modules "src"`.
+- The built-in set is those eight, read at compile time and rebuilt when a file
+  changes.  A bare import is answered from the snapshot as before, so a
+  downloaded compiler still runs `import list` in an empty directory, offline,
+  with no manifest and no lock.
+- `marr.av` gains `modules` (default `.`), the directory whose `*.marr` files
+  are the package's modules.  It is a project-layer key: the compiler resolves
+  it against the declaring file, a project's `tests.marr` can import a module
+  from `src/` by its flat name, and `morko` records it in the lock for a
+  dependency, because the loader reads no package's configuration.  Containment
+  is still checked against the package root.
+- `morko.lock` becomes `formatVersion 2`: an entry carries `modules`, and a
+  standard-library package the compiler carries is `kind "builtin"` with a name
+  and a version and nothing else.  Version 1 is still read; a `morko` from
+  `0.2.9.4` answers a version-2 lock with "it reads version 1" rather than a
+  parse error.  The snapshot and the lock are never mixed: a lock that names a
+  standard-library package at another version turns the built-in set off for the
+  whole library; a `builtin` entry at a version this compiler does not carry is
+  fetched from the index by exact version and verified against the entry's
+  digest.
+- `morko init [DIR]` writes a package project: `morko.av` at `0.1.0` with
+  `std.core` and `std.test` seeded at `^0.2.9.5`, `marr.av` with
+  `modules "src"`, `src/main.marr`, `tests.marr` and `.gitignore`.  It resolves
+  its lock without the network — both entries are `builtin` — so the template
+  builds, checks and tests offline out of the box.  It refuses a non-empty
+  directory and a name the naming rules refuse, including a `std.*` name.
+- `marran new NAME` writes the bare project the quickstart describes: `marr.av`
+  with `inputFile "main.marr"`, a program that needs only a native module, and
+  `.gitignore` for `.marran/`.  Nothing package-related is written.  It moves
+  here from `0.2.9.6`.
+- An index entry gains an optional `modules` key (`morko publish` writes it from
+  `marr.av`); an entry written without it reads as `.`.  `std.*` is publishable
+  only from `https://github.com/Fancryer/Marran`, enforced by `morko publish`
+  and by `morko index check`, which names the owner.
+- A version may carry a fourth number: `0.2.9.5` is a version, it sorts after
+  `0.2.9` and before `0.2.9.6`, and `^`, `~`, `=`, partial versions and the
+  prerelease rule extend to it.  The eight are `0.2.9.5` for this reason.
+- The eight are published in the index with the release, although every
+  compiler carries them: without entries, nothing that depends on `std.text`
+  could be published, since the index gate resolves such a dependency against
+  the registry.
+
+The two observable differences are both the documented rename of a std module's
+source path: a diagnostic and an `.ilyn` file say
+`packages/std.containers/src/list.marr` where they said `app/stdlib/list.marr`,
+and `build`'s `interpreted UNIT KIND NAME` lines name the new paths, in the
+order of the new import graph.  The `.ilyn` hashes that mix in a unit key move
+with it.  No compiled program prints a different value.
+
+The decisions are in `design/stdlib-0.2.9.5.md`.
+
 ## 0.2.9.4 - 2026-12-16
 
 VM performance: the report of the six places `design/bench-0.2.9.0-zeta.md` §6

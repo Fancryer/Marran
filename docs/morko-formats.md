@@ -1,6 +1,6 @@
 # Package file formats
 
-Status: contract for `0.2.9.4`.  This page is the exact shape of the bytes the
+Status: contract for `0.2.9.5`.  This page is the exact shape of the bytes the
 package tooling reads and writes: `morko.av`, `morko.lock`, a registry's
 `entries/`, and the pages it generates.  How to use them is in
 [Packages and `morko`](morko.md); the Av profiles themselves, and the
@@ -115,7 +115,7 @@ the schema, every list sorted.  The same graph always writes the same bytes.
 ```av
 {
   format: "morko-lock"
-  formatVersion: 1
+  formatVersion: 2
   packages: [
     {
       name: "local"
@@ -124,6 +124,7 @@ the schema, every list sorted.  The same graph always writes the same bytes.
         kind: "path"
         path: "../local"
       }
+      modules: "src"
       deps: ["map"]
     }
     {
@@ -134,6 +135,7 @@ the schema, every list sorted.  The same graph always writes the same bytes.
         url: "https://example.test/map-1.2.0.tar.gz"
         sha256: "sha256:…"
       }
+      modules: "."
       deps: []
     }
     {
@@ -145,6 +147,16 @@ the schema, every list sorted.  The same graph always writes the same bytes.
         rev: "v1.2"
         commit: "9f2b91e…"
       }
+      modules: "."
+      deps: []
+    }
+    {
+      name: "std.core"
+      version: "0.2.9.5"
+      source: {
+        kind: "builtin"
+      }
+      modules: "src"
       deps: []
     }
   ]
@@ -154,12 +166,14 @@ the schema, every list sorted.  The same graph always writes the same bytes.
 | key | type | meaning |
 |---|---|---|
 | `format` | string | exactly `"morko-lock"` |
-| `formatVersion` | integer | `1`; another number is a read error naming both numbers |
+| `formatVersion` | integer | `2`; version `1` is still read, and another number is a read error naming both numbers |
 | `packages` | list | one entry per resolved package, sorted by `name` |
 
-A package has four fields: `name`, `version`, `source` and `deps`.  `deps` is
-the list of package names it depends on, sorted, without ranges; every name in
-it must also be a package of the same lock.  A name occurs once.
+A package has five fields: `name`, `version`, `source`, `modules` and `deps`.
+`deps` is the list of package names it depends on, sorted, without ranges;
+every name in it must also be a package of the same lock.  A name occurs once.
+`modules` is the package's module directory, copied from its `marr.av`; an
+absent key — every version-1 lock — means `.`.
 
 `source` is a map whose `kind` decides the rest of its fields:
 
@@ -168,6 +182,12 @@ it must also be a package of the same lock.  A name occurs once.
 | `registry` | `url`, an `https://` tarball address; `sha256`, the digest of that tarball |
 | `git` | `url`, the written `rev`, and `commit`, the 40-hex commit the revision resolved to |
 | `path` | `path`, the directory relative to the manifest |
+| `builtin` | nothing else: this compiler carries that package at that version |
+
+A `builtin` entry is written when the standard-library packages of the lock are
+exactly the compiler's snapshot; `morko fetch` creates no tree for it.  A lock
+that names a standard-library package at another version turns the snapshot off
+for the whole library, and such an entry is an ordinary `registry` entry.
 
 The lock records the resolved graph and nothing else: no compiler version, no
 manifest hash, no index snapshot.  It is committed for a program and for a
@@ -208,27 +228,30 @@ a file is a version; a directory with no versions, a file that is not
 A name is 1–64 characters: a lowercase ASCII letter, then lowercase letters,
 digits, `-` or `_`, with `-` and `_` as single separators — they never start,
 end or repeat.  The only dotted form is `std.<name>`, and `std.` belongs to the
-official standard library.  Every Mårran keyword is reserved, as are `native`,
-`std`, `marran`, `morko` and `marr`.
+official standard library: only `https://github.com/Fancryer/Marran` may
+publish such a name, which `morko publish` and `morko index check` enforce.
+Every Mårran keyword is reserved, as are `native`, `std`, `marran`, `morko`
+and `marr`.
 
 The same rule is applied to a manifest, a lock and an entry, so a name that
 cannot be typed in one place cannot arrive through another.
 
 ### 4.3. An entry
 
-An entry is an Av map in the interface profile with exactly these keys, all
-required:
+An entry is an Av map in the interface profile with exactly these keys; all are
+required except `modules`, which defaults to `.`:
 
 | key | type | constraint |
 |---|---|---|
 | `name` | string | a package name (§4.2); must equal the directory |
-| `version` | string | semver; must equal the file name |
+| `version` | string | semver with an optional fourth number; must equal the file name |
 | `marr` | string | a compiler range |
 | `url` | string | `https://`; the release tarball of this version |
 | `sha256` | string | `sha256:` and 64 lowercase hex digits; the digest of that tarball |
 | `description` | string | one line |
 | `license` | string | the licence of this package |
 | `repository` | string | where the source lives |
+| `modules` | string | the module directory, defaulting to `.` when the key is absent |
 | `deps` | list | `{ name, range }` records, sorted by name, no repeats, registry sources only |
 | `yanked` | atom | `true` or `false` |
 
@@ -242,6 +265,7 @@ required:
   description: "Widgets and a terminal driver"
   license: "MIT"
   repository: "https://github.com/Fancryer/marran-tui"
+  modules: "src"
   deps: [
     {
       name: "map"
@@ -303,8 +327,9 @@ per name and no second round trip:
 ```
 
 Each `<entry>` is the whole value of §4.3 — `name`, `version`, `marr`, `url`,
-`sha256`, `description`, `license`, `repository`, `deps`, `yanked` — and the
-generator writes it in a block, one field per line.
+`sha256`, `description`, `license`, `repository`, `modules`, `deps`, `yanked`
+— and the generator writes it in a block, one field per line.  An entry written
+before `modules` existed reads as `.`.
 
 - `name` is a string; every entry in `versions` names that same package.
 - `versions` is not empty, is ordered oldest first by semver — `0.9.0` before
@@ -341,7 +366,10 @@ downloads every tarball, verifies its digest and its `morko.av`, and with
 
 - `morko.lock` names its format (`format`, `formatVersion`), and the reader
   refuses a version it does not know.  This is the file a newer `morko` may
-  need to change, so it is the one that says so.
+  need to change, so it is the one that says so.  Version 2 adds `modules` and
+  `kind "builtin"`; version 1 is still read, with an absent `modules` as `.`,
+  and a `morko` from `0.2.9.4` answers a version-2 file with "it reads version
+  1" instead of a parse error.
 - `morko.av` has no format field: it is written by a person, its keys are a
   closed schema, and an unknown key is an error in every version, so adding a
   key is already a change that an older tool reports rather than ignores.
