@@ -431,9 +431,13 @@ NAME/
   registry, builds every one.  This proves resolution and digests; the module
   lookup through a materialised tree is the spec above, because the scratch
   manifest pins the snapshot's own version.
-- differentials on the eleven workloads: stdout, stderr, exit code and `EVENTS:`
-  byte-identical; `.ilyn` files identical except the source path of a std
-  module, which is the documented rename;
+- differentials on the eleven workloads: stderr, exit code, the program's
+  stdout and `EVENTS:` byte-identical; `.ilyn` files identical except the
+  source path of a std module, which is the documented rename (P18).  The
+  `interpreted UNIT KIND NAME` lines of `build` name UNIT, so the rename also
+  moves them and their order follows the new import graph; after replacing a
+  std path with its module name the lines are the same multiset, and a hash
+  that is derived from a unit key moves with the key.
 - no version number in a commit that is not a `release:` commit.
 
 ## 10. Decisions
@@ -457,6 +461,7 @@ NAME/
 | P15 | The `morko init` template seeds `^0.2.9.5`; the exact pins are internal to the eight. | 2026-12-16 |
 | P16 | The eight are published in the index even though the compiler carries them, because nothing that depends on the standard library could be published otherwise (§5). | 2026-12-16 |
 | P17 | A `builtin` entry at a version the compiler does not carry is materialised from the index, and the whole library then comes from the lock (§3.2). | 2026-12-16 |
+| P18 | The std path rename is the only differential difference: it appears in diagnostics and in `.ilyn`, the `interpreted` notice lines name the new paths and follow the new graph order, and a hash derived from a unit key moves with it. | 2026-12-16 |
 
 ## 11. Not in this release
 
