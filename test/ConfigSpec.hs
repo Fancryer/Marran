@@ -15,7 +15,7 @@ import System.Directory
   , withCurrentDirectory
   )
 import System.Environment (lookupEnv, setEnv, unsetEnv)
-import System.FilePath ((</>), takeDirectory)
+import System.FilePath (dropTrailingPathSeparator, (</>), takeDirectory)
 import System.IO (hClose, openTempFile)
 import Test.Hspec
 
@@ -195,6 +195,29 @@ configSpec = describe "configuration" $ do
     withEnv "MARR_CONFIG" (Just (dir </> "missing.av")) $ do
       r <- resolveConfig (plain)
       r `shouldSatisfy` isLeft
+
+  it "keeps modules at the configuration directory by default" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "inputFile \"main.marr\""
+      r <- parseConfigLayer file
+      fmap (fmap dropTrailingPathSeparator) (cpModules <$> r) `shouldBe` Right (Just dir)
+
+  it "resolves modules next to the configuration file" $
+    withTempDir $ \dir -> do
+      let file = dir </> "nested" </> "marr.av"
+      writeConfig file "modules \"src\""
+      r <- parseConfigLayer file
+      fmap cpModules r `shouldBe` Right (Just (dir </> "nested" </> "src"))
+
+  it "refuses modules in the user configuration" $
+    withTempDir $ \dir -> do
+      let file = dir </> "marr.av"
+      writeConfig file "modules \"src\""
+      r <- parseUserConfigLayer file
+      case r of
+        Left e -> ceMessage e `shouldBe` "`modules` belongs in the project configuration"
+        Right _ -> expectationFailure "expected a modules-layer error"
 
   it "reports a relative inputFile against the configuration directory" $
     withTempDir $ \dir -> do

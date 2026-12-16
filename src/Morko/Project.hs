@@ -61,7 +61,7 @@ import Morko.Fetch
   , renderFetchError
   , resolveGitRev
   )
-import Morko.Index (IndexEntry)
+import Morko.Index (IndexEntry(..))
 import Morko.Lock
   ( Lock(..)
   , LockPackage(..)
@@ -73,6 +73,7 @@ import Morko.Lock
   , renderLock
   , renderStale
   )
+import qualified Morko.Modules as Modules
 import Morko.Manifest
   ( DepSource(..)
   , Manifest(..)
@@ -81,7 +82,8 @@ import Morko.Manifest
   , parseManifest
   )
 import Morko.Resolve
-  ( Candidate(..)
+  ( Builtin(..)
+  , Candidate(..)
   , Resolution(..)
   , ResolveError(..)
   , ResolveOptions(..)
@@ -89,7 +91,8 @@ import Morko.Resolve
   , renderResolveError
   , resolve
   )
-import Version (Version)
+import qualified StdlibSources
+import Version (Version, parseRange, parseVersion, renderVersion)
 
 -- | What a project directory holds.
 data Project = Project
@@ -112,6 +115,11 @@ data ProjectError
     ProjectNotMaterialised [Text]
   | -- | A path dependency has no readable manifest of its own name.
     ProjectPathMissing Text
+  | -- | A package's @marr.av@ names a module directory that cannot be used.
+    ProjectPackageLayout Text Text
+  | -- | A lock pins a built-in package at a version this compiler does not
+    --   carry, and the index has no such version to materialise.
+    ProjectNoIndexedVersion Text Version
   | ProjectIo FilePath Text
   deriving (Eq, Show)
 
@@ -133,6 +141,11 @@ renderProjectError err = case err of
       <> "; run `morko fetch`"
   ProjectPathMissing name ->
     "`" <> name <> "` is a path dependency, but its `morko.av` is missing or names another package"
+  ProjectPackageLayout name problem ->
+    "`" <> name <> "` does not say where its modules are: " <> problem
+  ProjectNoIndexedVersion name version ->
+    "`" <> name <> "` " <> renderVersion version
+      <> " is not built into this compiler, and the index has no such version"
   ProjectIo path reason -> "cannot use " <> T.pack path <> ": " <> reason
 
 -- ---------------------------------------------------------------------------
@@ -232,6 +245,7 @@ resolveFresh fetcher project update versions = do
                   { optionOffline = fetcherOffline fetcher
                   , optionUpdateAll = null update
                   , optionUpdate = update
+                  , optionBuiltin = builtinSet
                   }
               lock = maybe emptyLock id (projectLock project)
           resolved <- walk fetcher options (projectManifest project) lock candidates Map.empty
@@ -275,6 +289,36 @@ writeText path text = do
     Left ioError -> Left (ProjectIo path (T.pack (show ioError)))
     Right () -> Right ()
 
+-- | The snapshot this compiler carries, as the resolver needs it: the version,
+--   and for each standard-library package the dependencies its manifest
+--   declares.  A version that is not a package version leaves the set absent,
+--   and resolution reads the registry like any other package.
+builtinSet :: Maybe Builtin
+builtinSet = case parseVersion StdlibSources.version of
+  Left _ -> Nothing
+  Right version -> case traverse one StdlibSources.builtin of
+    Left _ -> Nothing
+    Right entries ->
+      Just
+        Builtin
+          { builtinVersion = version
+          , builtinDeps = Map.fromList entries
+          , builtinModules = StdlibSources.packageModules
+          }
+  where
+    one (name, _, declared) = do
+      deps <- traverse rangeOf declared
+      pure (name, [(dep, RegistrySource range) | (dep, range) <- deps])
+    rangeOf (dep, text) = fmap (\range -> (dep, range)) (parseRange text)
+
+-- | Where a package keeps its modules, read from its own @marr.av@.
+readPackageModules :: FilePath -> IO (Either Text FilePath)
+readPackageModules root = do
+  layout <- Modules.readModules root
+  pure $ case layout of
+    Left problem -> Left problem
+    Right dir -> Right dir
+
 -- | The version a path dependency declares, keyed by the directory the
 --   manifest names.
 readPathVersions :: FilePath -> Manifest -> IO (Either ProjectError [(FilePath, Version)])
@@ -317,21 +361,26 @@ pathCandidates root manifest versions = do
           _ -> ""
         manifestPath = root </> directory </> "morko.av"
     source <- readFileText manifestPath
-    pure $ case (source, lookup directory versions) of
+    case (source, lookup directory versions) of
       (Right text, Just version) -> case parseManifest manifestPath text of
-        Right parsed ->
-          Right
-            ( manifestName parsed
-            , Candidate
-                { candidateVersion = version
-                , candidateSource = PathLock directory
-                , candidateDeps = [(dependencyName item, dependencySource item) | item <- manifestDependencies parsed]
-                , candidateYanked = False
-                }
-            )
-        Left morkoError -> Left (ProjectManifestError morkoError)
-      (Left err, _) -> Left err
-      (_, Nothing) -> Left (ProjectPathMissing (dependencyName dependency))
+        Right parsed -> do
+          modules <- readPackageModules (root </> directory)
+          pure $ case modules of
+            Left problem -> Left (ProjectPackageLayout (dependencyName dependency) problem)
+            Right dir ->
+              Right
+                ( manifestName parsed
+                , Candidate
+                    { candidateVersion = version
+                    , candidateSource = PathLock directory
+                    , candidateDeps = [(dependencyName item, dependencySource item) | item <- manifestDependencies parsed]
+                    , candidateModules = dir
+                    , candidateYanked = False
+                    }
+                )
+        Left morkoError -> pure (Left (ProjectManifestError morkoError))
+      (Left err, _) -> pure (Left err)
+      (_, Nothing) -> pure (Left (ProjectPathMissing (dependencyName dependency)))
   pure (fmap Map.fromList (sequence entries))
   where
     pathDeps =
@@ -355,26 +404,31 @@ gitCandidates fetcher manifest = do
       Right (tree, commit) -> do
         let manifestPath = tree </> "morko.av"
         source <- readFileText manifestPath
-        pure $ case source of
-          Left err -> Left err
+        case source of
+          Left err -> pure (Left err)
           Right text -> case parseManifest manifestPath text of
-            Left morkoError -> Left (ProjectManifestError morkoError)
+            Left morkoError -> pure (Left (ProjectManifestError morkoError))
             Right parsed
               | manifestName parsed /= dependencyName dependency ->
-                  Left (ProjectForeignManifest (dependencyName dependency) (manifestName parsed))
-              | otherwise ->
-                  Right
-                    ( dependencyName dependency
-                    , Candidate
-                        { candidateVersion = manifestVersion parsed
-                        , candidateSource = GitLock url rev commit
-                        , candidateDeps =
-                            [ (dependencyName item, dependencySource item)
-                            | item <- manifestDependencies parsed
-                            ]
-                        , candidateYanked = False
-                        }
-                    )
+                  pure (Left (ProjectForeignManifest (dependencyName dependency) (manifestName parsed)))
+              | otherwise -> do
+                  modules <- readPackageModules tree
+                  pure $ case modules of
+                    Left problem -> Left (ProjectPackageLayout (dependencyName dependency) problem)
+                    Right dir ->
+                      Right
+                        ( dependencyName dependency
+                        , Candidate
+                            { candidateVersion = manifestVersion parsed
+                            , candidateSource = GitLock url rev commit
+                            , candidateDeps =
+                                [ (dependencyName item, dependencySource item)
+                                | item <- manifestDependencies parsed
+                                ]
+                            , candidateModules = dir
+                            , candidateYanked = False
+                            }
+                        )
   pure (fmap Map.fromList (sequence entries))
   where
     gitDeps =
@@ -396,6 +450,9 @@ fetchProject :: Fetcher -> Project -> IO (Either ProjectError ())
 fetchProject fetcher project = case projectLock project of
   Nothing -> pure (Left (ProjectNoLock (projectRoot project)))
   Just lock -> materialise fetcher (projectRoot project) lock
+
+builtinVersionOf :: Maybe Version
+builtinVersionOf = builtinVersion <$> builtinSet
 
 materialise :: Fetcher -> FilePath -> Lock -> IO (Either ProjectError ())
 materialise fetcher root lock =
@@ -419,6 +476,29 @@ materialise fetcher root lock =
         case tree of
           Left err -> pure (Left (ProjectFetchError err))
           Right source -> copyInto (projectPackagesDir root </> T.unpack (lockName package)) source
+      -- The binary is the source while it carries exactly this version (P9).
+      -- A newer compiler reading an older lock has to unpack the version the
+      -- lock pins, and the index is the only place that can say which bytes
+      -- those are: the lock carries no digest for a built-in entry (P17).
+      BuiltinLock
+        | carriesVersion package -> pure (Right ())
+        | otherwise -> fetchIndexed package
+
+    carriesVersion package = builtinVersionOf == Just (lockVersion package)
+
+    fetchIndexed package = do
+      page <- fetchPage fetcher (lockName package)
+      case page of
+        Left err -> pure (Left (ProjectFetchError err))
+        Right entries ->
+          case [entry | entry <- entries, entryVersion entry == lockVersion package] of
+            entry : _ -> do
+              tree <- fetchTarball fetcher (entryUrl entry) (entrySha256 entry)
+              case tree of
+                Left err -> pure (Left (ProjectFetchError err))
+                Right source ->
+                  copyInto (projectPackagesDir root </> T.unpack (lockName package)) source
+            [] -> pure (Left (ProjectNoIndexedVersion (lockName package) (lockVersion package)))
 
 -- | The packages the lock expects to find in the project but does not.  This is
 --   what separates @check@ from @fetch@: a build server with a cold cache is
@@ -428,8 +508,12 @@ missingTrees :: FilePath -> Lock -> IO [Text]
 missingTrees root lock = do
   gone <- forM (lockPackages lock) $ \package -> case lockSource package of
     PathLock _ -> pure False
+    BuiltinLock
+      | carriesVersion package -> pure False
     _ -> not <$> doesDirectoryExist (projectPackagesDir root </> T.unpack (lockName package))
   pure [lockName package | (package, missing) <- zip (lockPackages lock) gone, missing]
+  where
+    carriesVersion package = builtinVersionOf == Just (lockVersion package)
 
 -- | A copy, not a link, so Windows behaves and a package stays inside the
 --   project.  The destination is replaced whole: a package that dropped a file

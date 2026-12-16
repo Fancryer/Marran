@@ -5,8 +5,11 @@
 --   itself is covered by "MorkoTarSpec".
 module MorkoPublishSpec (morkoPublishSpec) where
 
+import Control.Monad (forM_)
+import qualified Data.Map as Map
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import Test.Hspec
@@ -15,9 +18,11 @@ import GitRepository (withTemporary)
 import Ilyn (hashBytes)
 import Morko.Index (IndexEntry(..), parseEntry, renderEntry)
 import Morko.Manifest (Manifest, parseManifest, renderManifestError)
+import Morko.Name (stdRepository)
 import Morko.Publish
 import Version (Range, Version, parseRange, parseVersion)
 import Morko.Tar (archiveBytes, archiveEntries)
+import qualified StdlibSources
 
 morkoPublishSpec :: Spec
 morkoPublishSpec = describe "publish" $ do
@@ -59,6 +64,27 @@ morkoPublishSpec = describe "publish" $ do
       parseEntry "entries/tui/0.1.0.av" (renderEntry (planEntry plan))
         `shouldBe` Right (planEntry plan)
 
+    it "ships each standard-library package with its modules under src" $
+      forM_ StdlibSources.packages $ \(name, root) -> do
+        source <- TIO.readFile (root </> "morko.av")
+        manifest <- expectManifest source
+        plan <- expectPlan =<< preparePublish root manifest
+        let entry = planEntry plan
+            entries = archiveEntries (planArchive plan)
+            modules =
+              [ moduleName <> ".marr"
+              | (moduleName, path) <- Map.toList StdlibSources.modulePaths
+              , T.pack ("packages/" <> T.unpack name <> "/src/") `T.isPrefixOf` T.pack path
+              ]
+        entryName entry `shouldBe` name
+        entryModules entry `shouldBe` "src"
+        entryRepository entry `shouldBe` stdRepository
+        entries `shouldSatisfy` elem "morko.av"
+        forM_ modules $ \moduleFile ->
+          entries `shouldSatisfy` elem ("src/" <> moduleFile)
+        length modules `shouldSatisfy` (> 0)
+        entries `shouldSatisfy` all (not . T.isPrefixOf "app/stdlib")
+
     it "prints the archive, the release and the index in a dry run" $ withTemporary $ \directory -> do
       writeProject directory
       manifest <- expectManifest fullManifest
@@ -76,6 +102,13 @@ morkoPublishSpec = describe "publish" $ do
       manifest <- expectManifest (without "description" fullManifest)
       result <- preparePublish directory manifest
       result `shouldSatisfy` hasProblem "description"
+
+    it "refuses a standard-library name from another repository" $
+      withTemporary $ \directory -> do
+        writeProject directory
+        manifest <- expectManifest (replaceName "std.core" fullManifest)
+        result <- preparePublish directory manifest
+        result `shouldSatisfy` hasProblem "only `https://github.com/Fancryer/Marran` may publish it"
 
     it "needs a license" $ withTemporary $ \directory -> do
       writeProject directory
@@ -184,6 +217,15 @@ fullManifest =
 without :: Text -> Text -> Text
 without key source =
   T.unlines [line | line <- T.lines source, not ((key <> ":") `T.isPrefixOf` T.strip line)]
+
+replaceName :: Text -> Text -> Text
+replaceName name source =
+  T.unlines
+    [ if "name:" `T.isPrefixOf` T.strip line
+        then "name: \"" <> name <> "\""
+        else line
+    | line <- T.lines source
+    ]
 
 replaceRepository :: Text -> Text -> Text
 replaceRepository repository source =

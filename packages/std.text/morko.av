@@ -1,0 +1,7 @@
+name "std.text"
+version "0.2.9.5"
+marr ">=0.2.9.5 <0.3"
+description "Text, bytes, encodings, parsing, formatting, JSON and CSV."
+license "BSD-3-Clause"
+repository "https://github.com/Fancryer/Marran"
+deps { registry { "std.core" "=0.2.9.5" "std.containers" "=0.2.9.5" } }

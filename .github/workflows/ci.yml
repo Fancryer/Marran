@@ -56,7 +56,7 @@ jobs:
       # The tree is canonical, so a file that is written in a shape the
       # formatter would change says so here rather than in a review diff.
       - name: Canonical layout
-        run: stack exec -- marran-exe fmt --check app
+        run: stack exec -- marran-exe fmt --check app packages
 
       # The LSP smoke test drives a real server over pipes; it is skipped
       # when MARRAN_EXE points at nothing, and the built binary is right here.

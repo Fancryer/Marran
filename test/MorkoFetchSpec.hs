@@ -281,6 +281,7 @@ entry name version =
     , entryDescription = name
     , entryLicense = "MIT"
     , entryRepository = "https://example.test/" <> name
+    , entryModules = "."
     , entryDeps = []
     , entryYanked = False
     }

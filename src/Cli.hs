@@ -43,6 +43,7 @@ data Command
   | CommandBench [String]
   | CommandEdges [String]
   | CommandLsp
+  | CommandNew FilePath
   | CommandFmt Bool [FilePath]
   | CommandHelp
   | CommandVersion
@@ -88,6 +89,7 @@ parseCliOptions args
     go opts ("build" : rest) = build opts rest
     go opts ("dump" : rest) = dump opts rest
     go opts ("lsp" : rest) = lsp opts rest
+    go opts ("new" : rest) = new opts rest
     go opts ("fmt" : rest) = fmt opts rest
     go opts ("--version" : rest) = versionCommand opts rest
     go opts ("-V" : rest) = versionCommand opts rest
@@ -164,6 +166,14 @@ parseCliOptions args
     lsp opts rest = do
       noRest rest
       setCommand opts CommandLsp
+
+    -- `new` writes a directory; the name is the one argument and is not an
+    -- option, so a flag here is a mistake rather than a project called `--x`.
+    new opts rest = case rest of
+      [name]
+        | not ("-" `isPrefixOf` name) -> setCommand opts (CommandNew name)
+      [] -> Left "`new` needs a project name"
+      _ -> Left "`new` takes one project name"
 
     -- `fmt` takes any number of paths, and `--check` among them.
     fmt opts rest = do
@@ -244,6 +254,7 @@ usage = unlines
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
   , "       marran-exe dump bamse [--check] [FILE|DIR]"
   , "       marran-exe lsp"
+  , "       marran-exe new NAME"
   , "       marran-exe fmt [--check] FILE... | -"
   , "       marran-exe --help | -h"
   , "       marran-exe --version | -V"

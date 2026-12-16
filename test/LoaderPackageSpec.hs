@@ -112,6 +112,7 @@ writeLock dir =
             RegistryLock
               "https://example.test/tui.tar.gz"
               ("sha256:" <> T.replicate 64 "a")
+        , lockModules = "."
         , lockDeps = []
         }
 
@@ -121,6 +122,7 @@ pathPackage name directory =
     { lockName = name
     , lockVersion = mkVersion 0 1 0 []
     , lockSource = PathLock directory
+    , lockModules = "."
     , lockDeps = []
     }
 

@@ -43,6 +43,14 @@ morkoCliSpec = describe "the morko command line" $ do
       fmap optionCommand (parseMorkoOptions ["publish"])
         `shouldBe` Right MorkoPublish
 
+    it "reads init with and without a name" $ do
+      fmap optionCommand (parseMorkoOptions ["init"]) `shouldBe` Right (MorkoInit Nothing)
+      fmap optionCommand (parseMorkoOptions ["init", "widgets"])
+        `shouldBe` Right (MorkoInit (Just "widgets"))
+
+    it "refuses two names for init" $
+      problemOf ["init", "a", "b"] `shouldBe` "`init` takes at most one directory name"
+
     it "reads yank with a version" $
       fmap optionCommand (parseMorkoOptions ["yank", "tui@0.1.0"])
         `shouldBe` Right (MorkoYank "tui" "0.1.0")

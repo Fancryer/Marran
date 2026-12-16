@@ -157,12 +157,12 @@ prereleases = describe "prereleases" $ do
 pins :: Spec
 pins = describe "git and path dependencies" $ do
   it "takes the single candidate the caller read" $ do
-    let pinned = Map.fromList [("shared", Candidate (v 0 4 1) (PathLock "../shared") [] False)]
+    let pinned = Map.fromList [("shared", Candidate (v 0 4 1) (PathLock "../shared") [] "." False)]
     names (resolve defaultResolveOptions (root [pathDep "shared" "../shared"]) emptyLock noPages pinned)
       `shouldBe` Right [("shared", v 0 4 1)]
 
   it "checks the declared version against a range" $ do
-    let pinned = Map.fromList [("shared", Candidate (v 0 4 1) (PathLock "../shared") [] False)]
+    let pinned = Map.fromList [("shared", Candidate (v 0 4 1) (PathLock "../shared") [] "." False)]
         manifest = root [pathDep "shared" "../shared", reg "shared" "^0.5"]
     resolve defaultResolveOptions manifest emptyLock noPages pinned
       `shouldSatisfy` isLeft
@@ -219,6 +219,7 @@ entry name version deps =
     , entryDescription = name
     , entryLicense = "MIT"
     , entryRepository = "https://example.test/" <> name
+    , entryModules = "."
     , entryDeps = [(dep, range rangeText) | (dep, rangeText) <- deps]
     , entryYanked = False
     }
@@ -267,7 +268,7 @@ names result = case result of
 lock :: [(Text, Version, LockSource)] -> Lock
 lock packages =
   Lock
-    [ LockPackage name version source []
+    [ LockPackage name version source "." []
     | (name, version, source) <- packages
     ]
 

@@ -25,7 +25,7 @@ import GitRepository (withTemporary)
 import Morko.Fetch (Fetcher(..))
 import Morko.Index (IndexEntry(..), renderEntry)
 import Morko.IndexRepo (buildIndex, buildSite, checkIndex)
-import Version (Range, mkVersion, parseRange, renderVersion)
+import Version (Range, mkVersion, mkVersion4, parseRange, renderVersion)
 
 morkoIndexRepoSpec :: Spec
 morkoIndexRepoSpec = describe "index repository" $ do
@@ -101,6 +101,35 @@ morkoIndexRepoSpec = describe "index repository" $ do
         (root </> "entries" </> "morko" </> "0.1.0.av")
         (T.unpack (renderEntry (sample {entryName = "morko"})))
       buildIndex root `shouldMention` "is reserved"
+
+  it "refuses a standard-library entry from another repository" $
+    withRoot $ \root -> do
+      writeEntryAt root "std.core" "0.2.9.5"
+        (sample
+          { entryName = "std.core"
+          , entryVersion = mkVersion4 0 2 9 5 []
+          , entryRepository = "https://example.test/marran"
+          })
+      buildIndex root `shouldReturn` Right ()
+      cache <- cacheFor root
+      checkIndex (fetcher cache) root False
+        `shouldMention` "only `https://github.com/Fancryer/Marran` may publish it"
+
+  it "accepts a standard-library entry from the compiler's repository" $
+    withRoot $ \root -> do
+      writeEntryAt root "std.core" "0.2.9.5"
+        (sample
+          { entryName = "std.core"
+          , entryVersion = mkVersion4 0 2 9 5 []
+          , entryRepository = "https://github.com/Fancryer/Marran"
+          })
+      buildIndex root `shouldReturn` Right ()
+      cache <- cacheFor root
+      outcome <- checkIndex (fetcher cache) root False
+      let problems = case outcome of
+            Left found -> T.intercalate "\n" found
+            Right () -> ""
+      problems `shouldNotSatisfy` T.isInfixOf "may publish it"
 
   it "accepts the tree it has just rendered" $
     withRepositoryFixture $ \root -> do
@@ -207,6 +236,7 @@ sample =
     , entryDescription = "Widgets"
     , entryLicense = "MIT"
     , entryRepository = "https://example.test/tui"
+    , entryModules = "."
     , entryDeps = []
     , entryYanked = False
     }

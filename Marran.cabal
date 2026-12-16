@@ -25,37 +25,53 @@ extra-source-files:
     docs/patterns.md
     docs/ilyn-schema.md
     docs/cli.md
-    app/stdlib/args.marr
-    app/stdlib/array.marr
-    app/stdlib/bytes.marr
-    app/stdlib/csv.marr
-    app/stdlib/either.marr
-    app/stdlib/encoding.marr
-    app/stdlib/env.marr
-    app/stdlib/file.marr
-    app/stdlib/format.marr
-    app/stdlib/http.marr
-    app/stdlib/io.marr
-    app/stdlib/iter.marr
-    app/stdlib/json.marr
-    app/stdlib/list.marr
-    app/stdlib/log.marr
-    app/stdlib/map.marr
-    app/stdlib/math.marr
-    app/stdlib/maybe.marr
-    app/stdlib/net.marr
-    app/stdlib/ordering.marr
-    app/stdlib/parse.marr
-    app/stdlib/path.marr
-    app/stdlib/prelude.marr
-    app/stdlib/process.marr
-    app/stdlib/random.marr
-    app/stdlib/regex.marr
-    app/stdlib/set.marr
-    app/stdlib/sort.marr
-    app/stdlib/test.marr
-    app/stdlib/text.marr
-    app/stdlib/time.marr
+    packages/std.containers/marr.av
+    packages/std.core/marr.av
+    packages/std.math/marr.av
+    packages/std.net/marr.av
+    packages/std.regex/marr.av
+    packages/std.system/marr.av
+    packages/std.test/marr.av
+    packages/std.text/marr.av
+    packages/std.containers/morko.av
+    packages/std.core/morko.av
+    packages/std.math/morko.av
+    packages/std.net/morko.av
+    packages/std.regex/morko.av
+    packages/std.system/morko.av
+    packages/std.test/morko.av
+    packages/std.text/morko.av
+    packages/std.containers/src/array.marr
+    packages/std.containers/src/iter.marr
+    packages/std.containers/src/list.marr
+    packages/std.containers/src/map.marr
+    packages/std.containers/src/set.marr
+    packages/std.containers/src/sort.marr
+    packages/std.core/src/either.marr
+    packages/std.core/src/maybe.marr
+    packages/std.core/src/ordering.marr
+    packages/std.core/src/prelude.marr
+    packages/std.math/src/math.marr
+    packages/std.math/src/random.marr
+    packages/std.net/src/http.marr
+    packages/std.net/src/net.marr
+    packages/std.regex/src/regex.marr
+    packages/std.system/src/args.marr
+    packages/std.system/src/env.marr
+    packages/std.system/src/file.marr
+    packages/std.system/src/io.marr
+    packages/std.system/src/log.marr
+    packages/std.system/src/path.marr
+    packages/std.system/src/process.marr
+    packages/std.system/src/time.marr
+    packages/std.test/src/test.marr
+    packages/std.text/src/bytes.marr
+    packages/std.text/src/csv.marr
+    packages/std.text/src/encoding.marr
+    packages/std.text/src/format.marr
+    packages/std.text/src/json.marr
+    packages/std.text/src/parse.marr
+    packages/std.text/src/text.marr
     test/conformance/manifest.tsv
 
 source-repository head
@@ -98,9 +114,11 @@ library
       Morko.Fetch
       Morko.Index
       Morko.IndexRepo
+      Morko.Init
       Morko.Json
       Morko.Lock
       Morko.Manifest
+      Morko.Modules
       Morko.Name
       Morko.Page
       Morko.Project
@@ -110,6 +128,7 @@ library
       Morko.Site
       Morko.Tar
       Morko.Tool
+      New
       Occurs
       Parser
       Qualified
@@ -246,7 +265,7 @@ test-suite marran-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      GitRepository UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec FormatSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec VersionSpec MorkoNameSpec MorkoManifestSpec MorkoLockSpec MorkoIndexSpec MorkoResolveSpec MorkoToolSpec MorkoCacheSpec MorkoPageSpec MorkoRegistrySpec MorkoFetchSpec MorkoProjectSpec MorkoEditSpec MorkoCliSpec MorkoIndexRepoSpec MorkoSiteSpec MorkoJsonSpec MorkoTarSpec MorkoPublishSpec LoaderPackageSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec Strict Platform
+      GitRepository UnifySpec UnifyPropertySpec FreezePropertySpec GeneralizeSpec FreezeSpec ForallSpec ExamplesSpec GuideSpec SpanSpec DiagnosticSpec ParserSpec SuggestSpec BuiltinSpec ImportSpec QualifiedSpec BenchmarkSpec ConformanceSpec AvSpec CliSpec FormatSpec ConfigSpec IlynSpec BamseBuildSpec BamseLoadSpec BamseGenSpec BamseSpec TrollSpec VersionSpec MorkoNameSpec MorkoManifestSpec MorkoLockSpec MorkoIndexSpec MorkoResolveSpec MorkoToolSpec MorkoCacheSpec MorkoPageSpec MorkoRegistrySpec MorkoFetchSpec MorkoProjectSpec MorkoEditSpec MorkoCliSpec MorkoIndexRepoSpec MorkoSiteSpec MorkoJsonSpec MorkoTarSpec MorkoPublishSpec LoaderPackageSpec StdlibPackagesSpec InitSpec LspPositionSpec LspAnalysisSpec LspServerSpec PhaseSpec StdlibSpec StdlibVmSpec Strict Platform
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N

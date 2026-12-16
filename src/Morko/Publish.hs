@@ -75,6 +75,8 @@ import Morko.Manifest
   , Dependency(..)
   , Manifest(..)
   )
+import qualified Morko.Modules as Modules
+import Morko.Name (isStdPackageName, publishesStd, stdRepository)
 import Morko.Tar (Archive(..), buildArchive, renderTarError)
 import qualified Morko.Tool as Tool
 import Morko.Tool (Command(..), renderToolError, runCommand)
@@ -193,6 +195,7 @@ preparePublish root manifest = runExceptT $ do
   unless (null problems) (throwError problems)
   repositoryText <- pure (fromMaybe "" (manifestRepository manifest))
   repository <- either (throwError . pure) pure (parseRepository repositoryText)
+  modules <- either (throwError . pure) pure =<< liftIO (Modules.readModules root)
   archive <- either (throwError . pure . renderTarError) pure =<< liftIO (buildArchive root)
   let name = manifestName manifest
       version = manifestVersion manifest
@@ -210,6 +213,7 @@ preparePublish root manifest = runExceptT $ do
           , entryDescription = fromMaybe "" (manifestDescription manifest)
           , entryLicense = fromMaybe "" (manifestLicense manifest)
           , entryRepository = repositoryUrl repository
+          , entryModules = modules
           , entryDeps = registryDeps manifest
           , entryYanked = False
           }
@@ -246,6 +250,11 @@ publishProblems manifest =
            <> "; a published package may depend only on the registry"
        | dependency <- manifestDependencies manifest
        , not (isRegistry (dependencySource dependency))
+       ]
+    <> [ "`" <> manifestName manifest
+           <> "` is a standard-library name; only `" <> stdRepository <> "` may publish it"
+       | isStdPackageName (manifestName manifest)
+       , maybe False (not . publishesStd) (manifestRepository manifest)
        ]
   where
     blank = maybe True (T.null . T.strip)

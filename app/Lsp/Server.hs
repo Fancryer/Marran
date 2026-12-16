@@ -26,7 +26,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import System.Directory (doesFileExist, makeAbsolute, setCurrentDirectory)
-import System.FilePath (isAbsolute, normalise)
+import System.FilePath (isAbsolute, normalise, (</>))
 
 import qualified Language.LSP.Diagnostics as Diagnostics
 import qualified Language.LSP.Protocol.Message as M
@@ -35,13 +35,14 @@ import Language.LSP.Server
 import Language.LSP.VFS (virtualFileText)
 
 import ErrorContext (Diagnostic(..))
+import Config (ConfigPatch(..), parseConfigLayer)
 import qualified Format
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
-import Loader (loadModuleText)
+import Loader (loadModuleTextIn)
 import Release (releaseBanner)
 import Suite (
-    Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource
+    Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSourceIn
   )
 
 -- ---------------------------------------------------------------------------
@@ -62,6 +63,7 @@ data ServerConfig = ServerConfig
   , serverJobs        :: TVar (Map.Map FilePath ThreadId)
   , serverGenerations :: TVar (Map.Map FilePath Int)
   , serverRoot        :: TVar (Maybe FilePath)
+  , serverModules     :: TVar [FilePath]
   , serverCache       :: TVar (Map.Map FilePath CachedAnalysis)
   }
 
@@ -90,8 +92,9 @@ runLanguageServer = do
   jobs <- newTVarIO Map.empty
   generations <- newTVarIO Map.empty
   root <- newTVarIO Nothing
+  modules <- newTVarIO []
   cache <- newTVarIO Map.empty
-  runServer (definition (ServerConfig docs jobs generations root cache))
+  runServer (definition (ServerConfig docs jobs generations root modules cache))
 
 definition :: ServerConfig -> ServerDefinition ServerConfig
 definition config = ServerDefinition
@@ -128,7 +131,23 @@ initialize env _request = do
       -- The loader looks for bundled modules and `marr.av` relative to the
       -- process, so the process should stand where the project is.
       setCurrentDirectory dir
+      modules <- projectModules dir
+      atomically $ writeTVar (serverModules config) modules
   pure (Right env)
+
+-- | The directory a project keeps its modules in, from @modules@ in
+--   @marr.av@.  A missing or unreadable configuration means the root, which
+--   the loader already searches; a broken configuration is reported by the
+--   command line, not by the editor.
+projectModules :: FilePath -> IO [FilePath]
+projectModules dir = do
+  let path = dir </> "marr.av"
+  exists <- doesFileExist path
+  if exists
+    then parseConfigLayer path >>= \case
+      Right patch -> pure (maybe [] pure (cpModules patch))
+      Left _ -> pure []
+    else pure []
 
 -- ---------------------------------------------------------------------------
 -- Handlers
@@ -240,7 +259,8 @@ checkDocument config uri path generation = do
             previous <- previousDiagnostics config path
             publishClean config uri path analysis previous
         Nothing -> do
-          result <- liftIO $ frontendSource path source
+          dirs <- liftIO (readTVarIO (serverModules config))
+          result <- liftIO $ frontendSourceIn dirs path source
           current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
           when (current == generation) $ do
             previous <- previousDiagnostics config path
@@ -253,7 +273,7 @@ checkDocument config uri path generation = do
                 -- The checker rejected the program, but its declarations still
                 -- exist.  Keep them so references, rename and code actions work
                 -- on a file that does not type-check yet.
-                partial <- liftIO (partialAnalysis path source)
+                partial <- liftIO (partialAnalysis dirs path source)
                 published <- publishFailure config previous path (frontFailureSources failure)
                   (frontFailureDiagnostics failure)
                 storeDocument config path partial published
@@ -303,8 +323,8 @@ rememberAnalysis config path source analysis = atomically $
 
 -- | The elaborated program, even when type checking failed.  A loader or
 --   elaboration failure has no program to keep.
-partialAnalysis :: FilePath -> Text -> IO (Maybe A.Analysis)
-partialAnalysis path source = loadModuleText path source >>= \case
+partialAnalysis :: [FilePath] -> FilePath -> Text -> IO (Maybe A.Analysis)
+partialAnalysis dirs path source = loadModuleTextIn dirs path source >>= \case
   Left _ -> pure Nothing
   Right program -> case elaborateProgramDiagnostics program of
     Left _ -> pure Nothing

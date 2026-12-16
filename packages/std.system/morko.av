@@ -1,0 +1,7 @@
+name "std.system"
+version "0.2.9.5"
+marr ">=0.2.9.5 <0.3"
+description "Files, paths, arguments, environment, processes, time and logging."
+license "BSD-3-Clause"
+repository "https://github.com/Fancryer/Marran"
+deps { registry { "std.core" "=0.2.9.5" "std.text" "=0.2.9.5" } }

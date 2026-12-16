@@ -29,8 +29,11 @@
 module Loader (
     LoadError(..)
   , loadProgram
+  , loadProgramIn
   , loadText
+  , loadTextIn
   , loadModuleText
+  , loadModuleTextIn
   , searchCandidates
   , searchCandidatesWith
   ) where
@@ -67,6 +70,7 @@ import Utils (splitQualified, qualifyName)
 import qualified Morko.Lock as Lock
 import qualified StdlibSources
 import qualified Suggest
+import Version (Version, parseVersion, renderVersion)
 
 -- | A failure of the loader.  The message is the text a reader sees and the
 --   span says where in which file, so the renderer can quote the line.
@@ -110,13 +114,21 @@ data Node = Node {
 
 -- | Read a program from a file.
 loadProgram :: FilePath -> IO (Either LoadError (Program Ast.TopLevelStat))
-loadProgram path = do
+loadProgram = loadProgramIn []
+
+-- | 'loadProgram' with the project's module directories.
+--
+--   A package may keep its modules outside its root, which the project says
+--   with @modules@ in @marr.av@.  Those directories are searched after the
+--   importer's own directory, so a module next to its importer still wins.
+loadProgramIn :: [FilePath] -> FilePath -> IO (Either LoadError (Program Ast.TopLevelStat))
+loadProgramIn dirs path = do
   exists <- doesFileExist path
   if not exists
     then pure $ Left $ LoadError noSpan (T.concat ["cannot read `", T.pack path, "`"]) []
     else readSourceFile path >>= \case
       Left err -> pure $ Left $ LoadError noSpan err []
-      Right src -> loadText path src
+      Right src -> loadTextIn dirs path src
 
 -- | Read a source file as UTF-8, whatever the process locale says.
 --
@@ -138,7 +150,11 @@ readSourceFile path = do
 --   from disk, because a program that imports a module must see the same file a
 --   reader would.
 loadText :: FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
-loadText = loadTextWith True
+loadText = loadTextIn []
+
+-- | 'loadText' with the project's module directories.
+loadTextIn :: [FilePath] -> FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
+loadTextIn = loadTextWith True
 
 -- | Read one module of a project as the root of the graph.
 --
@@ -150,15 +166,19 @@ loadText = loadTextWith True
 --   phases up to `infer`.  `run`, `test` and `dump interpret` execute the file
 --   and still require the header.
 loadModuleText :: FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
-loadModuleText = loadTextWith False
+loadModuleText = loadModuleTextIn []
 
-loadTextWith :: Bool -> FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
-loadTextWith requireMain path src =
+-- | 'loadModuleText' with the project's module directories.
+loadModuleTextIn :: [FilePath] -> FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
+loadModuleTextIn = loadTextWith False
+
+loadTextWith :: Bool -> [FilePath] -> FilePath -> Text -> IO (Either LoadError (Program Ast.TopLevelStat))
+loadTextWith requireMain dirs path src =
   case parseSource entry src of
     Left e -> pure $ Left e
     Right c -> do
-      packages <- packageRoots entry
-      graph <- readGraph packages entry src c
+      layout <- packageLayout entry
+      graph <- readGraph dirs layout entry src c
       pure $ graph >>= resolveGraph requireMain entry
   where
     -- One spelling for the entry everywhere.  A graph key, a unit path and a
@@ -185,18 +205,26 @@ parseSource path src =
 -- | The files an import may mean, in the order they are tried.
 --
 --   A module next to its importer wins, so a program can carry its own library;
---   the bundled directories are the fallback, which keeps @--run@ working from
---   a build directory as well as from the repository root.  A name with a
---   separator is a path the writer chose, so it is looked up next to the
---   importer and as written only: adding @app/marr@ to a deliberate path would
---   be guessing.  A prefixed name whose first segment is a package is also
---   looked up inside that package's tree (D5).
+--   the project's own module directories come next (@modules@ in @marr.av@),
+--   then the bundled directories, which keep @--run@ working from a build
+--   directory as well as from the repository root.  A name with a separator is
+--   a path the writer chose, so it is looked up next to the importer and as
+--   written only: adding @app/marr@ to a deliberate path would be guessing.  A
+--   prefixed name whose first segment is a package is also looked up inside
+--   that package's tree (D5).
 searchCandidates :: FilePath -> Text -> [FilePath]
-searchCandidates = searchCandidatesWith []
+searchCandidates = searchCandidatesWith [] []
 
-searchCandidatesWith :: [(Text, FilePath)] -> FilePath -> Text -> [FilePath]
-searchCandidatesWith packages importer name =
-  nub ([ dir </> file | dir <- dirs, dir /= "" ] <> packageFile)
+-- | 'searchCandidates' with the project's module directories and the module
+--   directories of the standard-library packages the lock names.  The latter
+--   are searched only when the lock turns the built-in set off, and they come
+--   after the bundled directories, which is the order §3.1 fixes.  A package
+--   path is not searched here: a prefixed import is resolved against the
+--   package's own root, so it cannot be shadowed by a directory of the same
+--   name next to the program (D5).
+searchCandidatesWith :: [FilePath] -> [FilePath] -> FilePath -> Text -> [FilePath]
+searchCandidatesWith extra stdDirs importer name =
+  nub [ dir </> file | dir <- dirs, dir /= "" ]
   where
     file = T.unpack name <> ".marr"
     named = T.unpack name
@@ -204,11 +232,8 @@ searchCandidatesWith packages importer name =
     here = takeDirectory importer
     dirs
       | deliberate = [here, "."]
-      | otherwise = here : "." : bundled
-    bundled = ["app/stdlib", "app/marr", "app", "../app/stdlib", "../app/marr", "../app", "../../app/stdlib", "../../app/marr", "../../app"]
-    packageFile = case packagePath packages name of
-      Just (_, path) -> [path]
-      Nothing -> []
+      | otherwise = here : extra <> ("." : bundled <> stdDirs)
+    bundled = ["app/marr", "app", "../app/marr", "../app", "../../app/marr", "../../app"]
 
 -- | The file a prefixed name means inside a package: @tui/widgets@ is
 --   @<root>/widgets.marr@ under the root of @tui@.  A bare name is never a
@@ -245,14 +270,12 @@ canonical = go [] . splitDirectories . normalise
 
 -- | A stdlib module that is compiled into the executable, if no file has it.
 --
---   The embedded map uses the same spelling as the first bundled directory,
---   so a node path and a diagnostic read as @app\/stdlib\/map.marr@.  Disk
---   wins: the map is only consulted after 'firstExisting' found nothing,
---   which keeps a project free to carry its own version of a module.
+--   The embedded map is keyed by module name and points at the package path
+--   the sources were read from, so a node path and a diagnostic read as
+--   @packages\/std.containers\/src\/map.marr@.  Disk wins: the map is only
+--   consulted after 'firstExisting' found nothing.
 embeddedModule :: Text -> Maybe FilePath
-embeddedModule name =
-  let path = "app/stdlib/" <> T.unpack name <> ".marr"
-  in if Map.member path StdlibSources.sources then Just path else Nothing
+embeddedModule name = Map.lookup name StdlibSources.modulePaths
 
 -- | The imports of a chunk, with the directory nesting already pushed into the
 --   module names.
@@ -273,26 +296,34 @@ importUnitsRaw = \case
   ImportModule n names -> [(n, names)]
   ImportDir d us -> concatMap (map (\(n, names) -> (d <> n, names)) . importUnitsRaw) us
 
-readGraph :: [(Text, FilePath)] -> FilePath -> Text -> Chunk -> IO (Either LoadError (Map FilePath Node))
-readGraph packages mainPath mainSource mainChunk =
+readGraph :: [FilePath] -> PackageLayout -> FilePath -> Text -> Chunk -> IO (Either LoadError (Map FilePath Node))
+readGraph dirs layout mainPath mainSource mainChunk =
   go (Map.singleton mainPath (Node mainPath mainSource mainChunk [] Map.empty Map.empty)) [mainPath]
   where
+    packages = layoutPackages layout
+
+    -- The lock's standard-library trees answer a bare import only when the
+    -- built-in set is off (P9), and then after the bundled directories.
+    stdDirs
+      | layoutBuiltin layout = []
+      | otherwise = map snd (layoutStdDirs layout)
+
     go nodes [] = pure $ Right nodes
     go nodes (p : rest) = case Map.lookup p nodes of
       Nothing -> go nodes rest
       Just n -> do
-        step <- readImports packages nodes (nPath n) (writtenImports (nChunk n))
+        step <- readImports nodes (nPath n) (writtenImports (nChunk n))
         case step of
           Left e -> pure $ Left e
           Right (nodes', planned, added) ->
             go (Map.insert p (n {nImports = planned}) nodes') (rest <> added)
 
-    readImports _ nodes _ [] = pure $ Right (nodes, [], [])
-    readImports packages nodes importer ((sp, native, units) : rest) =
-      readImportsAt packages nodes importer sp native units rest
+    readImports nodes _ [] = pure $ Right (nodes, [], [])
+    readImports nodes importer ((sp, native, units) : rest) =
+      readImportsAt nodes importer sp native units rest
 
-    readImportsAt packages nodes importer sp native units rest = do
-      sources <- traverse (sourceOf packages importer sp native) units
+    readImportsAt nodes importer sp native units rest = do
+      sources <- traverse (sourceOf importer sp native) units
       case sequence sources of
         Left e -> pure $ Left e
         Right srcs -> do
@@ -300,7 +331,7 @@ readGraph packages mainPath mainSource mainChunk =
           case loaded of
             Left e -> pure $ Left e
             Right (nodes', added) -> do
-              step <- readImports packages nodes' importer rest
+              step <- readImports nodes' importer rest
               case step of
                 Left e -> pure $ Left e
                 Right (nodes'', planned, more) ->
@@ -311,12 +342,12 @@ readGraph packages mainPath mainSource mainChunk =
                     )
 
     -- A native import names no file.
-    sourceOf _ importer sp True (name, _) = pure $ Right $ SrcNative name
+    sourceOf importer sp True (name, _) = pure $ Right $ SrcNative name
     -- An import that names no module and is not native cannot happen: the
     -- parser only allows a bare import after `@native`.
-    sourceOf _ _ _ False ("", _) = pure $ Right $ SrcNative ""
-    sourceOf packages importer sp False (name, _) = do
-      let candidates = searchCandidates importer name
+    sourceOf _ _ False ("", _) = pure $ Right $ SrcNative ""
+    sourceOf importer sp False (name, _) = do
+      let candidates = searchCandidatesWith dirs stdDirs importer name
       case packagePath packages name of
         Just (packageName, packageFile) ->
           case lookup packageName packages of
@@ -347,13 +378,27 @@ readGraph packages mainPath mainSource mainChunk =
             Just localPath -> pure $ Right $ SrcModule (normalise localPath)
             Nothing -> missingModule sp name candidates Nothing
 
+    -- The embedded map is the last answer, and only while it is the whole
+    -- standard library: a lock that turns the built-in set off means the
+    -- module is simply not in the project (P9).
     missingModule sp name candidates packageFile =
-      case embeddedModule name of
-        Just path -> pure $ Right $ SrcModule path
-        Nothing -> pure $ Left $ LoadError sp (T.concat [
+      case (layoutBuiltin layout, embeddedModule name) of
+        (True, Just path) -> pure $ Right $ SrcModule path
+        _ -> pure $ Left $ LoadError sp (T.concat [
             "cannot find the module `", name, "`"
           ]) [ "looked for: " <> T.intercalate ", " (map T.pack (candidates <> maybe [] pure packageFile))
-             , "also checked the standard library compiled into this executable" ]
+             , standardNote ]
+
+    standardNote
+      | layoutBuiltin layout =
+          "also checked the standard library compiled into this executable"
+      | null (layoutStdVersions layout) =
+          "the project's `morko.lock` pins no standard-library package"
+      | otherwise =
+          "`morko.lock` pins the standard library at " <> T.intercalate ", "
+            [ package <> " " <> renderVersion version
+            | (package, version) <- layoutStdVersions layout
+            ]
 
     existingPackage Nothing = pure Nothing
     existingPackage found@(Just (_, path)) = do
@@ -385,34 +430,93 @@ readGraph packages mainPath mainSource mainChunk =
                   step <- loadAll (Map.insert p (Node p chunkSource c [] Map.empty Map.empty) nodes) ps
                   pure $ fmap (\(ns, added) -> (ns, p : added)) step
 
--- | The roots of the packages a project's lock names, in lock order (D5).
+-- | What the lock beside an entry says about the packages next to the program
+--   (D5, P9, P11).
 --
 --   A registry package lives under @.marran/packages/<name>/@; a path package
---   is read where it is.  A lock that cannot be read leaves the roots empty:
---   the compiler then reports the missing module instead of a package problem,
---   which is the division D10 keeps.
-packageRoots :: FilePath -> IO [(Text, FilePath)]
-packageRoots source = do
+--   is read where it is; a git package is materialised there too.  The module
+--   directory is the package's own @modules@, copied into the lock by @morko@,
+--   so the loader reads no package configuration.  A lock that cannot be read
+--   leaves the layout empty, and the compiler then reports the missing module
+--   instead of a package problem, which is the division D10 keeps.
+data PackageLayout = PackageLayout
+  { -- | Third-party packages, by module directory, in lock order.
+    layoutPackages :: [(Text, FilePath)]
+  , -- | Standard-library packages the lock names, by module directory.
+    layoutStdDirs :: [(Text, FilePath)]
+  , -- | Whether this compiler's built-in set answers the lock (P9).
+    layoutBuiltin :: Bool
+  , -- | The standard-library versions the lock pins, for the note a missing
+    --   module carries when the built-in set is off.
+    layoutStdVersions :: [(Text, Version)]
+  }
+
+-- | The layout an entry file sees, walking up for @morko.lock@.
+packageLayout :: FilePath -> IO PackageLayout
+packageLayout source = do
   found <- findLockFile (takeDirectory (normalise source))
   case found of
-    Nothing -> pure []
+    Nothing -> pure withoutLock
     Just lockPath -> do
       raw <- readSourceFile lockPath
       pure $ case raw of
-        Left _ -> []
+        Left _ -> withoutLock
         Right text -> case Lock.parseLock lockPath text of
-          Left _ -> []
-          Right (Lock.Lock packages) ->
-            [ (Lock.lockName package, root)
-            | package <- packages
-            , Just root <- [rootOf (takeDirectory lockPath) package]
-            ]
+          Left _ -> withoutLock
+          Right lock -> fromLock (takeDirectory lockPath) lock
   where
-    rootOf directory package = case Lock.lockSource package of
-      Lock.RegistryLock _ _ ->
-        Just (directory </> ".marran" </> "packages" </> T.unpack (Lock.lockName package))
-      Lock.PathLock relative -> Just (normalise (directory </> relative))
-      Lock.GitLock _ _ _ -> Nothing
+    withoutLock = PackageLayout [] [] True []
+
+-- | Nothing pinned: a lone program keeps the whole built-in set, which is the
+--   property a downloaded compiler had before packages existed (§3.3).
+fromLock :: FilePath -> Lock.Lock -> PackageLayout
+fromLock directory lock =
+  PackageLayout
+    { layoutPackages =
+        [ (Lock.lockName package, dir)
+        | package <- packages
+        , not (isStd (Lock.lockName package))
+        , Just dir <- [moduleDir package]
+        ]
+    , layoutStdDirs =
+        [ (Lock.lockName package, dir)
+        | package <- packages
+        , isStd (Lock.lockName package)
+        , Just dir <- [moduleDir package]
+        ]
+    , layoutBuiltin = case compilerVersion of
+        Just version -> Lock.builtinSatisfied isStd version lock
+        Nothing -> False
+    , layoutStdVersions =
+        [ (Lock.lockName package, Lock.lockVersion package)
+        | package <- packages
+        , isStd (Lock.lockName package)
+        ]
+    }
+  where
+    packages = Lock.lockPackages lock
+
+    compilerVersion = either (const Nothing) Just (parseVersion StdlibSources.version)
+
+    moduleDir package = case Lock.lockSource package of
+      Lock.PathLock relative ->
+        inside (normalise (directory </> relative)) package
+      Lock.RegistryLock _ _ -> inside (treeOf package) package
+      Lock.GitLock _ _ _ -> inside (treeOf package) package
+      Lock.BuiltinLock -> inside (treeOf package) package
+
+    treeOf package =
+      directory </> ".marran" </> "packages" </> T.unpack (Lock.lockName package)
+
+    -- A module directory that points outside its package is ignored: the
+    -- search must not leave the tree the lock names.
+    inside root package
+      | insideRoot root (root </> Lock.lockModules package) =
+          Just (normalise (root </> Lock.lockModules package))
+      | otherwise = Nothing
+
+isStd :: Text -> Bool
+isStd name = name `elem` [package | (package, _, _) <- StdlibSources.builtin]
 
 -- | The nearest @morko.lock@ at or above a directory.
 findLockFile :: FilePath -> IO (Maybe FilePath)

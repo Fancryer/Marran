@@ -31,6 +31,8 @@ import FormatSpec (formatSpec)
 import PhaseSpec (phaseSpec)
 import StdlibSpec (stdlibSpec)
 import StdlibVmSpec (stdlibVmSpec)
+import StdlibPackagesSpec (stdlibPackagesSpec)
+import InitSpec (initSpec)
 import LspPositionSpec (lspPositionSpec)
 import LspAnalysisSpec (lspAnalysisSpec)
 import LspServerSpec (lspServerSpec)
@@ -85,6 +87,8 @@ main = hspec $ do
   describe "phases" phaseSpec
   describe "standard library" stdlibSpec
   stdlibVmSpec
+  stdlibPackagesSpec
+  initSpec
   describe "lsp positions" lspPositionSpec
   describe "lsp analysis" lspAnalysisSpec
   describe "lsp server" lspServerSpec

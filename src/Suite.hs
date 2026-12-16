@@ -22,14 +22,18 @@ module Suite (
   , runProgramStreaming
   , runProgramStreamingOn
   , runProgramStreamingKeepingOn
+  , runProgramStreamingKeepingOnIn
   , Backend(..)
   , checkProgram
   , checkProgramKeeping
+  , checkProgramKeepingIn
   , dumpProgram
+  , dumpProgramIn
   , runUntilPhase
   , prepareInterfaces
   , prepareTyped
   , frontendSource
+  , frontendSourceIn
   , elaborateProgramDiagnostics
   , Frontend(..)
   , FrontendFailure(..)
@@ -85,7 +89,7 @@ import BamseLoad (Linked(..), linkArchives, loadTree)
 import qualified Ilyn
 import qualified Troll
 import Lexer (LToken(..))
-import Loader (LoadError(..), loadModuleText, loadText)
+import Loader (LoadError(..), loadModuleText, loadModuleTextIn, loadText, loadTextIn)
 import Parser (parseTokensNamed)
 import Sexp (Sexp(..))
 import Span (isNoSpan)
@@ -265,12 +269,22 @@ runProgramStreamingKeepingOn ::
   -> String
   -> [String]
   -> IO (Either Failure (String, Program Types.TopLevelStat))
-runProgramStreamingKeepingOn backend name input args =
+runProgramStreamingKeepingOn = runProgramStreamingKeepingOnIn []
+
+-- | 'runProgramStreamingKeepingOn' with the project's module directories.
+runProgramStreamingKeepingOnIn ::
+     [FilePath]
+  -> Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> IO (Either Failure (String, Program Types.TopLevelStat))
+runProgramStreamingKeepingOnIn dirs backend name input args =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      runSourceWithCaptureKeepingOn backend False path input args src
+      runSourceWithCaptureKeepingOnIn dirs backend False path input args src
 
 -- | Parse, elaborate and type-check without interpreting.  A library is
 --   checkable where it is written: the @module Main@ rule belongs to running
@@ -284,21 +298,29 @@ checkProgram name = fmap (fmap (const ())) (checkProgramKeeping name)
 --   library is emitted like any other unit: the interfaces describe the unit,
 --   not a run.
 checkProgramKeeping :: FilePath -> IO (Either Failure (Program Types.TopLevelStat))
-checkProgramKeeping name =
+checkProgramKeeping = checkProgramKeepingIn []
+
+-- | 'checkProgramKeeping' with the project's module directories.
+checkProgramKeepingIn :: [FilePath] -> FilePath -> IO (Either Failure (Program Types.TopLevelStat))
+checkProgramKeepingIn dirs name =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      checkSourceKeeping path src
+      checkSourceKeepingIn dirs path src
 
 -- | Run one phase and render its result.
 dumpProgram :: Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
-dumpProgram phase format name =
+dumpProgram = dumpProgramIn []
+
+-- | 'dumpProgram' with the project's module directories.
+dumpProgramIn :: [FilePath] -> Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
+dumpProgramIn dirs phase format name =
   programPath name >>= \case
     Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      runUntilPhase phase format path src
+      runUntilPhaseIn dirs phase format path src
 
 -- | Interpret a source that is already a whole file.
 --
@@ -365,8 +387,18 @@ runSourceDetailedOn ::
   -> [String]
   -> T.Text
   -> IO (Either Failure String)
-runSourceDetailedOn backend path input args src =
-  runSourceWithCaptureOn backend True path input args src
+runSourceDetailedOn = runSourceDetailedOnIn []
+
+runSourceDetailedOnIn ::
+     [FilePath]
+  -> Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceDetailedOnIn dirs backend path input args src =
+  runSourceWithCaptureOnIn dirs backend True path input args src
 
 runSourceWithCapture ::
      Bool
@@ -386,7 +418,19 @@ runSourceWithCaptureOn ::
   -> T.Text
   -> IO (Either Failure String)
 runSourceWithCaptureOn backend capture path input args src =
-  fmap (fmap fst) (runSourceWithCaptureKeepingOn backend capture path input args src)
+  runSourceWithCaptureOnIn [] backend capture path input args src
+
+runSourceWithCaptureOnIn ::
+     [FilePath]
+  -> Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceWithCaptureOnIn dirs backend capture path input args src =
+  fmap (fmap fst) (runSourceWithCaptureKeepingOnIn dirs backend capture path input args src)
 
 -- | 'runSourceWithCaptureOn', keeping the program the front end checked.  The
 --   CLI writes the interfaces from it: emitting them is a reader of the
@@ -401,7 +445,19 @@ runSourceWithCaptureKeepingOn ::
   -> T.Text
   -> IO (Either Failure (String, Program Types.TopLevelStat))
 runSourceWithCaptureKeepingOn backend capture path input args src =
-  loadStage path src >>= \case
+  runSourceWithCaptureKeepingOnIn [] backend capture path input args src
+
+runSourceWithCaptureKeepingOnIn ::
+     [FilePath]
+  -> Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure (String, Program Types.TopLevelStat))
+runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
+  loadStageIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
       elaborateStage sources program >>= \case
@@ -597,8 +653,11 @@ firstJustM (action : rest) = action >>= \case
 -- | Check a file without running it.  The file may be a library: the
 --   @module Main@ rule belongs to execution, not to reading a module.
 checkSourceKeeping :: FilePath -> T.Text -> IO (Either Failure (Program Types.TopLevelStat))
-checkSourceKeeping path src =
-  loadStageRead path src >>= \case
+checkSourceKeeping = checkSourceKeepingIn []
+
+checkSourceKeepingIn :: [FilePath] -> FilePath -> T.Text -> IO (Either Failure (Program Types.TopLevelStat))
+checkSourceKeepingIn dirs path src =
+  loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
       elaborateStage sources program >>= \case
@@ -646,20 +705,23 @@ prepareTyped path src =
 --   ('checkSourceKeeping') and drops the rendering, so a phase cannot behave
 --   one way when it is checked and another when it is printed.
 runUntilPhase :: Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
-runUntilPhase phase format path src = case phase of
+runUntilPhase = runUntilPhaseIn []
+
+runUntilPhaseIn :: [FilePath] -> Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
+runUntilPhaseIn dirs phase format path src = case phase of
   PhaseLex -> pure $ case parseTokensNamed path src of
     Left err -> Left (Failure 3 err)
     Right tokens -> Right (renderLex format tokens)
-  PhaseParse -> loadStageRead path src >>= \case
+  PhaseParse -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (_, program) -> pure (Right (renderValue format program))
-  PhaseElaborate -> loadStageRead path src >>= \case
+  PhaseElaborate -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
       elaborateStage sources program >>= \case
         Left failure -> pure (Left failure)
         Right elaborated -> pure (Right (renderValue format elaborated))
-  PhaseInfer -> loadStageRead path src >>= \case
+  PhaseInfer -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
       elaborateStage sources program >>= \case
@@ -668,18 +730,26 @@ runUntilPhase phase format path src = case phase of
           inferStage sources elaborated >>= \case
             Left failure -> pure (Left failure)
             Right inferred -> pure (Right (renderValue format inferred))
-  PhaseInterpret -> runSourceDetailed path "" [] src
+  PhaseInterpret -> runSourceDetailedOnIn dirs ViaInterpreter path "" [] src
 
 -- | Load the file as a program: the path @run@ and @test@ take, which
 --   requires @module Main@.
 loadStage :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
-loadStage = loadStageWith loadText
+loadStage = loadStageIn []
+
+-- | 'loadStage' with the project's module directories.
+loadStageIn :: [FilePath] -> FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
+loadStageIn dirs path src = loadStageWith (loadTextIn dirs) path src
 
 -- | Load the file as a module, which is what reading it means: @check@ and
 --   the dump phases up to @infer@ take this path, so a library is checkable
 --   where it is written and a package without a @Main@ can be checked at all.
 loadStageRead :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
-loadStageRead = loadStageWith loadModuleText
+loadStageRead = loadStageReadIn []
+
+-- | 'loadStageRead' with the project's module directories.
+loadStageReadIn :: [FilePath] -> FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
+loadStageReadIn dirs path src = loadStageWith (loadModuleTextIn dirs) path src
 
 loadStageWith ::
      (FilePath -> T.Text -> IO (Either LoadError (Program Ast.TopLevelStat)))
@@ -747,7 +817,11 @@ data FrontendFailure = FrontendFailure
   }
 
 frontendSource :: FilePath -> T.Text -> IO (Either FrontendFailure Frontend)
-frontendSource path src = loadModuleText path src >>= \case
+frontendSource = frontendSourceIn []
+
+-- | 'frontendSource' with the project's module directories.
+frontendSourceIn :: [FilePath] -> FilePath -> T.Text -> IO (Either FrontendFailure Frontend)
+frontendSourceIn dirs path src = loadModuleTextIn dirs path src >>= \case
   Left err -> pure $ Left $ frontLoadFailure path src err
   Right program ->
     let sources = sourcesFor path src program

@@ -13,6 +13,7 @@
 --   single candidate, supplied by the caller, and its declared version faces
 --   the same requirements as a registry version.
 module Morko.Resolve (
+  Builtin(..),
   Candidate(..),
   ResolveOptions(..),
   defaultResolveOptions,
@@ -62,7 +63,18 @@ data Candidate = Candidate
   { candidateVersion :: Version
   , candidateSource :: LockSource
   , candidateDeps :: [(Text, DepSource)]
+  , candidateModules :: FilePath
   , candidateYanked :: Bool
+  } deriving (Eq, Show)
+
+-- | What this compiler carries: the snapshot version and, per package, the
+--   dependencies the package's own manifest declares.  A standard-library
+--   package at this version needs no page and no download, which is what lets
+--   @morko check@ and @morko init@ answer offline (P9, P17).
+data Builtin = Builtin
+  { builtinVersion :: Version
+  , builtinDeps :: Map Text [(Text, DepSource)]
+  , builtinModules :: Map Text FilePath
   } deriving (Eq, Show)
 
 -- | What the caller allows.  @--offline@ is what brings the yanked fallback
@@ -74,10 +86,11 @@ data ResolveOptions = ResolveOptions
   , optionPrerelease :: Bool
   , optionUpdateAll :: Bool
   , optionUpdate :: Set Text
+  , optionBuiltin :: Maybe Builtin
   } deriving (Eq, Show)
 
 defaultResolveOptions :: ResolveOptions
-defaultResolveOptions = ResolveOptions False False False Set.empty
+defaultResolveOptions = ResolveOptions False False False Set.empty Nothing
 
 data Resolution = Resolution
   { resolutionPackages :: [LockPackage]
@@ -245,6 +258,7 @@ place done wants name candidate =
         { lockName = name
         , lockVersion = candidateVersion candidate
         , lockSource = candidateSource candidate
+        , lockModules = candidateModules candidate
         , lockDeps = map fst (candidateDeps candidate)
         }
 
@@ -301,7 +315,20 @@ candidatesFor options lock lookupPage pinned name reqs = case pins of
         | all (`satisfies` candidateVersion candidate) ranges -> Right [(candidate, Nothing)]
         | otherwise -> Left (ResolvePinOutside name (candidateVersion candidate) reqs)
 
-    registryCandidates = do
+    registryCandidates = case builtinCandidate of
+      Just candidate -> Right [(candidate, Nothing)]
+      Nothing -> fromIndex
+
+    builtinCandidate = do
+      builtin <- optionBuiltin options
+      deps <- Map.lookup name (builtinDeps builtin)
+      modules <- Map.lookup name (builtinModules builtin)
+      let version = builtinVersion builtin
+      if all (`satisfies` version) ranges
+        then Just (Candidate version BuiltinLock deps modules False)
+        else Nothing
+
+    fromIndex = do
       entries <- case lookupPage name of
         Left _ -> Left (ResolveNoPage name (map reqFrom reqs))
         Right page -> Right page
@@ -360,5 +387,6 @@ entryCandidate entry =
     { candidateVersion = entryVersion entry
     , candidateSource = RegistryLock (entryUrl entry) (entrySha256 entry)
     , candidateDeps = [(name, RegistrySource range) | (name, range) <- entryDeps entry]
+    , candidateModules = entryModules entry
     , candidateYanked = entryYanked entry
     }

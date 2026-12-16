@@ -166,6 +166,16 @@ cliSpec = describe "CLI options" $ do
   it "rejects a missing format name" $
     parseCliOptions ["dump", "infer", "--format"] `shouldSatisfy` isLeft
 
+  it "reads new with its project name" $
+    parseCliOptions ["new", "hello"]
+      `shouldBe` Right (plain (CommandNew "hello"))
+
+  it "refuses new without a name" $
+    parseCliOptions ["new"] `shouldSatisfy` isLeft
+
+  it "refuses new with a flag in place of a name" $
+    parseCliOptions ["new", "--x"] `shouldSatisfy` isLeft
+
   it "reads fmt with its paths" $
     parseCliOptions ["fmt", "a.marr", "lib"]
       `shouldBe` Right (plain (CommandFmt False ["a.marr", "lib"]))

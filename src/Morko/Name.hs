@@ -12,7 +12,10 @@
 --   answers only "could this be a package name at all".
 module Morko.Name (
   packageNameProblem,
-  isPackageName
+  isPackageName,
+  isStdPackageName,
+  stdRepository,
+  publishesStd
 ) where
 
 import Data.Char (isAsciiLower, isDigit)
@@ -61,3 +64,19 @@ reserved = "native" : "std" : "marran" : "morko" : "marr" : keywordNames
 
 isPackageName :: Text -> Bool
 isPackageName = isNothing . packageNameProblem
+
+-- | Whether a name belongs to the standard library.  The prefix is the whole
+--   rule: a package called @std.core@ is the library's, and no other package
+--   may pretend to be it (P14).
+isStdPackageName :: Text -> Bool
+isStdPackageName name = "std." `T.isPrefixOf` name
+
+-- | The repository the standard library is published from.
+stdRepository :: Text
+stdRepository = "https://github.com/Fancryer/Marran"
+
+-- | Whether an address is the compiler's own repository.  GitHub treats the
+--   owner and the repository name case-insensitively, so a capitalised address
+--   must not slip past the check.
+publishesStd :: Text -> Bool
+publishesStd url = T.toLower (T.strip url) == T.toLower stdRepository

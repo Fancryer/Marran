@@ -1,10 +1,10 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The standard-library modules of @app/stdlib@.
+-- | The standard-library modules of @packages\/std.*\/src@.
 --
 --   Every module is a program-level test: the source imports the module by
 --   name, calls the public functions and prints the result.  The loader finds
---   @app/stdlib@ through its bundled search path, exactly as a user program
+--   the built-in packages through its embedded set, exactly as a user program
 --   does, so the test also checks that the modules import each other cleanly.
 module StdlibSpec (stdlibSpec) where
 
@@ -1630,7 +1630,7 @@ stdlibSpec = describe "standard library" $ do
     received `shouldSatisfy` (\x -> "200" `isInfixOf` show x)
     received `shouldSatisfy` (\x -> "pong" `isInfixOf` show x)
 
-  it "finds the stdlib without `app/stdlib` on disk" $
+  it "finds the stdlib with no package tree on disk" $
     withTempDir $ \dir ->
     withCurrentDirectory dir $ do
       r <- runSource "main.marr" "" (withModuleHeader $ T.unlines
@@ -1641,14 +1641,13 @@ stdlibSpec = describe "standard library" $ do
         ])
       expectOutput ["[(1, a)]"] r
 
-  -- The embedded copy is a fallback, not an override: a project that carries
-  -- its own `app/stdlib/<name>.marr` gets that file, which is what lets the
-  -- benchmark and the tests measure the tree instead of the last build.
-  it "prefers a stdlib module on disk to the embedded copy" $
+  -- The embedded copy is a fallback, not an override: a module next to the
+  -- importer wins, which is what lets a project test its own copy of a
+  -- standard-library name without editing the compiler.
+  it "prefers a module on disk to the embedded copy" $
     withTempDir $ \dir ->
     withCurrentDirectory dir $ do
-      createDirectoryIfMissing True (dir </> "app" </> "stdlib")
-      writeFile (dir </> "app" </> "stdlib" </> "ordering.marr") $ unlines
+      writeFile (dir </> "ordering.marr") $ unlines
         [ "module Ordering [Ordering compare_int]"
         , ""
         , "enum Ordering | LT | EQ | GT"
@@ -1663,11 +1662,12 @@ stdlibSpec = describe "standard library" $ do
       expectOutput ["EQ"] r
 
   it "embeds every stdlib source that is on disk" $ do
-    names <- listDirectory "app/stdlib"
-    onDisk <- forM [ n | n <- names, takeExtension n == ".marr" ] $ \n -> do
-      let path = "app/stdlib/" <> n
-      raw <- BS.readFile path
-      pure (path, TE.decodeUtf8 raw)
+    onDisk <- concat <$> forM [ dir | (_, dir) <- StdlibSources.packages ] (\dir -> do
+      names <- listDirectory (dir </> "src")
+      forM [ n | n <- names, takeExtension n == ".marr" ] (\n -> do
+        let path = dir </> "src" </> n
+        raw <- BS.readFile path
+        pure (path, TE.decodeUtf8 raw) :: IO (FilePath, T.Text)))
     Map.toList StdlibSources.sources `shouldMatchList` onDisk
 
 -- | A test program whose only case passes.

@@ -34,6 +34,7 @@ data MorkoCommand
   | MorkoRemove Text
   | MorkoIndex Index
   | MorkoPublish
+  | MorkoInit (Maybe Text)
   | MorkoYank Text Text
   deriving (Eq, Show)
 
@@ -124,6 +125,9 @@ commandOf flags words'
       ["index"] -> Left "`index` needs `build`, `check` or `site`"
       ["index", word] -> Left ("unknown `index` command `" <> T.pack word <> "`")
       ["publish"] -> Right MorkoPublish
+      ["init"] -> Right (MorkoInit Nothing)
+      ["init", name] -> Right (MorkoInit (Just (T.pack name)))
+      ("init" : _) -> Left "`init` takes at most one directory name"
       "yank" : rest -> yankCommand rest
       "add" : rest -> addCommand flags rest
       ["remove", name] -> Right (MorkoRemove (T.pack name))
@@ -220,5 +224,6 @@ usageLines =
   , "       morko index build|check [--build] [--offline]"
   , "       morko index site --out DIR"
   , "       morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]"
+  , "       morko init [NAME]"
   , "       morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]"
   ]

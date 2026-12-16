@@ -34,14 +34,17 @@ writing = describe "renderLock" $ do
   it "does not depend on the order of the package list" $ do
     let unsorted =
           Lock
-            [ LockPackage "map" (mkVersion 1 0 0 []) (PathLock "x") ["z", "a"]
-            , LockPackage "core" (mkVersion 1 0 0 []) (PathLock "y") []
+            [ LockPackage "map" (mkVersion 1 0 0 []) (PathLock "x") "." ["z", "a"]
+            , LockPackage "core" (mkVersion 1 0 0 []) (PathLock "y") "." []
             ]
     renderLock unsorted `shouldBe` renderLock (Lock (reverse (lockPackages unsorted)))
 
   it "sorts a dependency list" $ do
-    T.isInfixOf "deps: [\"a\", \"z\"]" (renderLock (Lock [LockPackage "map" (mkVersion 1 0 0 []) (PathLock "x") ["z", "a"]]))
+    T.isInfixOf "deps: [\"a\", \"z\"]" (renderLock (Lock [LockPackage "map" (mkVersion 1 0 0 []) (PathLock "x") "." ["z", "a"]]))
       `shouldBe` True
+
+  it "writes the module directory of every package" $
+    T.isInfixOf "modules: \"src\"" (renderLock sample) `shouldBe` True
 
 reading :: Spec
 reading = describe "parseLock" $ do
@@ -62,8 +65,21 @@ reading = describe "parseLock" $ do
     messageOf text `shouldSatisfy` T.isInfixOf "`format`"
 
   it "rejects a format version it does not read" $ do
-    let text = T.replace "formatVersion: 1" "formatVersion: 2" minimalLock
-    messageOf text `shouldSatisfy` T.isInfixOf "format version 2"
+    let text = T.replace "formatVersion: 1" "formatVersion: 3" minimalLock
+    messageOf text `shouldSatisfy` T.isInfixOf "format version 3"
+
+  it "reads version 1 and keeps the modules at the package root" $ do
+    fmap (map lockModules . lockPackages) (parseLock "morko.lock" goldenV1)
+      `shouldBe` Right [".", ".", ".", "."]
+
+  it "reads a built-in source" $ do
+    let text = lockWith (packageBlock "std.core" "0.2.9.5" builtinSource [])
+    fmap (map lockSource . lockPackages) (parseLock "morko.lock" text)
+      `shouldBe` Right [BuiltinLock]
+
+  it "rejects an extra key on a built-in source" $ do
+    let text = lockWith (packageBlock "std.core" "0.2.9.5" "{ kind: \"builtin\" url: \"x\" }" [])
+    messageOf text `shouldSatisfy` T.isInfixOf "`url` is not a key here"
 
   it "rejects an unknown key" $ do
     let text = T.replace "packages: []" "packages: []\n  resolver: \"new\"" minimalLock
@@ -147,7 +163,7 @@ golden =
   T.unlines
     [ "{"
     , "  format: \"morko-lock\""
-    , "  formatVersion: 1"
+    , "  formatVersion: 2"
     , "  packages: ["
     , "    {"
     , "      name: \"local\""
@@ -156,6 +172,7 @@ golden =
     , "        kind: \"path\""
     , "        path: \"../local\""
     , "      }"
+    , "      modules: \".\""
     , "      deps: [\"map\"]"
     , "    }"
     , "    {"
@@ -166,6 +183,7 @@ golden =
     , "        url: \"https://example.test/map-1.2.0.tar.gz\""
     , "        sha256: \"" <> digest <> "\""
     , "      }"
+    , "      modules: \"src\""
     , "      deps: []"
     , "    }"
     , "    {"
@@ -177,6 +195,7 @@ golden =
     , "        rev: \"v1.2\""
     , "        commit: \"" <> commit <> "\""
     , "      }"
+    , "      modules: \".\""
     , "      deps: []"
     , "    }"
     , "    {"
@@ -187,6 +206,43 @@ golden =
     , "        url: \"https://example.test/tui-0.3.1.tar.gz\""
     , "        sha256: \"" <> digest <> "\""
     , "      }"
+    , "      modules: \"src\""
+    , "      deps: [\"map\"]"
+    , "    }"
+    , "  ]"
+    , "}"
+    ]
+
+-- | The same lock as version 1 wrote it, before @modules@ and @builtin@.
+goldenV1 :: Text
+goldenV1 =
+  T.unlines
+    [ "{"
+    , "  format: \"morko-lock\""
+    , "  formatVersion: 1"
+    , "  packages: ["
+    , "    {"
+    , "      name: \"local\""
+    , "      version: \"0.1.0\""
+    , "      source: { kind: \"path\", path: \"../local\" }"
+    , "      deps: [\"map\"]"
+    , "    }"
+    , "    {"
+    , "      name: \"map\""
+    , "      version: \"1.2.0\""
+    , "      source: { kind: \"registry\", url: \"https://example.test/map-1.2.0.tar.gz\", sha256: \"" <> digest <> "\" }"
+    , "      deps: []"
+    , "    }"
+    , "    {"
+    , "      name: \"shared\""
+    , "      version: \"0.4.1\""
+    , "      source: { kind: \"git\", url: \"https://github.com/Fancryer/shared\", rev: \"v1.2\", commit: \"" <> commit <> "\" }"
+    , "      deps: []"
+    , "    }"
+    , "    {"
+    , "      name: \"tui\""
+    , "      version: \"0.3.1\""
+    , "      source: { kind: \"registry\", url: \"https://example.test/tui-0.3.1.tar.gz\", sha256: \"" <> digest <> "\" }"
     , "      deps: [\"map\"]"
     , "    }"
     , "  ]"
@@ -202,19 +258,19 @@ commit = "9f2b91e000000000000000000000000000000000"
 sample :: Lock
 sample =
   Lock
-    [ LockPackage "map" (mkVersion 1 2 0 []) (RegistryLock "https://example.test/map-1.2.0.tar.gz" digest) []
-    , LockPackage "local" (mkVersion 0 1 0 []) (PathLock "../local") ["map"]
-    , LockPackage "shared" (mkVersion 0 4 1 []) (GitLock "https://github.com/Fancryer/shared" "v1.2" commit) []
-    , LockPackage "tui" (mkVersion 0 3 1 []) (RegistryLock "https://example.test/tui-0.3.1.tar.gz" digest) ["map"]
+    [ LockPackage "map" (mkVersion 1 2 0 []) (RegistryLock "https://example.test/map-1.2.0.tar.gz" digest) "src" []
+    , LockPackage "local" (mkVersion 0 1 0 []) (PathLock "../local") "." ["map"]
+    , LockPackage "shared" (mkVersion 0 4 1 []) (GitLock "https://github.com/Fancryer/shared" "v1.2" commit) "." []
+    , LockPackage "tui" (mkVersion 0 3 1 []) (RegistryLock "https://example.test/tui-0.3.1.tar.gz" digest) "src" ["map"]
     ]
 
 sortedSample :: Lock
 sortedSample =
   Lock
-    [ LockPackage "local" (mkVersion 0 1 0 []) (PathLock "../local") ["map"]
-    , LockPackage "map" (mkVersion 1 2 0 []) (RegistryLock "https://example.test/map-1.2.0.tar.gz" digest) []
-    , LockPackage "shared" (mkVersion 0 4 1 []) (GitLock "https://github.com/Fancryer/shared" "v1.2" commit) []
-    , LockPackage "tui" (mkVersion 0 3 1 []) (RegistryLock "https://example.test/tui-0.3.1.tar.gz" digest) ["map"]
+    [ LockPackage "local" (mkVersion 0 1 0 []) (PathLock "../local") "." ["map"]
+    , LockPackage "map" (mkVersion 1 2 0 []) (RegistryLock "https://example.test/map-1.2.0.tar.gz" digest) "src" []
+    , LockPackage "shared" (mkVersion 0 4 1 []) (GitLock "https://github.com/Fancryer/shared" "v1.2" commit) "." []
+    , LockPackage "tui" (mkVersion 0 3 1 []) (RegistryLock "https://example.test/tui-0.3.1.tar.gz" digest) "src" ["map"]
     ]
 
 manifest :: Manifest
@@ -272,7 +328,10 @@ lockWithLocal source version = Lock (map replace (lockPackages sample))
       | otherwise = package
 
 extra :: LockPackage
-extra = LockPackage "orphan" (mkVersion 0 0 1 []) (PathLock "../orphan") []
+extra = LockPackage "orphan" (mkVersion 0 0 1 []) (PathLock "../orphan") "." []
+
+builtinSource :: Text
+builtinSource = "{ kind: \"builtin\" }"
 
 minimalLock :: Text
 minimalLock =

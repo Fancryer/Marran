@@ -69,6 +69,10 @@ morkoIndexSpec = describe "index entry" $ do
     let text = T.replace "marr: \">=0.2.9 <0.3.0\"" "marr: \"^^\"" rendered
     messageOf text `shouldSatisfy` T.isInfixOf "`marr`"
 
+  it "reads an entry without `modules` as the package root" $ do
+    let text = T.replace "  modules: \"src\"\n" "" rendered
+    fmap entryModules (parseEntry "entries/tui/0.1.0.av" text) `shouldBe` Right "."
+
   it "rejects malformed Av" $
     parseEntry "entries/tui/0.1.0.av" "{ name: \"tui\"" `shouldSatisfy` isLeft
 
@@ -87,6 +91,7 @@ sample =
     , entryDescription = "Widgets"
     , entryLicense = "MIT"
     , entryRepository = "https://example.test/tui"
+    , entryModules = "src"
     , entryDeps = []
     , entryYanked = False
     }
@@ -106,6 +111,7 @@ golden =
     , "  description: \"Widgets\""
     , "  license: \"MIT\""
     , "  repository: \"https://example.test/tui\""
+    , "  modules: \"src\""
     , "  deps: []"
     , "  yanked: false"
     , "}"

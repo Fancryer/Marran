@@ -49,6 +49,7 @@ import Span (Span(..))
 
 data Config = Config
   { cfgInputFile :: FilePath
+  , cfgModules   :: FilePath
   , cfgArgs      :: [Text]
   , cfgLogLevel  :: Maybe Text
   , cfgRegistry  :: Maybe Text
@@ -57,6 +58,7 @@ data Config = Config
 -- | One layer.  Every field is optional, so a layer only says what it changes.
 data ConfigPatch = ConfigPatch
   { cpInputFile :: Maybe FilePath
+  , cpModules   :: Maybe FilePath
   , cpArgs      :: Maybe [Text]
   , cpLogLevel  :: Maybe Text
   , cpRegistry  :: Maybe Text
@@ -65,6 +67,7 @@ data ConfigPatch = ConfigPatch
 defaultConfig :: Config
 defaultConfig = Config
   { cfgInputFile = "main.marr"
+  , cfgModules = "."
   , cfgArgs = []
   , cfgLogLevel = Nothing
   , cfgRegistry = Nothing
@@ -73,6 +76,7 @@ defaultConfig = Config
 emptyPatch :: ConfigPatch
 emptyPatch = ConfigPatch
   { cpInputFile = Nothing
+  , cpModules = Nothing
   , cpArgs = Nothing
   , cpLogLevel = Nothing
   , cpRegistry = Nothing
@@ -82,6 +86,7 @@ emptyPatch = ConfigPatch
 mergePatch :: ConfigPatch -> ConfigPatch -> ConfigPatch
 mergePatch high low = ConfigPatch
   { cpInputFile = cpInputFile high <|> cpInputFile low
+  , cpModules = cpModules high <|> cpModules low
   , cpArgs = cpArgs high <|> cpArgs low
   , cpLogLevel = cpLogLevel high <|> cpLogLevel low
   , cpRegistry = cpRegistry high <|> cpRegistry low
@@ -90,6 +95,7 @@ mergePatch high low = ConfigPatch
 applyPatch :: Config -> ConfigPatch -> Config
 applyPatch c p = Config
   { cfgInputFile = fromMaybe (cfgInputFile c) (cpInputFile p)
+  , cfgModules = fromMaybe (cfgModules c) (cpModules p)
   , cfgArgs = fromMaybe (cfgArgs c) (cpArgs p)
   , cfgLogLevel = cpLogLevel p <|> cfgLogLevel c
   , cfgRegistry = cpRegistry p <|> cfgRegistry c
@@ -127,7 +133,7 @@ parseUserConfigLayer :: FilePath -> IO (Either ConfigError ConfigPatch)
 parseUserConfigLayer = parseConfigLayerAt True
 
 parseConfigLayerAt :: Bool -> FilePath -> IO (Either ConfigError ConfigPatch)
-parseConfigLayerAt allowRegistry path = do
+parseConfigLayerAt userLayer path = do
   exists <- doesFileExist path
   if not exists
     then pure . Left $ ConfigError
@@ -163,10 +169,21 @@ parseConfigLayerAt allowRegistry path = do
               , ceMessage = aeMessage ae
               , ceNotes = []
               }
-            Right value -> configPatch allowRegistry path src value
+            Right value -> fmap (projectRootDefault userLayer path) (configPatch userLayer path src value)
+
+-- | A project that says nothing about its modules keeps them at its root,
+--   which is where every package written before `modules` existed keeps them.
+--   The directory is resolved against the declaring file, like `inputFile`, so
+--   a project found above the working directory still means its own root.  The
+--   user layer has no root of its own, so it does not set this.
+projectRootDefault :: Bool -> FilePath -> ConfigPatch -> ConfigPatch
+projectRootDefault userLayer path patch
+  | userLayer = patch
+  | Just _ <- cpModules patch = patch
+  | otherwise = patch { cpModules = Just (resolveRelative path ".") }
 
 configPatch :: Bool -> FilePath -> Text -> Value -> Either ConfigError ConfigPatch
-configPatch allowRegistry path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
+configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatch entries
   where
     go _ patch [] = Right patch
     go seen patch (Entry key keySp value : rest) =
@@ -188,6 +205,20 @@ configPatch allowRegistry path src (Value _ (VMap entries)) = go Map.empty empty
                  file <- stringValue "inputFile" value
                  let resolved = resolveRelative path file
                  go seen' patch { cpInputFile = Just resolved } rest
+               "modules" -> do
+                 dir <- stringValue "modules" value
+                 if userLayer
+                   then Left ConfigError
+                     { ceFile = Just path
+                     , ceSource = src
+                     , ceSpan = Just keySp
+                     , ceMessage = "`modules` belongs in the project configuration"
+                     , ceNotes =
+                         [ "the directory a project keeps its modules in is a property "
+                             <> "of that project, not of the user"
+                         ]
+                     }
+                   else go seen' patch { cpModules = Just (resolveRelative path dir) } rest
                "args" -> do
                  args <- stringList "args" value
                  go seen' patch { cpArgs = Just args } rest
@@ -196,7 +227,7 @@ configPatch allowRegistry path src (Value _ (VMap entries)) = go Map.empty empty
                  go seen' patch { cpLogLevel = level } rest
                "registry" -> do
                  address <- stringValue "registry" value
-                 if allowRegistry
+                 if userLayer
                    then case registryProblem address of
                      Just problem -> Left ConfigError
                        { ceFile = Just path
@@ -221,7 +252,7 @@ configPatch allowRegistry path src (Value _ (VMap entries)) = go Map.empty empty
                  , ceSource = src
                  , ceSpan = Just keySp
                  , ceMessage = "unknown configuration key `" <> key <> "`"
-                 , ceNotes = ["expected `inputFile`, `args`, `log` or `registry`"]
+                 , ceNotes = ["expected `inputFile`, `modules`, `args`, `log` or `registry`"]
                  }
 
     logLevel value = case valueNode value of

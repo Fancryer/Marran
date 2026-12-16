@@ -19,6 +19,7 @@ module StdlibVmSpec (stdlibVmSpec) where
 import Control.Exception (bracket)
 import Control.Monad (forM_)
 import Data.Either (isRight)
+import qualified Data.Map as Map
 import qualified Data.Text as T
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import Test.Hspec
@@ -26,6 +27,7 @@ import Test.Hspec
 import Bamse (BamseError(..))
 import BamseBuild (BuildPlan(..), BuiltUnit(..), builtinVersion, planBuild)
 import Ilyn (defaultCompilerVersion)
+import qualified StdlibSources
 import Suite
   ( Backend(..), Failure(..), prepareInterfaces, prepareTyped
   , runSourceOnWithArgs )
@@ -97,7 +99,11 @@ entryPath = "test/StdlibVmSpec.marr"
 
 stdlibUnit :: String -> T.Text -> (T.Text, T.Text)
 stdlibUnit moduleName name =
-  ("app/stdlib/" <> T.pack moduleName <> ".marr", name)
+  ( T.pack
+      (maybe (error ("StdlibVmSpec: no path for " <> moduleName)) id
+        (Map.lookup (T.pack moduleName) StdlibSources.modulePaths))
+  , name
+  )
 
 -- | A program that imports one declaration from every probed module, so one
 --   build plans every unit of the standard library.
@@ -134,8 +140,9 @@ coverageDeclarations :: [(T.Text, T.Text)]
 coverageDeclarations = [ e | Just e <- map probeExpect probes ]
 
 moduleName :: T.Text -> String
-moduleName key = T.unpack (T.dropEnd (T.length ".marr")
-                              (T.drop (T.length "app/stdlib/") key))
+moduleName key = case [ T.unpack name | (name, path) <- Map.toList StdlibSources.modulePaths, T.pack path == key ] of
+  name : _ -> name
+  [] -> error ("StdlibVmSpec: no module for " <> T.unpack key)
 
 probe :: String -> Maybe (T.Text, T.Text) -> [String] -> [String] -> Probe
 probe name expect imports body = Probe name expect "" $

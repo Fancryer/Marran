@@ -28,6 +28,12 @@ parsing = describe "parseVersion" $ do
   it "reads three numbers" $ do
     parseVersion "1.2.3" `shouldBe` Right (mkVersion 1 2 3 [])
 
+  it "reads the compiler's four numbers" $ do
+    parseVersion "0.2.9.5" `shouldBe` Right (mkVersion4 0 2 9 5 [])
+
+  it "renders the fourth number" $ do
+    renderVersion (mkVersion4 0 2 9 5 []) `shouldBe` "0.2.9.5"
+
   it "reads a prerelease" $ do
     parseVersion "0.3.0-rc.1" `shouldBe` Right (mkVersion 0 3 0 [PreText "rc", PreNum 1])
 
@@ -39,7 +45,7 @@ parsing = describe "parseVersion" $ do
     forM_
       [ "1.2"
       , "1"
-      , "1.2.3.4"
+      , "1.2.3.4.5"
       , "01.2.3"
       , "1.02.3"
       , "1.2.03"
@@ -73,6 +79,11 @@ ordering = describe "ordering" $ do
   it "orders numbers before a prerelease of the same numbers" $ do
     compareVersion "1.0.0-rc.1" "1.0.0" `shouldBe` LT
 
+  it "orders the fourth number after the three it follows" $ do
+    compareVersion "0.2.9" "0.2.9.0" `shouldBe` LT
+    compareVersion "0.2.9.0" "0.2.9.5" `shouldBe` LT
+    compareVersion "0.2.9.5" "0.2.10" `shouldBe` LT
+
   it "orders a numeric identifier before a textual one" $ do
     compareVersion "1.0.0-1" "1.0.0-a" `shouldBe` LT
 
@@ -96,6 +107,13 @@ requirements = describe "parseRange" $ do
           , ("^0.0", "0.1.0", False)
           , ("^0", "0.9.9", True)
           , ("^0", "1.0.0", False)
+          , ("^0.2.9.5", "0.2.9.6", True)
+          , ("^0.2.9.5", "0.2.10", True)
+          , ("^0.2.9.5", "0.3.0", False)
+          , ("^0.2.9.5", "0.2.9.4", False)
+          , ("^0.0.0.5", "0.0.0.5", True)
+          , ("^0.0.0.5", "0.0.0.6", False)
+          , ("^0.0.0.5", "0.0.1", False)
           ]
     forM_ cases $ \(range, version, expected) ->
       matches range version `shouldBe` expected
@@ -112,6 +130,9 @@ requirements = describe "parseRange" $ do
           , ("~1.2", "1.3.0", False)
           , ("~1", "1.9.9", True)
           , ("~1", "2.0.0", False)
+          , ("~0.2.9.5", "0.2.9.9", True)
+          , ("~0.2.9.5", "0.2.10", True)
+          , ("~0.2.9.5", "0.3.0", False)
           ]
     forM_ cases $ \(range, version, expected) ->
       matches range version `shouldBe` expected
@@ -124,6 +145,9 @@ requirements = describe "parseRange" $ do
           , ("=1.2", "1.3.0", False)
           , ("=1", "1.9.9", True)
           , ("=1", "2.0.0", False)
+          , ("=0.2.9.5", "0.2.9.5", True)
+          , ("=0.2.9.5", "0.2.9.6", False)
+          , ("=0.2.9.5", "0.2.9", False)
           ]
     forM_ cases $ \(range, version, expected) ->
       matches range version `shouldBe` expected
@@ -133,6 +157,9 @@ requirements = describe "parseRange" $ do
           [ (">=0.2.9 <0.3", "0.2.9", True)
           , (">=0.2.9 <0.3", "0.2.99", True)
           , (">=0.2.9 <0.3", "0.3.0", False)
+          , (">=0.2.9 <0.3", "0.2.9.5", True)
+          , (">=0.2.9.5 <0.3", "0.2.9.5", True)
+          , (">=0.2.9.5 <0.3", "0.2.9.4", False)
           , (">=0.2.9, <0.3", "0.2.10", True)
           , (">1.2.3", "1.2.4", True)
           , (">1.2.3", "1.2.3", False)
@@ -160,11 +187,12 @@ requirements = describe "parseRange" $ do
     matches "*" "99.0.0" `shouldBe` True
 
   it "rejects a requirement it cannot read" $ do
-    forM_ ["", ">=", "^1.2.3.4", "1.2.3-", "~", "1.2.3-01"] $ \range ->
+    forM_ ["", ">=", "^1.2.3.4.5", "1.2.3-", "~", "1.2.3-01"] $ \range ->
       parseRange range `shouldSatisfy` isLeft
 
   it "renders what it parsed" $ do
     (renderRange <$> parseRange ">=0.2.9 <0.3") `shouldBe` Right ">=0.2.9 <0.3.0"
+    (renderRange <$> parseRange ">=0.2.9.5 <0.3") `shouldBe` Right ">=0.2.9.5 <0.3.0"
 
 prereleases :: Spec
 prereleases = describe "prerelease gate" $ do

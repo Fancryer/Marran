@@ -46,6 +46,7 @@ import System.IO (hClose, openTempFile)
 import Morko.Error (renderMorkoError)
 import Morko.Fetch (Fetcher, fetchTarball, renderFetchError)
 import Morko.Index (IndexEntry(..), parseEntry)
+import Morko.Name (isStdPackageName, publishesStd, stdRepository)
 import Morko.Manifest
   ( DepSource(..)
   , Dependency(..)
@@ -142,8 +143,23 @@ checkIndex fetcher root withBuild = do
         if withBuild
           then checkBuilds fetcher entries
           else pure []
-      let problems = pageProblems <> tarballProblems <> buildProblems
+      let problems = ownershipProblems entries <> pageProblems <> tarballProblems <> buildProblems
       pure $ if null problems then Right () else Left problems
+
+-- | P14: a @std.*@ name means the library this compiler carries, so only the
+--   compiler's repository may publish it.  The check lives here rather than in
+--   the entry reader, so a local registry in the suite can still serve
+--   standard-library fixtures; a mirror is not validated on the client.
+ownershipProblems :: [Sourced] -> [Text]
+ownershipProblems entries =
+  [ "`" <> entryName entry
+      <> "` is a standard-library package; only `" <> stdRepository
+      <> "` may publish it, and this entry names `" <> entryRepository entry <> "`"
+  | item <- entries
+  , let entry = sourcedEntry item
+  , isStdPackageName (entryName entry)
+  , not (publishesStd (entryRepository entry))
+  ]
 
 -- ---------------------------------------------------------------------------
 -- Reading the sources

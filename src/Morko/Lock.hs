@@ -18,6 +18,7 @@ module Morko.Lock (
   LockSource(..),
   LockError,
   emptyLock,
+  builtinSatisfied,
   findLockPackage,
   parseLock,
   renderLock,
@@ -60,23 +61,41 @@ data LockPackage = LockPackage
   { lockName :: Text
   , lockVersion :: Version
   , lockSource :: LockSource
+  , lockModules :: FilePath
   , lockDeps :: [Text]
   } deriving (Eq, Show)
 
 -- | Where a pinned package comes from.  A registry package is pinned by the
 --   URL and the digest of its tarball; a git package by the written revision
 --   and the commit it resolved to, so a moved tag shows up as a lock change; a
---   path package by the directory and the version its manifest declared.
+--   path package by the directory and the version its manifest declared.  A
+--   builtin package is one this compiler carries at its own version: the
+--   binary is the source, so there is no URL and no digest to verify.
 data LockSource
   = RegistryLock Text Text
   | GitLock Text Text Text
   | PathLock FilePath
+  | BuiltinLock
   deriving (Eq, Show)
 
 type LockError = MorkoError
 
 emptyLock :: Lock
 emptyLock = Lock []
+
+-- | Whether this compiler's built-in set answers the lock (P9).
+--
+--   Each standard-library package the lock names is pinned as @builtin@ at
+--   @version@, the snapshot the binary carries.  A lock that names one of them
+--   at another version, or from the registry, turns the set off for the whole
+--   library: the program then reads every standard module from the lock's
+--   trees, so two versions of the library never meet.
+builtinSatisfied :: (Text -> Bool) -> Version -> Lock -> Bool
+builtinSatisfied isStd version lock =
+  all agrees [package | package <- lockPackages lock, isStd (lockName package)]
+  where
+    agrees package =
+      lockSource package == BuiltinLock && lockVersion package == version
 
 findLockPackage :: Text -> Lock -> Maybe LockPackage
 findLockPackage name = go . lockPackages
@@ -98,7 +117,7 @@ lockValue :: Lock -> Value
 lockValue lock =
   obj
     [ ("format", text "morko-lock")
-    , ("formatVersion", int 1)
+    , ("formatVersion", int 2)
     , ("packages", list (map packageValue (sortOn lockName (lockPackages lock))))
     ]
 
@@ -108,6 +127,7 @@ packageValue package =
     [ ("name", text (lockName package))
     , ("version", text (renderVersion (lockVersion package)))
     , ("source", sourceValue (lockSource package))
+    , ("modules", text (T.pack (lockModules package)))
     , ("deps", list (map text (sort (lockDeps package))))
     ]
 
@@ -118,6 +138,7 @@ sourceValue source = case source of
   GitLock url rev commit ->
     obj [("kind", text "git"), ("url", text url), ("rev", text rev), ("commit", text commit)]
   PathLock directory -> obj [("kind", text "path"), ("path", text (T.pack directory))]
+  BuiltinLock -> obj [("kind", text "builtin")]
 
 -- ---------------------------------------------------------------------------
 -- Reading
@@ -153,11 +174,11 @@ checkFormat file source entries = do
       )
   versionEntry <- requiredEntry file source "formatVersion" entries
   version <- entryInt file source versionEntry
-  unless (version == 1) $
+  unless (version `elem` [1, 2]) $
     Left
       ( morkoErrorAt file source (valueSpan (entryValue versionEntry))
           ( "`morko.lock` is format version " <> T.pack (show version)
-              <> "; this `morko` reads version 1"
+              <> "; this `morko` reads versions 1 and 2"
           )
       )
 
@@ -165,7 +186,7 @@ parsePackage :: FilePath -> Text -> Value -> Either LockError LockPackage
 parsePackage file source value = do
   fields <- asMap file source "a `packages` entry" value
   noDuplicateKeys file source fields
-  knownKeys file source ["name", "version", "source", "deps"] fields
+  knownKeys file source ["name", "version", "source", "modules", "deps"] fields
   name <- requiredString file source "name" fields
   checkName file source (keySpan "name" fields) name
   versionText <- requiredString file source "version" fields
@@ -174,6 +195,11 @@ parsePackage file source value = do
     Right parsed -> Right parsed
   sourceEntry <- requiredEntry file source "source" fields
   origin <- parseSource file source sourceEntry
+  -- Version 1 has no `modules`; a package written before the key existed kept
+  -- its modules at its root, which is exactly the default.
+  modules <- case findEntry "modules" fields of
+    Nothing -> Right "."
+    Just entry -> T.unpack <$> entryString file source entry
   depsEntry <- requiredEntry file source "deps" fields
   depValues <- asList file source "`deps`" (entryValue depsEntry)
   deps <- forM depValues $ \depValue -> case valueNode depValue of
@@ -182,7 +208,7 @@ parsePackage file source value = do
       pure dep
     _ -> Left (morkoErrorAt file source (valueSpan depValue) "a dependency is a package name as a string")
   uniqueNames file source deps
-  pure (LockPackage name version origin deps)
+  pure (LockPackage name version origin modules deps)
 
 parseSource :: FilePath -> Text -> Entry -> Either LockError LockSource
 parseSource file source entry = do
@@ -218,10 +244,13 @@ parseSource file source entry = do
       unless (not (T.null directory)) $
         Left (morkoErrorAt file source (keySpan "path" fields) "`path` is empty")
       pure (PathLock (T.unpack directory))
+    "builtin" -> do
+      knownKeys file source ["kind"] fields
+      pure BuiltinLock
     _ ->
       Left
         ( morkoErrorAt file source (valueSpan (entryValue kindEntry))
-            ("`kind` is `registry`, `git` or `path`, not `" <> kind <> "`")
+            ("`kind` is `registry`, `git`, `path` or `builtin`, not `" <> kind <> "`")
         )
 
 isCommit :: Text -> Bool
@@ -309,10 +338,8 @@ checkStale manifest lock pathVersion = directProblems <> unreachableProblems
       case findLockPackage name lock of
         Nothing -> [StaleMissing name]
         Just package -> case lockSource package of
-          RegistryLock _ _ ->
-            if satisfies range (lockVersion package)
-              then []
-              else [StaleOutsideRange name (lockVersion package) range]
+          RegistryLock _ _ -> outsideRange name package range
+          BuiltinLock -> outsideRange name package range
           _ -> [StaleSourceMismatch name]
     directProblem (Dependency name (GitSource url rev)) =
       case findLockPackage name lock of
@@ -331,6 +358,11 @@ checkStale manifest lock pathVersion = directProblems <> unreachableProblems
                   [StalePathVersion name onDisk (lockVersion package)]
                 _ -> []
           _ -> [StaleSourceMismatch name]
+
+    outsideRange name package range =
+      if satisfies range (lockVersion package)
+        then []
+        else [StaleOutsideRange name (lockVersion package) range]
 
     unreachableProblems =
       [ StaleUnreachable (lockName package)

@@ -50,6 +50,7 @@ data IndexEntry = IndexEntry
   , entryDescription :: Text
   , entryLicense :: Text
   , entryRepository :: Text
+  , entryModules :: FilePath
   , entryDeps :: [(Text, Range)]
   , entryYanked :: Bool
   } deriving (Eq, Show)
@@ -66,6 +67,7 @@ entryKeys =
   , "description"
   , "license"
   , "repository"
+  , "modules"
   , "deps"
   , "yanked"
   ]
@@ -108,6 +110,7 @@ parseEntryValue file source value = do
   description <- requiredString file source "description" fields
   license <- requiredString file source "license" fields
   repository <- requiredString file source "repository" fields
+  modules <- optionalString file source "modules" fields
   deps <- parseDeps file source =<< requiredEntry file source "deps" fields
   yanked <- parseYanked file source =<< requiredEntry file source "yanked" fields
   pure
@@ -120,6 +123,7 @@ parseEntryValue file source value = do
       , entryDescription = description
       , entryLicense = license
       , entryRepository = repository
+      , entryModules = maybe "." T.unpack modules
       , entryDeps = deps
       , entryYanked = yanked
       }
@@ -173,6 +177,13 @@ requiredEntry file source key fields = case findEntry key fields of
 requiredString :: FilePath -> Text -> Text -> [Entry] -> Either IndexError Text
 requiredString file source key fields = entryString file source =<< requiredEntry file source key fields
 
+-- | An optional string field.  A package that keeps its modules at its root
+--   says nothing, so old entries and the common case read the same.
+optionalString :: FilePath -> Text -> Text -> [Entry] -> Either IndexError (Maybe Text)
+optionalString file source key fields = case findEntry key fields of
+  Nothing -> Right Nothing
+  Just entry -> fmap Just (entryString file source entry)
+
 keySpan :: Text -> [Entry] -> Span
 keySpan key fields = case findEntry key fields of
   Just entry -> entryKeySpan entry
@@ -204,6 +215,7 @@ entryAsValue entry =
     , ("description", text (entryDescription entry))
     , ("license", text (entryLicense entry))
     , ("repository", text (entryRepository entry))
+    , ("modules", text (T.pack (entryModules entry)))
     , ("deps", list (map depValue (sortOn fst (entryDeps entry))))
     , ("yanked", yanked)
     ]

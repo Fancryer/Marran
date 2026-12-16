@@ -107,6 +107,7 @@ entry name version =
     , entryDescription = "Widgets"
     , entryLicense = "MIT"
     , entryRepository = "https://example.test/tui"
+    , entryModules = "."
     , entryDeps = []
     , entryYanked = False
     }

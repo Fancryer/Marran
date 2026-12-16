@@ -39,7 +39,8 @@ import Morko.Manifest
   )
 import Morko.Page (PackagePage(..), renderPage)
 import Morko.Project
-import Version (Range, Version, mkVersion, parseRange, renderVersion)
+import qualified StdlibSources
+import Version (Range, Version, mkVersion, parseRange, parseVersion, renderVersion)
 
 morkoProjectSpec :: Spec
 morkoProjectSpec = describe "project" $ do
@@ -156,6 +157,31 @@ morkoProjectSpec = describe "project" $ do
           moved <- resolveProject (fetcher dir cache) False (Set.singleton "tui") loadedProject
           fmap (map lockVersion . lockPackages . fst) moved `shouldBe` Right [mkVersion 0 1 2 []]
 
+  it "leaves a carried built-in entry to the binary" $ withTempDir $ \dir -> do
+    let lock = Lock [LockPackage "std.core" builtinVersion' BuiltinLock "src" []]
+    missingTrees dir lock `shouldReturn` []
+    materialise (fetcher dir (dir </> "cache")) dir lock `shouldReturn` Right ()
+    doesDirectoryExist (projectPackagesDir dir </> "std.core") `shouldReturn` False
+
+  it "fetches a built-in entry this compiler does not carry" $
+    withProject $ \dir project cache _prepared -> do
+      (version, digest) <- prepareVersion dir cache "std.core" (mkVersion 0 9 0 [])
+      writePage dir "std.core" [(version, digest)]
+      let lock = Lock [LockPackage "std.core" version BuiltinLock "src" []]
+      missingTrees project lock `shouldReturn` ["std.core"]
+      fetched <- materialise (fetcher dir cache) project lock
+      fetched `shouldBe` Right ()
+      manifestCopied <- doesFileExist (projectPackagesDir project </> "std.core" </> "morko.av")
+      manifestCopied `shouldBe` True
+
+  it "reports a built-in version the index does not have" $
+    withProject $ \dir project cache _prepared -> do
+      writePage dir "std.core" [(mkVersion 0 9 0 [], "sha256:" <> T.replicate 64 "b")]
+      let version = mkVersion 0 9 1 []
+          lock = Lock [LockPackage "std.core" version BuiltinLock "src" []]
+      materialise (fetcher dir cache) project lock
+        `shouldReturn` Left (ProjectNoIndexedVersion "std.core" version)
+
 -- ---------------------------------------------------------------------------
 -- Fixtures
 -- ---------------------------------------------------------------------------
@@ -244,6 +270,7 @@ entry name version digest =
     , entryDescription = name
     , entryLicense = "MIT"
     , entryRepository = "https://example.test/" <> name
+    , entryModules = "."
     , entryDeps = []
     , entryYanked = False
     }
@@ -281,6 +308,9 @@ isRight = either (const False) (const True)
 
 isStale :: Either ProjectError a -> Bool
 isStale = either (\err -> case err of ProjectStale _ -> True; _ -> False) (const False)
+
+builtinVersion' :: Version
+builtinVersion' = either (error . T.unpack) id (parseVersion StdlibSources.version)
 
 range :: Text -> Range
 range = either (error . T.unpack) id . parseRange

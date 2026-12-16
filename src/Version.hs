@@ -2,8 +2,11 @@
 
 -- | Versions and version requirements, as @morko.av@ writes them.
 --
---   A version is semver 2.0 without build metadata: three numbers and an
---   optional prerelease.  A requirement is a space-separated conjunction of
+--   A version is semver 2.0 without build metadata, with one extension: the
+--   compiler numbers its releases @0.2.9.5@, so a fourth number follows the
+--   patch and is ordered after it.  A version without the fourth number is
+--   below every version with the same first three numbers, which is what makes
+--   @\">=0.2.9 <0.3\"@ accept every @0.2.9.N@.  A requirement is a space-separated conjunction of
 --   comparators, each with an optional operator, and the operators are Cargo's:
 --   a bare version is a caret requirement, @^@ and @~@ follow the @0.x@ rules,
 --   @=@ is exact for a full version and a range for a partial one, and @*@
@@ -19,8 +22,10 @@ module Version (
   versionMajor,
   versionMinor,
   versionPatch,
+  versionExtra,
   versionPrerelease,
   mkVersion,
+  mkVersion4,
   parseVersion,
   renderVersion,
   isPrerelease,
@@ -36,14 +41,16 @@ import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Text (Text)
 import qualified Data.Text as T
 
--- | A version: the three numbers and the prerelease identifiers.
+-- | A version: the numbers, the optional fourth one and the prerelease
+--   identifiers.
 --
 --   The fields are strict and the constructor is hidden, so a version that
---   exists came through 'parseVersion' or 'mkVersion'.
+--   exists came through 'parseVersion', 'mkVersion' or 'mkVersion4'.
 data Version = Version
   { versionMajor :: !Int
   , versionMinor :: !Int
   , versionPatch :: !Int
+  , versionExtra :: Maybe Int
   , versionPrerelease :: [PreId]
   } deriving (Eq, Show)
 
@@ -63,8 +70,8 @@ instance Ord PreId where
 instance Ord Version where
   compare a b =
     compare
-      (versionMajor a, versionMinor a, versionPatch a)
-      (versionMajor b, versionMinor b, versionPatch b) <>
+      (versionMajor a, versionMinor a, versionPatch a, versionExtra a)
+      (versionMajor b, versionMinor b, versionPatch b, versionExtra b) <>
       comparePrerelease (versionPrerelease a) (versionPrerelease b)
 
 -- | A stable version is above every prerelease of the same numbers; two
@@ -86,21 +93,32 @@ compareIds (x : xs) (y : ys) = compare x y <> compareIds xs ys
 -- | A version built from parts, for tests and for the resolver's own ranges.
 --   The identifiers are not validated; 'parseVersion' is the validating door.
 mkVersion :: Int -> Int -> Int -> [PreId] -> Version
-mkVersion = Version
+mkVersion major minor patch = Version major minor patch Nothing
 
--- | @\"1.2.3\"@, @\"0.3.0-rc.1\"@.  Build metadata is rejected: the manifest
---   forbids it, and a version that cannot be written cannot be compared.
+-- | A version with the fourth number, the shape a compiler release has.
+mkVersion4 :: Int -> Int -> Int -> Int -> [PreId] -> Version
+mkVersion4 major minor patch extra = Version major minor patch (Just extra)
+
+-- | @\"1.2.3\"@, @\"0.2.9.5\"@, @\"0.3.0-rc.1\"@.  Build metadata is rejected:
+--   the manifest forbids it, and a version that cannot be written cannot be
+--   compared.
 parseVersion :: Text -> Either Text Version
 parseVersion input = do
   (core, pre) <- splitPrerelease input
-  (major, minor, patch) <- parseCore core
+  (major, minor, patch, extra) <- parseCore core
   prerelease <- traverse parsePreId pre
-  pure (Version major minor patch prerelease)
+  pure (Version major minor patch extra prerelease)
 
 -- | The canonical text of a version.
 renderVersion :: Version -> Text
 renderVersion v =
-  T.pack (show (versionMajor v) ++ "." ++ show (versionMinor v) ++ "." ++ show (versionPatch v)) <> pre
+  T.pack
+    ( show (versionMajor v)
+        ++ "." ++ show (versionMinor v)
+        ++ "." ++ show (versionPatch v)
+        ++ maybe "" (("." ++) . show) (versionExtra v)
+    )
+    <> pre
   where
     pre = case versionPrerelease v of
       [] -> ""
@@ -174,8 +192,8 @@ namesPrerelease (Range cs) version = any sameNames cs
   where
     sameNames comparator =
       let named = comparatorVersion comparator
-      in isPrerelease named && triple named == triple version
-    triple v = (versionMajor v, versionMinor v, versionPatch v)
+      in isPrerelease named && coreOf named == coreOf version
+    coreOf v = (versionMajor v, versionMinor v, versionPatch v, versionExtra v)
 
 comparatorVersion :: Comparator -> Version
 comparatorVersion (CEq v) = v
@@ -193,7 +211,7 @@ holds (CLe bound) v = v <= bound
 
 -- | A version as a requirement writes it: the numbers after the first are
 --   optional, so @1@ and @1.2@ are meanings of their own.
-data Partial = Partial !Int (Maybe Int) (Maybe Int) [PreId]
+data Partial = Partial !Int (Maybe Int) (Maybe Int) (Maybe Int) [PreId]
 
 data Operator = Bare | Caret | Tilde | Exact | Greater | GreaterEqual | Less | LessEqual
   deriving (Eq, Show)
@@ -223,22 +241,24 @@ parsePartial input = do
   (major, rest) <- case numbers of
     [] -> Left ("`" <> input <> "` has no number")
     m : r -> Right (m, r)
-  (minor, patch) <- case rest of
-    [] -> Right (Nothing, Nothing)
-    [m] -> Right (Just m, Nothing)
-    [m, p] -> Right (Just m, Just p)
-    _ -> Left ("`" <> input <> "` has more than three numbers")
+  (minor, patch, extra) <- case rest of
+    [] -> Right (Nothing, Nothing, Nothing)
+    [m] -> Right (Just m, Nothing, Nothing)
+    [m, p] -> Right (Just m, Just p, Nothing)
+    [m, p, e] -> Right (Just m, Just p, Just e)
+    _ -> Left ("`" <> input <> "` has more than four numbers")
   prerelease <- traverse parsePreId pre
   case (prerelease, patch) of
     (_ : _, Nothing) -> Left ("`" <> input <> "` names a prerelease without a patch number")
-    _ -> Right (Partial major minor patch prerelease)
+    _ -> Right (Partial major minor patch extra prerelease)
 
-parseCore :: Text -> Either Text (Int, Int, Int)
+parseCore :: Text -> Either Text (Int, Int, Int, Maybe Int)
 parseCore core = do
   numbers <- traverse parseDecimal (T.splitOn "." core)
   case numbers of
-    [major, minor, patch] -> Right (major, minor, patch)
-    _ -> Left ("`" <> core <> "` is not a version: it needs three numbers")
+    [major, minor, patch] -> Right (major, minor, patch, Nothing)
+    [major, minor, patch, extra] -> Right (major, minor, patch, Just extra)
+    _ -> Left ("`" <> core <> "` is not a version: it needs three or four numbers")
 
 parseDecimal :: Text -> Either Text Int
 parseDecimal part
@@ -261,74 +281,84 @@ desugar operator partial = case operator of
   LessEqual -> lessEqual partial
 
 -- | @^1.2.3@ is @>=1.2.3 <2.0.0@, @^0.2@ is @>=0.2.0 <0.3.0@ and @^0.0.3@
---   is @>=0.0.3 <0.0.4@: the leftmost non-zero number decides what moves.
+--   is @>=0.0.3 <0.0.4@: the leftmost non-zero number decides what moves.  The
+--   fourth number takes part in that rule only when the first three are zero,
+--   so @^0.2.9.5@ still moves to @0.3.0@.
 caret :: Partial -> [Comparator]
-caret (Partial major minor patch pre) = case (minor, patch) of
-  (Nothing, _) -> [CGe (v major 0 0), CLt (v (major + 1) 0 0)]
-  (Just rest, Nothing)
+caret (Partial major minor patch extra pre) = case (minor, patch, extra) of
+  (Nothing, _, _) -> [CGe (v major 0 0), CLt (v (major + 1) 0 0)]
+  (Just rest, Nothing, _)
     | major == 0 -> [CGe (v 0 rest 0), CLt (v 0 (rest + 1) 0)]
     | otherwise -> [CGe (v major rest 0), CLt (v (major + 1) 0 0)]
-  (Just rest, Just fix)
-    | major > 0 -> [CGe (Version major rest fix pre), CLt (v (major + 1) 0 0)]
-    | rest > 0 -> [CGe (Version 0 rest fix pre), CLt (v 0 (rest + 1) 0)]
-    | otherwise -> [CGe (Version 0 0 fix pre), CLt (v 0 0 (fix + 1))]
+  (Just rest, Just fix, extraNumber) ->
+    [CGe (Version major rest fix extraNumber pre), upper]
+    where
+      upper
+        | major > 0 = CLt (v (major + 1) 0 0)
+        | rest > 0 = CLt (v 0 (rest + 1) 0)
+        | fix > 0 = CLt (v 0 0 (fix + 1))
+        | Just n <- extraNumber, n > 0 = CLt (Version 0 0 0 (Just (n + 1)) [])
+        | otherwise = CLt (v 0 0 1)
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 -- | @~1.2.3@ and @~1.2@ are @>=1.2.3 <1.3.0@; @~1@ is @>=1.0.0 <2.0.0@.
+--   A fourth number refines the lower bound and leaves the upper one alone.
 tilde :: Partial -> [Comparator]
-tilde (Partial major minor patch pre) = case (minor, patch) of
+tilde (Partial major minor patch extra pre) = case (minor, patch) of
   (Nothing, _) -> [CGe (v major 0 0), CLt (v (major + 1) 0 0)]
   (Just rest, Nothing) -> [CGe (v major rest 0), CLt (v major (rest + 1) 0)]
-  (Just rest, Just fix) -> [CGe (Version major rest fix pre), CLt (v major (rest + 1) 0)]
+  (Just rest, Just fix) -> [CGe (Version major rest fix extra pre), CLt (v major (rest + 1) 0)]
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 -- | A full @=1.2.3@ is that version; @=1.2@ and @=1@ are ranges, because a
---   requirement that omits numbers cannot single out one version.
+--   requirement that omits numbers cannot single out one version.  A fourth
+--   number is part of the exact version, so @=0.2.9@ and @=0.2.9.0@ differ.
 exact :: Partial -> [Comparator]
-exact (Partial major minor patch pre) = case (minor, patch) of
+exact (Partial major minor patch extra pre) = case (minor, patch) of
   (Nothing, _) -> [CGe (v major 0 0), CLt (v (major + 1) 0 0)]
   (Just rest, Nothing) -> [CGe (v major rest 0), CLt (v major (rest + 1) 0)]
-  (Just rest, Just fix) -> [CEq (Version major rest fix pre)]
+  (Just rest, Just fix) -> [CEq (Version major rest fix extra pre)]
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 -- | @>1.2.3@ is that version exclusive; @>1.2@ means @>=1.3.0@ and @>1@ means
---   @>=2.0.0@, because @1.2.0@ itself is not greater than @1.2@.
+--   @>=2.0.0@, because @1.2.0@ itself is not greater than @1.2@.  The fourth
+--   number is compared like the third.
 greater :: Partial -> [Comparator]
-greater (Partial major minor patch _) = case (minor, patch) of
+greater (Partial major minor patch extra _) = case (minor, patch) of
   (Nothing, _) -> [CGe (v (major + 1) 0 0)]
   (Just rest, Nothing) -> [CGe (v major (rest + 1) 0)]
-  (Just rest, Just fix) -> [CGt (v major rest fix)]
+  (Just rest, Just fix) -> [CGt (Version major rest fix extra [])]
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 greaterEqual :: Partial -> [Comparator]
-greaterEqual (Partial major minor patch pre) = case (minor, patch) of
+greaterEqual (Partial major minor patch extra pre) = case (minor, patch) of
   (Nothing, _) -> [CGe (v major 0 0)]
   (Just rest, Nothing) -> [CGe (v major rest 0)]
-  (Just rest, Just fix) -> [CGe (Version major rest fix pre)]
+  (Just rest, Just fix) -> [CGe (Version major rest fix extra pre)]
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 less :: Partial -> [Comparator]
-less (Partial major minor patch _) = case (minor, patch) of
+less (Partial major minor patch extra _) = case (minor, patch) of
   (Nothing, _) -> [CLt (v major 0 0)]
   (Just rest, Nothing) -> [CLt (v major rest 0)]
-  (Just rest, Just fix) -> [CLt (v major rest fix)]
+  (Just rest, Just fix) -> [CLt (Version major rest fix extra [])]
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 -- | @<=1.2@ is @<1.3.0@ and @<=1@ is @<2.0.0@: everything the omitted numbers
 --   would have covered is included.
 lessEqual :: Partial -> [Comparator]
-lessEqual (Partial major minor patch pre) = case (minor, patch) of
+lessEqual (Partial major minor patch extra pre) = case (minor, patch) of
   (Nothing, _) -> [CLt (v (major + 1) 0 0)]
   (Just rest, Nothing) -> [CLt (v major (rest + 1) 0)]
-  (Just rest, Just fix) -> [CLe (Version major rest fix pre)]
+  (Just rest, Just fix) -> [CLe (Version major rest fix extra pre)]
   where
-    v a b c = Version a b c []
+    v a b c = Version a b c Nothing []
 
 -- | Split @1.2.3-rc.1@ into the numbers and the identifiers, rejecting build
 --   metadata, which is the only part of semver this language does not use.

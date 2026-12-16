@@ -27,10 +27,11 @@ import qualified Ilyn
 import Lsp.Server (runLanguageServer)
 import Module (Program)
 import FormatCli (runFmt)
+import New (newProject, renderNewError)
 import Release (releaseBanner)
-import Suite (Failure(..), Backend(..), checkProgramKeeping, dumpProgram,
-              frontendSource, Frontend(..), FrontendFailure(..),
-              programPath, runProgramStreamingKeepingOn, runSuite)
+import Suite (Failure(..), Backend(..), checkProgramKeepingIn, dumpProgramIn,
+              frontendSourceIn, Frontend(..), FrontendFailure(..),
+              programPath, runProgramStreamingKeepingOnIn, runSuite)
 import qualified Types
 
 main :: IO ()
@@ -65,12 +66,22 @@ dispatch cli = case cliCommand cli of
   CommandLsp ->
     runLanguageServer >>= \code ->
       exitWith (if code == 0 then ExitSuccess else ExitFailure code)
+  CommandNew target ->
+    newCommand target
   CommandFmt check paths ->
     runFmt check paths
   CommandHelp ->
     putStr usage
   CommandVersion ->
     putStrLn ("marran-exe " ++ releaseBanner)
+
+-- | @marran new@: write a bare project and say where it went.
+newCommand :: FilePath -> IO ()
+newCommand target = newProject target >>= \case
+  Left err -> do
+    hPutStrLn stderr (T.unpack (renderNewError err))
+    exitWith (ExitFailure 2)
+  Right () -> putStrLn ("created " ++ target)
 
 runCommand :: CliOptions -> Maybe FilePath -> [String] -> IO ()
 runCommand cli target args = withConfig cli $ \cfg ->
@@ -98,7 +109,7 @@ runResolved :: Backend -> Config -> FilePath -> [String] -> IO ()
 runResolved backend cfg name args = do
   applyLogLevel cfg
   let programArgs = if null args then map T.unpack (cfgArgs cfg) else args
-  runProgramStreamingKeepingOn backend name "" programArgs >>= \case
+  runProgramStreamingKeepingOnIn [cfgModules cfg] backend name "" programArgs >>= \case
     Left failure -> failFailure failure
     Right (_, elaborated) -> do
       putStrLn "(done)"
@@ -115,7 +126,7 @@ applyLogLevel cfg = case cfgLogLevel cfg of
 checkCommand :: CliOptions -> Maybe FilePath -> IO ()
 checkCommand cli target = withConfig cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
-  checkProgramKeeping name >>= \case
+  checkProgramKeepingIn [cfgModules cfg] name >>= \case
     Left failure -> failFailure failure
     Right program -> writeIlynFor program
 
@@ -129,7 +140,7 @@ buildCommand cli target = withConfig cli $ \cfg -> do
     Nothing -> failFailure (Failure 2 ("program not found: " ++ name))
     Just path -> do
       src <- TIO.readFile path
-      frontendSource path src >>= \case
+      frontendSourceIn [cfgModules cfg] path src >>= \case
         Left failure -> failFailure
           (Failure (frontFailureCode failure) (frontFailureText failure))
         Right front -> do
@@ -173,7 +184,7 @@ writeIlynFor program = do
 dumpCommand :: CliOptions -> Phase -> OutputFormat -> Maybe FilePath -> IO ()
 dumpCommand cli phase format target = withConfig cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
-  dumpProgram phase format name >>= \case
+  dumpProgramIn [cfgModules cfg] phase format name >>= \case
     Left failure -> failFailure failure
     Right out -> putStr out
 

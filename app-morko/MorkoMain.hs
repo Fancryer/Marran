@@ -38,6 +38,7 @@ import Morko.Edit
   )
 import Morko.Fetch (Fetcher(..))
 import Morko.IndexRepo (buildIndex, buildSite, checkIndex)
+import Morko.Init (initProject, renderInitError)
 import Morko.Lock (Lock, LockPackage(..), findLockPackage)
 import Morko.Manifest (Manifest(..))
 import Morko.Name (packageNameProblem)
@@ -76,12 +77,17 @@ run options = case optionCommand options of
   MorkoVersion -> printVersion
   MorkoIndex request -> runIndex options request
   MorkoYank name version -> runYank options name version
+  MorkoInit name -> withFetcher options $ \fetcher -> do
+    outcome <- initProject fetcher name
+    case outcome of
+      Left err -> failMessage (renderInitError err)
+      Right () -> pure ()
   _ -> withProject options
 
--- | Everything but the version needs a manifest, a lock and a configuration.
-withProject :: Options -> IO ()
-withProject options = do
-  let projectDir = takeDirectory (optionManifest options)
+-- | The configuration and the registry a command works with.  @init@ needs
+--   them but no manifest, so they are separated from the project.
+withFetcher :: Options -> (Fetcher -> IO ()) -> IO ()
+withFetcher options action = do
   configResult <- resolveConfig (CliOptions Nothing Nothing EngineTroll False (CommandCheck Nothing))
   case configResult of
     Left configError -> failConfig configError
@@ -95,10 +101,17 @@ withProject options = do
               , fetcherRegistry = registry
               , fetcherOffline = optionOffline options
               }
-      loaded <- loadProject projectDir
-      case loaded of
-        Left err -> failWith err
-        Right project -> dispatch fetcher options project
+      action fetcher
+
+-- | Everything but the version needs a manifest, a lock and a configuration.
+withProject :: Options -> IO ()
+withProject options = do
+  let projectDir = takeDirectory (optionManifest options)
+  withFetcher options $ \fetcher -> do
+    loaded <- loadProject projectDir
+    case loaded of
+      Left err -> failWith err
+      Right project -> dispatch fetcher options project
 
 dispatch :: Fetcher -> Options -> Project -> IO ()
 dispatch fetcher options project = case optionCommand options of
