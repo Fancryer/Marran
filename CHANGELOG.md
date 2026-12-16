@@ -6,6 +6,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.4 - 2026-12-16
+
+VM performance: the report of the six places `design/bench-0.2.9.0-zeta.md` §6
+names as the remaining cost of the machine, each with its own design note and
+its own measurement on an `-O2` build.  Three items are closed without code,
+because the measurement put their ceiling inside the noise; of the other three,
+the per-instruction frame copy was already in the tree, and this release adds
+`Map.insert`'s search and the start-up work.  No syntax or static semantics
+changes; the two observable differences are called out below.
+
+- `run` and `check` run the front end once.  The elaborated program that was
+  checked is the one the emitter reads, instead of `writeIlyn` running
+  `prepareInterfaces` again, and the lexer dispatches on the first character
+  where it used to build an error object for every failed alternative of a
+  ~40-way `choice` on every token.  `run` of a 12-unit probe: 762 → 385 ms and
+  1387 → 440 MB; `check`: 701 → 322 ms and 1329 → 381 MB; a 20 000-token lexer
+  probe: 785 → 87 MB.  A file that fails is lexed again with the whole grammar,
+  so every diagnostic keeps its bytes.
+- `Map.insert` finds its place by halving the interval and copies the tail
+  once, where it rebuilt the record and concatenated the tail at every level:
+  `weblog` falls from 2.21 s to 0.88 s and 10.6 GB to 4.0 GB at `small`, and
+  `events` reaches 0.32x the interpreter's wall time.  The representation stays
+  an array; a tree waits for the `0.3.2` opacity.
+- Closed without code: handler bodies on VM frames (an install costs 2–3 µs,
+  0.7–1 % of `events`); `frSlots` as a flat vector (43 % of the `spin` probe's
+  instructions but 0.1 % of its allocation; 12 % more `MUT` for 0.1 % less
+  memory); and the `grep` peak RSS (the live set is a chain of record versions,
+  not the input or the result).
+- The per-instruction frame copy, kept before this release, is confirmed by the
+  same report: the running frame's program counter and operand stack are loop
+  arguments, 620 → 584 B of allocation per instruction on the `spin` probe, and
+  `grep` (+5.7 %), `weblog` (+6.8 %) and `events` (+5.3 %) faster with every
+  other row inside drift.
+- `check` of a library now succeeds and writes its interfaces, as `docs/cli.md`
+  and `0.2.9.2` already said.  The refusal was an artefact of the second front
+  end, which re-read the entry as a program after checking it as a module.
+- Fixed: `try` demanded a `$` payload after it had returned, so the native's
+  error was performed outside the handler and `read_text` of a missing path
+  answered `Right` instead of `Left` on TROLL.  The eleven sites in `file.marr`
+  and `process.marr` wrap the result in `force`, which runs inside the handler.
+- The canonical layout revises D7 (`design/fmt-0.2.9.3.md`): `$` keeps the
+  operator on the line that carries its left operand, and a chain that does not
+  fit is chopped one operand per line with the operator ending the line.  The
+  formatter's shapes were settled with it: `if` breaks a condition that does
+  not fit before `then`, `else if` collapses, the arms of a `match` are
+  all-or-nothing, and a lambda head stays on `{` while its body breaks.  The
+  released `0.2.9.3` calls the reformatted files non-canonical, so `app/` ships
+  reformatted here; the token sequence does not change.
+
+The numbers, the gates and the decision for every item are in
+`design/bench-0.2.9.4.md`; `design/frontend-cache.md` is the backlog proposal
+for the next start-up step.
+
 ## 0.2.9.3 - 2026-12-15
 
 The canonical layout: `marran fmt` writes it, the language server answers it,

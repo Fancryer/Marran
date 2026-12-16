@@ -21,7 +21,7 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.2.9` release line.  The current release is `0.2.9.3`,
+The site documents the `0.2.9` release line.  The current release is `0.2.9.4`,
 the package stage of the line, and the guide follows the language of that
 release.  The release carries two programs of one version: `marran-exe`, the
 compiler, and `morko`, the package manager described in

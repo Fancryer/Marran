@@ -36,7 +36,7 @@ corpus the accumulator alone is 154 MiB of live data at 10 000 lines.
 A layout is an entry in a table, shared by every value of that record type:
 
 ```text
-Layout { field_count, names[], mutabilities[], field_types[] }
+Layout {field_count, names[], mutabilities[], field_types[]}
 ```
 
 `field_types` is there for the operations that have no static type at hand

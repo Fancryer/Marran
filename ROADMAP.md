@@ -124,7 +124,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.1 | Mörkö | manifest, lockfile, index, resolver, GitHub Releases + Pages | a project builds from the registry |
 | 0.2.9.2 | Packages | the first real package: `check` reads a library, the index gate builds, `publish` resumes | `range` installs from the registry |
 | 0.2.9.3 | Layout | `marran fmt` and the canonical layout; the language server's `textDocument/formatting`; every source under `app/` written in it | `fmt --check app` gates CI (released 2026-12-15) |
-| 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value |
+| 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value (released 2026-12-16) |
 | 0.2.9.5 | Packages | the stdlib becomes seven packages and `morko init` ships the project template | the stdlib installs through Mörkö |
 | 0.2.9.6 | UX | `marran new`, coloured diagnostics, shell completions, better suggestions | everyday work without a hand-written skeleton |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |

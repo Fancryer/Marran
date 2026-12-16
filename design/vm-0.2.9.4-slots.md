@@ -1,9 +1,9 @@
 # Item 3 of `0.2.9.4`: the frame's slots as a flat vector
 
-Status: **in progress**, 2026-12-15.  TROLL only.  No syntax, typing, effect or
-observable value changes intended: the instruction stream, the operands, the
-spans and the trace stay the same, and a frame still holds every value an
-instruction can name.  The outcome and the numbers go to §4.
+Status: **closed without code**, 2026-12-15.  TROLL only.  No syntax, typing,
+effect or observable value changes intended: the instruction stream, the
+operands, the spans and the trace stay the same, and a frame still holds every
+value an instruction can name.  The numbers are in §4.
 
 ## 0. What the profile says
 

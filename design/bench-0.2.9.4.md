@@ -1,6 +1,6 @@
 # `0.2.9.4`: the six places of the zeta report, item by item
 
-Status: **open**, 2026-12-16.  The six places are the ones
+Status: **released**, 2026-12-16, tag `v0.2.9.4`.  The six places are the ones
 `design/bench-0.2.9.0-zeta.md` §6 names as the remaining cost of the machine.
 Three are closed without code (1, 3, 5) and three are kept in the tree (2, 4,
 6).  Each item gets its own design note and its own measurement; this file

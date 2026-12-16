@@ -135,8 +135,8 @@
     <text x="350" y="855" class="mono chip-ver">0.2.6.0<tspan class="chip-label" dx="5">Core+cont</tspan></text>
     <rect class="chip" x="469" y="840" width="108" height="22" rx="11"/>
     <text x="479" y="855" class="mono chip-ver">0.2.6.1<tspan class="chip-label" dx="5">Docs</tspan></text>
-    <rect class="chip" x="585" y="840" width="108" height="22" rx="11"/>
-    <text x="595" y="855" class="mono chip-ver">0.2.6.2<tspan class="chip-label" dx="5">Bench</tspan></text>
+    <rect class="chip" x="585" y="840" width="120" height="22" rx="11"/>
+    <text x="595" y="855" class="mono chip-ver">0.2.6.2<tspan class="chip-label" dx="5">Deferred</tspan></text>
   </g>
 
   <!-- 0.2.7 -->
@@ -188,18 +188,24 @@
   <text x="72" y="1294" class="mono version">0.2.9</text>
   <text x="72" y="1316" class="mono range">0.2.9.0 – 0.2.9.9</text>
   <text x="340" y="1276" class="theme">The VM &amp; ecosystem</text>
-  <text x="340" y="1302" class="desc">TROLL through its alpha series, executing BAMSE archives; then Mörkö, packages and UX.</text>
+  <text x="340" y="1302" class="desc">TROLL executing BAMSE archives; then Mörkö, the canonical layout, packages, VM performance and UX.</text>
   <g>
-    <rect class="chip" x="340" y="1320" width="108" height="22" rx="11"/>
+    <rect class="chip" x="340" y="1320" width="100" height="22" rx="11"/>
     <text x="350" y="1335" class="mono chip-ver">0.2.9.0<tspan class="chip-label" dx="5">TROLL</tspan></text>
-    <rect class="chip" x="454" y="1320" width="108" height="22" rx="11"/>
-    <text x="464" y="1335" class="mono chip-ver">0.2.9.1<tspan class="chip-label" dx="5">Mörkö</tspan></text>
-    <rect class="chip" x="570" y="1320" width="126" height="22" rx="11"/>
-    <text x="580" y="1335" class="mono chip-ver">0.2.9.2<tspan class="chip-label" dx="5">Packages</tspan></text>
-    <rect class="chip" x="704" y="1320" width="92" height="22" rx="11"/>
-    <text x="714" y="1335" class="mono chip-ver">0.2.9.3<tspan class="chip-label" dx="5">UX</tspan></text>
-    <rect class="chip" x="804" y="1320" width="92" height="22" rx="11"/>
-    <text x="814" y="1335" class="mono chip-ver">0.2.9.9<tspan class="chip-label" dx="5">RC</tspan></text>
+    <rect class="chip" x="445" y="1320" width="100" height="22" rx="11"/>
+    <text x="455" y="1335" class="mono chip-ver">0.2.9.1<tspan class="chip-label" dx="5">Mörkö</tspan></text>
+    <rect class="chip" x="550" y="1320" width="120" height="22" rx="11"/>
+    <text x="560" y="1335" class="mono chip-ver">0.2.9.2<tspan class="chip-label" dx="5">Packages</tspan></text>
+    <rect class="chip" x="675" y="1320" width="106" height="22" rx="11"/>
+    <text x="685" y="1335" class="mono chip-ver">0.2.9.3<tspan class="chip-label" dx="5">Layout</tspan></text>
+    <rect class="chip" x="786" y="1320" width="112" height="22" rx="11"/>
+    <text x="796" y="1335" class="mono chip-ver">0.2.9.4<tspan class="chip-label" dx="5">VM perf</tspan></text>
+    <rect class="chip" x="903" y="1320" width="110" height="22" rx="11"/>
+    <text x="913" y="1335" class="mono chip-ver">0.2.9.5<tspan class="chip-label" dx="5">7 pkgs</tspan></text>
+    <rect class="chip" x="1018" y="1320" width="82" height="22" rx="11"/>
+    <text x="1028" y="1335" class="mono chip-ver">0.2.9.6<tspan class="chip-label" dx="5">UX</tspan></text>
+    <rect class="chip" x="1105" y="1320" width="82" height="22" rx="11"/>
+    <text x="1115" y="1335" class="mono chip-ver">0.2.9.9<tspan class="chip-label" dx="5">RC</tspan></text>
   </g>
 
   <!-- After 0.2.9.9: the language surface that the freeze postpones -->
