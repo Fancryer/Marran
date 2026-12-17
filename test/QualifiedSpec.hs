@@ -177,6 +177,19 @@ qSpec = describe "qualified names" $ do
       Left err -> err `shouldSatisfy` ("did you mean `Lib::identify`?" `isInfixOf`)
       Right _ -> expectationFailure "a misspelled name must be a diagnostic"
 
+  it "says which qualified spelling reaches a name the import renamed" $ do
+    r <- runFiles [("lib.marr", library)] $ T.unlines
+      [ "module Main"
+      , "import @native"
+      , "import lib [funct identify as inc]"
+      , ""
+      , "funct main () : {Output} () = sayn (identify 1)"
+      ]
+    case r of
+      Left err -> err `shouldSatisfy` ("write `Lib::identify`" `isInfixOf`)
+      Right _ -> expectationFailure
+        "an unqualified use of a renamed import must be a diagnostic"
+
   it "reports an exported name the import list did not bring" $ do
     -- Qualification is disambiguation, not a way around the module system:
     -- `identify` is exported, but this file asked only for `Colour`.

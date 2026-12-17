@@ -310,7 +310,12 @@ data Scope = Scope {
   effLacks      :: TasteMap (Set Text),
   rowLacks      :: TasteMap (Set Text),
 
-  parent        :: Maybe Scope
+  parent        :: Maybe Scope,
+  -- | Spelling hints, not bindings: for every imported name, the
+  --   @Module::name@ the loader would resolve if the reader wrote it.  They
+  --   exist so a name that an import renamed can be pointed at the qualified
+  --   spelling; they are never added to the table of values.
+  qualifiedHints :: [Text]
 } deriving (Show)
 
 data TypedExpr = MkTypedExpr {

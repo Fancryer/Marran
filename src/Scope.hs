@@ -13,6 +13,7 @@ module Scope (
   findType,
   findEnum,
   enumOfConstructor,
+  constructorNames,
   findEff,
   findHandler,
   findEffOps,
@@ -35,6 +36,7 @@ module Scope (
   bindingNames,
   typeNames,
   effectNames,
+  qualifiedNames,
   globalScope,
   nativeScope
 )
@@ -83,6 +85,7 @@ enterScope scope = Scope
   scope.rowLacks
   scope.effLacks
   (Just scope)
+  []
 
 leaveScope :: Scope -> Except String Scope
 leaveScope sc = case sc.parent of
@@ -200,6 +203,32 @@ typeNames = namesOf types
 -- | All effect names visible from here.
 effectNames :: Scope -> [Text]
 effectNames = namesOf effects
+
+-- | All constructor names visible from here, nearest scope first and without
+--   duplicates.  The constructors of an enumeration are values, so two
+--   enumerations cannot share one; a nested scope may still introduce a
+--   declaration with the same spelling.
+constructorNames :: Scope -> [Text]
+constructorNames = go
+  where
+    go :: Scope -> [Text]
+    go scope =
+      let here = concatMap (map enumCaseName . enumCases) (Map.elems scope.enums)
+          outer = maybe [] go scope.parent
+      in here <> filter (`notElem` here) outer
+
+-- | The qualified spellings the imports would resolve if they were written,
+--   nearest scope first and without duplicates.  Unlike 'bindingNames' these
+--   are hints, not reachable names: the loader resolves a qualified use only
+--   when the source writes it, so the hint is how a reader learns the spelling.
+qualifiedNames :: Scope -> [Text]
+qualifiedNames = go
+  where
+    go :: Scope -> [Text]
+    go scope =
+      let here = scope.qualifiedHints
+          outer = maybe [] go scope.parent
+      in here <> filter (`notElem` here) outer
 
 -- | The keys of one of the three maps, walking the chain of enclosing scopes
 --   and keeping the first occurrence of every name.
@@ -615,6 +644,7 @@ buildNativeScope visible _args = do
         Map.empty
         Map.empty
         Nothing
+        []
 
       tSay = TVar boundSay
       tSayn = TVar boundSayn

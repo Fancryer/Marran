@@ -198,16 +198,32 @@ The note is deliberately quiet:
   one of them by the order of a `Map` would teach the wrong name;
 - the name itself is never suggested.
 
-Suggestions are produced for four kinds of mistake:
+Suggestions are produced for these kinds of mistake:
 
 | Where | Candidates |
 |-------|-----------|
-| a value (`E0007`) | every binding visible from the current scope, walking `parent` |
+| a value (`E0007`) | every binding visible from the current scope, walking `parent`, and the operations of the effects in scope |
+| a constructor (`E0001`) | every constructor of an enumeration in scope |
+| an effect named by a handler (`E0016`) | every declared effect and every native effect |
 | a record field (`E0015`) | the fields of the record being projected |
 | a type alias name | the declared aliases plus the built-in type names |
 | a row alias name | the declared rows |
 
-The first two keep the name and add a note. The last two cannot: an unknown
+A value name that an aliased import renamed is not a typo, and a did-you-mean
+would point at the wrong thing. The import brought the declaration under the
+local spelling, and the module-qualified spelling still reaches it, so the note
+names that spelling instead:
+
+```
+error[E0007]: `identify` is not in scope
+  |
+  = write `Lib::identify`: the import renames it
+```
+
+The note is offered only for a name the file actually imports; a name that
+never came through any import gets the ordinary did-you-mean, if one is close.
+
+The first four keep the name and add a note. The last two cannot: an unknown
 type or row name has no sensible meaning, so it is rejected at elaboration,
 with the hint in the message itself:
 

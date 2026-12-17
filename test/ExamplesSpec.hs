@@ -2491,6 +2491,32 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       found <- programPath "no_such_program_anywhere"
       found `shouldBe` Nothing
 
+  describe "suggestions for a name that is one edit away" $ do
+    it "suggests the declared effect a handler misspells" $ do
+      r <- runSourceWithInput "effect_typo.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  (under Outptu to"
+        , "    sayn 1"
+        , "  handle"
+        , "  | then x => x)"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("did you mean `Output`?" `isInfixOf`)
+        Right _ -> expectationFailure "a misspelled effect must be a diagnostic"
+
+    it "suggests the constructor a pattern misspells" $ do
+      r <- runSourceWithInput "constructor_typo.marr" "" $ T.unlines
+        [ "enum Color | Red | Green"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  match Red to"
+        , "  | #Greem => sayn 1"
+        , "  | #Red => sayn 2"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("did you mean `Green`?" `isInfixOf`)
+        Right _ -> expectationFailure "a misspelled constructor must be a diagnostic"
+
   where
     isReport l = "EVENTS:" `isInfixOf` l || "EVENT-VIOLATION" `isInfixOf` l
     isCodedHeader l =

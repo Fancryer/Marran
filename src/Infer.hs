@@ -160,7 +160,7 @@ import TypedIR (
 import Data.Text (Text)
 import Control.Lens (use, (.=), (%=))
 import ErrorContext (IrFrame (IrFrame), ErrorFrame (..))
-import Suggest (suggestionNote)
+import Suggest (qualifiedNote, suggestionNote)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), DeclKind(..), Unit(..), Program(..), tableEntries, QualifiedAlias(..), qualifiedAliases)
 import Span (Span)
 import Data.Set (Set)
@@ -517,7 +517,8 @@ inferProgram args (Program units sources entry) = do
 
 -- | What one module offers to the modules that import it.
 data Interface = Interface {
-    inValues  :: Map.Map Text TypeScheme
+    inName    :: Text
+  , inValues  :: Map.Map Text TypeScheme
   , inEnums   :: Map.Map Text EnumDef
   , inEffects :: Map.Map Text EffDef
     -- | The functions that need their type arguments at run time.  An
@@ -625,9 +626,10 @@ functTypeParams d = Set.fromList (_ts (functScheme d))
 --   this scheme, and 'inferModule' reports it back, so the two cannot drift
 --   apart.
 declaredInterface :: Types.Chunk -> Interface
-declaredInterface (Module _ stats) =
+declaredInterface (Module header stats) =
   Interface
-    { inValues = Map.fromList $
+    { inName = mhName header
+    , inValues = Map.fromList $
         [ (d.fName, functScheme d) | Types.SFunctDef _ d <- stats ]
         <> concatMap constructors [ d | Types.SEnumDef _ d <- stats ]
     , inEnums = Map.fromList
@@ -715,13 +717,28 @@ moduleScope args tables header = do
   -- A qualified spelling is a binding of its own, next to the name the import
   -- brought it under.  Copying the binding rather than rebuilding it keeps a
   -- type-directed native recognisable under either spelling.
-  foldM addAlias scoped (qualifiedAliases header)
+  withAliases <- foldM addAlias scoped (qualifiedAliases header)
+  pure withAliases { qualifiedHints = qualifiedHintNames tables header }
   where
     addAlias sc (qualified, alias) =
       case Scope.findBindingWithRow False sc (qaLocal alias) of
         Just (ValueBinding scheme expr mut row td) ->
           Scope.addBindingWithTypeDirected qualified scheme expr mut td row sc
         Nothing -> pure sc
+
+    -- The spelling a qualified use would need for a name an `as` renamed.
+    -- The module name is the one its header declares, one of the two
+    -- spellings the loader accepts.  A name an import list left out is not a
+    -- hint: the qualified spelling would not resolve either.
+    qualifiedHintNames :: Map.Map FilePath Interface -> ModuleHeader -> [Text]
+    qualifiedHintNames faces header' = nub
+      [ inName face <> "::" <> imName imp
+      | (local, imp) <- tableEntries (mhResolved header')
+      , local /= imName imp
+      , FromModule path <- [imOrigin imp]
+      , Just face <- [Map.lookup path faces]
+      , not (T.null (inName face))
+      ]
 
     addImport renames base sc (local, imp) = case imOrigin imp of
       FromNative _
@@ -1009,7 +1026,8 @@ inferModule globalScope (Module header chunk) = do
   let funNames = [ n | TypedIR.SFunctDef (TypedIR.FunctDecl n _ _ _ _ _ _) <- typedFuns ]
       enumDefs = [ d | Types.SEnumDef _ d <- chunk ]
       face = Interface
-        { inValues = Map.fromList $
+        { inName = mhName header
+        , inValues = Map.fromList $
             [ (name, scheme)
             | name <- funNames
             , Just (ValueBinding scheme _ _ _ _) <- [Map.lookup name (values finalScope)]
@@ -1039,6 +1057,26 @@ inferExpr scope expr = do
   InferResult res fxs sc <- inferNode scope expr
   pure $ InferResult (atTypedSpan (exprSpan expr) res) fxs sc
 
+-- | The effects the native modules declare.  They are not in 'Scope.effects':
+--   a native effect is known by its operations, so a handler that misspells
+--   one would otherwise be told nothing.
+nativeEffectNames :: [Text]
+nativeEffectNames = nub
+  [ effect
+  | Builtins.Builtin _ _ (Builtins.Op effect) <- Builtins.builtins
+  ]
+
+-- | The notes for a value name that is not in scope.  A qualified spelling
+--   comes first: the name is imported, only under the spelling an aliased
+--   import gives it, so a did-you-mean for some other name would mislead.
+valueNotes :: Scope -> [Text] -> Text -> [Text]
+valueNotes scope extra name =
+  case qualifiedNote (Scope.qualifiedNames scope) name of
+    Just note -> [note]
+    Nothing -> maybe [] pure (suggestionNote (names <> extra) name)
+  where
+    names = Scope.bindingNames scope
+
 inferNode :: Scope -> Expr -> InferM TypedExpr
 inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan expr)) $ case expr of
   Int i -> pure $ InferResult (TEInt i) Eff.empty scope
@@ -1067,7 +1105,7 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
         -- what lets a function declare the effect in its row and what `under`
         -- removes from the body it handles.
         [] -> throwTypeCheckErrorWithNotes (UndefinedVariable v)
-          (maybe [] pure (suggestionNote (Scope.bindingNames scope <> Scope.operationNames scope) v))
+          (valueNotes scope (Scope.operationNames scope) v)
         [(eff, params, opTyp)] -> do
           -- A use of an operation performs its effect, and a parameterised
           -- effect is performed with arguments: `ask` of `effect Ask[T]`
@@ -1523,9 +1561,11 @@ inferPattern scope subject (MkPattern sp node) = do
         "a tuple pattern must name exactly two components: pairs have two"
       PCon n ps -> do
         (def, enumCase) <- case Scope.enumOfConstructor True sc0 n of
-          Nothing -> throwTypeCheckError $ TypeError $ T.concat [
+          Nothing -> throwTypeCheckErrorWithNotes
+            (TypeError $ T.concat [
               "there is no constructor `", n, "` in scope"
-            ]
+            ])
+            (maybe [] pure (suggestionNote (Scope.constructorNames sc0) n))
           Just found -> pure found
         -- The expected type may still be a variable: the constructor then
         -- decides it is this enum, and fresh arguments stand for the
@@ -2110,7 +2150,10 @@ inferHandler scope handler = withNewLevel $
           , ": it marks a mutable binding, it has no operations to intercept"
           ]
       decl@(EffDef _ params declaredOps) <- case effectDeclaration scope n of
-        Nothing -> throwTypeCheckError $ HandlerError $ "there is no effect named `" <> n <> "` in scope"
+        Nothing -> throwTypeCheckErrorWithNotes
+          (HandlerError $ "there is no effect named `" <> n <> "` in scope")
+          (maybe [] pure (suggestionNote
+            (Scope.effectNames scope <> nativeEffectNames) n))
         Just d -> pure d
       -- A parameterised effect is applied to as many arguments as it declares.
       -- `instantiateOps` would otherwise leave the parameters rigid, and the
@@ -2933,7 +2976,7 @@ inferStatNode scope stat =
   Types.Assign n path e -> do
     (scheme, mut, pending) <- case Scope.findBindingWithRow True scope n of
       Nothing -> throwTypeCheckErrorWithNotes (UndefinedVariable n)
-        (maybe [] pure (suggestionNote (Scope.bindingNames scope) n))
+        (valueNotes scope [] n)
       Just (ValueBinding scheme _ mut' row _) -> pure (scheme, mut', row)
     (varT, pending', scope') <- instantiateTypeSchemeWithRow scope scheme pending
     -- A plain `x := e` rebinds `x` without reading it (T-Rebind).  A path

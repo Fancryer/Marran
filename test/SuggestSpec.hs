@@ -72,6 +72,17 @@ sSpec = describe "suggestions" $ do
     it "never suggests the name itself" $
       best ["counter"] "counter" `shouldBe` Nothing
 
+  describe "qualified note" $ do
+    it "names the spelling that works" $
+      qualifiedNote ["Lib::identify", "Lib::add"] "identify"
+        `shouldBe` Just "write `Lib::identify`: the import renames it"
+
+    it "ignores the spelling of a shadowed import" $
+      qualifiedNote ["$lib.marr::identify"] "identify" `shouldBe` Nothing
+
+    it "stays silent when only the unqualified name exists" $
+      qualifiedNote ["identify"] "identify" `shouldBe` Nothing
+
   describe "candidates" $ do
     it "returns the nearest first" $
       candidates ["abcd", "abce", "abcf"] "abcg"

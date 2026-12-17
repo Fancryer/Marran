@@ -18,7 +18,8 @@ module Suggest (
   candidates,
   best,
   suggestionNote,
-  typoNote
+  typoNote,
+  qualifiedNote
 ) where
 
 import Data.Text (Text)
@@ -127,6 +128,27 @@ suggestionNote names target =
   case best names target of
     Nothing -> Nothing
     Just n  -> Just ("did you mean `" <> n <> "`?")
+
+-- | The note for a name that is in scope only under a qualified spelling.
+--   An import that renames the unqualified name leaves the module-qualified
+--   one reachable, so the reader is told the spelling that works rather than
+--   a did-you-mean for a name they never meant.
+qualifiedNote :: [Text] -> Text -> Maybe Text
+qualifiedNote names target =
+  case [n | n <- names, Just x <- [qualifiedSuffix n], x == target] of
+    (n : _) -> Just ("write `" <> n <> "`: the import renames it")
+    [] -> Nothing
+  where
+    -- A shadowed import is kept under a spelling that begins with `$` and no
+    -- source can write, so it is not offered.
+    qualifiedSuffix n
+      | "$" `T.isPrefixOf` n = Nothing
+      | otherwise = case T.breakOn "::" n of
+          (moduleName, rest)
+            | not (T.null moduleName)
+            , Just name <- T.stripPrefix "::" rest
+            , not (T.null name) -> Just name
+          _ -> Nothing
 
 -- | A stricter variant for the one place where a suggestion is allowed to turn
 --   a previously accepted program into an error: an undeclared type name.
