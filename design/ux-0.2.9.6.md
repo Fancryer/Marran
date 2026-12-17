@@ -188,41 +188,72 @@ cannot be resolved is not sent.
 |---|---|---|
 | a `val` whose type is not an arrow | `variable` | `declaration`, `readonly` |
 | a `val` whose type is an arrow | `function` | `declaration` |
-| a parameter, block binding, pattern binder, handler argument | `parameter` (binder: `variable`) | `declaration` |
-| a declared type or alias | `type` | `declaration`, `defaultLibrary` |
+| a function, lambda or handler parameter | `parameter` | `declaration` |
+| a block `val` or `var`, a `let` binder, a pattern binder, an `as` name | `variable` (`val` and `imm` also `readonly`) | `declaration` |
+| a declared type or alias | `type` | `declaration` |
 | an enum | `enum` | `declaration` |
 | a constructor | `enumMember` | `declaration` |
 | a record field in a projection or a literal | `property` | `declaration` |
 | a type, effect or row variable | `typeParameter` | `declaration` |
-| a declared effect | `effect` | `declaration` |
-| a declared row | `row` | `declaration` |
+| a declared effect | `type` | `declaration` |
+| a declared row | `typeParameter` | `declaration` |
 | `M` in `M.name`, and the module of an `import` | `namespace` | `declaration` for the import |
-| a built-in value, type or effect | its kind | `defaultLibrary` |
+| a built-in type or effect | its kind | `defaultLibrary` |
 
-`effect` and `row` are custom kinds: LSP allows any string in the legend, but an
-editor themes only what it knows, so the extension gains a `semanticTokenScopes`
-contribution that maps them to TextMate scopes and ships a version with it.
+The legend is the standard one, not a custom one.  The `lsp` package hard-codes
+`defaultSemanticTokensLegend` when it advertises the provider, so a server
+cannot add an `effect` or `row` kind, and an extension that mapped such kinds
+through `semanticTokenScopes` would be describing a legend the server never
+sends.  An effect is painted as the `type` it behaves like; a row is painted as
+the `typeParameter` it abstracts.  The extension therefore ships unchanged.
+
 `readonly` is the honest modifier for a `val`; a `var` binding carries no
-modifier.
+modifier.  A `val` holding an arrow is a `function` and not `readonly`: the
+thing that is read-only is the name, and the function is what a reader wants to
+see there.
 
 ### 4.3 The walk
 
-The occurrence table is the right base and is not yet complete:
+The occurrence table is the base, and it needed three gaps closed:
 
-- a constructor is declared with the span of its whole `enum`
-  (`src/Lsp/References.hs`, `declareTop constructor KindFunct sp`), so a token
-  built from it would paint the enum's name;
-- a record field is dropped (`Ast.NPropAccess e _` walks `e` only), and so is the
-  alias in `M.name`;
-- an `as` binder and a nested pattern record the span of the pattern rather than
-  the name token.
+- a constructor was declared with the span of its whole `enum`
+  (`declareTop constructor KindFunct sp`), so a token built from it painted the
+  enum's name;
+- a record field was dropped (`Ast.NPropAccess e _` walked `e` only), and so
+  was the alias in `M.name`;
+- an `as` binder and a nested pattern recorded the span of the pattern rather
+  than the name token.
 
 So `Lsp.References` widens to every name token with its own span.  `Symbol`
-gains `Constructor FilePath Text` and `Field FilePath Text Text` (record type and
-field); `DeclKind` does not change, because constructors are values in the
-published namespace and fields are not published at all, so `ilyn` keeps its
-current shape.  Widening the walk also fixes two rename gaps — a constructor and
-a record field — as a consequence, not as a separate feature.
+gains `Constructor FilePath Text`, `Field FilePath Text Text` and
+`TypeVariable FilePath Int Text` (record shape, field and a signature's type,
+effect or row variable); `DeclKind` does not change, because constructors are
+values in the published namespace and fields and variables are not published at
+all, so `ilyn` keeps its current shape.  Widening the walk also fixes two rename
+gaps — a constructor and a record field — as a consequence, not as a separate
+feature.
+
+`Field` is structural: the middle text is the pretty-printed, closed record type
+without its pending row, so two records with the same fields and mutability are
+the same shape and a projection and the literal it reads agree.  The typed
+program supplies the shape for a projection or a literal, keyed by the
+expression the field is read from or written to; a record type annotation
+computes the same text from its own syntax.
+
+A local's category travels with its binding, not with the name: `val`, `imm`,
+`var`, a `let` binder, a pattern binder and an `as` name are variables
+(`val` and `imm` also `readonly`); a function parameter, a lambda parameter and
+a handler argument are parameters.
+
+A type, effect or row variable is bound where its signature lists it, in a
+scope of its own: it resolves in a type, effect or row position and never in a
+value position, and its uses carry the same `typeParameter` token as its binder.
+
+A name that no declaration or import resolves is not sent.  The qualifier in
+`M.name` and the module of an `import` have no declaration, so they are lexical
+tokens: the first is a namespace, the second a namespace with `declaration`.
+Built-in type and effect names resolve to nothing either, so they are
+recognised by spelling and carry `defaultLibrary`.
 
 ### 4.4 Wire and refresh
 

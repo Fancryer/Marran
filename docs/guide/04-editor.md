@@ -43,6 +43,7 @@ did.
 | Rename | renames a value or a type; a built-in is refused and an `import ... as` renames the imported spelling, not the alias |
 | Code actions | for `E0007`, the did-you-mean replacement and an import of a name another module publishes; a module the project has on disk is offered even when nothing imports it yet |
 | Completion | declarations in scope and built-ins |
+| Semantic tokens | names coloured by their resolved kind: types, enums, constructors, fields, parameters, variables, functions, effects and rows |
 | Document symbols | top-level declarations, with the name token as the selection |
 | Formatting | the whole document in the canonical layout of `marran fmt`; a document that does not parse is left alone |
 
@@ -65,11 +66,16 @@ comment or a string is not mistaken for a name.  A parameter, `val`, match
 pattern or handler argument shadows a top-level name of the same spelling, and
 hover describes the local binding.
 
-!!! note "Highlighting is not semantic tokens"
+!!! note "Highlighting has two layers"
 
-    The colours come from the TextMate grammar that ships with the extension.
-    Semantic tokens (LSP semantic highlighting) are not implemented, so the
-    server does not recolour an identifier by its resolved kind.
+    The TextMate grammar paints structure, keywords and literals.  On top of it
+    the server sends semantic tokens for names only, resolved against the
+    checked program: a declared type is a type, a constructor is an enum
+    member, a record field is a property, and a name the language provides
+    carries the `defaultLibrary` modifier.  A name the server cannot resolve is
+    left to the grammar.  The tokens come from the analysis of the last check,
+    so a file that does not type-check still colours the names its declarations
+    resolve.
 
 ## 4. Settings
 

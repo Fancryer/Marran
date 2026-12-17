@@ -138,7 +138,11 @@ smoke executable = do
       symbols `shouldSatisfy` isJust
 
       send hin (semanticTokensRequest uri 6)
-      semanticTokens <- waitFor hout 60 (has "\"id\":6" .&&. has "\"data\":[]")
+      semanticTokens <- waitFor hout 60
+        (has "\"id\":6"
+          .&&. has "\"data\":["
+          .&&. has "\"resultId\":\""
+          .&&. \body -> not ("\"data\":[]" `BS.isInfixOf` body))
       semanticTokens `shouldSatisfy` isJust
 
       send hin (referencesRequest uri 7 6 2 True)

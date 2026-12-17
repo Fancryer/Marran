@@ -18,7 +18,7 @@ module Lsp.Server (runLanguageServer) where
 import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.STM
 import Control.Exception (AsyncException, SomeException, fromException, throwIO, try)
-import Control.Monad (forM, forM_, join, when)
+import Control.Monad (forM, forM_, join, void, when)
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
@@ -39,6 +39,7 @@ import Config (ConfigPatch(..), parseConfigLayer)
 import qualified Format
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
+import qualified Lsp.SemanticTokens as ST
 import Loader (diskModulesIn, loadModuleTextIn)
 import Release (releaseBanner)
 import Suite (
@@ -176,11 +177,7 @@ handlers = mconcat
   , requestHandler M.SMethod_TextDocumentRename renameHandler
   , requestHandler M.SMethod_TextDocumentCodeAction codeActionHandler
   , requestHandler M.SMethod_TextDocumentFormatting formattingHandler
-  , requestHandler M.SMethod_TextDocumentSemanticTokensFull $ \_ respond ->
-      -- The `lsp` package always advertises semantic tokens.  Until the
-      -- analysis produces them, answer with an empty set instead of letting
-      -- the request fall through to "no handler" (-32601).
-      respond (Right (L.InL (L.SemanticTokens Nothing [])))
+  , requestHandler M.SMethod_TextDocumentSemanticTokensFull semanticTokensHandler
   ]
 
 withNotification
@@ -269,6 +266,7 @@ checkDocument config uri path generation = do
                 let analysis = A.analysisOf (frontElaborated front) (frontTyped front)
                 liftIO (rememberAnalysis config path source analysis)
                 publishClean config uri path analysis previous
+                refreshSemanticTokens
               Left failure -> do
                 -- The checker rejected the program, but its declarations still
                 -- exist.  Keep them so references, rename and code actions work
@@ -277,10 +275,31 @@ checkDocument config uri path generation = do
                 published <- publishFailure config previous path (frontFailureSources failure)
                   (frontFailureDiagnostics failure)
                 storeDocument config path partial published
+                refreshSemanticTokens
 
 previousDiagnostics :: ServerConfig -> FilePath -> LspM ServerConfig [L.NormalizedUri]
 previousDiagnostics config path =
   liftIO $ maybe [] docPublished . Map.lookup path <$> readTVarIO (serverDocs config)
+
+-- | Tell an editor that its colours are stale.  Clients that did not offer
+--   support get nothing: the refresh is a request, not a notification, and a
+--   client that cannot answer it would leave a pending request behind.
+refreshSemanticTokens :: LspM ServerConfig ()
+refreshSemanticTokens = do
+  capabilities <- getClientCapabilities
+  when (refreshSupported capabilities) $
+    void $ sendRequest M.SMethod_WorkspaceSemanticTokensRefresh Nothing
+      (\_ -> pure ())
+
+refreshSupported :: L.ClientCapabilities -> Bool
+refreshSupported L.ClientCapabilities { L._workspace = workspace } =
+  case workspace of
+    Just L.WorkspaceClientCapabilities { L._semanticTokens = semantic } ->
+      case semantic of
+        Just L.SemanticTokensWorkspaceClientCapabilities { L._refreshSupport = support } ->
+          support == Just True
+        Nothing -> False
+    Nothing -> False
 
 -- | A clean check still tells the editor about the file, so a diagnostic from
 --   the previous version disappears at once.
@@ -737,6 +756,64 @@ formattingResult L.DocumentFormattingParams { L._textDocument = document } = do
             , L._newText = out
             }
         ]
+
+-- | @textDocument/semanticTokens/full@: the names of the checked file.  Only
+--   the full form is advertised; the analysis has no cheaper range answer and
+--   delta edits would cost another whole-program walk to compute.
+semanticTokensHandler
+  :: M.TRequestMessage M.Method_TextDocumentSemanticTokensFull
+  -> (Either (M.TResponseError M.Method_TextDocumentSemanticTokensFull) (M.MessageResult M.Method_TextDocumentSemanticTokensFull) -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+semanticTokensHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (semanticTokensResult params)
+  respond . Right $ case outcome of
+    Right (Just tokens) -> L.InL tokens
+    _ -> L.InR L.Null
+
+semanticTokensResult
+  :: L.SemanticTokensParams
+  -> LspM ServerConfig (Maybe L.SemanticTokens)
+semanticTokensResult params = case params of
+  L.SemanticTokensParams { L._textDocument = document } -> do
+    result <- withAnalysis document $ \path analysis ->
+      pure (A.sourceFor analysis path, ST.tokensFor analysis path)
+    pure $ case result of
+      Just (Just source, tokens) -> encodeSemanticTokens source tokens
+      _ -> Nothing
+
+encodeSemanticTokens :: Text -> [ST.SemanticToken] -> Maybe L.SemanticTokens
+encodeSemanticTokens source tokens =
+  case L.makeSemanticTokens L.defaultSemanticTokensLegend (map toAbsoluteToken tokens) of
+    Left _ -> Nothing
+    Right (L.SemanticTokens _ encoded) ->
+      Just (L.SemanticTokens (Just (ST.sourceHash source)) encoded)
+
+toAbsoluteToken :: ST.SemanticToken -> L.SemanticTokenAbsolute
+toAbsoluteToken token = L.SemanticTokenAbsolute
+  { L._line = fromIntegral (ST.semanticTokenLine token)
+  , L._startChar = fromIntegral (ST.semanticTokenStart token)
+  , L._length = fromIntegral (ST.semanticTokenLength token)
+  , L._tokenType = tokenType (ST.semanticTokenKind token)
+  , L._tokenModifiers = map tokenModifier (ST.semanticTokenModifiers token)
+  }
+
+tokenType :: ST.TokenKind -> L.SemanticTokenTypes
+tokenType = \case
+  ST.TokenNamespace -> L.SemanticTokenTypes_Namespace
+  ST.TokenType -> L.SemanticTokenTypes_Type
+  ST.TokenEnum -> L.SemanticTokenTypes_Enum
+  ST.TokenTypeParameter -> L.SemanticTokenTypes_TypeParameter
+  ST.TokenParameter -> L.SemanticTokenTypes_Parameter
+  ST.TokenVariable -> L.SemanticTokenTypes_Variable
+  ST.TokenProperty -> L.SemanticTokenTypes_Property
+  ST.TokenEnumMember -> L.SemanticTokenTypes_EnumMember
+  ST.TokenFunction -> L.SemanticTokenTypes_Function
+
+tokenModifier :: ST.TokenModifier -> L.SemanticTokenModifiers
+tokenModifier = \case
+  ST.ModifierDeclaration -> L.SemanticTokenModifiers_Declaration
+  ST.ModifierReadonly -> L.SemanticTokenModifiers_Readonly
+  ST.ModifierDefaultLibrary -> L.SemanticTokenModifiers_DefaultLibrary
 
 -- | The position just past the last character, in the UTF-16 code units LSP
 --   counts.

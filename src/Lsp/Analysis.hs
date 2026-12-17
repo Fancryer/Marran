@@ -41,6 +41,7 @@ module Lsp.Analysis
   , identifierRangeIn
   , importSuggestions
   , codeActionsFor
+  , localBinderType
   ) where
 
 import Control.Applicative ((<|>))
@@ -61,7 +62,7 @@ import Infer (Interface(..), declaredInterface)
 import Module (
     DeclKind(..), ImportDecl(..), Imported(..), ImportOrigin(..), Module(..),
     ModuleHeader(..), Program(..), QualifiedAlias(..), moduleAt, namespaceOf,
-    tableEntries
+    tableEntries, unitModules
   )
 import Span (Span(..), isNoSpan)
 import qualified Types
@@ -117,13 +118,67 @@ analysisOfElaborated elaborated typed = Analysis
   where
     sources = Map.fromList
       [ (normalise p, t) | (p, t) <- progSources elaborated ]
+    names = nameTablesOf elaborated typed
     occurrences = Map.fromListWith (<>)
-      [ (normalise path, R.collectSource path header decls source)
+      [ (normalise path, R.collectSource path header decls names source)
       | (path, source) <- progSources elaborated
       , Just m <- [moduleAt elaborated path]
       , let header = modHeader m
             decls = [ (declName d, declKind d) | d <- declsOf m ]
       ]
+
+-- | The identities a single file's walk cannot compute on its own: which value
+--   names are constructors, and the shape a record field belongs to.
+nameTablesOf
+  :: Program Types.TopLevelStat
+  -> Maybe (Program TypedIR.TopLevelStat)
+  -> R.NameTables
+nameTablesOf elaborated typed = R.NameTables
+  { R.tableConstructors = Map.fromList
+      [ (normalise path, Set.fromList
+          [ Types.enumCaseName constructor
+          | Types.SEnumDef _ declaration <- modDecls m
+          , constructor <- Types.enumCases declaration
+          ])
+      | unit <- progUnits elaborated
+      , (path, m) <- unitModules unit
+      ]
+  , R.tableFields = maybe Map.empty fieldShapesOf typed
+  }
+
+-- | The record a field access or a literal field belongs to, keyed by the
+--   expression the field is read from or written to.  The printed shape is a
+--   closed record without the row, which is how a record type annotation is
+--   printed too, so a declaration and its uses agree.
+fieldShapesOf :: Program TypedIR.TopLevelStat -> Map (Span, Text) Text
+fieldShapesOf program = Map.fromList
+  [ entry
+  | unit <- progUnits program
+  , (_, m) <- unitModules unit
+  , expr <- typedExprs m
+  , entry <- shapesOf expr
+  ]
+  where
+    shapesOf (TypedIR.MkTypedExpr _ node) = case node of
+      TypedIR.TEPropAccessNode base field ->
+        [ ((TypedIR.teSpan base, field), shape)
+        | Just shape <- [recordShape base]
+        ]
+      TypedIR.TERecordNode _ props _ ->
+        let shape = pretty (Types.TRecord
+              [ Types.TRecordProp (TypedIR.terMut prop) (TypedIR.terName prop)
+                  (TypedIR.terType prop)
+              | prop <- props
+              ] (Types.RClosed []))
+        in [ ((TypedIR.teSpan (TypedIR.terExpr prop), TypedIR.terName prop), shape)
+           | prop <- props
+           ]
+      _ -> []
+
+    recordShape base = case TypedIR.typeOfTypedExpr base of
+      Right (Types.TRecord props _) ->
+        Just (pretty (Types.TRecord props (Types.RClosed [])))
+      _ -> Nothing
 
 sourceFor :: Analysis -> FilePath -> Maybe Text
 sourceFor analysis file = Map.lookup (normalise file) (analysisSources analysis)
@@ -514,6 +569,18 @@ declaredBinderType analysis occurrence = do
   binder <- find R.occurrenceDefinition
     (R.occurrencesOf (R.occurrenceSymbol occurrence) (allOccurrences analysis))
   binderDeclType analysis binder
+
+-- | The settled type of a local binder, from any occurrence of it.  A token
+--   layer asks this to tell a name that holds a function from one that holds a
+--   value; hover uses the same helpers one at a time.
+localBinderType :: Analysis -> R.Occurrence -> Maybe Types.Typ
+localBinderType analysis occurrence = do
+  binder <- find R.occurrenceDefinition
+    (R.occurrencesOf (R.occurrenceSymbol occurrence) (allOccurrences analysis))
+  declaredBinderType analysis binder
+    <|> binderBindType analysis binder
+    <|> binderLetType analysis binder
+    <|> binderLambdaType analysis binder
 
 -- | The declared type of a top-level function parameter, when the binder is one.
 --
@@ -995,12 +1062,17 @@ symbolOf analysis file _ stat = case stat of
         | Just src <- [sourceFor analysis file]
         , occurrence <- allOccurrences analysis
         , R.occurrenceDefinition occurrence
-        , R.occurrenceText occurrence == name
-        , R.occurrenceSymbol occurrence == R.TopLevel file name declKind
+        , selects occurrence name declKind
         , withinSpan sp (R.occurrenceSpan occurrence)
         ] of
         Just range -> range
         Nothing -> rangeFor sp
+    selects occurrence wanted declKind' = case R.occurrenceSymbol occurrence of
+      R.TopLevel file' name' kind' ->
+        file' == file && name' == wanted && kind' == declKind'
+      R.Constructor file' name' ->
+        declKind' == KindFunct && file' == file && name' == wanted
+      _ -> False
     caseFields c = T.intercalate ", "
       [ name <> " : " <> pretty typ
       | (_, name, typ) <- Types.enumCaseFields c
@@ -1133,6 +1205,9 @@ renameAt analysis file position newName
 renameable :: R.Symbol -> R.Occurrence -> Bool
 renameable symbol occurrence = case symbol of
   R.TopLevel _ name _ -> R.occurrenceText occurrence == name
+  R.Constructor _ name -> R.occurrenceText occurrence == name
+  R.Field _ _ name -> R.occurrenceText occurrence == name
+  R.TypeVariable _ _ name -> R.occurrenceText occurrence == name
   R.Local {} -> True
   R.Native {} -> False
 

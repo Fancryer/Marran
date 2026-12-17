@@ -21,9 +21,14 @@
 --   mostly used for, are scoped the same way.
 module Lsp.References (
     Symbol(..)
+  , Binding(..)
   , Occurrence(..)
   , NameToken(..)
+  , NameTables(..)
   , collectSource
+  , nameTokens
+  , importModuleTokens
+  , qualifierTokens
   , nameTokenAt
   , nameTokenInRange
   , occurrenceAt
@@ -33,7 +38,7 @@ module Lsp.References (
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (forM_)
+import Control.Monad (forM, forM_)
 import Control.Monad.State.Strict
 import Data.Char (isAlpha, isAlphaNum)
 import Data.List (find, nub)
@@ -44,6 +49,7 @@ import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Text (Text)
 import qualified Data.Text as T
+import System.FilePath (normalise)
 import Text.Megaparsec (SourcePos(..), unPos)
 
 import qualified Ast
@@ -54,7 +60,7 @@ import Module (
   )
 import Parser (chunk, parseTokNamed, parseTokensNamed)
 import Span (Span(..), isNoSpan)
-import Utils (splitQualified)
+import Utils (Pretty(..), splitQualified)
 
 import Lsp.Position (Position, Range(..), containsPosition, rangeOfSpan)
 
@@ -68,6 +74,19 @@ data Symbol
   = TopLevel FilePath Text DeclKind
   | Local FilePath Int Text
   | Native Text Text
+  | Constructor FilePath Text
+  | Field FilePath Text Text
+    -- | A type, effect or row variable bound by a signature.  It is not a
+    --   value, so it lives in its own scope and is never looked up by a value
+    --   use; the number is drawn from the same counter and its variant keeps
+    --   the two apart.
+  | TypeVariable FilePath Int Text
+  deriving (Eq, Ord, Show)
+
+-- | How a local name was bound, which is what a token needs to know: an
+--   argument is a parameter, a block or pattern binder is a variable, and a
+--   @val@ or @imm@ is a variable that cannot be assigned.
+data Binding = BindingParameter | BindingVariable | BindingReadonly
   deriving (Eq, Ord, Show)
 
 -- | One name token and what it means.
@@ -76,7 +95,20 @@ data Occurrence = Occurrence
   , occurrenceText       :: Text
   , occurrenceSymbol     :: Symbol
   , occurrenceDefinition :: Bool
+    -- | The binding of a local name, shared by its binder and its uses.
+  , occurrenceBinding    :: Maybe Binding
   } deriving (Eq, Ord, Show)
+
+-- | What the occurrence walk needs to know beyond one file's syntax.
+--
+--   Constructors are declared by an enum and imported as values, so their
+--   identity needs the enum's file.  A record is structural, so a field is
+--   identified by the shape it belongs to; the walk cannot compute that from
+--   the syntax alone, and the typed program supplies it.
+data NameTables = NameTables
+  { tableConstructors :: Map FilePath (Set Text)
+  , tableFields       :: Map (Span, Text) Text
+  } deriving (Eq, Show)
 
 -- | A token the lexer called a name.  The span is the name itself, so the
 --   backticks of an infix use are not part of what a rename replaces.
@@ -94,8 +126,9 @@ data NameToken = NameToken
 --   wrote.  A source that no longer parses cannot happen after a successful
 --   front end; if it does, the file simply has no occurrences.
 collectSource
-  :: FilePath -> ModuleHeader -> [(Text, DeclKind)] -> Text -> [Occurrence]
-collectSource file header decls source =
+  :: FilePath -> ModuleHeader -> [(Text, DeclKind)] -> NameTables -> Text
+  -> [Occurrence]
+collectSource file header decls names source =
   case parseTokensNamed file source of
     Left _ -> []
     Right toks -> case parseTokNamed file chunk toks of
@@ -110,6 +143,12 @@ collectSource file header decls source =
               , colScopes = []
               , colVariables = Set.empty
               , colNext = 0
+              , colLocalKinds = Map.empty
+              , colConstructors =
+                  Map.findWithDefault Set.empty (normalise file) (tableConstructors names)
+              , colConstructorTables = tableConstructors names
+              , colFields = tableFields names
+              , colTypeScopes = []
               , colOccurrences = []
               }
         in reverse (colOccurrences (execState (collectChunk c) collector))
@@ -128,15 +167,19 @@ nameTokens file source =
 nameTokensOf :: FilePath -> [LToken] -> [NameToken]
 nameTokensOf file = foldr add []
   where
-    add (LToken pos tok) acc = case tokenName pos tok of
+    add (LToken pos tok) acc = case nameTokenFrom file pos tok of
       Just t -> t : acc
       Nothing -> acc
 
-    tokenName pos = \case
-      TName n -> Just (NameToken (tokenSpan pos (T.length n) 0) n False)
-      TInfixName n -> Just (NameToken (tokenSpan pos (T.length n) 1) n True)
-      _ -> Nothing
-
+nameTokenFrom :: FilePath -> SourcePos -> Token -> Maybe NameToken
+nameTokenFrom file pos = \case
+  TName n -> Just (NameToken (tokenSpan pos (T.length n) 0) n False)
+  TInfixName n -> Just (NameToken (tokenSpan pos (T.length n) 1) n True)
+  -- A backticked type, effect or row variable: the lexer keeps the backtick
+  -- in the token, the name starts after it.
+  TTVar n -> Just (NameToken (tokenSpan pos (T.length n) 1) n False)
+  _ -> Nothing
+  where
     tokenSpan (SourcePos _ line column) width padding = Span
       { spanFile = T.pack file
       , spanStartLine = line'
@@ -147,6 +190,59 @@ nameTokensOf file = foldr add []
       where
         line' = unPos line
         column' = unPos column
+
+-- | The module name of every import, including the units inside an
+--   @import 'dir/' [...]@.  The tokens are found in source order, so two
+--   modules of one name in one import still get their own token.
+importModuleTokens :: FilePath -> Text -> ModuleHeader -> [NameToken]
+importModuleTokens file source header =
+  case parseTokensNamed file source of
+    Left _ -> []
+    Right toks ->
+      let names = nameTokensOf file toks
+      in concat
+           [ snd (unitTokens names (spanStartOf (idSpan import'))
+                  (idSpan import') unit)
+           | import' <- mhImports header
+           , Just unit <- [idUnit import']
+           ]
+  where
+    unitTokens names cursor region = \case
+      ImportModule name _ -> case findAfter names cursor region name of
+        Just token ->
+          ((spanEndLine (nameTokenSpan token), spanEndColumn (nameTokenSpan token))
+          , [token])
+        Nothing -> (cursor, [])
+      ImportDir _ units -> foldl step (cursor, []) units
+        where
+          step (cursor', acc) unit =
+            let (next, tokens) = unitTokens names cursor' region unit
+            in (next, acc <> tokens)
+
+    findAfter names cursor region name = listToMaybe
+      [ token
+      | token <- names
+      , nameTokenText token == name
+      , (spanStartLine (nameTokenSpan token), spanStartColumn (nameTokenSpan token))
+          >= cursor
+      , within region (nameTokenSpan token)
+      ]
+
+    spanStartOf sp = (spanStartLine sp, spanStartColumn sp)
+
+-- | The qualifier of a qualified name: a name token immediately followed by
+--   @::@.  It has no declaration of its own, so it is a lexical token rather
+--   than an occurrence.
+qualifierTokens :: FilePath -> Text -> [NameToken]
+qualifierTokens file source =
+  case parseTokensNamed file source of
+    Left _ -> []
+    Right toks ->
+      [ token
+      | (LToken pos tok, LToken _ next) <- zip toks (drop 1 toks)
+      , TColonColon <- [next]
+      , Just token <- [nameTokenFrom file pos tok]
+      ]
 
 -- | The name token at a position, used by a quick fix that has a diagnostic
 --   range but no resolved occurrence to work from.
@@ -182,6 +278,11 @@ data Collector = Collector
   , colScopes      :: [Map Text Symbol]
   , colVariables   :: Set Text
   , colNext        :: Int
+  , colLocalKinds  :: Map Int Binding
+  , colConstructors :: Set Text
+  , colConstructorTables :: Map FilePath (Set Text)
+  , colFields      :: Map (Span, Text) Text
+  , colTypeScopes  :: [Map Text Symbol]
   , colOccurrences :: [Occurrence]
   }
 
@@ -195,21 +296,35 @@ withScope action = do
   modify' $ \c -> c {colScopes = saved}
   pure result
 
-withVariables :: [Text] -> Collect a -> Collect a
-withVariables names action = do
+withVariables :: Span -> [Text] -> Collect a -> Collect a
+withVariables sp names action = do
   saved <- gets colVariables
   modify' $ \c -> c {colVariables = saved <> Set.fromList names}
+  symbols <- forM names (bindTypeVariable sp)
+  modify' $ \c -> c {colTypeScopes = Map.fromList (zip names symbols) : colTypeScopes c}
   result <- action
-  modify' $ \c -> c {colVariables = saved}
+  modify' $ \c -> c
+    { colVariables = saved
+    , colTypeScopes = drop 1 (colTypeScopes c)
+    }
   pure result
 
 variableNames :: Ast.TypeParams -> Ast.EffParams -> [Text]
 variableNames (Ast.TypeParams ts) (Ast.EffParams es rs) = ts <> es <> rs
 
+bindingOf :: Ast.ConstantQualifier -> Binding
+bindingOf = \case
+  Ast.Var -> BindingVariable
+  Ast.Val -> BindingReadonly
+  Ast.Imm -> BindingReadonly
+
 emit :: Span -> Text -> Symbol -> Bool -> Collect ()
-emit sp text symbol definition =
+emit sp text symbol definition = do
+  binding <- case symbol of
+    Local _ number _ -> gets (Map.lookup number . colLocalKinds)
+    _ -> pure Nothing
   modify' $ \c -> c
-    { colOccurrences = Occurrence sp text symbol definition : colOccurrences c }
+    { colOccurrences = Occurrence sp text symbol definition binding : colOccurrences c }
 
 -- | The first unclaimed name token of this spelling inside a region.
 takeToken :: Span -> Text -> Maybe Bool -> Collect (Maybe NameToken)
@@ -260,10 +375,13 @@ takeTokenAfter region text = do
 -- ---------------------------------------------------------------------------
 -- Resolution
 
-bindLocal :: Text -> Span -> Collect Symbol
-bindLocal name region = do
+bindLocal :: Binding -> Text -> Span -> Collect Symbol
+bindLocal binding name region = do
   number <- gets colNext
-  modify' $ \c -> c {colNext = number + 1}
+  modify' $ \c -> c
+    { colNext = number + 1
+    , colLocalKinds = Map.insert number binding (colLocalKinds c)
+    }
   file <- gets colFile
   let symbol = Local file number name
   token <- takeToken region name Nothing
@@ -274,10 +392,13 @@ bindLocal name region = do
     }
   pure symbol
 
-bindAfter :: Text -> Span -> Collect Symbol
-bindAfter name region = do
+bindAfter :: Binding -> Text -> Span -> Collect Symbol
+bindAfter binding name region = do
   number <- gets colNext
-  modify' $ \c -> c {colNext = number + 1}
+  modify' $ \c -> c
+    { colNext = number + 1
+    , colLocalKinds = Map.insert number binding (colLocalKinds c)
+    }
   file <- gets colFile
   let symbol = Local file number name
   token <- takeTokenAfter region name
@@ -288,6 +409,19 @@ bindAfter name region = do
     }
   pure symbol
 
+-- | A type, effect or row variable: a scoped name of its own, bound where a
+--   signature lists it.  The token carries the declaration, and a type use
+--   resolves to the same symbol.
+bindTypeVariable :: Span -> Text -> Collect Symbol
+bindTypeVariable region name = do
+  number <- gets colNext
+  modify' $ \c -> c {colNext = number + 1}
+  file <- gets colFile
+  let symbol = TypeVariable file number name
+  token <- takeToken region name Nothing
+  forM_ token $ \t -> emit (nameTokenSpan t) name symbol True
+  pure symbol
+
 declareTop :: Text -> DeclKind -> Span -> Collect ()
 declareTop name kind region = do
   file <- gets colFile
@@ -295,10 +429,45 @@ declareTop name kind region = do
   forM_ token $ \t ->
     emit (nameTokenSpan t) name (TopLevel file name kind) True
 
+-- | A constructor is a value, but not a top-level function: it belongs to the
+--   enum that declares it.  The case has no span of its own, so its name token
+--   is the first unclaimed token of that spelling inside the enum.
+declareConstructor :: Text -> Span -> Collect ()
+declareConstructor name region = do
+  file <- gets colFile
+  token <- takeToken region name Nothing
+  forM_ token $ \t ->
+    emit (nameTokenSpan t) name (Constructor file name) True
+
+-- | Emit a record field, with the shape that tells two records apart.
+emitField :: Span -> Text -> Text -> Bool -> Collect ()
+emitField region shape name definition = do
+  file <- gets colFile
+  token <- takeToken region name Nothing
+  forM_ token $ \t ->
+    emit (nameTokenSpan t) name (Field file shape name) definition
+
+-- | Emit a field whose shape the typed program supplies for this projection or
+--   literal.  The key is the expression the field is read from; the walk and
+--   the typed program agree on its span.
+emitTypedField :: Span -> Span -> Text -> Bool -> Collect ()
+emitTypedField region base name definition = do
+  shape <- gets (Map.lookup (base, name) . colFields)
+  forM_ shape $ \found -> emitField region found name definition
+
 lookupLocal :: Text -> Collector -> Maybe Symbol
 lookupLocal name c = listToMaybe
   [ symbol
   | scope <- colScopes c
+  , Just symbol <- [Map.lookup name scope]
+  ]
+
+-- | A type, effect or row variable in scope.  Its scopes are separate from
+--   value scopes: a value of the same spelling never shadows it in a type.
+lookupTypeVariable :: Text -> Collector -> Maybe Symbol
+lookupTypeVariable name c = listToMaybe
+  [ symbol
+  | scope <- colTypeScopes c
   , Just symbol <- [Map.lookup name scope]
   ]
 
@@ -317,7 +486,9 @@ resolveQualified use spelling c = do
   alias <- find (kindMatches use . qaKind) aliases
   pure $ case qaOrigin alias of
     FromNative moduleName -> Native moduleName (qaName alias)
-    FromModule path -> TopLevel path (qaName alias) (qaKind alias)
+    FromModule path -> case qaEnum alias of
+      Just _ -> Constructor path (qaName alias)
+      Nothing -> TopLevel path (qaName alias) (qaKind alias)
 
 resolveUnqualified :: UseKind -> Text -> Collector -> Maybe Symbol
 resolveUnqualified use name c
@@ -325,18 +496,26 @@ resolveUnqualified use name c
       case if use == UseValue then lookupLocal name c else Nothing of
         Just symbol -> Just symbol
         Nothing -> fromDecl <|> fromImport
-  | Set.member name (colVariables c) = Nothing
+  | Set.member name (colVariables c) = lookupTypeVariable name c
   | otherwise = fromDecl <|> fromImport
   where
     fromDecl = do
       (_, kind) <- find (\(n, k) -> n == name && kindMatches use k) (colDecls c)
-      pure $ TopLevel (colFile c) name kind
+      pure $ if kind == KindFunct && name `Set.member` colConstructors c
+        then Constructor (colFile c) name
+        else TopLevel (colFile c) name kind
     fromImport = do
       imported <- find (kindMatches use . imKind)
         (Map.findWithDefault [] name (mhResolved (colHeader c)))
       pure $ case imOrigin imported of
         FromNative moduleName -> Native moduleName (imName imported)
-        FromModule path -> TopLevel path (imName imported) (imKind imported)
+        FromModule path
+          | imKind imported == KindFunct
+          , imName imported
+              `Set.member` Map.findWithDefault Set.empty (normalise path)
+                             (colConstructorTables c)
+              -> Constructor path (imName imported)
+          | otherwise -> TopLevel path (imName imported) (imKind imported)
 
 -- | A name use: emit it when it resolves to something a reference finder can
 --   name.  An unresolved name is left out rather than given a made-up symbol.
@@ -388,7 +567,8 @@ collectChunk (Ast.Module _ decls) = do
 --   alone: one token cannot be two occurrences, and changing it for one of
 --   them would break the other.
 collectImports :: ModuleHeader -> Collect ()
-collectImports header =
+collectImports header = do
+  c <- get
   forM_ (concatMap importEntries (mhImports header)) $ \entry -> do
     let local = fromMaybe (edName entry) (edAlias entry)
         candidates = case edKind entry of
@@ -397,7 +577,13 @@ collectImports header =
             (Map.findWithDefault [] local (mhResolved header))
         symbols = nub
           [ case imOrigin imported of
-              FromModule path -> TopLevel path (imName imported) (imKind imported)
+              FromModule path
+                | imKind imported == KindFunct
+                , imName imported
+                    `Set.member` Map.findWithDefault Set.empty (normalise path)
+                                   (colConstructorTables c)
+                    -> Constructor path (imName imported)
+                | otherwise -> TopLevel path (imName imported) (imKind imported)
               FromNative moduleName -> Native moduleName (imName imported)
           | imported <- candidates
           ]
@@ -424,23 +610,23 @@ collectDecl :: Ast.TopLevelStat -> Collect ()
 collectDecl = \case
   Ast.TypeDef sp name tps typ -> do
     declareTop name KindType sp
-    withVariables (typeParams tps) (collectTyp sp typ)
+    withVariables sp (typeParams tps) (collectTyp sp typ)
   Ast.EffectDef sp name tps ops -> do
     declareTop name KindEffect sp
-    withVariables (typeParams tps) $
+    withVariables sp (typeParams tps) $
       forM_ ops $ \(Ast.EffectOp _ funct) -> collectFunct sp funct
   Ast.RowDef sp name tps row -> do
     declareTop name KindRow sp
-    withVariables (typeParams tps) (collectRow sp row)
+    withVariables sp (typeParams tps) (collectRow sp row)
   Ast.EnumDef sp name tps cases -> do
     declareTop name KindEnum sp
-    withVariables (typeParams tps) $
+    withVariables sp (typeParams tps) $
       forM_ cases $ \(Ast.EnumCase constructor fields) -> do
-        declareTop constructor KindFunct sp
+        declareConstructor constructor sp
         forM_ fields $ \(_, _, typ) -> collectTyp sp typ
   Ast.FunctDef sp name tps eps args row ret body -> do
     declareTop name KindFunct sp
-    withVariables (variableNames tps eps) $ do
+    withVariables sp (variableNames tps eps) $ do
       forM_ args $ \case
         Ast.NamedFunctArg _ argType -> collectTyp sp argType
         Ast.NilArg -> pure ()
@@ -448,7 +634,7 @@ collectDecl = \case
       forM_ row (collectRow sp)
       withScope $ do
         forM_ args $ \case
-          Ast.NamedFunctArg argName _ -> () <$ bindLocal argName sp
+          Ast.NamedFunctArg argName _ -> () <$ bindLocal BindingParameter argName sp
           Ast.NilArg -> pure ()
         collectBlock body
 
@@ -469,10 +655,10 @@ collectBlock (Ast.Block stats result) = withScope $ do
 collectStat :: Ast.BlockStat -> Collect ()
 collectStat (Ast.BlockStat sp node) = case node of
   Ast.BExpNode e -> collectExp e
-  Ast.BBindDefNode (Ast.BindDef _ (Ast.LambdaParam name typ) rhs) -> do
+  Ast.BBindDefNode (Ast.BindDef qualifier (Ast.LambdaParam name typ) rhs) -> do
     forM_ typ (collectTyp sp)
     collectExp rhs
-    () <$ bindLocal name sp
+    () <$ bindLocal (bindingOf qualifier) name sp
   Ast.BAssignNode (Ast.Assign name _ rhs) -> do
     collectNameUse' sp UseValue Nothing name
     collectExp rhs
@@ -490,7 +676,12 @@ collectExp (Ast.Exp sp node) = case node of
     collectInfixUse sp op
     collectExp left
     collectExp right
-  Ast.NPropAccess e _ -> collectExp e
+  Ast.NPropAccess e field -> do
+    collectExp e
+    emitTypedField
+      (sp {spanStartLine = spanEndLine (Ast.expSpan e)
+          ,spanStartColumn = spanEndColumn (Ast.expSpan e)})
+      (Ast.expSpan e) field False
   Ast.NIfThenElse condition yes no ->
     collectExp condition >> collectExp yes >> collectExp no
   Ast.NUnder under -> collectUnder sp under
@@ -517,20 +708,24 @@ collectLiteral sp = \case
   Ast.LLambda lambda -> collectLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base collectExp
-    forM_ binds $ \(Ast.BindDef _ (Ast.LambdaParam _ typ) e) -> do
+    forM_ binds $ \(Ast.BindDef _ (Ast.LambdaParam name typ) e) -> do
       forM_ typ (collectTyp sp)
+      let rhs = Ast.expSpan e
+      emitTypedField
+        (sp {spanEndLine = spanStartLine rhs, spanEndColumn = spanStartColumn rhs})
+        rhs name True
       collectExp e
 
 collectLambda :: Span -> Ast.LambdaLiteral -> Collect ()
 collectLambda sp (Ast.LambdaLiteral mtps meps mhead body) =
-  withVariables (maybe [] typeParams mtps <> maybe [] effParams meps) $
+  withVariables sp (maybe [] typeParams mtps <> maybe [] effParams meps) $
     case mhead of
       Nothing -> collectBlock body
       Just (Ast.LambdaHead params ret) -> do
         forM_ params $ \(Ast.LambdaParam _ typ) -> forM_ typ (collectTyp sp)
         forM_ ret (collectTyp sp)
         withScope $ do
-          forM_ params $ \(Ast.LambdaParam name _) -> () <$ bindLocal name sp
+          forM_ params $ \(Ast.LambdaParam name _) -> () <$ bindLocal BindingParameter name sp
           collectBlock body
 
 effParams :: Ast.EffParams -> [Text]
@@ -540,7 +735,7 @@ collectLetPattern :: Span -> Ast.LetPattern -> Collect ()
 collectLetPattern sp = \case
   Ast.LPParam (Ast.LambdaParam name typ) -> do
     forM_ typ (collectTyp sp)
-    () <$ bindLocal name sp
+    () <$ bindLocal BindingVariable name sp
   Ast.LPATom atom -> collectAtomLetPattern sp atom
 
 collectAtomLetPattern :: Span -> Ast.AtomLetPattern -> Collect ()
@@ -553,7 +748,7 @@ collectAtomLetPattern sp = \case
   Ast.ALPRecord props ->
     forM_ props $ \(Ast.AtomLetPatternRecordProp _ (Ast.LambdaParam name typ) nested) -> do
       forM_ typ (collectTyp sp)
-      () <$ bindLocal name sp
+      () <$ bindLocal BindingVariable name sp
       forM_ nested (collectAtomLetPattern sp)
 
 collectPattern :: Ast.Pattern -> Collect ()
@@ -563,7 +758,7 @@ collectPattern pattern' = case Ast.patNode pattern' of
   Ast.PString _ -> pure ()
   Ast.PNil -> pure ()
   Ast.PBoolean _ -> pure ()
-  Ast.PName name -> () <$ bindLocal name sp
+  Ast.PName name -> () <$ bindLocal BindingVariable name sp
   Ast.PVal e _ -> collectExp e
   Ast.PArray patterns tailPattern -> do
     mapM_ collectPattern patterns
@@ -574,7 +769,7 @@ collectPattern pattern' = case Ast.patNode pattern' of
     mapM_ collectPattern patterns
   Ast.PAs inner name -> do
     collectPattern inner
-    () <$ bindAfter name (Ast.patSpan inner)
+    () <$ bindAfter BindingVariable name (Ast.patSpan inner)
   Ast.PCast inner typ -> do
     collectPattern inner
     collectTyp sp typ
@@ -591,10 +786,10 @@ collectUnder sp (Ast.Under effect block clauses thenName thenBlock) = do
   collectBlock block
   forM_ clauses $ \(Ast.HandlerClause _ args body) ->
     withScope $ do
-      forM_ args $ \name -> () <$ bindLocal name sp
+      forM_ args $ \name -> () <$ bindLocal BindingParameter name sp
       collectBlock body
   withScope $ do
-    () <$ bindLocal thenName sp
+    () <$ bindLocal BindingParameter thenName sp
     collectBlock thenBlock
 
 -- ---------------------------------------------------------------------------
@@ -608,12 +803,15 @@ collectTyp sp = \case
   Ast.TParen typ -> collectTyp sp typ
   Ast.TPair left right -> collectTyp sp left >> collectTyp sp right
   Ast.TFunct funct -> collectFunct sp funct
-  Ast.TRecord (Ast.RecordTyp props) ->
-    forM_ props $ \(Ast.RecordTypProp _ _ typ) -> collectTyp sp typ
+  Ast.TRecord (Ast.RecordTyp props) -> do
+    let shape = pretty (Ast.RecordTyp props)
+    forM_ props $ \(Ast.RecordTypProp _ name typ) -> do
+      emitField sp shape name True
+      collectTyp sp typ
   Ast.TPending typ row -> collectTyp sp typ >> collectRow sp row
   Ast.TForall tps eps typ ->
-    withVariables (typeParams tps <> effParams eps) (collectTyp sp typ)
-  Ast.TVar _ -> pure ()
+    withVariables sp (typeParams tps <> effParams eps) (collectTyp sp typ)
+  Ast.TVar name -> collectNameUse' sp UseType Nothing name
   Ast.TGenericAlias name apps -> do
     collectNameUse' sp UseType Nothing name
     collectTypeApps sp apps
@@ -629,16 +827,19 @@ collectTypeArg sp = \case
   Ast.TAParen arg -> collectTypeArg sp arg
   Ast.TAPair left right -> collectTypeArg sp left >> collectTypeArg sp right
   Ast.TAFunct input output -> collectTypeArg sp input >> collectTypeArg sp output
-  Ast.TARecord (Ast.RecordTypeArg props) ->
-    forM_ props $ \(Ast.RecordTypeArgProp _ _ arg) -> collectTypeArg sp arg
-  Ast.TAMeta _ -> pure ()
+  Ast.TARecord (Ast.RecordTypeArg props) -> do
+    let shape = pretty (Ast.RecordTypeArg props)
+    forM_ props $ \(Ast.RecordTypeArgProp _ name arg) -> do
+      emitField sp shape name True
+      collectTypeArg sp arg
+  Ast.TAMeta name -> collectNameUse' sp UseType Nothing name
   Ast.TAGenericAlias name apps -> do
     collectNameUse' sp UseType Nothing name
     collectTypeApps sp apps
 
 collectRow :: Span -> Ast.EffRow -> Collect ()
 collectRow sp = \case
-  Ast.ERVar _ -> pure ()
+  Ast.ERVar name -> collectNameUse' sp UseRow Nothing name
   Ast.ERAlias name apps -> do
     collectNameUse' sp UseRow Nothing name
     forM_ apps (collectTypeApps sp)
@@ -652,7 +853,7 @@ collectEffCons sp = \case
   Ast.EffCons (Ast.ECons name apps) -> do
     collectNameUse' sp UseEffect Nothing name
     forM_ apps (collectTypeApps sp)
-  Ast.EVar _ -> pure ()
+  Ast.EVar name -> collectNameUse' sp UseEffect Nothing name
 
 collectEffApps :: Span -> Ast.EffApps -> Collect ()
 collectEffApps sp (Ast.EffApps args rows) = do

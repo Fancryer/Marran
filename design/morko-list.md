@@ -59,7 +59,11 @@ local            0.0.0    path ../local     in place
 - The order is the lock's, which is sorted by name.
 - The rows are the lock's, not a resolution: `list` never touches the network
   and never rewrites the lock.  A project without a lock is told so, with
-  `morko check` as the next step.
+  `morko build` as the next step: `build` is what writes the lock, `check`
+  only reads it.
+- `--local <name>` that the lock does not know is not an error: the header is
+  printed and the table stays empty.  Naming a package that is absent is a
+  question with the answer "nothing", not a failure of the command.
 
 ## 4. The registry catalog
 

@@ -144,6 +144,7 @@ tests:
       MorkoFetchSpec
       MorkoProjectSpec
       MorkoEditSpec
+      MorkoListSpec
       MorkoCliSpec
       MorkoIndexRepoSpec
       MorkoSiteSpec
@@ -155,6 +156,7 @@ tests:
       InitSpec
       LspPositionSpec
       LspAnalysisSpec
+      LspSemanticTokensSpec
       LspServerSpec
       PhaseSpec
       StdlibSpec

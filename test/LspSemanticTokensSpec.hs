@@ -1,0 +1,321 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+module LspSemanticTokensSpec (lspSemanticTokensSpec) where
+
+import Data.List (sortOn)
+import Data.Maybe (listToMaybe)
+import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
+import System.Directory (
+    createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory,
+    removePathForcibly
+  )
+import System.FilePath ((</>))
+import Test.Hspec
+
+import Loader (loadText)
+import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
+import Lsp.Analysis
+import Lsp.Position (Position(..), lineText)
+import Lsp.SemanticTokens
+
+lspSemanticTokensSpec :: Spec
+lspSemanticTokensSpec = describe "lsp semantic tokens" $ do
+  it "colours a declaration and its uses as functions" $ do
+    analysis <- analysisOfSource functionSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens functionSource "add"
+      `shouldBe` [ (TokenFunction, [ModifierDeclaration])
+                 , (TokenFunction, [])
+                 ]
+
+  it "tells a parameter, a readonly binding and a function-valued val apart" $ do
+    analysis <- analysisOfSource localsSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens localsSource "a"
+      `shouldBe` [(TokenParameter, [ModifierDeclaration]), (TokenParameter, [])]
+    tokensOf tokens localsSource "v"
+      `shouldBe` [ (TokenVariable, [ModifierDeclaration, ModifierReadonly])
+                 , (TokenVariable, [ModifierReadonly])
+                 , (TokenVariable, [ModifierReadonly])
+                 ]
+    tokensOf tokens localsSource "f"
+      `shouldBe` [(TokenFunction, [ModifierDeclaration])
+                 , (TokenFunction, [])
+                 ]
+    tokensOf tokens localsSource "q"
+      `shouldBe` [(TokenParameter, [ModifierDeclaration]), (TokenParameter, [])]
+
+  it "colours a constructor at its case and at its use" $ do
+    analysis <- analysisOfSource constructorSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens constructorSource "Red"
+      `shouldBe` [ (TokenEnumMember, [ModifierDeclaration])
+                 , (TokenEnumMember, [])
+                 ]
+    tokensOf tokens constructorSource "Green"
+      `shouldBe` [ (TokenEnumMember, [ModifierDeclaration])
+                 , (TokenEnumMember, [])
+                 ]
+
+  it "colours every record field as a property of its shape" $ do
+    analysis <- analysisOfSource recordSource
+    let tokens = tokensFor analysis "main.marr"
+        fields = tokensOf tokens recordSource "x"
+    length fields `shouldBe` 3
+    map fst fields `shouldBe` replicate 3 TokenProperty
+    -- The type, the literal and the projection are all declarations of the
+    -- field: the shape, not the place, is what the name belongs to.
+    map snd fields `shouldBe` replicate 3 [ModifierDeclaration]
+
+  it "colours a type variable at its binder and its uses" $ do
+    analysis <- analysisOfSource variableSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens variableSource "A"
+      `shouldBe` [ (TokenTypeParameter, [ModifierDeclaration])
+                 , (TokenTypeParameter, [])
+                 , (TokenTypeParameter, [])
+                 ]
+
+  it "colours an effect, a declared row and a builtin effect" $ do
+    analysis <- analysisOfSource effectSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens effectSource "Ask"
+      `shouldBe` [ (TokenType, [ModifierDeclaration])
+                 , (TokenType, [])
+                 , (TokenType, [])
+                 ]
+    tokensOf tokens effectSource "Output"
+      `shouldBe` [ (TokenType, [ModifierDefaultLibrary])
+                 , (TokenType, [ModifierDefaultLibrary])
+                 ]
+    tokensOf tokens effectSource "Console"
+      `shouldBe` [(TokenTypeParameter, [ModifierDeclaration])]
+
+  it "colours a builtin type as a default-library type" $ do
+    analysis <- analysisOfSource functionSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens functionSource "Int"
+      `shouldSatisfy` (not . null)
+    tokensOf tokens functionSource "Int"
+      `shouldSatisfy` all ((== [ModifierDefaultLibrary]) . snd)
+
+  it "colours an import and a qualifier as namespaces" $ do
+    let mainFile = T.unlines
+          [ "module Main"
+          , "import @native"
+          , "import a"
+          , ""
+          , "funct main () : Int = A::helper 1"
+          ]
+        files =
+          [ ("a.marr", T.unlines
+              [ "module A"
+              , "import @native"
+              , ""
+              , "funct helper (x Int) : Int = + x 1"
+              ])
+          , ("main.marr", mainFile)
+          ]
+    dir <- freshDirectory
+    mapM_ (\(name, source) -> TIO.writeFile (dir </> name) source) files
+    analysis <- analysisOfSourceAt (dir </> "main.marr") mainFile
+    let tokens = tokensFor analysis (dir </> "main.marr")
+    tokensOf tokens mainFile "a"
+      `shouldBe` [(TokenNamespace, [ModifierDeclaration])]
+    tokensOf tokens mainFile "A"
+      `shouldBe` [(TokenNamespace, [])]
+    tokensOf tokens mainFile "helper"
+      `shouldBe` [(TokenFunction, [])]
+    removePathForcibly dir
+
+  it "keeps the names of a file that does not check" $ do
+    analysis <- elaboratedAnalysis "main.marr" failingSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens failingSource "add"
+      `shouldBe` [ (TokenFunction, [ModifierDeclaration])
+                 , (TokenFunction, [])
+                 ]
+    tokens `shouldSatisfy` (not . null)
+
+  it "renames a record field in its type, its literal and its projection" $ do
+    -- The three spellings belong to one shape, so a rename reaches all of
+    -- them; a token that only knew the spelling would rename one and leave
+    -- the others behind.
+    analysis <- analysisOfSource recordSource
+    let tokens = tokensFor analysis "main.marr"
+    case lastToken recordSource "x" tokens of
+      Nothing -> expectationFailure "no field token"
+      Just token -> case renameAt analysis "main.marr" (tokenPosition token) "width" of
+        Left message -> expectationFailure (T.unpack message)
+        Right edits -> do
+          length edits `shouldBe` 3
+          map renameNewText edits `shouldBe` ["width", "width", "width"]
+
+  it "renames a constructor at its case and its use" $ do
+    analysis <- analysisOfSource constructorSource
+    let tokens = tokensFor analysis "main.marr"
+    case firstToken constructorSource "Red" tokens of
+      Nothing -> expectationFailure "no constructor token"
+      Just token -> case renameAt analysis "main.marr" (tokenPosition token) "Crimson" of
+        Left message -> expectationFailure (T.unpack message)
+        Right edits -> do
+          length edits `shouldBe` 2
+          map renameNewText edits `shouldBe` ["Crimson", "Crimson"]
+
+  it "sends every token once, in source order" $ do
+    analysis <- analysisOfSource functionSource
+    let tokens = tokensFor analysis "main.marr"
+        positions = map positionOfToken tokens
+    positions `shouldBe` sortOn id positions
+    length positions `shouldBe` length (dedupe positions)
+
+  it "hashes the source it read, so a client can tell a recomputation" $ do
+    sourceHash "module Main\n" `shouldBe` sourceHash "module Main\n"
+    sourceHash "module Main\n" `shouldSatisfy` (/= sourceHash "module Main")
+    T.length (sourceHash "module Main\n") `shouldBe` 64
+
+-- ---------------------------------------------------------------------------
+-- Fixtures
+
+functionSource :: T.Text
+functionSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct main () : Int = add 1 2"
+  ]
+
+localsSource :: T.Text
+localsSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val v = add 1 2;"
+  , "  val f = {q = + q v};"
+  , "  sayn (f v)"
+  ]
+
+constructorSource :: T.Text
+constructorSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Colour | Red | Green (val n : Int)"
+  , ""
+  , "funct pick (c Colour) : Int ="
+  , "  match c to | #Red => 1 | #Green n => n"
+  ]
+
+recordSource :: T.Text
+recordSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "type Point = #{val x : Int; val y : Int}"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val p = #{val x = 1; val y = 2};"
+  , "  sayn p@x"
+  ]
+
+variableSource :: T.Text
+variableSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct pick [A B] (a `A) (b `B) : `A = a"
+  ]
+
+effectSource :: T.Text
+effectSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "effect Ask"
+  , "  ask : String -> Int"
+  , "end"
+  , ""
+  , "row Console = {Output}"
+  , ""
+  , "funct use () : {Ask} Int = ask 'x'"
+  , ""
+  , "funct main () : {Ask; Output} () ="
+  , "  sayn (use ())"
+  ]
+
+-- | The checker rejects this, but the elaborator still produced the names.
+failingSource :: T.Text
+failingSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct add (a Int) (b Int) : Int = + a b"
+  , ""
+  , "funct main () : Int = add 1 true"
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+
+analysisOfSource :: T.Text -> IO Analysis
+analysisOfSource = analysisOfSourceAt "main.marr"
+
+analysisOfSourceAt :: FilePath -> T.Text -> IO Analysis
+analysisOfSourceAt path src = frontendSource path src >>= \case
+  Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
+  Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
+
+elaboratedAnalysis :: FilePath -> T.Text -> IO Analysis
+elaboratedAnalysis path src = loadText path src >>= \case
+  Left err -> expectationFailure (show err) >> fail "no program"
+  Right program -> case elaborateProgramDiagnostics program of
+    Left ds -> expectationFailure (show ds) >> fail "no program"
+    Right elaborated -> pure (analysisOfElaborated elaborated Nothing)
+
+-- | The kind and modifiers of every token whose text is the wanted spelling.
+tokensOf :: [SemanticToken] -> T.Text -> T.Text -> [(TokenKind, [TokenModifier])]
+tokensOf tokens source wanted =
+  [ (semanticTokenKind token, semanticTokenModifiers token)
+  | token <- tokens
+  , tokenText source token == wanted
+  ]
+
+tokenText :: T.Text -> SemanticToken -> T.Text
+tokenText source token =
+  T.take (semanticTokenLength token)
+    (T.drop (semanticTokenStart token) (lineText source (semanticTokenLine token)))
+
+firstToken :: T.Text -> T.Text -> [SemanticToken] -> Maybe SemanticToken
+firstToken source wanted = listToMaybe . filter ((== wanted) . tokenText source)
+
+lastToken :: T.Text -> T.Text -> [SemanticToken] -> Maybe SemanticToken
+lastToken source wanted = listToMaybe . reverse . filter ((== wanted) . tokenText source)
+
+positionOfToken :: SemanticToken -> (Int, Int)
+positionOfToken token = (semanticTokenLine token, semanticTokenStart token)
+
+tokenPosition :: SemanticToken -> Position
+tokenPosition token = Position (semanticTokenLine token) (semanticTokenStart token)
+
+dedupe :: Eq a => [a] -> [a]
+dedupe = foldr (\x seen -> if x `elem` seen then seen else x : seen) []
+
+-- | A directory of its own, removed by the caller.
+freshDirectory :: IO FilePath
+freshDirectory = do
+  tmp <- getTemporaryDirectory
+  go tmp (0 :: Int)
+  where
+    go tmp n = do
+      let dir = tmp </> ("marran-lsp-tokens-" <> show n)
+      exists <- doesDirectoryExist dir
+      if exists then go tmp (n + 1) else do
+        createDirectoryIfMissing True dir
+        pure dir
