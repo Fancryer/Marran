@@ -9,7 +9,6 @@
 --   as a type error.
 module Main (main) where
 
-import Control.Applicative ((<|>))
 import qualified Data.ByteString as BS
 import qualified Data.Set as Set
 import Data.Maybe (fromMaybe)
@@ -29,7 +28,7 @@ import Completions (completionScript)
 import Config (Config(..), ConfigError, renderConfigErrorWith, resolveConfig)
 import ErrorContext (Style)
 import Morko.Cache (cacheRoot)
-import Morko.Cli (Add(..), Index(..), MorkoCommand(..), Options(..), morkoCompletion, parseMorkoOptions, usageLines)
+import Morko.Cli (Add(..), Index(..), List(..), MorkoCommand(..), Options(..), morkoCompletion, parseMorkoOptions, usageLines)
 import Morko.Edit
   ( EditError
   , addGitDependency
@@ -39,7 +38,23 @@ import Morko.Edit
   , renderEditError
   , replaceRegistryRange
   )
-import Morko.Fetch (Fetcher(..))
+import Morko.Fetch
+  ( Fetcher(..)
+  , FetchError
+  , fetchCatalog
+  , fetchCatalogText
+  , fetchPage
+  , fetchPageText
+  , renderFetchError
+  )
+import Morko.List
+  ( ListRow(..)
+  , projectRows
+  , renderCatalogTable
+  , renderProjectDocument
+  , renderProjectTable
+  , renderVersionsTable
+  )
 import Morko.IndexRepo (buildIndex, buildSite, checkIndex)
 import Morko.Init (initProject, renderInitError)
 import Morko.Lock (Lock, LockPackage(..), findLockPackage)
@@ -91,7 +106,46 @@ run style options = case optionCommand options of
       Right () -> pure ()
   MorkoCompletions shell ->
     TIO.putStr (completionScript morkoCompletion shell)
+  -- The registry list needs a configuration and a cache, but no manifest: the
+  -- question is about packages, not about this project.
+  MorkoList request
+    | listRegistry request ->
+        withFetcher style options (runRegistryList request)
   _ -> withProject style options
+
+-- | @morko list --registry@ and @morko list <name>@.
+runRegistryList :: List -> Fetcher -> IO ()
+runRegistryList request fetcher
+  | fetcherOffline fetcher =
+      failMessage (T.concat [
+          "`morko list` reads the registry at ", fetcherRegistry fetcher,
+          ", and the run is offline"
+        ])
+  | otherwise = case listName request of
+      Just name -> versions name
+      Nothing -> catalog
+  where
+    versions name
+      | listAv request =
+          fetchPageText fetcher name >>= report >>= \(_, source) -> TIO.putStr source
+      | otherwise = fetchPage fetcher name >>= report >>= \entries -> do
+          TIO.putStrLn name
+          TIO.putStr (indent (renderVersionsTable entries))
+
+    catalog
+      | listAv request =
+          fetchCatalogText fetcher >>= report >>= \(_, source) -> TIO.putStr source
+      | otherwise =
+          fetchCatalog fetcher >>= report >>= TIO.putStr . renderCatalogTable
+
+    -- The versions of one package sit under its name, the way the design
+    -- draws them.
+    indent = T.unlines . map ("  " <>) . T.lines
+
+    report :: Either FetchError a -> IO a
+    report outcome = case outcome of
+      Left err -> failMessage (renderFetchError err)
+      Right value -> pure value
 
 -- | The configuration and the registry a command works with.  @init@ needs
 --   them but no manifest, so they are separated from the project.
@@ -126,6 +180,7 @@ dispatch :: Style -> Fetcher -> Options -> Project -> IO ()
 dispatch style fetcher options project = case optionCommand options of
   MorkoVersion -> printVersion
   MorkoCheck -> check
+  MorkoList request -> list request
   MorkoFetch -> fetch
   MorkoBuild -> build
   MorkoUpdate name -> update name
@@ -151,6 +206,20 @@ dispatch style fetcher options project = case optionCommand options of
             case missing of
               [] -> runCompiler root ["check"]
               _ -> failWith style (ProjectNotMaterialised missing)
+
+    -- The lock's rows and whether each tree is on disk.  Nothing is resolved,
+    -- fetched or written, so this works offline and cannot change the lock.
+    list request = case projectLock project of
+      Nothing -> failWith style (ProjectNoLock root)
+      Just lock -> do
+        rows <- projectRows root lock
+        let chosen = case listName request of
+              Just name | listLocal request ->
+                filter ((== name) . lockName . rowPackage) rows
+              _ -> rows
+        if listAv request
+          then TIO.putStr (renderProjectDocument chosen)
+          else TIO.putStr (renderProjectTable chosen)
 
     fetch = do
       outcome <- fetchProject fetcher project

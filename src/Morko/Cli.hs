@@ -10,6 +10,7 @@
 module Morko.Cli (
   MorkoCommand(..),
   Add(..),
+  List(..),
   Index(..),
   Options(..),
   parseMorkoOptions,
@@ -37,6 +38,9 @@ data MorkoCommand
   | MorkoRemove Text
   | MorkoIndex Index
   | MorkoPublish
+  | -- | @list@: the project's packages, the registry catalog or one
+    --   package's versions.  It never resolves, fetches or writes.
+    MorkoList List
   | MorkoInit (Maybe Text)
   | MorkoYank Text Text
   | MorkoCompletions Shell
@@ -51,6 +55,19 @@ data Index
   | -- | The directory the HTML site is written into.
     IndexSite FilePath
   deriving (Eq, Show)
+
+-- | What @morko list@ prints.
+--
+--   The project is the default, because "what do I depend on" is the question
+--   asked at a prompt; @--registry@ says that the command will read the
+--   network.  A bare name means the versions of one package, so it reads the
+--   registry too.
+data List = List
+  { listRegistry :: Bool
+  , listLocal    :: Bool
+  , listName     :: Maybe Text
+  , listAv       :: Bool
+  } deriving (Eq, Show)
 
 -- | The ways @morko add@ names a dependency.
 data Add
@@ -87,14 +104,39 @@ data Flags = Flags
   , flagIndex :: Maybe Text
   , flagDryRun :: Bool
   , flagOut :: Maybe FilePath
+  , flagRegistry :: Bool
+  , flagLocal :: Bool
+  , flagFormat :: Maybe String
   , flagColor :: ColorChoice
   } deriving (Eq, Show)
+
+-- | Every flag unset: a command that needs one says so, and one that ignores
+--   it rejects it.
+defaultFlags :: Flags
+defaultFlags = Flags
+  { flagManifest = "morko.av"
+  , flagLocked = False
+  , flagOffline = False
+  , flagPath = Nothing
+  , flagGit = Nothing
+  , flagRev = Nothing
+  , flagVersion = False
+  , flagBuild = False
+  , flagToken = Nothing
+  , flagIndex = Nothing
+  , flagDryRun = False
+  , flagOut = Nothing
+  , flagRegistry = False
+  , flagLocal = False
+  , flagFormat = Nothing
+  , flagColor = ColorAuto
+  }
 
 -- | The whole command line: flags anywhere, then one command word and its
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False Nothing Nothing False Nothing ColorAuto) args
+  (flags, words') <- collect defaultFlags args
   command <- commandOf flags words'
   pure
     Options
@@ -117,6 +159,9 @@ commandOf flags words'
   | flagDryRun flags, not remote = Left "`--dry-run` is only for `publish` and `yank`"
   | isJust (flagToken flags), not remote = Left "`--token` is only for `publish` and `yank`"
   | isJust (flagIndex flags), not remote = Left "`--index` is only for `publish` and `yank`"
+  | flagRegistry flags, not isList = Left "`--registry` is only for `list`"
+  | flagLocal flags, not isList = Left "`--local` is only for `list`"
+  | isJust (flagFormat flags), not isList = Left "`--format` is only for `list`"
   | otherwise = case words' of
       [] -> Left "no command"
       ["check"] -> Right MorkoCheck
@@ -132,6 +177,7 @@ commandOf flags words'
       ["index"] -> Left "`index` needs `build`, `check` or `site`"
       ["index", word] -> Left ("unknown `index` command `" <> T.pack word <> "`")
       ["publish"] -> Right MorkoPublish
+      "list" : rest -> listCommand flags rest
       ["init"] -> Right (MorkoInit Nothing)
       ["init", name] -> Right (MorkoInit (Just (T.pack name)))
       ("init" : _) -> Left "`init` takes at most one directory name"
@@ -151,6 +197,31 @@ commandOf flags words'
       ("publish" : _) -> True
       ("yank" : _) -> True
       _ -> False
+    isList = case words' of
+      ("list" : _) -> True
+      _ -> False
+
+-- | @list [\<name\>] [--registry|--local] [--format av]@.
+listCommand :: Flags -> [String] -> Either Text MorkoCommand
+listCommand flags rest = do
+  name <- case rest of
+    [] -> Right Nothing
+    [word] -> Right (Just (T.pack word))
+    _ -> Left "`list` takes at most one package name"
+  format <- case flagFormat flags of
+    Nothing -> Right False
+    Just "av" -> Right True
+    Just other -> Left ("unknown `list` format `" <> T.pack other <> "`: expected av")
+  if flagRegistry flags && flagLocal flags
+    then Left "`list` takes either `--registry` or `--local`, not both"
+    else if flagLocal flags && name == Nothing
+      then Left "`--local` filters one package: `morko list --local <name>`"
+      else Right (MorkoList (List
+        { listRegistry = flagRegistry flags || (name /= Nothing && not (flagLocal flags))
+        , listLocal = flagLocal flags
+        , listName = name
+        , listAv = format
+        }))
 
 -- | @yank <name>@<version>@: the version is required, because a yank that
 --   forgot it would have to guess which version to break.
@@ -201,6 +272,10 @@ collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
 collect flags ("--version" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--build" : rest) = collect flags {flagBuild = True} rest
 collect flags ("--dry-run" : rest) = collect flags {flagDryRun = True} rest
+collect flags ("--registry" : rest) = collect flags {flagRegistry = True} rest
+collect flags ("--local" : rest) = collect flags {flagLocal = True} rest
+collect flags ("--format" : value : rest) = collect flags {flagFormat = Just value} rest
+collect _ ("--format" : []) = Left "`--format` needs a value: av"
 collect flags ("--color" : value : rest) = do
   choice <- colorOf value
   collect flags {flagColor = choice} rest
@@ -225,6 +300,9 @@ collect flags ("--rev" : rev : rest) =
   collect flags {flagRev = Just (T.pack rev)} rest
 collect _ ("--rev" : []) = Left "`--rev` needs a revision"
 collect flags (flag : rest)
+  | Just value <- stripFormatEq flag = do
+      collect flags {flagFormat = Just value} rest
+collect flags (flag : rest)
   | Just value <- stripColorEq flag = do
       choice <- colorOf value
       collect flags {flagColor = choice} rest
@@ -233,6 +311,13 @@ collect _ (flag : _)
 collect flags (word : rest) = do
   (final, words') <- collect flags rest
   pure (final, word : words')
+
+-- | @--format=av@ is the same flag as @--format av@.
+stripFormatEq :: String -> Maybe String
+stripFormatEq flag = case splitAt 9 flag of
+  (prefix, value)
+    | prefix == "--format=" -> Just value
+  _ -> Nothing
 
 -- | @--color=always@ is the same flag as @--color always@.
 stripColorEq :: String -> Maybe String
@@ -259,6 +344,7 @@ usageLines =
   , "       morko index build|check [--build] [--offline]"
   , "       morko index site --out DIR"
   , "       morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]"
+  , "       morko list [<name>] [--registry|--local] [--format av]"
   , "       morko init [NAME]"
   , "       morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]"
   , "       morko completions bash|zsh|fish|pwsh"
@@ -281,6 +367,7 @@ morkoCompletion = CompletionSpec {
       , ("update", "update dependencies within their ranges")
       , ("index", "maintain a registry repository")
       , ("publish", "publish this package to the registry")
+      , ("list", "print the project's packages or the registry")
       , ("init", "write a package project")
       , ("yank", "withdraw a version from the registry")
       , ("completions", "write a completion script")
@@ -298,11 +385,15 @@ morkoCompletion = CompletionSpec {
       , ("--path", "the directory of a local package", PathValue "DIR")
       , ("--git", "the repository of a git dependency", WordValue "URL")
       , ("--rev", "the revision of a git dependency", WordValue "REV")
+      , ("--registry", "read the registry catalog for `list`", NoValue)
+      , ("--local", "filter one of the project's packages for `list`", NoValue)
+      , ("--format", "print `list` as another format", FixedValues ["av"])
       , ("--version", "print the version", NoValue)
       , ("-V", "print the version", NoValue)
       ]
   , specContexts =
       [ ("index", ["build", "check", "site"])
       , ("completions", ["bash", "zsh", "fish", "pwsh"])
+      , ("--format", ["av"])
       ]
   }

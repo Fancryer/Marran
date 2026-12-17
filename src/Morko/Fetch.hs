@@ -24,6 +24,9 @@ module Morko.Fetch (
   FetchError(..),
   renderFetchError,
   fetchPage,
+  fetchPageText,
+  fetchCatalog,
+  fetchCatalogText,
   fetchTarball,
   fetchGitCommit,
   resolveGitRev,
@@ -54,8 +57,8 @@ import Ilyn (hashBytes)
 import Morko.Cache (gitCacheBase, gitCacheDir, indexEtagPath, indexPagePath, tarballCacheDir)
 import Morko.Error (renderMorkoError)
 import Morko.Index (IndexEntry)
-import Morko.Page (PackagePage(..), parsePage)
-import Morko.Registry (pageUrl)
+import Morko.Page (CatalogEntry, PackagePage(..), parseCatalog, parsePage)
+import Morko.Registry (normaliseBase, pageUrl)
 import Morko.Tool
   ( Command
   , ToolError(..)
@@ -123,19 +126,57 @@ renderFetchError err = case err of
 -- | The entries of one package.
 fetchPage :: Fetcher -> Text -> IO (Either FetchError [IndexEntry])
 fetchPage fetcher name = do
-  let root = fetcherCacheRoot fetcher
-      registry = fetcherRegistry fetcher
-      cached = indexPagePath root registry name
-  if fetcherOffline fetcher
-    then readCached name cached
-    else case T.stripPrefix "file://" registry of
-      Just directory -> readLocal name (T.unpack directory </> T.unpack name <> ".av") cached
-      Nothing -> fetchRemote name (pageUrl registry name) cached
+  fetched <- fetchPageText fetcher name
+  pure $ case fetched of
+    Left err -> Left err
+    Right (cached, source) -> case parsePage cached source of
+      Left pageError -> Left (FetchBadPage (renderMorkoError pageError))
+      Right page
+        | pageName page /= name ->
+            Left (FetchBadPage ("the page is about `" <> pageName page <> "`, not `" <> name <> "`"))
+        | otherwise -> Right (pageVersions page)
+
+-- | The text of one package page, as the registry published it, with the file
+--   it was read from.  @list --format av@ prints this text unchanged.
+fetchPageText :: Fetcher -> Text -> IO (Either FetchError (FilePath, Text))
+fetchPageText fetcher name =
+  fetchText fetcher name (indexPagePath root registry name) (pageUrl registry name)
   where
     root = fetcherCacheRoot fetcher
     registry = fetcherRegistry fetcher
 
-    fetchRemote name url cached = do
+-- | The catalog at the root of the registry.
+fetchCatalog :: Fetcher -> IO (Either FetchError [CatalogEntry])
+fetchCatalog fetcher = do
+  fetched <- fetchCatalogText fetcher
+  pure $ case fetched of
+    Left err -> Left err
+    Right (cached, source) -> case parseCatalog cached source of
+      Left pageError -> Left (FetchBadPage (renderMorkoError pageError))
+      Right entries -> Right entries
+
+-- | The text of the catalog, @index.av@, and the file it was read from.
+fetchCatalogText :: Fetcher -> IO (Either FetchError (FilePath, Text))
+fetchCatalogText fetcher =
+  fetchText fetcher "index" (indexPagePath root registry "index")
+    (normaliseBase registry <> "index.av")
+  where
+    root = fetcherCacheRoot fetcher
+    registry = fetcherRegistry fetcher
+
+-- | One page: from the cache while offline, from a local index when the
+--   registry is a @file://@ directory, or from the network.
+fetchText :: Fetcher -> Text -> FilePath -> Text -> IO (Either FetchError (FilePath, Text))
+fetchText fetcher name cached url
+  | fetcherOffline fetcher = readCached
+  | Just directory <- T.stripPrefix "file://" (fetcherRegistry fetcher) =
+      readLocal (T.unpack directory </> T.unpack name <> ".av")
+  | otherwise = fetchRemote
+  where
+    root = fetcherCacheRoot fetcher
+    registry = fetcherRegistry fetcher
+
+    fetchRemote = do
       parent <- ensureParent cached
       case parent of
         Left err -> pure (Left err)
@@ -143,9 +184,9 @@ fetchPage fetcher name = do
           fetched <- runCommand (curlPage url (indexEtagPath root registry name) cached)
           case fetched of
             Left toolError -> pure (Left (FetchTool toolError))
-            Right _ -> readCached name cached
+            Right _ -> readCached
 
-    readLocal name source cached = do
+    readLocal source = do
       exists <- doesFileExist source
       if not exists
         then pure (Left (FetchNoPage name ("there is no " <> T.pack source)))
@@ -158,28 +199,19 @@ fetchPage fetcher name = do
               written <- try (BS.writeFile cached bytes) :: IO (Either IOException ())
               case written of
                 Left ioError -> pure (Left (FetchIo cached (T.pack (show ioError))))
-                Right () -> parseCached name cached
+                Right () -> readCached
 
-    readCached name cached = do
+    readCached = do
       exists <- doesFileExist cached
-      if exists then parseCached name cached else pure (Left (FetchNoPage name "it is not cached"))
-
-    parseCached name cached = do
-      read <- try (BS.readFile cached) :: IO (Either IOException ByteString)
-      pure $ case read of
-        Left ioError -> Left (FetchIo cached (T.pack (show ioError)))
-        Right bytes -> case decode cached bytes of
-          Left reason -> Left (FetchBadPage reason)
-          Right source -> case parsePage cached source of
-            Left pageError -> Left (FetchBadPage (renderMorkoError pageError))
-            Right page
-              | pageName page /= name ->
-                  Left (FetchBadPage ("the page is about `" <> pageName page <> "`, not `" <> name <> "`"))
-              | otherwise -> Right (pageVersions page)
-
-    decode cached bytes = case TE.decodeUtf8' bytes of
-      Left _ -> Left ("the page " <> T.pack cached <> " is not UTF-8")
-      Right source -> Right source
+      if not exists
+        then pure (Left (FetchNoPage name "it is not cached"))
+        else do
+          read <- try (BS.readFile cached) :: IO (Either IOException ByteString)
+          pure $ case read of
+            Left ioError -> Left (FetchIo cached (T.pack (show ioError)))
+            Right bytes -> case TE.decodeUtf8' bytes of
+              Left _ -> Left (FetchBadPage ("the page " <> T.pack cached <> " is not UTF-8"))
+              Right source -> Right (cached, source)
 
 ensureParent :: FilePath -> IO (Either FetchError ())
 ensureParent path = do

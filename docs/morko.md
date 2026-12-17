@@ -23,6 +23,7 @@ package operation never hides inside the compiler.
 morko check|fetch|build|add|remove|update [name]
       [--locked] [--offline] [--manifest FILE]
       [--color auto|always|never]
+morko list [<name>] [--registry|--local] [--format av]
 morko add <name>[@<range>]
 morko add --path <dir> [<name>]
 morko add --git <url> --rev <rev> <name>
@@ -51,6 +52,7 @@ same number the compiler next to it reports.
 | `morko add --git <url> --rev <rev> <name>` | declares a git dependency, clones it and pins the commit `rev` resolves to.  The name is explicit: the repository is not read until the manifest names it. |
 | `morko remove <name>` | drops the dependency from whichever table declares it, then resolves. |
 | `morko update [<name>]` | forgets the lock preference for one package or for all, then resolves. |
+| `morko list [<name>]` | prints the project's packages, the registry catalog, or every version of one package.  Reads only: it resolves nothing, fetches nothing when the answer is the project's, and never writes. |
 | `morko init [DIR]` | writes a package project: manifest, configuration, a program, a test and a lock resolved without the network. |
 | `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
 | `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also builds each package. |
@@ -94,6 +96,21 @@ not empty is refused rather than written over.  The file list is in
 the commands, the flags, their fixed values and file paths, with no project,
 lock or network read.  Install it where the shell looks for completions, for
 example `morko completions bash > ~/.local/share/bash-completion/completions/morko`.
+
+`morko list` answers three questions and touches the network only for the last
+two.  Alone, it prints one row per package in the lock: the name, the version,
+the source and whether the tree is on disk — `present` under
+`.marran/packages/`, `missing` (`morko fetch` restores it), `in place` for a path
+dependency and `—` for a builtin the compiler carries.  `--registry` prints the
+catalog the index publishes: one row per name with its newest version and its
+description.  A name argument means the versions of that package, newest first,
+with each entry's compiler range and whether it is yanked; `--local <name>` asks
+the same question about the project's lock instead.  `--format av` prints a
+document rather than a table: for the registry the fetched page itself, so the
+bytes are the ones `morko index check` compares, and for the project a
+`morko-list` document whose fields are the lock's plus the state.  `--offline`
+with `--registry` fails immediately and names the registry, rather than printing
+a stale page.
 
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and

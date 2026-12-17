@@ -31,7 +31,7 @@ import Ilyn (hashBytes)
 import Morko.Cache (indexPagePath, tarballCacheDir)
 import Morko.Fetch
 import Morko.Index (IndexEntry(..))
-import Morko.Page (PackagePage(..), renderPage)
+import Morko.Page (CatalogEntry(..), PackagePage(..), renderCatalog, renderPage)
 import Version (Range, Version, mkVersion, parseRange)
 
 morkoFetchSpec :: Spec
@@ -89,6 +89,34 @@ morkoFetchSpec = describe "fetch" $ do
         writeFile (registry </> "tui.av") "{ name: \"tui\""
         result <- fetchPage (local registry cache) "tui"
         result `shouldSatisfy` isBadPage ""
+
+  describe "the catalog" $ do
+    it "reads index.av as the catalog" $
+      withTempDir $ \dir -> do
+        let registry = dir </> "index"
+            cache = dir </> "cache"
+        writeCatalog registry
+        result <- fetchCatalog (local registry cache)
+        map catalogName <$> result `shouldBe` Right ["range", "tui"]
+        map catalogVersion <$> result `shouldBe`
+          Right [mkVersion 0 1 0 [], mkVersion 0 2 0 []]
+
+    it "returns the text it read, so `list --format av` prints the page" $
+      withTempDir $ \dir -> do
+        let registry = dir </> "index"
+            cache = dir </> "cache"
+        writePage registry "tui"
+        source <- readFile (registry </> "tui.av")
+        result <- fetchPageText (local registry cache) "tui"
+        snd <$> result `shouldBe` Right (T.pack source)
+
+    it "says the local index has no catalog" $
+      withTempDir $ \dir -> do
+        let registry = dir </> "index"
+            cache = dir </> "cache"
+        createDirectoryIfMissing True registry
+        result <- fetchCatalog (local registry cache)
+        result `shouldSatisfy` isNoPage
 
   describe "tarballs" $ do
     it "extracts a verified archive into the content-addressed cache" $
@@ -259,6 +287,15 @@ local registry cache =
     , fetcherRegistry = "file://" <> T.pack registry
     , fetcherOffline = False
     }
+
+-- | The catalog @index.av@ at the root of the local index.
+writeCatalog :: FilePath -> IO ()
+writeCatalog registry = do
+  createDirectoryIfMissing True registry
+  writeFile (registry </> "index.av") (T.unpack (renderCatalog
+    [ CatalogEntry "range" (mkVersion 0 1 0 []) "Intervals."
+    , CatalogEntry "tui" (mkVersion 0 2 0 []) "Terminal."
+    ]))
 
 writePage :: FilePath -> T.Text -> IO ()
 writePage registry name = do

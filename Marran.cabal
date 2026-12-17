@@ -118,6 +118,7 @@ library
       Morko.IndexRepo
       Morko.Init
       Morko.Json
+      Morko.List
       Morko.Lock
       Morko.Manifest
       Morko.Modules

@@ -376,6 +376,11 @@ downloads every tarball, verifies its digest and its `morko.av`, and with
 - An index entry and a page have no format field either.  They are generated,
   and the registry's own CI runs the generator of the same `morko` that would
   read them, so the schema and the checker travel together.
+- The document `morko list --format av` prints for a project names itself
+  (`format "morko-list"`, `formatVersion 1`).  It is printed, never written, and
+  nothing reads it back: the fields are the lock's plus `state`, so it is a way
+  to see the lock through a parser rather than a new file.  The registry's
+  `--format av` is the fetched page itself, described above.
 - The caches (`$XDG_CACHE_HOME/marr/...`) are not a format.  They are a
   directory layout that a version may change; nothing in a project refers to
   one, and deleting the cache costs a download, never a build.

@@ -169,6 +169,56 @@ morkoCliSpec = describe "the morko command line" $ do
     it "refuses --build elsewhere" $
       problemOf ["check", "--build"] `shouldBe` "`--build` is only for `index check`"
 
+  describe "list" $ do
+    it "prints the project's packages by default" $
+      fmap optionCommand (parseMorkoOptions ["list"])
+        `shouldBe` Right (MorkoList (List False False Nothing False))
+
+    it "reads --registry for the catalog" $
+      fmap optionCommand (parseMorkoOptions ["list", "--registry"])
+        `shouldBe` Right (MorkoList (List True False Nothing False))
+
+    it "reads a bare name as one package's versions" $
+      fmap optionCommand (parseMorkoOptions ["list", "tui"])
+        `shouldBe` Right (MorkoList (List True False (Just "tui") False))
+
+    it "reads --local as one row of the project" $
+      fmap optionCommand (parseMorkoOptions ["list", "--local", "range"])
+        `shouldBe` Right (MorkoList (List False True (Just "range") False))
+
+    it "keeps the name with --registry" $
+      fmap optionCommand (parseMorkoOptions ["list", "range", "--registry"])
+        `shouldBe` Right (MorkoList (List True False (Just "range") False))
+
+    it "reads --format av in both spellings" $ do
+      fmap optionCommand (parseMorkoOptions ["list", "--format", "av"])
+        `shouldBe` Right (MorkoList (List False False Nothing True))
+      fmap optionCommand (parseMorkoOptions ["list", "--format=av"])
+        `shouldBe` Right (MorkoList (List False False Nothing True))
+
+    it "refuses two names" $
+      problemOf ["list", "tui", "core"] `shouldBe` "`list` takes at most one package name"
+
+    it "refuses the registry and the project at once" $
+      problemOf ["list", "--registry", "--local", "range"]
+        `shouldBe` "`list` takes either `--registry` or `--local`, not both"
+
+    it "refuses --local without a name" $
+      problemOf ["list", "--local"]
+        `shouldBe` "`--local` filters one package: `morko list --local <name>`"
+
+    it "refuses an unknown format" $
+      problemOf ["list", "--format", "json"]
+        `shouldBe` "unknown `list` format `json`: expected av"
+
+    it "refuses --format without a value" $
+      problemOf ["list", "--format"] `shouldBe` "`--format` needs a value: av"
+
+    it "refuses list flags elsewhere" $ do
+      problemOf ["build", "--registry"] `shouldBe` "`--registry` is only for `list`"
+      problemOf ["check", "--local", "tui"] `shouldBe` "`--local` is only for `list`"
+      problemOf ["fetch", "--format", "av"] `shouldBe` "`--format` is only for `list`"
+
   describe "publish and yank flags" $ do
     it "defaults the index to the built-in repository" $
       fmap optionIndex (parseMorkoOptions ["publish"])

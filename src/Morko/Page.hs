@@ -17,12 +17,13 @@ module Morko.Page (
   CatalogEntry(..),
   PageError,
   parsePage,
+  parseCatalog,
   renderPage,
   renderCatalog
 ) where
 
 import Control.Monad (forM, forM_, unless, when)
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import Data.Text (Text)
 
 import qualified Av
@@ -30,7 +31,7 @@ import Ilyn (list, obj, renderDocument, text)
 import Morko.Av (asList, asMap, findEntry, knownKeys, noDuplicateKeys)
 import Morko.Error (MorkoError, morkoErrorAt, morkoErrorNoSpan)
 import Morko.Index (IndexEntry(..), entryAsValue, parseEntryValue)
-import Version (Version, renderVersion)
+import Version (Version, parseVersion, renderVersion)
 
 -- | Every version of one package, oldest first.
 data PackagePage = PackagePage
@@ -94,6 +95,56 @@ data CatalogEntry = CatalogEntry
   , catalogVersion :: Version
   , catalogDescription :: Text
   } deriving (Eq, Show)
+
+-- | Read the catalog at the root of the index: one line per package, its
+--   newest version and its description.  A resolution never reads it, so the
+--   reader only checks what the table needs.
+parseCatalog :: FilePath -> Text -> Either PageError [CatalogEntry]
+parseCatalog file source = do
+  value <- case Av.parseDocument Av.InterfaceProfile file source of
+    Left err -> Left (morkoErrorAt file source (Av.aeSpan err) (Av.aeMessage err))
+    Right parsed -> Right parsed
+  fields <- asMap file source "the index catalog" value
+  noDuplicateKeys file source fields
+  knownKeys file source catalogKeys fields
+  packagesSpan <- case findEntry "packages" fields of
+    Nothing -> Left (morkoErrorNoSpan file source "the index catalog has no `packages`")
+    Just entry -> Right (Av.valueSpan (Av.entryValue entry))
+  values <- case findEntry "packages" fields of
+    Nothing -> Left (morkoErrorNoSpan file source "the index catalog has no `packages`")
+    Just entry -> asList file source "`packages`" (Av.entryValue entry)
+  entries <- forM values $ \item -> do
+    itemFields <- asMap file source "a catalog entry" item
+    noDuplicateKeys file source itemFields
+    knownKeys file source catalogEntryKeys itemFields
+    name <- required "name" itemFields
+    versionText <- required "version" itemFields
+    version <- case parseVersion versionText of
+      Left problem -> Left (morkoErrorAt file source
+        (Av.valueSpan item) ("`version` is " <> problem))
+      Right parsed -> Right parsed
+    description <- required "description" itemFields
+    pure (CatalogEntry name version description)
+  let names = map catalogName entries
+  unless (length (nub names) == length names) $
+    Left (morkoErrorAt file source packagesSpan "a package is written twice")
+  unless (entries == sortOn catalogName entries) $
+    Left (morkoErrorAt file source packagesSpan "`packages` is sorted by name")
+  pure entries
+  where
+    required key itemFields = case findEntry key itemFields of
+      Nothing -> Left (morkoErrorNoSpan file source
+        ("a catalog entry has no `" <> key <> "`"))
+      Just entry -> case Av.valueNode (Av.entryValue entry) of
+        Av.VString fieldText -> Right fieldText
+        _ -> Left (morkoErrorAt file source
+          (Av.valueSpan (Av.entryValue entry)) ("`" <> key <> "` is a string"))
+
+catalogKeys :: [Text]
+catalogKeys = ["packages"]
+
+catalogEntryKeys :: [Text]
+catalogEntryKeys = ["name", "version", "description"]
 
 -- | The canonical text the index generator writes.
 renderPage :: PackagePage -> Text
