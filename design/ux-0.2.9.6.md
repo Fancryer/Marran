@@ -1,6 +1,6 @@
 # UX — design for 0.2.9.6
 
-Status: **partly decided**, 2026-12-17.  Five items ship: coloured diagnostics,
+Status: **decided**, 2026-12-17.  Five items ship: coloured diagnostics,
 shell completions, better suggestions, `morko list` and semantic tokens.  No
 syntax, static semantics, evaluated value or layout changes; every byte the
 default writes through a pipe is today's byte, which keeps the differential
@@ -297,8 +297,8 @@ already works there.
 | U5 | Completions are `marran completions <shell>` and `morko completions <shell>`, for bash, zsh, fish and PowerShell, static, table-driven, written to standard output. | 2026-12-17 |
 | U6 | Suggestions gain effects, rows, constructors, imported module names, "declared but not exported" and the qualified hint; the add-import action also offers modules that are on disk but not yet in the checked program. | 2026-12-17 |
 | U7 | Tokens cover names only; structure stays with the TextMate grammar. | 2026-12-17 |
-| U8 | The legend carries custom `effect` and `row` kinds, and the extension maps them with `semanticTokenScopes`. | 2026-12-17 |
-| U9 | The occurrence walk is widened to every name token, with `Symbol` gaining constructors and fields; `DeclKind` and `ilyn` do not change. | 2026-12-17 |
+| U8 | The legend is the standard one: an effect is a `type` and a declared row a `typeParameter`; no custom kind and no `semanticTokenScopes` contribution, so the extension ships unchanged. | 2026-12-17 |
+| U9 | The occurrence walk is widened to every name token, with `Symbol` gaining constructors, fields and signature type variables; `DeclKind` and `ilyn` do not change. | 2026-12-17 |
 | U10 | No warning channel in `0.2.9.6`. | 2026-12-17 |
 | U11 | `morko` takes the same palette, the same `--color`, the same variables, from a shared module. | 2026-12-17 |
 | U12 | Structural refactorings are `0.3.5`, after protocols. | 2026-12-17 |

@@ -1,6 +1,6 @@
 # Package file formats
 
-Status: contract for `0.2.9.5`.  This page is the exact shape of the bytes the
+Status: contract for `0.2.9.6`.  This page is the exact shape of the bytes the
 package tooling reads and writes: `morko.av`, `morko.lock`, a registry's
 `entries/`, and the pages it generates.  How to use them is in
 [Packages and `morko`](morko.md); the Av profiles themselves, and the

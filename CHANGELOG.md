@@ -6,6 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.2.9.6 - 2026-12-17
+
+Everyday work: the diagnostics a terminal shows are painted, both binaries
+write shell completions, a typo gets the name it meant, `morko list` answers
+what the project depends on, and the editor colours a name by what it resolved
+to.  No syntax, static semantics, evaluated value or layout changes; every byte
+the default writes through a pipe is the previous release's byte, which keeps
+the differential gate meaningful.
+
+- Diagnostics can carry colour.  `--color auto|always|never` decides it; `auto`
+  paints when standard error is a terminal (on Windows, only when `WT_SESSION`
+  or `TERM` says so) and `TERM=dumb` turns it off.  `NO_COLOR` and `CLICOLOR=0`
+  disable it, `CLICOLOR_FORCE` enables it and wins over them, and an explicit
+  flag wins over every variable.  The palette follows
+  `design/ux-0.2.9.6.md` §1.3.  `morko` shares the module and the policy, and
+  paints its own diagnostics on the manifest, the lock and the configuration;
+  the one-line `morko: ...` prose stays plain.  The language server never emits
+  an escape, and the diagnostic renderer still returns plain bytes.
+- `marran-exe completions bash|zsh|fish|pwsh` and `morko completions ...` write
+  one static script to standard output.  Both read the same table that the
+  parser and `--help` read, so a command or flag cannot reach one and miss the
+  others; the help keeps its literal synopsis and gains `commands:` and
+  `options:`.
+- A diagnostic suggests the name it was meant to name: an effect, a
+  constructor, an imported module, a module that is on disk but misspelled, a
+  name that the imported module declares but does not export, and the `M.name`
+  spelling of a name an alias took away.  The add-import action now also offers
+  a module the project has on disk even when nothing imports the file yet.
+- `morko list` prints the lock's packages and whether their trees are on disk;
+  `--registry` prints the catalog and a bare name prints every version of one
+  package with its compiler range and yanking state; `--local <name>` asks the
+  project's list about one package.  It resolves nothing, fetches nothing when
+  the answer is the project's, and writes nothing.  `--format av` prints the
+  fetched registry page unchanged and a `morko-list` document for the project.
+- The language server sends semantic tokens for names: a declared type is a
+  `type`, an enum an `enum`, a constructor an `enumMember`, a record field a
+  `property`, a parameter, a variable and a function by how they were bound,
+  and an imported module or the qualifier of `M.name` a `namespace`.  The
+  legend is the standard one, so an effect paints as a `type` and a declared
+  row as a `typeParameter`; the extension ships unchanged.  A built-in carries
+  `defaultLibrary`, and a name nothing resolves is left to the TextMate
+  grammar.  `textDocument/semanticTokens/full` is the only form, its `resultId`
+  is the hash of the checked text, and the server asks for a refresh after a
+  recheck when the client supports one.
+- Widening the name walk to every token closes two reference and rename gaps:
+  a constructor and a record field now follow their declaration.
+
+The decisions and the costs are in `design/ux-0.2.9.6.md` and
+`design/morko-list.md`.
+
 ## 0.2.9.5 - 2026-12-16
 
 Packages: the standard library becomes eight packages, the compiler carries the

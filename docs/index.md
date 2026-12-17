@@ -21,13 +21,17 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.2.9` release line.  The current release is `0.2.9.5`,
-where the standard library becomes eight packages and both project templates
-ship, and the guide follows the language of that release.  The release carries two programs of one version: `marran-exe`, the
-compiler, and `morko`, the package manager described in
-[Packages and `morko`](morko.md).  The editor extension does not
-implement semantic highlighting yet: its colours come from the TextMate
-grammar, not from the language server.
+The site documents the `0.2.9` release line.  The current release is `0.2.9.6`,
+the everyday-work release: diagnostics can carry colour, both binaries write
+shell completions, a suggestion names the declaration a typo meant, `morko list`
+answers what the project depends on, and the language server sends semantic
+tokens.  The guide follows the language of that release.  The release carries
+two programs of one version: `marran-exe`, the compiler, and `morko`, the
+package manager described in [Packages and `morko`](morko.md).
+
+The editor extension paints structure, keywords and literals with its TextMate
+grammar and names with the language server's semantic tokens; a name the server
+cannot resolve keeps the grammar's colour.
 
 ## Where the code lives
 

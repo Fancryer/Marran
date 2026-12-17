@@ -1,6 +1,6 @@
 # Packages and `morko`
 
-Status: reference for `0.2.9.5`.  The design decisions behind it are in
+Status: reference for `0.2.9.6`.  The design decisions behind it are in
 `design/morko-0.2.9.1.md`; this page is the user-facing reference, and the
 exact bytes of every file are in
 [Package file formats](morko-formats.md).

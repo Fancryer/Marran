@@ -1,8 +1,7 @@
-# `morko list` (backlog)
+# `morko list`
 
-Status: **proposal, backlog for `0.2.9.6`**, 2026-12-16.  Nothing here is
-decided beyond the shape of the output.  The command reads; it never resolves,
-fetches or writes.
+Status: **decided**, 2026-12-16; implemented in `0.2.9.6`.  The command reads;
+it never resolves, fetches or writes.
 
 ## 1. The three questions it answers
 
