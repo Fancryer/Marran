@@ -38,6 +38,8 @@ module Suite (
   , Frontend(..)
   , FrontendFailure(..)
   , Failure(..)
+  , plainFailure
+  , failureFromDiagnostics
   , runSource
   , runSourceWithInput
   , runSourceWithArgs
@@ -194,9 +196,25 @@ programFileName :: FilePath -> FilePath
 programFileName name = if ".marr" `isSuffixOf` name then name else name <> ".marr"
 
 data Failure = Failure
-  { failureCode :: Int
-  , failureText :: String
+  { failureCode        :: Int
+  , failureText        :: String
+    -- | The same failure as structured diagnostics, when the text was rendered
+    --   from them.  The command line paints these with its 'Style'; a caller
+    --   that wants bytes, such as a test, keeps reading 'failureText'.
+  , failureDiagnostics :: Maybe (SourceMap, [Diagnostic])
   } deriving (Eq, Show)
+
+-- | A failure with no diagnostics of its own: a missing file, a broken
+--   artifact, a compiler bug.
+plainFailure :: Int -> String -> Failure
+plainFailure code text = Failure code text Nothing
+
+-- | A failure whose text is the plain rendering of its diagnostics.  The
+--   rendering is kept as well, so a terminal can be given the same failure in
+--   colour without the pipeline knowing anything about paint.
+failureFromDiagnostics :: Int -> SourceMap -> [Diagnostic] -> Failure
+failureFromDiagnostics code sources ds =
+  Failure code (T.unpack (renderDiagnostics sources ds)) (Just (sources, ds))
 
 -- | Elaborate, type-check and interpret a program.  Everything it prints is
 --   captured and returned; the result is 'Left' on a parse, elaboration or
@@ -225,7 +243,7 @@ runProgramWithInputAndArgs name input args = do
 runProgramDetailed :: FilePath -> String -> [String] -> IO (Either Failure String)
 runProgramDetailed name input args =
   programPath name >>= \case
-    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceDetailed path input args src
@@ -237,7 +255,7 @@ runProgramWithInputAndArgsOn ::
      Backend -> FilePath -> String -> [String] -> IO (Either Failure String)
 runProgramWithInputAndArgsOn backend name input args =
   programPath name >>= \case
-    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceDetailedOn backend path input args src
@@ -256,7 +274,7 @@ runProgramStreaming = runProgramStreamingOn ViaInterpreter
 runProgramStreamingOn :: Backend -> FilePath -> String -> [String] -> IO (Either Failure String)
 runProgramStreamingOn backend name input args =
   programPath name >>= \case
-    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceWithCaptureOn backend False path input args src
@@ -281,7 +299,7 @@ runProgramStreamingKeepingOnIn ::
   -> IO (Either Failure (String, Program Types.TopLevelStat))
 runProgramStreamingKeepingOnIn dirs backend name input args =
   programPath name >>= \case
-    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
       runSourceWithCaptureKeepingOnIn dirs backend False path input args src
@@ -304,7 +322,7 @@ checkProgramKeeping = checkProgramKeepingIn []
 checkProgramKeepingIn :: [FilePath] -> FilePath -> IO (Either Failure (Program Types.TopLevelStat))
 checkProgramKeepingIn dirs name =
   programPath name >>= \case
-    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
       checkSourceKeepingIn dirs path src
@@ -317,7 +335,7 @@ dumpProgram = dumpProgramIn []
 dumpProgramIn :: [FilePath] -> Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
 dumpProgramIn dirs phase format name =
   programPath name >>= \case
-    Nothing -> pure (Left (Failure 2 ("program not found: " ++ programFileName name)))
+    Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
       runUntilPhaseIn dirs phase format path src
@@ -495,7 +513,7 @@ runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
     trollRequired sources elaborated inferred =
       vmArchive path elaborated inferred >>= \case
         Left failure -> pure (Left failure)
-        Right Nothing -> pure (Left (Failure 1 noCompiledMainMessage))
+        Right Nothing -> pure (Left (plainFailure 1 noCompiledMainMessage))
         Right (Just arc) ->
           runNow sources (runArchiveWith False elaborated inferred args arc)
 
@@ -529,7 +547,7 @@ runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
           bamseMessage err <> "; run `marran-exe build` first" }
 
     bamseFailure err =
-      Failure 1 (T.unpack (renderBamseError path err))
+      plainFailure 1 (T.unpack (renderBamseError path err))
 
     adviseBuild err = err { bamseMessage =
       bamseMessage err <> "; run `marran-exe build` first" }
@@ -564,12 +582,12 @@ vmArchive path elaborated inferred = do
   pure $ do
     plan <- case planBuild root Ilyn.defaultCompilerVersion builtinVersion
                          elaborated inferred of
-      Left err -> Left (Failure 1 (T.unpack (renderBamseError path err)))
+      Left err -> Left (plainFailure 1 (T.unpack (renderBamseError path err)))
       Right plan -> Right plan
     linked <- case linkArchives
       [ (builtUnitKey u, builtUnitFile u, builtUnitArchive u)
       | u <- planUnits plan ] of
-        Left err -> Left (Failure 1 (T.unpack (renderBamseError path err)))
+        Left err -> Left (plainFailure 1 (T.unpack (renderBamseError path err)))
         Right linked -> Right linked
     pure $ case metaEntryBlock (arcMeta (linkedImage linked)) of
       b | b == noEntry -> Nothing
@@ -710,7 +728,7 @@ runUntilPhase = runUntilPhaseIn []
 runUntilPhaseIn :: [FilePath] -> Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
 runUntilPhaseIn dirs phase format path src = case phase of
   PhaseLex -> pure $ case parseTokensNamed path src of
-    Left err -> Left (Failure 3 err)
+    Left err -> Left (plainFailure 3 err)
     Right tokens -> Right (renderLex format tokens)
   PhaseParse -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
@@ -773,29 +791,26 @@ sourcesFor path src program =
 fileSources :: FilePath -> T.Text -> Program Ast.TopLevelStat -> [(FilePath, T.Text)]
 fileSources path src program = (path, src) : progSources program
 
+-- | The failure of the loader, as a diagnostic.  A parse failure arrives
+--   already rendered, so its code and message are read back from the header the
+--   parser wrote; every other load failure is one message and its span.
 loadFailure :: FilePath -> T.Text -> LoadError -> Failure
-loadFailure path src err
-  -- The parser hands back a fully rendered diagnostic; rendering it again
-  -- would repeat the `error[E0013]` header.
-  | "error" `T.isPrefixOf` leMessage err = Failure 3 (T.unpack (leMessage err))
-  | otherwise = Failure 3 . T.unpack $
-      renderDiagnostic (insertSource (T.pack path) src emptySourceMap)
-        ((diagnostic SevError Nothing (leMessage err)) {
-            diagNotes = leNotes err
-          , diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
-          })
+loadFailure path src err =
+  failureFromDiagnostics 3 sources (loadDiagnostics err)
+  where
+    sources = insertSource (T.pack path) src emptySourceMap
 
 elaborateStage :: SourceMap -> Program Ast.TopLevelStat -> IO (Either Failure (Program Types.TopLevelStat))
 elaborateStage sources program =
   pure $ case evalState (runExceptT (elaborateProgram program)) initialElabState of
-    Left err -> Left . Failure 3 . T.unpack $
-      renderDiagnostic sources (diagnostic SevError Nothing (pretty err))
+    Left err -> Left $ failureFromDiagnostics 3 sources
+      [diagnostic SevError Nothing (pretty err)]
     Right elaborated -> Right elaborated
 
 inferStage :: SourceMap -> Program Types.TopLevelStat -> IO (Either Failure (Program TypedIR.TopLevelStat))
 inferStage sources elaborated =
   pure $ case inferStageDiagnostics elaborated of
-    Left ds -> Left . Failure 3 . T.unpack $ renderDiagnostics sources ds
+    Left ds -> Left (failureFromDiagnostics 3 sources ds)
     Right inferred -> Right inferred
 
 -- | One front end run, keeping the checked programs so an editor can walk
@@ -847,7 +862,8 @@ loadDiagnostics err
       let header = T.takeWhile (/= '\n') (leMessage err)
           (code, message) = parseHeader header
       in [(diagnostic SevError code message) {
-            diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
+            diagNotes = leNotes err
+          , diagLabels = [primaryLabel (leSpan err) "" | not (isNoSpan (leSpan err))]
           }]
   | otherwise =
       [(diagnostic SevError Nothing (leMessage err)) {
@@ -888,10 +904,11 @@ inferStageDiagnostics elaborated =
     Right inferred -> Right inferred
 
 interpFailure :: SourceMap -> InterpError -> Failure
-interpFailure sources err = Failure 1 . T.unpack $
-  renderDiagnostic sources ((diagnostic SevError (errorCodeOf err) (pretty err)) {
-    diagLabels = [primaryLabel (ieSpan err) ""]
-  })
+interpFailure sources err = failureFromDiagnostics 1 sources
+  [ (diagnostic SevError (errorCodeOf err) (pretty err)) {
+      diagLabels = [primaryLabel (ieSpan err) ""]
+    }
+  ]
 
 renderValue :: (Pretty a, Sexp a) => OutputFormat -> a -> String
 renderValue FormatPretty = T.unpack . pretty

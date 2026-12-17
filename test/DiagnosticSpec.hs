@@ -151,6 +151,37 @@ dSpec = describe "diagnostic rendering" $ do
           out = renderErrorWith sources (innermost stack) (Just "E0007") "boom" stack
       listToMaybe (drop 1 (T.lines out)) `shouldBe` Just " --> demo.marr:3:9"
 
+
+  describe "colour" $ do
+    let d = (diagnostic SevError (Just "E0003") "cannot unify `Boolean` with `Int`") {
+              diagLabels =
+                [ primaryLabel plusSpan "here"
+                , secondaryLabel (Span "demo.marr" 2 7 2 8) "and here"
+                ]
+            , diagNotes = ["`counter` is the name you meant"]
+            }
+        plain = renderDiagnostic sources d
+        painted = renderDiagnosticWith ansiStyle sources d
+
+    it "strips back to the plain bytes" $
+      stripAnsi painted `shouldBe` plain
+
+    it "paints the severity, the code and the names in a message" $
+      head (T.lines painted) `shouldBe`
+        "\ESC[1;31merror\ESC[0m\ESC[2m[E0003]\ESC[0m: cannot unify \ESC[1m`Boolean`\ESC[0m with \ESC[1m`Int`\ESC[0m"
+
+    it "paints the primary caret run in the severity colour" $ do
+      let caretLine = T.lines painted !! 4
+      caretLine `shouldSatisfy` T.isSuffixOf "\ESC[1;31m        ^^^^^^^^\ESC[0m here"
+
+    it "paints a secondary marker blue" $ do
+      let secondaryLine = T.lines painted !! 7
+      secondaryLine `shouldSatisfy` T.isSuffixOf "\ESC[34m      -\ESC[0m and here"
+
+    it "paints the note prefix dim and the name in it bold" $
+      last (T.lines painted) `shouldBe`
+        "\ESC[2m  = \ESC[0m\ESC[1m`counter`\ESC[0m is the name you meant"
+
   it "gives each kind of type error its own code" $ do
     let codes = map errorCode
           [ TypeError "x"
@@ -162,3 +193,12 @@ dSpec = describe "diagnostic rendering" $ do
           ]
     codes `shouldBe`
       map Just ["E0001", "E0014", "E0015", "E0016", "E0017", "E0018"]
+
+-- | Remove the SGR sequences, so a painted diagnostic can be compared with the
+--   plain one.
+stripAnsi :: Text -> Text
+stripAnsi = T.pack . go . T.unpack
+  where
+    go [] = []
+    go ('\ESC' : '[' : rest) = go (drop 1 (dropWhile (/= 'm') rest))
+    go (c : rest) = c : go rest

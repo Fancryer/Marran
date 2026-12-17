@@ -16,6 +16,7 @@ module Config
   , parseConfigLayer
   , parseUserConfigLayer
   , renderConfigError
+  , renderConfigErrorWith
   ) where
 
 import Control.Applicative ((<|>))
@@ -39,11 +40,12 @@ import Morko.Registry (registryProblem)
 import ErrorContext
   ( Severity(SevError)
   , Diagnostic(..)
+  , Style(..)
   , diagnostic
   , emptySourceMap
   , insertSource
   , primaryLabel
-  , renderDiagnostic
+  , renderDiagnosticWith
   )
 import Span (Span(..))
 
@@ -111,7 +113,11 @@ data ConfigError = ConfigError
 
 -- | Render a configuration error with the ordinary diagnostic renderer.
 renderConfigError :: ConfigError -> Text
-renderConfigError ce =
+renderConfigError = renderConfigErrorWith Plain
+
+-- | The same in a style, for a command line that paints its diagnostics.
+renderConfigErrorWith :: Style -> ConfigError -> Text
+renderConfigErrorWith style ce =
   let base = (diagnostic SevError (Just "E0022") (ceMessage ce))
                { diagNotes = ceNotes ce }
       d = case ceSpan ce of
@@ -120,7 +126,7 @@ renderConfigError ce =
       sm = case ceFile ce of
         Just f -> insertSource (T.pack f) (ceSource ce) emptySourceMap
         Nothing -> emptySourceMap
-  in renderDiagnostic sm d
+  in renderDiagnosticWith style sm d
 
 -- | Read one configuration file.  A missing file is an error here; the
 --   optional layers check existence before calling this.

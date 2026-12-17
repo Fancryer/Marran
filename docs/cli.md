@@ -8,7 +8,8 @@ command, and (for `run`) the program's own arguments.
 
 ```text
 marran-exe [--config FILE] [--input-file FILE | -i FILE]
-           [--interpreter] [--vm-trace] COMMAND ...
+           [--interpreter] [--vm-trace] [--color auto|always|never]
+           COMMAND ...
 marran-exe --help | -h
 marran-exe --version | -V
 ```
@@ -226,11 +227,21 @@ bundled example suite do not write interfaces.  A write failure is reported as
 | `--input-file FILE`, `-i FILE` | set the source file when the command names no target |
 | `--interpreter` | run `run` and `test` with the interpreter instead of TROLL |
 | `--vm-trace` | write every TROLL instruction to standard error |
+| `--color auto\|always\|never` | whether diagnostics on standard error carry colour |
 | `--help`, `-h` | print the usage and exit 0 |
 
 Options are global: they may appear before the command.  A command may appear
 only once.  An unknown option, an unknown dump phase or a missing option
 argument is a usage error.
+
+`--color` defaults to `auto`: a diagnostic is painted when standard error is a
+terminal and `TERM` is not `dumb`.  `NO_COLOR` (set to anything) and `CLICOLOR=0`
+turn colour off, `CLICOLOR_FORCE` (set to anything but `0`) turns it on, and the
+flag wins over the three variables in either direction.  On Windows `auto` paints
+only where the console reads escape sequences already, which is a Windows
+Terminal session (`WT_SESSION`) or a `TERM` inherited from a POSIX layer;
+`--color=always` prints them anyway.  The language server and a pipe are plain,
+so a redirected diagnostic is byte-for-byte what earlier releases wrote.
 
 `run` and `test` reach for TROLL when the code generator compiled the entry
 unit's `main`, and fall back to the interpreter otherwise.  TROLL reads the tree

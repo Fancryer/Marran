@@ -114,6 +114,8 @@ smoke executable = do
       send hin (didOpen uri broken)
       diagnostics <- waitFor hout 120 (has "textDocument/publishDiagnostics" .&&. has "E0003")
       diagnostics `shouldSatisfy` isJust
+      -- The editor paints the message itself; an escape would show as text.
+      fmap (not . BS.elem '\ESC') diagnostics `shouldBe` Just True
 
       send hin (didChange uri valid)
       cleared <- waitFor hout 120 (has "textDocument/publishDiagnostics" .&&. has "\"diagnostics\":[]")

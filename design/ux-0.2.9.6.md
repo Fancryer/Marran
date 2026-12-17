@@ -44,7 +44,10 @@ it.  Sections 1–4 cover the other four items and what they cost.
 `auto` colours when standard error is a terminal and `TERM` is not `dumb`.
 `NO_COLOR` (set to anything) and `CLICOLOR=0` turn colour off; `CLICOLOR_FORCE`
 (set to anything but `0`) turns it on; an explicit `--color` wins over all three
-variables, in either direction.  There is no configuration key: colour is a
+variables, in either direction.  When `CLICOLOR_FORCE` and `NO_COLOR` (or
+`CLICOLOR=0`) are both set, `CLICOLOR_FORCE` wins: a request for colour is as
+explicit as a refusal, and the variable that names colour at all is the stronger
+signal.  There is no configuration key: colour is a
 property of the output, not of the project, and a flag answers the same question
 without a second source of truth.  A pipeline that wants colour writes
 `--color=always`; a terminal that wants none writes `NO_COLOR=1`.
@@ -65,17 +68,21 @@ renderer grows a variant that takes it:
 data Style = Plain | Ansi Palette
 
 data Palette = Palette
-  { palSeverity, palCode, palLocation, palGutter, palCaret, palSecondary, palNote :: Text }
+  { palError, palWarning, palNote, palCode, palLocation, palGutter
+  , palSecondary, palName :: Text
+  }
 
 renderDiagnosticWith :: Style -> SourceMap -> Diagnostic -> Text
 ```
 
 `renderDiagnostic` stays as it is, defined as the `Plain` case, so the server,
 the tests and the differential gate keep calling the function they call today.
-The style reaches the four front-end entry points in `src/Suite.hs`
-(`checkProgramKeepingIn`, `runProgramStreamingKeepingOnIn`, `dumpProgramIn`,
-`frontendSourceIn`), which are the places that turn diagnostics into the text a
-command prints; `Failure.failureText` stays plain because `morko` reads it.
+The style does not travel through `src/Suite.hs`: a `Failure` that was rendered
+from diagnostics carries them (and their source map) alongside the plain text,
+and the command line paints that pair.  So `Failure.failureText` stays plain for
+every caller that reads bytes, the front end keeps returning structured
+`FrontendFailure` as it already did, and the one place that knows the handle is
+still the one place that decides how to paint.
 
 ### 1.3 What is coloured
 

@@ -234,10 +234,10 @@ cycleMain = T.unlines
 planOf :: T.Text -> IO (Either String BuildPlan)
 planOf src =
   prepareInterfaces "src/Main.marr" src >>= \case
-    Left (Failure _ message) -> pure (Left message)
+    Left failure -> pure (Left (failureText failure))
     Right prepared ->
       prepareTyped "src/Main.marr" src >>= \case
-        Left (Failure _ message) -> pure (Left message)
+        Left failure -> pure (Left (failureText failure))
         Right typed ->
           pure $ either (Left . T.unpack . bamseMessage) Right
             (planBuild "/project" defaultCompilerVersion builtinVersion

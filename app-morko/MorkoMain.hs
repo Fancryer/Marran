@@ -21,10 +21,12 @@ import System.Directory (withCurrentDirectory)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode(ExitFailure), exitWith)
 import System.FilePath (takeDirectory, (</>))
-import System.IO (stderr)
+import System.IO (hIsTerminalDevice, stderr)
 
 import Cli (CliOptions(..), Command(CommandCheck), Engine(..))
-import Config (Config(..), ConfigError, renderConfigError, resolveConfig)
+import Color (ColorChoice(..), styleOf)
+import Config (Config(..), ConfigError, renderConfigErrorWith, resolveConfig)
+import ErrorContext (Style)
 import Morko.Cache (cacheRoot)
 import Morko.Cli (Add(..), Index(..), MorkoCommand(..), Options(..), parseMorkoOptions, usageLines)
 import Morko.Edit
@@ -55,7 +57,7 @@ import Morko.Project
   , loadProject
   , materialise
   , missingTrees
-  , renderProjectError
+  , renderProjectErrorWith
   , resolveProject
   )
 import Morko.Registry (registryFrom)
@@ -66,31 +68,35 @@ import Version (parseRange, parseVersion, renderVersion)
 main :: IO ()
 main = do
   args <- getArgs
+  terminal <- hIsTerminalDevice stderr
+  automatic <- styleOf terminal ColorAuto
   case parseMorkoOptions args of
-    Left problem -> usage problem
-    Right options -> run options
+    Left problem -> usage automatic problem
+    Right options -> do
+      style <- styleOf terminal (optionColor options)
+      run style options
 
-run :: Options -> IO ()
-run options = case optionCommand options of
+run :: Style -> Options -> IO ()
+run style options = case optionCommand options of
   -- The version needs neither a project nor a configuration: it answers the
   -- same question anywhere, which is what a script that picks a binary asks.
   MorkoVersion -> printVersion
   MorkoIndex request -> runIndex options request
   MorkoYank name version -> runYank options name version
-  MorkoInit name -> withFetcher options $ \fetcher -> do
+  MorkoInit name -> withFetcher style options $ \fetcher -> do
     outcome <- initProject fetcher name
     case outcome of
       Left err -> failMessage (renderInitError err)
       Right () -> pure ()
-  _ -> withProject options
+  _ -> withProject style options
 
 -- | The configuration and the registry a command works with.  @init@ needs
 --   them but no manifest, so they are separated from the project.
-withFetcher :: Options -> (Fetcher -> IO ()) -> IO ()
-withFetcher options action = do
-  configResult <- resolveConfig (CliOptions Nothing Nothing EngineTroll False (CommandCheck Nothing))
+withFetcher :: Style -> Options -> (Fetcher -> IO ()) -> IO ()
+withFetcher style options action = do
+  configResult <- resolveConfig (CliOptions Nothing Nothing EngineTroll False ColorAuto (CommandCheck Nothing))
   case configResult of
-    Left configError -> failConfig configError
+    Left configError -> failConfig style configError
     Right config -> do
       environment <- lookupEnv "MORKO_REGISTRY"
       root <- cacheRoot
@@ -104,17 +110,17 @@ withFetcher options action = do
       action fetcher
 
 -- | Everything but the version needs a manifest, a lock and a configuration.
-withProject :: Options -> IO ()
-withProject options = do
+withProject :: Style -> Options -> IO ()
+withProject style options = do
   let projectDir = takeDirectory (optionManifest options)
-  withFetcher options $ \fetcher -> do
+  withFetcher style options $ \fetcher -> do
     loaded <- loadProject projectDir
     case loaded of
-      Left err -> failWith err
-      Right project -> dispatch fetcher options project
+      Left err -> failWith style err
+      Right project -> dispatch style fetcher options project
 
-dispatch :: Fetcher -> Options -> Project -> IO ()
-dispatch fetcher options project = case optionCommand options of
+dispatch :: Style -> Fetcher -> Options -> Project -> IO ()
+dispatch style fetcher options project = case optionCommand options of
   MorkoVersion -> printVersion
   MorkoCheck -> check
   MorkoFetch -> fetch
@@ -132,27 +138,27 @@ dispatch fetcher options project = case optionCommand options of
     --   resolves and never downloads, so a build server with a cold cache is
     --   told to run @fetch@ rather than have the network touched.
     check = case projectLock project of
-      Nothing -> failWith (ProjectNoLock root)
+      Nothing -> failWith style (ProjectNoLock root)
       Just lock -> do
         report <- resolveProject fetcher True Set.empty project
         case report of
-          Left err -> failWith err
+          Left err -> failWith style err
           Right _ -> do
             missing <- missingTrees root lock
             case missing of
               [] -> runCompiler root ["check"]
-              _ -> failWith (ProjectNotMaterialised missing)
+              _ -> failWith style (ProjectNotMaterialised missing)
 
     fetch = do
       outcome <- fetchProject fetcher project
       case outcome of
-        Left err -> failWith err
+        Left err -> failWith style err
         Right () -> pure ()
 
     build = do
       resolved <- resolveProject fetcher (optionLocked options) Set.empty project
       case resolved of
-        Left err -> failWith err
+        Left err -> failWith style err
         Right (lock, warnings) -> do
           settle lock warnings
           runCompiler root ["build"]
@@ -161,7 +167,7 @@ dispatch fetcher options project = case optionCommand options of
       let names = maybe Set.empty Set.singleton name
       resolved <- resolveProject fetcher (optionLocked options) names project
       case resolved of
-        Left err -> failWith err
+        Left err -> failWith style err
         Right (lock, warnings) -> settle lock warnings
 
     -- | Write the lock and the trees, printing whatever the resolver warned
@@ -170,7 +176,7 @@ dispatch fetcher options project = case optionCommand options of
       mapM_ (TIO.putStrLn . ("warning: " <>)) warnings
       fetched <- materialise fetcher root lock
       case fetched of
-        Left err -> failWith err
+        Left err -> failWith style err
         Right () -> pure ()
 
     -- | Change the manifest, then resolve as @build@ would.  A manifest that
@@ -190,12 +196,12 @@ dispatch fetcher options project = case optionCommand options of
       resolved <- case reloaded of
         Left err -> do
           writeManifestText manifestPath original
-          failWith err
+          failWith style err
         Right project' -> resolveProject fetcher (optionLocked options) Set.empty project'
       case resolved of
         Left err -> do
           writeManifestText manifestPath original
-          failWith err
+          failWith style err
         Right (lock, warnings) -> do
           thenUse edited lock
           settle lock warnings
@@ -275,7 +281,7 @@ dispatch fetcher options project = case optionCommand options of
     dependencyName directory = do
       loaded <- loadProject (root </> directory)
       case loaded of
-        Left err -> failWith err
+        Left err -> failWith style err
         Right dependency -> pure (manifestName (projectManifest dependency))
 
 -- | Run the compiler in the project directory.
@@ -402,14 +408,14 @@ readManifestText path = TE.decodeUtf8 <$> BS.readFile path
 writeManifestText :: FilePath -> Text -> IO ()
 writeManifestText path = BS.writeFile path . TE.encodeUtf8
 
-failConfig :: ConfigError -> IO a
-failConfig configError = do
-  TIO.hPutStrLn stderr (renderConfigError configError)
+failConfig :: Style -> ConfigError -> IO a
+failConfig style configError = do
+  TIO.hPutStrLn stderr (renderConfigErrorWith style configError)
   exitWith (ExitFailure 2)
 
-failWith :: ProjectError -> IO a
-failWith err = do
-  TIO.hPutStrLn stderr (renderProjectError err)
+failWith :: Style -> ProjectError -> IO a
+failWith style err = do
+  TIO.hPutStrLn stderr (renderProjectErrorWith style err)
   exitWith (ExitFailure 1)
 
 failMessage :: Text -> IO a
@@ -420,8 +426,8 @@ failMessage message = do
 -- | A command line that cannot be read prints the problem and every form the
 --   tool accepts, and exits with 2 — the same status a shell reports for a
 --   usage error.
-usage :: Text -> IO a
-usage problem = do
+usage :: Style -> Text -> IO a
+usage _ problem = do
   TIO.hPutStrLn stderr ("morko: " <> problem)
   mapM_ (TIO.hPutStrLn stderr) usageLines
   exitWith (ExitFailure 2)

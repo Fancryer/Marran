@@ -20,13 +20,14 @@ import System.IO (hClose, openTempFile)
 import Test.Hspec
 
 import Cli (CliOptions(..), Command(..), Engine(..))
+import Color (ColorChoice(ColorAuto))
 import Config
 
 plain :: CliOptions
-plain = CliOptions Nothing Nothing EngineTroll False CommandSuite
+plain = CliOptions Nothing Nothing EngineTroll False ColorAuto CommandSuite
 
 withInput :: Maybe FilePath -> Maybe FilePath -> CliOptions
-withInput config input = CliOptions config input EngineTroll False CommandSuite
+withInput config input = CliOptions config input EngineTroll False ColorAuto CommandSuite
 
 configSpec :: Spec
 configSpec = describe "configuration" $ do

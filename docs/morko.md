@@ -22,6 +22,7 @@ package operation never hides inside the compiler.
 ```text
 morko check|fetch|build|add|remove|update [name]
       [--locked] [--offline] [--manifest FILE]
+      [--color auto|always|never]
 morko add <name>[@<range>]
 morko add --path <dir> [<name>]
 morko add --git <url> --rev <rev> <name>
@@ -90,6 +91,12 @@ not empty is refused rather than written over.  The file list is in
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and
 `--offline` uses only what is on disk.
+
+`--color` paints manifest and lock errors the way the compiler paints its own
+diagnostics, with the same palette and the same policy: `auto` colours a
+terminal, `NO_COLOR` and `CLICOLOR=0` turn it off, `CLICOLOR_FORCE` turns it on,
+and the flag wins over the three variables.  A one-line `morko:` message has no
+source line to quote and stays plain either way.
 
 `add` and `remove` edit `morko.av` as text.  A dependency changes and every
 other byte stays — comments, key order and layout are part of a file a person

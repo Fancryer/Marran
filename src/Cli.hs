@@ -16,8 +16,10 @@ module Cli
   ) where
 
 import Data.Char (toLower)
-import Data.List (isPrefixOf)
+import Data.List (isPrefixOf, stripPrefix)
 import Data.Maybe (fromMaybe)
+
+import Color (ColorChoice(..), parseColorChoice)
 
 data Phase
   = PhaseLex
@@ -63,20 +65,35 @@ data CliOptions = CliOptions
   , cliInputFile :: Maybe FilePath
   , cliEngine    :: Engine
   , cliVmTrace   :: Bool
+  , cliColor     :: ColorChoice
   , cliCommand   :: Command
   } deriving (Eq, Show)
 
 parseCliOptions :: [String] -> Either String CliOptions
 parseCliOptions args
   | helpRequested args =
-      Right (CliOptions Nothing Nothing EngineTroll False CommandHelp)
+      Right (defaultOptions { cliCommand = CommandHelp })
   | otherwise =
-      go (CliOptions Nothing Nothing EngineTroll False CommandSuite) args
+      go defaultOptions args
   where
+    defaultOptions = CliOptions
+      { cliConfig = Nothing
+      , cliInputFile = Nothing
+      , cliEngine = EngineTroll
+      , cliVmTrace = False
+      , cliColor = ColorAuto
+      , cliCommand = CommandSuite
+      }
+
     go opts [] = Right opts
     go opts ("--config" : rest) = case rest of
       [] -> Left "`--config` needs a file"
       file : rest' -> go opts { cliConfig = Just file } rest'
+    go opts ("--color" : rest) = case rest of
+      [] -> Left "`--color` needs a value: auto, always or never"
+      value : rest' -> color opts value rest'
+    go opts (arg : rest)
+      | Just value <- stripPrefix "--color=" arg = color opts value rest
     go opts ("--input-file" : rest) = inputFile opts rest
     go opts ("-i" : rest) = inputFile opts rest
     go opts ("--interpreter" : rest) =
@@ -103,6 +120,10 @@ parseCliOptions args
     inputFile opts rest = case rest of
       [] -> Left "`--input-file` needs a file"
       file : rest' -> go opts { cliInputFile = Just file } rest'
+
+    color opts value rest = case parseColorChoice value of
+      Just choice -> go opts { cliColor = choice } rest
+      Nothing -> Left ("unknown colour mode `" ++ value ++ "`: expected auto, always or never")
 
     run opts rest = do
       let (opts', rest') = engineFlags opts rest
@@ -264,4 +285,7 @@ usage = unlines
   , "       marran-exe                         run the bundled examples"
   , ""
   , "phases: lex, parse, elaborate, infer, interpret, bamse"
+  , ""
+  , "options:"
+  , "  --color auto|always|never   paint diagnostics on standard error"
   ]

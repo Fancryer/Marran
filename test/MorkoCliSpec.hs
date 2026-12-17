@@ -7,6 +7,7 @@ module MorkoCliSpec (morkoCliSpec) where
 import qualified Data.Text as T
 import Test.Hspec
 
+import Color (ColorChoice(..))
 import Morko.Cli
 
 morkoCliSpec :: Spec
@@ -220,6 +221,23 @@ morkoCliSpec = describe "the morko command line" $ do
 
     it "refuses a manifest flag without a file" $
       problemOf ["build", "--manifest"] `shouldBe` "`--manifest` needs a file"
+
+    it "reads --color in both spellings" $ do
+      fmap optionColor (parseMorkoOptions ["--color=always", "check"])
+        `shouldBe` Right ColorAlways
+      fmap optionColor (parseMorkoOptions ["--color", "never", "build"])
+        `shouldBe` Right ColorNever
+
+    it "defaults to automatic colour" $
+      fmap optionColor (parseMorkoOptions ["check"]) `shouldBe` Right ColorAuto
+
+    it "refuses an unknown colour mode" $
+      problemOf ["--color", "sometimes"] `shouldBe`
+        "unknown colour mode `sometimes`: expected auto, always or never"
+
+    it "refuses a colour flag without a value" $
+      problemOf ["check", "--color"] `shouldBe`
+        "`--color` needs a value: auto, always or never"
 
     it "refuses an unknown flag" $
       problemOf ["build", "--frozen"] `shouldBe` "unknown flag `--frozen`"

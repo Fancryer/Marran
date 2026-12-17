@@ -1111,8 +1111,8 @@ blockInstructions asm i =
 generated :: T.Text -> IO GenUnit
 generated src =
   prepareTyped "src/Main.marr" src >>= \case
-    Left (Failure _ message) ->
-      expectationFailure ("the front end rejected the test program: " <> message)
+    Left failure ->
+      expectationFailure ("the front end rejected the test program: " <> failureText failure)
         >> pure (genUnit Map.empty "" Map.empty Map.empty [])
     Right typed ->
       let mods = [ (T.pack path, m)

@@ -41,6 +41,11 @@ module ErrorContext (
   sourceOf,
   renderDiagnostic,
   renderDiagnostics,
+  Style(..),
+  Palette(..),
+  ansiStyle,
+  renderDiagnosticWith,
+  renderDiagnosticsWith,
   errorDiagnosticWith,
   renderError,
   renderErrorWith,
@@ -171,14 +176,100 @@ sourceOf sm s
   | T.null (spanFile s) = Nothing
   | otherwise = Map.lookup (spanFile s) sm
 
+-- | How a diagnostic is painted.
+--
+--   'Plain' is what every caller that is not a terminal sees: the language
+--   server, the tests and a pipe.  It is also the only rendering the tests
+--   compare, because the escapes would make every golden byte unreadable.
+data Style
+  = Plain
+  | Ansi Palette
+  deriving (Eq, Show)
+
+-- | The SGR sequence of each role.  The renderer wraps a run of text in its
+--   sequence and a reset, so a role never leaks past the run it was given.
+data Palette = Palette {
+    palError     :: Text
+  , palWarning   :: Text
+  , palNote      :: Text
+  , palCode      :: Text
+  , palLocation  :: Text
+  , palGutter    :: Text
+  , palSecondary :: Text
+  , palName      :: Text
+  } deriving (Eq, Show)
+
+-- | The palette the command line uses.
+ansiStyle :: Style
+ansiStyle = Ansi Palette {
+    palError     = "\ESC[1;31m"
+  , palWarning   = "\ESC[1;33m"
+  , palNote      = "\ESC[1;36m"
+  , palCode      = "\ESC[2m"
+  , palLocation  = "\ESC[2m"
+  , palGutter    = "\ESC[2m"
+  , palSecondary = "\ESC[34m"
+  , palName      = "\ESC[1m"
+  }
+
+-- | One role a run of diagnostic text can play.
+data Role
+  = RSeverity Severity
+  | RCode
+  | RLocation
+  | RGutter
+  | RSecondary
+  | RName
+
+reset :: Text
+reset = "\ESC[0m"
+
+colourOf :: Palette -> Role -> Text
+colourOf p = \case
+  RSeverity SevError   -> palError p
+  RSeverity SevWarning -> palWarning p
+  RSeverity SevNote    -> palNote p
+  RCode                -> palCode p
+  RLocation            -> palLocation p
+  RGutter              -> palGutter p
+  RSecondary           -> palSecondary p
+  RName                -> palName p
+
+paint :: Style -> Role -> Text -> Text
+paint Plain _ t = t
+paint (Ansi p) role t = colourOf p role <> t <> reset
+
+-- | A name inside backticks is the part of a message a reader looks for, so it
+--   is the one run inside prose that is painted.  An unmatched backtick is
+--   left as it was written.
+paintNames :: Style -> Text -> Text
+paintNames Plain t = t
+paintNames style@(Ansi _) t = go t
+  where
+    go s =
+      let (before, rest) = T.breakOn "`" s
+      in if T.null rest
+           then before
+           else
+             let (name, rest') = T.breakOn "`" (T.drop 1 rest)
+             in if T.null rest'
+                  then before <> paint style RName ("`" <> name)
+                  else before <> paint style RName ("`" <> name <> "`") <> go (T.drop 1 rest')
+
 -- | A caret run under one label, or nothing when the file is unknown.
-renderLabel :: SourceMap -> Label -> [Text]
-renderLabel sm lab =
+renderLabel :: Style -> Severity -> SourceMap -> Label -> [Text]
+renderLabel style severity sm lab =
   case sourceOf sm sp of
     Nothing -> []
     Just src
       | l0 < 1 || l0 > length (srcLines src) -> []
-      | otherwise -> [gutterPad <> " |", gutter <> " | " <> lineAt src l0, gutterPad <> " | " <> carets src <> suffix]
+      | otherwise ->
+          [ paint style RGutter (gutterPad <> " |")
+          , paint style RGutter (gutter <> " | ") <> lineAt src l0
+          , paint style RGutter (gutterPad <> " | ")
+              <> paint style markRole (carets src)
+              <> suffix
+          ]
     where
       sp = labelSpan lab
       l0 = spanStartLine sp
@@ -190,6 +281,7 @@ renderLabel sm lab =
       -- A primary label marks the region the error is about; a secondary one
       -- merely relates to it, so it gets dashes instead of carets.
       mark = if labelPrimary lab then "^" else "-"
+      markRole = if labelPrimary lab then RSeverity severity else RSecondary
       carets src
         | min l1 (length (srcLines src)) > l0 =
             T.replicate (max 0 (c0 - 1)) " "
@@ -198,7 +290,7 @@ renderLabel sm lab =
             T.replicate (max 0 (c0 - 1)) " " <> T.replicate (max 1 (c1 - c0)) mark
       suffix
         | T.null (labelText lab) = ""
-        | otherwise = " " <> labelText lab
+        | otherwise = " " <> paintNames style (labelText lab)
 
 lineAt :: SourceText -> Int -> Text
 lineAt src n
@@ -207,33 +299,43 @@ lineAt src n
       l : _ -> l
       []    -> mempty
 
--- | Render one diagnostic.  The source map is used to quote the offending
---   lines; when the span's file is not in the map only the location is printed.
-renderDiagnostic :: SourceMap -> Diagnostic -> Text
-renderDiagnostic sm d = T.intercalate "\n" (header : location <> quoted <> notes)
+-- | Render one diagnostic in a style.  The source map is used to quote the
+--   offending lines; when the span's file is not in the map only the location
+--   is printed.
+renderDiagnosticWith :: Style -> SourceMap -> Diagnostic -> Text
+renderDiagnosticWith style sm d = T.intercalate "\n" (header : location <> quoted <> notes)
   where
     header =
-      severityText (diagSeverity d)
-        <> maybe "" (\c -> "[" <> c <> "]") (diagCode d)
-        <> ": " <> diagMessage d
+      paint style (RSeverity (diagSeverity d)) (severityText (diagSeverity d))
+        <> maybe "" (\c -> paint style RCode ("[" <> c <> "]")) (diagCode d)
+        <> ": " <> paintNames style (diagMessage d)
 
     located = filter (not . isNoSpan . labelSpan) (diagLabels d)
 
     location = case located of
       [] -> []
-      (l:_) -> [" --> " <> prettyPoint (labelSpan l)]
+      (l:_) -> [paint style RLocation (" --> " <> prettyPoint (labelSpan l))]
 
     quoted
       | null located = []
-      | otherwise = case concatMap (renderLabel sm) located of
+      | otherwise = case concatMap (renderLabel style (diagSeverity d) sm) located of
           [] -> []
-          qs -> qs <> ["  |"]
+          qs -> qs <> [paint style RGutter "  |"]
 
-    notes = map ("  = " <>) (diagNotes d)
+    notes = map (\n -> paint style RGutter "  = " <> paintNames style n) (diagNotes d)
 
--- | Render a list of diagnostics, separated by a blank line.
+-- | Render one diagnostic without escapes.
+renderDiagnostic :: SourceMap -> Diagnostic -> Text
+renderDiagnostic = renderDiagnosticWith Plain
+
+-- | Render a list of diagnostics in a style, separated by a blank line.
+renderDiagnosticsWith :: Style -> SourceMap -> [Diagnostic] -> Text
+renderDiagnosticsWith style sm ds = T.intercalate "\n\n" (map (renderDiagnosticWith style sm) ds)
+
+-- | Render a list of diagnostics without escapes.
 renderDiagnostics :: SourceMap -> [Diagnostic] -> Text
-renderDiagnostics sm ds = T.intercalate "\n\n" (map (renderDiagnostic sm) ds)
+renderDiagnostics = renderDiagnosticsWith Plain
+
 
 -- | The span of a frame, if it has one.
 frameSpan :: ErrorFrame -> Span

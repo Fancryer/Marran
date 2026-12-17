@@ -145,10 +145,10 @@ planOf dir = do
   TIO.writeFile (dir </> "Numbers.marr") numbers
   TIO.writeFile (dir </> "Main.marr") program
   prepareInterfaces (dir </> "Main.marr") program >>= \case
-    Left (Failure _ message) -> pure (Left message)
+    Left failure -> pure (Left (failureText failure))
     Right prepared ->
       prepareTyped (dir </> "Main.marr") program >>= \case
-        Left (Failure _ message) -> pure (Left message)
+        Left failure -> pure (Left (failureText failure))
         Right typed -> pure $ either (Left . T.unpack . bamseMessage) Right
           (planBuild dir defaultCompilerVersion builtinVersion prepared typed)
 

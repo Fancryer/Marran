@@ -10,7 +10,8 @@ module Morko.Error (
   MorkoError(..),
   morkoErrorAt,
   morkoErrorNoSpan,
-  renderMorkoError
+  renderMorkoError,
+  renderMorkoErrorWith
 ) where
 
 import Data.Text (Text)
@@ -19,11 +20,12 @@ import qualified Data.Text as T
 import ErrorContext
   ( Diagnostic(..)
   , Severity(SevError)
+  , Style(..)
   , diagnostic
   , emptySourceMap
   , insertSource
   , primaryLabel
-  , renderDiagnostic
+  , renderDiagnosticWith
   )
 import Span (Span, isNoSpan)
 
@@ -43,10 +45,15 @@ morkoErrorNoSpan :: FilePath -> Text -> Text -> MorkoError
 morkoErrorNoSpan file source message = MorkoError file source Nothing message
 
 renderMorkoError :: MorkoError -> Text
-renderMorkoError err =
+renderMorkoError = renderMorkoErrorWith Plain
+
+-- | The same in a style.  The package manager paints its manifest and lock
+--   errors with the palette the compiler uses, so one terminal has one scheme.
+renderMorkoErrorWith :: Style -> MorkoError -> Text
+renderMorkoErrorWith style err =
   let base = diagnostic SevError Nothing (meMessage err)
       labelled = case meSpan err of
         Just span_ | not (isNoSpan span_) -> base {diagLabels = [primaryLabel span_ ""]}
         _ -> base
       sourceMap = insertSource (T.pack (meFile err)) (meSource err) emptySourceMap
-  in renderDiagnostic sourceMap labelled
+  in renderDiagnosticWith style sourceMap labelled

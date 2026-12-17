@@ -21,6 +21,7 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Color (ColorChoice(..), parseColorChoice)
 import Morko.Registry (defaultIndexRepository)
 
 -- | What @morko@ was asked to do.
@@ -67,6 +68,7 @@ data Options = Options
   , optionToken :: Maybe Text
   , optionIndex :: Text
   , optionDryRun :: Bool
+  , optionColor :: ColorChoice
   } deriving (Eq, Show)
 
 data Flags = Flags
@@ -82,13 +84,14 @@ data Flags = Flags
   , flagIndex :: Maybe Text
   , flagDryRun :: Bool
   , flagOut :: Maybe FilePath
+  , flagColor :: ColorChoice
   } deriving (Eq, Show)
 
 -- | The whole command line: flags anywhere, then one command word and its
 --   arguments.
 parseMorkoOptions :: [String] -> Either Text Options
 parseMorkoOptions args = do
-  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False Nothing Nothing False Nothing) args
+  (flags, words') <- collect (Flags "morko.av" False False Nothing Nothing Nothing False False Nothing Nothing False Nothing ColorAuto) args
   command <- commandOf flags words'
   pure
     Options
@@ -99,6 +102,7 @@ parseMorkoOptions args = do
       , optionToken = flagToken flags
       , optionIndex = fromMaybe defaultIndexRepository (flagIndex flags)
       , optionDryRun = flagDryRun flags
+      , optionColor = flagColor flags
       }
 
 commandOf :: Flags -> [String] -> Either Text MorkoCommand
@@ -188,6 +192,10 @@ collect flags ("--offline" : rest) = collect flags {flagOffline = True} rest
 collect flags ("--version" : rest) = collect flags {flagVersion = True} rest
 collect flags ("--build" : rest) = collect flags {flagBuild = True} rest
 collect flags ("--dry-run" : rest) = collect flags {flagDryRun = True} rest
+collect flags ("--color" : value : rest) = do
+  choice <- colorOf value
+  collect flags {flagColor = choice} rest
+collect _ ("--color" : []) = Left "`--color` needs a value: auto, always or never"
 collect flags ("--out" : directory : rest) = collect flags {flagOut = Just directory} rest
 collect _ ("--out" : []) = Left "`--out` needs a directory"
 collect flags ("--token" : token : rest) = collect flags {flagToken = Just (T.pack token)} rest
@@ -207,16 +215,34 @@ collect _ ("--git" : []) = Left "`--git` needs a url"
 collect flags ("--rev" : rev : rest) =
   collect flags {flagRev = Just (T.pack rev)} rest
 collect _ ("--rev" : []) = Left "`--rev` needs a revision"
+collect flags (flag : rest)
+  | Just value <- stripColorEq flag = do
+      choice <- colorOf value
+      collect flags {flagColor = choice} rest
 collect _ (flag : _)
   | T.isPrefixOf "--" (T.pack flag) = Left ("unknown flag `" <> T.pack flag <> "`")
 collect flags (word : rest) = do
   (final, words') <- collect flags rest
   pure (final, word : words')
 
+-- | @--color=always@ is the same flag as @--color always@.
+stripColorEq :: String -> Maybe String
+stripColorEq flag = case splitAt 8 flag of
+  (prefix, value)
+    | prefix == "--color=" -> Just value
+  _ -> Nothing
+
+-- | Read the value of @--color@.
+colorOf :: String -> Either Text ColorChoice
+colorOf value = case parseColorChoice value of
+  Just choice -> Right choice
+  Nothing -> Left ("unknown colour mode `" <> T.pack value <> "`: expected auto, always or never")
+
 -- | Printed after the problem, one line per form.
 usageLines :: [Text]
 usageLines =
   [ "usage: morko check|fetch|build|add|remove|update [name] [--locked] [--offline] [--manifest FILE]"
+  , "              [--color auto|always|never]"
   , "       morko --version | -V"
   , "       morko add <name>[@<range>] [--locked] [--offline]"
   , "       morko add --path <dir> [<name>]"

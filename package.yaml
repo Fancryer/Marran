@@ -121,6 +121,7 @@ tests:
       ConformanceSpec
       AvSpec
       CliSpec
+      ColorSpec
       FormatSpec
       ConfigSpec
       IlynSpec

@@ -4,12 +4,13 @@ import Data.Either (isLeft)
 import Test.Hspec
 
 import Cli
+import Color (ColorChoice(..))
 
 plain :: Command -> CliOptions
-plain = CliOptions Nothing Nothing EngineTroll False
+plain = CliOptions Nothing Nothing EngineTroll False ColorAuto
 
 withInput :: Maybe FilePath -> Maybe FilePath -> Command -> CliOptions
-withInput config input = CliOptions config input EngineTroll False
+withInput config input = CliOptions config input EngineTroll False ColorAuto
 
 cliSpec :: Spec
 cliSpec = describe "CLI options" $ do
@@ -108,14 +109,24 @@ cliSpec = describe "CLI options" $ do
   it "selects the interpreter with --interpreter" $
     parseCliOptions ["--interpreter", "run", "file.marr"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing EngineInterpreter False
+        Right (CliOptions Nothing Nothing EngineInterpreter False ColorAuto
           (CommandRun (Just "file.marr") []))
 
   it "traces a TROLL run with --vm-trace" $
     parseCliOptions ["run", "--vm-trace", "file.marr"]
       `shouldBe`
-        Right (CliOptions Nothing Nothing EngineTroll True
+        Right (CliOptions Nothing Nothing EngineTroll True ColorAuto
           (CommandRun (Just "file.marr") []))
+
+  it "reads --color in both spellings" $ do
+    parseCliOptions ["--color=always", "check", "file.marr"] `shouldBe`
+      Right ((plain (CommandCheck (Just "file.marr"))) { cliColor = ColorAlways })
+    parseCliOptions ["--color", "never", "check"] `shouldBe`
+      Right ((plain (CommandCheck Nothing)) { cliColor = ColorNever })
+
+  it "rejects an unknown colour mode" $ do
+    parseCliOptions ["--color", "sometimes"] `shouldSatisfy` isLeft
+    parseCliOptions ["--color"] `shouldSatisfy` isLeft
 
   it "reads dump with a phase and a target" $
     parseCliOptions ["dump", "infer", "file.marr"]

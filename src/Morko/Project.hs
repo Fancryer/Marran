@@ -22,6 +22,7 @@ module Morko.Project (
   Project(..),
   ProjectError(..),
   renderProjectError,
+  renderProjectErrorWith,
   loadProject,
   resolveProject,
   fetchProject,
@@ -50,8 +51,9 @@ import System.Directory
   )
 import System.FilePath ((</>))
 
+import ErrorContext (Style(..))
 import Morko.Cache (projectPackagesDir)
-import Morko.Error (MorkoError, renderMorkoError)
+import Morko.Error (MorkoError, renderMorkoErrorWith)
 import Morko.Fetch
   ( FetchError
   , Fetcher(..)
@@ -124,12 +126,18 @@ data ProjectError
   deriving (Eq, Show)
 
 renderProjectError :: ProjectError -> Text
-renderProjectError err = case err of
+renderProjectError = renderProjectErrorWith Plain
+
+-- | The same in a style.  The manifest and lock errors are diagnostics and are
+--   painted; every other project error is one line of prose, which has no
+--   severity, code or source line to paint.
+renderProjectErrorWith :: Style -> ProjectError -> Text
+renderProjectErrorWith style err = case err of
   ProjectNoManifest path -> "no `morko.av` in " <> T.pack path
-  ProjectManifestError morkoError -> renderMorkoError morkoError
+  ProjectManifestError morkoError -> renderMorkoErrorWith style morkoError
   ProjectNoLock path ->
     "no lock at " <> T.pack (path </> "morko.lock") <> "; run `morko build` to resolve the graph"
-  ProjectLockError morkoError -> renderMorkoError morkoError
+  ProjectLockError morkoError -> renderMorkoErrorWith style morkoError
   ProjectStale problems -> T.intercalate "\n" (map renderStale problems)
   ProjectResolveError resolveError -> renderResolveError resolveError
   ProjectFetchError fetchError -> renderFetchError fetchError
