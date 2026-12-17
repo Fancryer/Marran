@@ -132,9 +132,11 @@ business.  The script completes the commands, the flags, their fixed values
 (the phases and formats of `dump`, the two engines) and file paths for the
 arguments that take one.
 
-The list of commands and flags is one table in `src/Cli.hs`; the generator and
-the `--help` text read it, and a test requires every entry of the table to
-appear in every generated script.  The scripts are static: completing package
+Each binary keeps one table in its command-line module — `marranCompletion` in
+`src/Cli.hs`, `morkoCompletion` in `src/Morko/Cli.hs`; the generator and the
+`--help` text read it, so the synopsis and the generated `commands:` and
+`options:` sections cannot drift from the words the shells offer.  A test
+requires every entry of the table to appear in every generated script.  The scripts are static: completing package
 names would need a hidden command, a network read or a cache, and a flag that
 selected it without implementing it would be a dead option.  Package-name
 completion is a candidate for a later release with its own command.

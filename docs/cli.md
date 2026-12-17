@@ -29,11 +29,27 @@ marran-exe --version | -V
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
+| `completions SHELL` | write a completion script to standard output |
 | `--help`, `-h` | print the usage and exit 0 |
 | `--version`, `-V` | print the compiler version and exit |
 | `bench [CRITERION_ARGS...]` | run the Criterion benchmark executable |
 | `--bench [CRITERION_ARGS...]` | the long spelling of `bench` |
 | `--bench-edges [CRITERION_ARGS...]` | run the edge-sweep benchmarks |
+
+`completions` takes `bash`, `zsh`, `fish` or `pwsh` and writes one static
+script to standard output; it writes no file and reads neither the project nor
+the registry.  A typical installation is
+
+```sh
+marran-exe completions bash > ~/.local/share/bash-completion/completions/marran
+marran-exe completions zsh  > ~/.zfunc/_marran
+marran-exe completions fish > ~/.config/fish/completions/marran.fish
+```
+
+The script completes the commands, the flags, their fixed values (the phases of
+`dump`, the two formats, the three colour modes) and file paths; the shell's own
+completion directory is up to the user.  `--help` lists the same commands and
+flags, generated from the same table.
 
 The target is `FILE` when given, otherwise the configured `inputFile`, and
 otherwise `main.marr`.  A bare name is tried as written and then under the

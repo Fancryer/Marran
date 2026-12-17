@@ -23,6 +23,7 @@ import BamseIndex (Index(..), IndexUnit(..), parseIndex)
 import Benchmark (runBenchmarks, runEdgeSweepBenchmarks)
 import Cli
 import Color (styleOf)
+import Completions (completionScript)
 import Config
 import ErrorContext (Style, emptySourceMap, insertSource, renderDiagnosticsWith)
 import qualified Ilyn
@@ -78,6 +79,8 @@ dispatchWith style cli = case cliCommand cli of
     newCommand target
   CommandFmt check paths ->
     runFmt check paths
+  CommandCompletions shell ->
+    putStr (T.unpack (completionScript marranCompletion shell))
   CommandHelp ->
     putStr usage
   CommandVersion ->

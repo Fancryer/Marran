@@ -14,7 +14,8 @@ module Morko.Cli (
   Options(..),
   parseMorkoOptions,
   splitSpec,
-  usageLines
+  usageLines,
+  morkoCompletion
 ) where
 
 import Data.Maybe (fromMaybe, isJust)
@@ -22,6 +23,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import Color (ColorChoice(..), parseColorChoice)
+import Completions (CompletionSpec(..), OptionValue(..), Shell, helpSections, parseShell)
 import Morko.Registry (defaultIndexRepository)
 
 -- | What @morko@ was asked to do.
@@ -37,6 +39,7 @@ data MorkoCommand
   | MorkoPublish
   | MorkoInit (Maybe Text)
   | MorkoYank Text Text
+  | MorkoCompletions Shell
   deriving (Eq, Show)
 
 -- | Maintaining a registry repository: render it, prove that a pull request is
@@ -136,6 +139,12 @@ commandOf flags words'
       "add" : rest -> addCommand flags rest
       ["remove", name] -> Right (MorkoRemove (T.pack name))
       ["remove"] -> Left "`remove` needs a package name"
+      ["completions", name] -> case parseShell name of
+        Just shell -> Right (MorkoCompletions shell)
+        Nothing -> Left ("unknown shell `" <> T.pack name
+          <> "`: expected bash, zsh, fish or pwsh")
+      ["completions"] -> Left "`completions` needs a shell: bash, zsh, fish or pwsh"
+      ("completions" : _) -> Left "`completions` takes one shell"
       (word : _) -> Left ("unknown command `" <> T.pack word <> "`")
   where
     remote = case words' of
@@ -252,4 +261,48 @@ usageLines =
   , "       morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]"
   , "       morko init [NAME]"
   , "       morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]"
+  , "       morko completions bash|zsh|fish|pwsh"
   ]
+  ++ helpSections morkoCompletion
+
+-- | The words the @morko@ completion scripts offer.  It is the counterpart of
+--   'Cli.marranCompletion': the parser, the help and the scripts read one
+--   table, so a command that is added to the parser and forgotten here is
+--   caught by the test that every entry reaches every shell.
+morkoCompletion :: CompletionSpec
+morkoCompletion = CompletionSpec {
+    specPrograms = ["morko"]
+  , specCommands =
+      [ ("check", "verify the lock and run the compiler")
+      , ("fetch", "download the locked trees")
+      , ("build", "resolve, lock, fetch and run the compiler's build")
+      , ("add", "add a dependency")
+      , ("remove", "remove a dependency")
+      , ("update", "update dependencies within their ranges")
+      , ("index", "maintain a registry repository")
+      , ("publish", "publish this package to the registry")
+      , ("init", "write a package project")
+      , ("yank", "withdraw a version from the registry")
+      , ("completions", "write a completion script")
+      ]
+  , specOptions =
+      [ ("--locked", "refuse to resolve; fail if the lock is stale", NoValue)
+      , ("--offline", "use only what is on disk", NoValue)
+      , ("--manifest", "use FILE as the manifest", PathValue "FILE")
+      , ("--color", "when to paint diagnostics", FixedValues ["auto", "always", "never"])
+      , ("--token", "the registry token", WordValue "TOKEN")
+      , ("--index", "the registry repository", WordValue "GIT-URL")
+      , ("--dry-run", "print what would be written", NoValue)
+      , ("--build", "also compile each package for `index check`", NoValue)
+      , ("--out", "the directory for `index site`", PathValue "DIR")
+      , ("--path", "the directory of a local package", PathValue "DIR")
+      , ("--git", "the repository of a git dependency", WordValue "URL")
+      , ("--rev", "the revision of a git dependency", WordValue "REV")
+      , ("--version", "print the version", NoValue)
+      , ("-V", "print the version", NoValue)
+      ]
+  , specContexts =
+      [ ("index", ["build", "check", "site"])
+      , ("completions", ["bash", "zsh", "fish", "pwsh"])
+      ]
+  }

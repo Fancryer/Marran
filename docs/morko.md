@@ -31,6 +31,7 @@ morko index build|check [--build]
 morko index site --out DIR
 morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
+morko completions bash|zsh|fish|pwsh
 morko --version | -V
 ```
 
@@ -56,6 +57,7 @@ same number the compiler next to it reports.
 | `morko index site --out DIR` | in a registry checkout, renders the human-facing HTML site from `entries/` into `DIR`. |
 | `morko publish` | builds the tarball, uploads it to the author's release and opens the index pull request. |
 | `morko yank <name>@<version>` | opens the index pull request that marks one version yanked. |
+| `morko completions bash\|zsh\|fish\|pwsh` | writes a completion script to standard output. |
 | `morko --version` | prints the version shared with the compiler. |
 
 `morko index` reads a registry repository rather than a project: it needs no
@@ -87,6 +89,11 @@ so the template builds before anything is downloaded.  The package name is the
 directory name and is validated by the rules in section 8; a directory that is
 not empty is refused rather than written over.  The file list is in
 [the design §7](https://github.com/Fancryer/Marran/blob/0.2/design/stdlib-0.2.9.5.md).
+
+`morko completions` writes the same kind of static script the compiler writes:
+the commands, the flags, their fixed values and file paths, with no project,
+lock or network read.  Install it where the shell looks for completions, for
+example `morko completions bash > ~/.local/share/bash-completion/completions/morko`.
 
 `--locked` and `--offline` are accepted by every command that may resolve or
 fetch and make it fail instead: `--locked` refuses to resolve at all, and

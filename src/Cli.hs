@@ -1,4 +1,5 @@
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 -- | The command line of the executable: @run@, @check@, @dump@, @bench@,
 --   the legacy @--run@ and benchmark spellings, and the global configuration
@@ -13,13 +14,16 @@ module Cli
   , parseCliOptions
   , testTarget
   , usage
+  , marranCompletion
   ) where
 
 import Data.Char (toLower)
 import Data.List (isPrefixOf, stripPrefix)
 import Data.Maybe (fromMaybe)
+import qualified Data.Text as T
 
 import Color (ColorChoice(..), parseColorChoice)
+import Completions (CompletionSpec(..), OptionValue(..), Shell, helpSections, parseShell)
 
 data Phase
   = PhaseLex
@@ -47,6 +51,7 @@ data Command
   | CommandLsp
   | CommandNew FilePath
   | CommandFmt Bool [FilePath]
+  | CommandCompletions Shell
   | CommandHelp
   | CommandVersion
   deriving (Eq, Show)
@@ -108,6 +113,7 @@ parseCliOptions args
     go opts ("lsp" : rest) = lsp opts rest
     go opts ("new" : rest) = new opts rest
     go opts ("fmt" : rest) = fmt opts rest
+    go opts ("completions" : rest) = completions opts rest
     go opts ("--version" : rest) = versionCommand opts rest
     go opts ("-V" : rest) = versionCommand opts rest
     go opts ("bench" : rest) = setCommand opts (CommandBench rest)
@@ -116,6 +122,13 @@ parseCliOptions args
     go _ (arg : _)
       | "-" `isPrefixOf` arg = Left ("unknown option: " ++ arg)
     go _ (arg : _) = Left ("unexpected argument: " ++ arg)
+
+    completions opts rest = case rest of
+      [name] -> case parseShell name of
+        Just shell -> setCommand opts (CommandCompletions shell)
+        Nothing -> Left ("unknown shell `" <> name <> "`: expected bash, zsh, fish or pwsh")
+      [] -> Left "`completions` needs a shell: bash, zsh, fish or pwsh"
+      _ -> Left "`completions` takes one shell"
 
     inputFile opts rest = case rest of
       [] -> Left "`--input-file` needs a file"
@@ -256,8 +269,51 @@ testTarget :: CliOptions -> Maybe FilePath -> FilePath
 testTarget cli target =
   fromMaybe (fromMaybe "tests.marr" (cliInputFile cli)) target
 
+
+-- | The words the completion scripts offer, and the help they print beside
+--   them.  It is the one table both the generator and the tests read: a
+--   command, flag or value that is added to the parser and forgotten here is a
+--   missing completion, and the test in "CompletionsSpec" fails.
+marranCompletion :: CompletionSpec
+marranCompletion = CompletionSpec {
+    specPrograms = ["marran-exe", "marran"]
+  , specCommands =
+      [ ("run", "run a program")
+      , ("test", "run the program's tests")
+      , ("check", "check a program without running it")
+      , ("build", "write the ILYN and BAMSE artifacts")
+      , ("dump", "print one phase of the compiler")
+      , ("lsp", "serve the language server on standard input")
+      , ("new", "write a bare project")
+      , ("fmt", "format source files")
+      , ("completions", "write a completion script")
+      , ("bench", "run the benchmarks")
+      ]
+  , specOptions =
+      [ ("--config", "use FILE as the project configuration", PathValue "FILE")
+      , ("--input-file", "set the source file when the command names no target", PathValue "FILE")
+      , ("-i", "set the source file", PathValue "FILE")
+      , ("--interpreter", "run with the interpreter instead of TROLL", NoValue)
+      , ("--vm-trace", "write every TROLL instruction to standard error", NoValue)
+      , ("--color", "when to paint diagnostics", FixedValues ["auto", "always", "never"])
+      , ("--format", "how to print a dump", FixedValues ["pretty", "sexp"])
+      , ("--check", "check without writing", NoValue)
+      , ("--run", "run a program", NoValue)
+      , ("--bench", "run the benchmarks", NoValue)
+      , ("--bench-edges", "run the edge benchmarks", NoValue)
+      , ("--help", "print this help", NoValue)
+      , ("-h", "print this help", NoValue)
+      , ("--version", "print the version", NoValue)
+      , ("-V", "print the version", NoValue)
+      ]
+  , specContexts =
+      [ ("dump", ["lex", "parse", "elaborate", "infer", "interpret", "bamse"])
+      , ("completions", ["bash", "zsh", "fish", "pwsh"])
+      ]
+  }
+
 usage :: String
-usage = unlines
+usage = unlines $
   [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace]"
   , "                  run [FILE] [-- PROGRAM_ARGS...]"
@@ -277,6 +333,7 @@ usage = unlines
   , "       marran-exe lsp"
   , "       marran-exe new NAME"
   , "       marran-exe fmt [--check] FILE... | -"
+  , "       marran-exe completions bash|zsh|fish|pwsh"
   , "       marran-exe --help | -h"
   , "       marran-exe --version | -V"
   , "       marran-exe bench [CRITERION_ARGS...]"
@@ -285,7 +342,5 @@ usage = unlines
   , "       marran-exe                         run the bundled examples"
   , ""
   , "phases: lex, parse, elaborate, infer, interpret, bamse"
-  , ""
-  , "options:"
-  , "  --color auto|always|never   paint diagnostics on standard error"
   ]
+  ++ map T.unpack (helpSections marranCompletion)

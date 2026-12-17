@@ -28,6 +28,7 @@ import BamseSpec (bamseSpec)
 import TrollSpec (trollSpec)
 import CliSpec (cliSpec)
 import ColorSpec (colorSpec)
+import CompletionsSpec (completionsSpec)
 import FormatSpec (formatSpec)
 import PhaseSpec (phaseSpec)
 import StdlibSpec (stdlibSpec)
@@ -78,7 +79,7 @@ main = hspec $ do
   describe "Av" avSpec
   describe "CLI" cliSpec
   describe "colour" colorSpec
-  describe "colour" colorSpec
+  describe "completions" completionsSpec
   describe "fmt" formatSpec
   describe "config" configSpec
   describe "ilyn" ilynSpec

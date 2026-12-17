@@ -4,10 +4,12 @@
 --   and which is a flag.
 module MorkoCliSpec (morkoCliSpec) where
 
+import Data.Either (isLeft)
 import qualified Data.Text as T
 import Test.Hspec
 
 import Color (ColorChoice(..))
+import Completions (Shell(..))
 import Morko.Cli
 
 morkoCliSpec :: Spec
@@ -238,6 +240,16 @@ morkoCliSpec = describe "the morko command line" $ do
     it "refuses a colour flag without a value" $
       problemOf ["check", "--color"] `shouldBe`
         "`--color` needs a value: auto, always or never"
+
+    it "reads completions with a shell" $ do
+      fmap optionCommand (parseMorkoOptions ["completions", "bash"])
+        `shouldBe` Right (MorkoCompletions Bash)
+      fmap optionCommand (parseMorkoOptions ["completions", "pwsh"])
+        `shouldBe` Right (MorkoCompletions Pwsh)
+
+    it "refuses an unknown or missing shell" $ do
+      parseMorkoOptions ["completions", "tcsh"] `shouldSatisfy` isLeft
+      parseMorkoOptions ["completions"] `shouldSatisfy` isLeft
 
     it "refuses an unknown flag" $
       problemOf ["build", "--frozen"] `shouldBe` "unknown flag `--frozen`"

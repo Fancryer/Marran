@@ -5,6 +5,7 @@ import Test.Hspec
 
 import Cli
 import Color (ColorChoice(..))
+import Completions (Shell(..))
 
 plain :: Command -> CliOptions
 plain = CliOptions Nothing Nothing EngineTroll False ColorAuto
@@ -198,6 +199,16 @@ cliSpec = describe "CLI options" $ do
   it "reads standard input as the only path of fmt" $
     parseCliOptions ["fmt", "-"]
       `shouldBe` Right (plain (CommandFmt False ["-"]))
+
+  it "reads completions with a shell, in any case" $ do
+    parseCliOptions ["completions", "bash"]
+      `shouldBe` Right (plain (CommandCompletions Bash))
+    parseCliOptions ["completions", "ZSH"]
+      `shouldBe` Right (plain (CommandCompletions Zsh))
+
+  it "refuses an unknown or missing shell" $ do
+    parseCliOptions ["completions", "tcsh"] `shouldSatisfy` isLeft
+    parseCliOptions ["completions"] `shouldSatisfy` isLeft
 
   it "rejects two commands" $
     parseCliOptions ["--run", "--bench"] `shouldSatisfy` isLeft

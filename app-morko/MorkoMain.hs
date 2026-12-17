@@ -25,10 +25,11 @@ import System.IO (hIsTerminalDevice, stderr)
 
 import Cli (CliOptions(..), Command(CommandCheck), Engine(..))
 import Color (ColorChoice(..), styleOf)
+import Completions (completionScript)
 import Config (Config(..), ConfigError, renderConfigErrorWith, resolveConfig)
 import ErrorContext (Style)
 import Morko.Cache (cacheRoot)
-import Morko.Cli (Add(..), Index(..), MorkoCommand(..), Options(..), parseMorkoOptions, usageLines)
+import Morko.Cli (Add(..), Index(..), MorkoCommand(..), Options(..), morkoCompletion, parseMorkoOptions, usageLines)
 import Morko.Edit
   ( EditError
   , addGitDependency
@@ -88,6 +89,8 @@ run style options = case optionCommand options of
     case outcome of
       Left err -> failMessage (renderInitError err)
       Right () -> pure ()
+  MorkoCompletions shell ->
+    TIO.putStr (completionScript morkoCompletion shell)
   _ -> withProject style options
 
 -- | The configuration and the registry a command works with.  @init@ needs

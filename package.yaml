@@ -122,6 +122,7 @@ tests:
       AvSpec
       CliSpec
       ColorSpec
+      CompletionsSpec
       FormatSpec
       ConfigSpec
       IlynSpec
