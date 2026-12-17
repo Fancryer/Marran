@@ -29,7 +29,7 @@ import System.Directory
   )
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.Exit (ExitCode(..))
-import System.FilePath ((</>), takeExtension)
+import System.FilePath ((</>), normalise, takeExtension)
 import System.IO
   ( BufferMode(LineBuffering)
   , SeekMode(AbsoluteSeek)
@@ -1668,7 +1668,10 @@ stdlibSpec = describe "standard library" $ do
         let path = dir </> "src" </> n
         raw <- BS.readFile path
         pure (path, TE.decodeUtf8 raw) :: IO (FilePath, T.Text)))
-    Map.toList StdlibSources.sources `shouldMatchList` onDisk
+    -- The map's keys use @/@, the repository's spelling, while @onDisk@
+    -- carries the platform's separators.
+    [ (normalise path, src) | (path, src) <- Map.toList StdlibSources.sources ]
+      `shouldMatchList` [ (normalise path, src) | (path, src) <- onDisk ]
 
 -- | A test program whose only case passes.
 passingMain :: T.Text

@@ -20,7 +20,7 @@ import System.Directory
   , doesFileExist
   , listDirectory
   )
-import System.FilePath ((</>))
+import System.FilePath (normalise, (</>))
 import Test.Hspec
 
 import GitRepository (withTemporary)
@@ -85,6 +85,19 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
           T.take 1 range `shouldBe` "="
           range `shouldBe` ("=" <> StdlibSources.version)
 
+  describe "a bare import from the built-in set" $ do
+    it "spells every path the way the graph does" $
+      withTemporary $ \dir -> do
+        let main = dir </> "main.marr"
+        TIO.writeFile main
+          "module Main\nimport maybe [Maybe Some None]\n\nfunct main () : () = ()\n"
+        result <- loadProgram main
+        case result of
+          Left err -> expectationFailure (T.unpack (leMessage err))
+          Right program ->
+            concatMap unitPaths (progUnits program)
+              `shouldSatisfy` all (\path -> normalise path == path)
+
   describe "a lock that turns the built-in set off" $ do
     it "reads every flat import from the locked trees" $
       withLockedProject $ \project -> do
@@ -120,8 +133,8 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
           Left err -> expectationFailure (T.unpack (leMessage err))
           Right program -> do
             let paths = map T.pack (concatMap unitPaths (progUnits program))
-            paths `shouldSatisfy` any (T.isSuffixOf "text/src/text.marr")
-            paths `shouldSatisfy` any (T.isSuffixOf "core/src/maybe.marr")
+            paths `shouldSatisfy` any (T.isSuffixOf (T.pack ("text" </> "src" </> "text.marr")))
+            paths `shouldSatisfy` any (T.isSuffixOf (T.pack ("core" </> "src" </> "maybe.marr")))
             length paths `shouldBe` 3
 
 -- ---------------------------------------------------------------------------

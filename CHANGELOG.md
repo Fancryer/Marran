@@ -52,6 +52,9 @@ the differential gate meaningful.
   recheck when the client supports one.
 - Widening the name walk to every token closes two reference and rename gaps:
   a constructor and a record field now follow their declaration.
+- A standard-library module keeps one spelling on Windows: the copy compiled
+  into the executable and the tree on disk answer at the same path, so a
+  checkout neither builds a unit twice nor reports its index entry twice.
 
 The decisions and the costs are in `design/ux-0.2.9.6.md` and
 `design/morko-list.md`.

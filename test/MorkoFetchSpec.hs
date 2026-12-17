@@ -9,6 +9,7 @@ module MorkoFetchSpec (morkoFetchSpec) where
 import Control.Exception (IOException, finally, try)
 import qualified Data.ByteString as BS
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import System.Directory
   ( createDirectory
   , createDirectoryIfMissing
@@ -292,7 +293,7 @@ local registry cache =
 writeCatalog :: FilePath -> IO ()
 writeCatalog registry = do
   createDirectoryIfMissing True registry
-  writeFile (registry </> "index.av") (T.unpack (renderCatalog
+  BS.writeFile (registry </> "index.av") (TE.encodeUtf8 (renderCatalog
     [ CatalogEntry "range" (mkVersion 0 1 0 []) "Intervals."
     , CatalogEntry "tui" (mkVersion 0 2 0 []) "Terminal."
     ]))
@@ -305,7 +306,7 @@ writePage registry name = do
           { pageName = name
           , pageVersions = [entry name (mkVersion 0 1 0 []), entry name (mkVersion 0 2 0 [])]
           }
-  writeFile (registry </> T.unpack name <> ".av") (T.unpack (renderPage page))
+  BS.writeFile (registry </> T.unpack name <> ".av") (TE.encodeUtf8 (renderPage page))
 
 entry :: T.Text -> Version -> IndexEntry
 entry name version =

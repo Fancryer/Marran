@@ -57,6 +57,7 @@ import System.FilePath
   ( dropExtension
   , isAbsolute
   , normalise
+  , pathSeparator
   , takeDirectory
   , takeExtension
   , takeFileName
@@ -355,6 +356,20 @@ canonical = go [] . splitDirectories . normalise
 embeddedModule :: Text -> Maybe FilePath
 embeddedModule name = Map.lookup name StdlibSources.modulePaths
 
+-- | The embedded copy of a module at one graph path.
+--
+--   The map's keys are the repository's spelling with @/@, while a graph path
+--   is the platform's spelling; on Windows the two differ, and asking the map
+--   with the normalized path alone would miss every module in a downloaded
+--   compiler.  The second lookup restores the map's own spelling.
+embeddedSource :: FilePath -> Maybe Text
+embeddedSource p = case Map.lookup p StdlibSources.sources of
+  Just src -> Just src
+  Nothing -> Map.lookup (slash p) StdlibSources.sources
+
+slash :: FilePath -> FilePath
+slash = map (\c -> if c == pathSeparator then '/' else c)
+
 -- | The imports of a chunk, with the directory nesting already pushed into the
 --   module names.
 writtenImports :: Chunk -> [(Span, Bool, [(Text, Maybe [ExportDecl])])]
@@ -461,7 +476,7 @@ readGraph dirs layout mainPath mainSource mainChunk =
     -- module is simply not in the project (P9).
     missingModule sp name candidates packageFile =
       case (layoutBuiltin layout, embeddedModule name) of
-        (True, Just path) -> pure $ Right $ SrcModule path
+        (True, Just path) -> pure $ Right $ SrcModule (normalise path)
         _ -> do
           -- The names actually on disk, not the paths that were tried: a
           -- typo is a misspelling of a module that exists beside it.
@@ -503,7 +518,7 @@ readGraph dirs layout mainPath mainSource mainChunk =
           decoded <-
             if onDisk
               then readSourceFile p
-              else case Map.lookup p StdlibSources.sources of
+              else case embeddedSource p of
                 Just src -> pure $ Right src
                 Nothing -> readSourceFile p
           case decoded of
