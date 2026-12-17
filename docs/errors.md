@@ -76,14 +76,18 @@ reported by the loader: there is no code, and the position is the `import` line
 in, and the notes say what to do next.
 
 ```
-error: cannot find the module `numbers`
+error: cannot find the module `numders`
  --> scratch/main.marr:3:1
   |
-3 | import numbers
+3 | import numders
   | ^^^^^^^^^^^^^^
   |
-  = looked for: scratch/numbers.marr, ./numbers.marr, app/marr/numbers.marr, app/numbers.marr
+  = looked for: scratch/numders.marr, ./numders.marr, app/marr/numders.marr, app/numders.marr
+  = did you mean `numbers`?
 ```
+
+The suggestion is computed from the modules that are actually on disk, not
+from the paths that were tried: a path list repeats the spelling that failed.
 
 The cases the loader reports:
 
@@ -156,8 +160,14 @@ exports, so an unexported name is not "hidden" from the importer, it was never
 imported. An import that names it is told so at the import line — `` `f` is not
 offered by the module `a.marr` ``, with the note that `f` is declared there but
 not exported — because the export list is what has to change. A use of a name
-that never came through any import is the ordinary ``E0007`` about a name in
-scope, and no note suggests the private spelling.
+that never came through any import says the same thing, and still does not
+suggest the private spelling, because writing it would not help:
+
+```
+error[E0007]: `hidden` is not in scope
+  |
+  = `hidden` is declared in `Numbers` but not exported
+```
 
 A file without an export list offers what it declares and what it imported from
 another file. Native names are the exception: `import @native` is how a file

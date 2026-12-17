@@ -83,6 +83,14 @@ sSpec = describe "suggestions" $ do
     it "stays silent when only the unqualified name exists" $
       qualifiedNote ["identify"] "identify" `shouldBe` Nothing
 
+  describe "private note" $ do
+    it "names the module and says the name is not exported" $
+      privateNote [("hidden", "Numbers")] "hidden"
+        `shouldBe` Just "`hidden` is declared in `Numbers` but not exported"
+
+    it "stays silent for a name no import left out" $
+      privateNote [("hidden", "Numbers")] "hiden" `shouldBe` Nothing
+
   describe "candidates" $ do
     it "returns the nearest first" $
       candidates ["abcd", "abce", "abcf"] "abcg"

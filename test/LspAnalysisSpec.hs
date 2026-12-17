@@ -15,7 +15,7 @@ import System.FilePath (takeFileName, (</>))
 import Test.Hspec
 
 import Module (Program(..))
-import Loader (loadText)
+import Loader (diskModulesIn, loadText)
 import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
 import Lsp.Position
@@ -683,6 +683,7 @@ failureAnalysis = Analysis
   Nothing
   (Map.singleton "main.marr" errorSource)
   Map.empty
+  []
 
 -- | The zero-based position of the first occurrence of a substring.
 positionOf :: T.Text -> T.Text -> Position
@@ -712,3 +713,4 @@ failureAnalysisFor path src = Analysis
   Nothing
   (Map.singleton path src)
   Map.empty
+  []

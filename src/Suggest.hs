@@ -19,7 +19,8 @@ module Suggest (
   best,
   suggestionNote,
   typoNote,
-  qualifiedNote
+  qualifiedNote,
+  privateNote
 ) where
 
 import Data.Text (Text)
@@ -149,6 +150,15 @@ qualifiedNote names target =
             , Just name <- T.stripPrefix "::" rest
             , not (T.null name) -> Just name
           _ -> Nothing
+
+-- | The note for a name a module declares but does not export.  This is not a
+--   typo: the import brought the module, and the name is one the export list
+--   leaves out, so the note says what has to change.
+privateNote :: [(Text, Text)] -> Text -> Maybe Text
+privateNote hints target =
+  case [m | (n, m) <- hints, n == target] of
+    (m : _) -> Just ("`" <> target <> "` is declared in `" <> m <> "` but not exported")
+    [] -> Nothing
 
 -- | A stricter variant for the one place where a suggestion is allowed to turn
 --   a previously accepted program into an error: an undeclared type name.

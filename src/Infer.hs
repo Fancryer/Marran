@@ -160,7 +160,7 @@ import TypedIR (
 import Data.Text (Text)
 import Control.Lens (use, (.=), (%=))
 import ErrorContext (IrFrame (IrFrame), ErrorFrame (..))
-import Suggest (qualifiedNote, suggestionNote)
+import Suggest (privateNote, qualifiedNote, suggestionNote)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), DeclKind(..), Unit(..), Program(..), tableEntries, QualifiedAlias(..), qualifiedAliases)
 import Span (Span)
 import Data.Set (Set)
@@ -718,7 +718,10 @@ moduleScope args tables header = do
   -- brought it under.  Copying the binding rather than rebuilding it keeps a
   -- type-directed native recognisable under either spelling.
   withAliases <- foldM addAlias scoped (qualifiedAliases header)
-  pure withAliases { qualifiedHints = qualifiedHintNames tables header }
+  pure withAliases
+    { qualifiedHints = qualifiedHintNames tables header
+    , privateHints = privateHintNames tables header
+    }
   where
     addAlias sc (qualified, alias) =
       case Scope.findBindingWithRow False sc (qaLocal alias) of
@@ -738,6 +741,18 @@ moduleScope args tables header = do
       , FromModule path <- [imOrigin imp]
       , Just face <- [Map.lookup path faces]
       , not (T.null (inName face))
+      ]
+
+    -- A value an imported module declares and its export list leaves out.
+    -- Only values are here, because the name a use is missing is a value.
+    privateHintNames :: Map.Map FilePath Interface -> ModuleHeader -> [(Text, Text)]
+    privateHintNames faces header' =
+      [ (declared, inName face)
+      | (_, imp) <- tableEntries (mhResolved header')
+      , FromModule path <- [imOrigin imp]
+      , Just face <- [Map.lookup path faces]
+      , declared <- Map.keys (inValues face)
+      , declared `notElem` Map.keys (mhResolved header')
       ]
 
     addImport renames base sc (local, imp) = case imOrigin imp of
@@ -1073,7 +1088,9 @@ valueNotes :: Scope -> [Text] -> Text -> [Text]
 valueNotes scope extra name =
   case qualifiedNote (Scope.qualifiedNames scope) name of
     Just note -> [note]
-    Nothing -> maybe [] pure (suggestionNote (names <> extra) name)
+    Nothing -> case privateNote (Scope.privateNames scope) name of
+      Just note -> [note]
+      Nothing -> maybe [] pure (suggestionNote (names <> extra) name)
   where
     names = Scope.bindingNames scope
 

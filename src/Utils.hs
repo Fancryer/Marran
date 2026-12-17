@@ -16,9 +16,11 @@ module Utils (
   TextMap,
   splitQualified,
   qualifyName,
-  isQualified
+  isQualified,
+  simpleModuleName
 ) where
 
+import Data.Char (isAlpha, isAlphaNum)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -91,6 +93,16 @@ splitQualified t = case T.breakOn "::" t of
 -- | Write a qualified name.
 qualifyName :: Text -> Text -> Text
 qualifyName m n = T.concat [m, "::", n]
+
+-- | A module name a plain @import a@ form can write: one identifier, not a
+--   path.  A nested module needs the directory form, which the loader
+--   resolves from a path and the editor's import fix does not build.
+simpleModuleName :: Text -> Bool
+simpleModuleName name = case T.uncons name of
+  Nothing -> False
+  Just (first, rest) -> isAlpha first && T.all wordChar rest
+  where
+    wordChar c = isAlphaNum c || c == '_'
 
 -- | Is this spelling qualified?
 isQualified :: Text -> Bool

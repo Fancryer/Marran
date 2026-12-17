@@ -315,7 +315,12 @@ data Scope = Scope {
   --   @Module::name@ the loader would resolve if the reader wrote it.  They
   --   exist so a name that an import renamed can be pointed at the qualified
   --   spelling; they are never added to the table of values.
-  qualifiedHints :: [Text]
+  qualifiedHints :: [Text],
+  -- | Names an import did not bring because the module's export list leaves
+  --   them out, with the module that declares them.  Like 'qualifiedHints'
+  --   these are not bindings: they are how a use is told that the name exists
+  --   but is private, instead of being offered a did-you-mean for another.
+  privateHints :: [(Text, Text)]
 } deriving (Show)
 
 data TypedExpr = MkTypedExpr {

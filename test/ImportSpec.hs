@@ -124,6 +124,34 @@ iSpec = describe "imports" $ do
       ]
     printed r `shouldBe` Right ["101"]
 
+  it "suggests the module whose name the import misspells" $ do
+    -- The candidates are the modules actually on disk beside the file; the
+    -- paths that were tried would only repeat the spelling that failed.
+    r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
+      [ "module Main"
+      , "import @native"
+      , "import numbrs"
+      ]
+    case r of
+      Left err -> err `shouldSatisfy` ("did you mean `numbers`?" `isInfixOf`)
+      Right _ -> expectationFailure "a misspelled module must be a diagnostic"
+
+  it "says a value the import brought is private, not misspelled" $ do
+    -- `numbers` is imported whole, so `hidden` is a name the module has and
+    -- its export list leaves out.  A did-you-mean for another name would send
+    -- the reader looking for a typo that is not there.
+    r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
+      [ "module Main"
+      , "import @native"
+      , "import numbers"
+      , ""
+      , "funct main () : {Output} () = sayn (hidden 1)"
+      ]
+    case r of
+      Left err -> err `shouldSatisfy`
+        ("`hidden` is declared in `Numbers` but not exported" `isInfixOf`)
+      Right _ -> expectationFailure "a private name must not be reachable"
+
   it "reports a native module that does not exist" $ do
     r <- runFiles [] $ T.unlines
       [ "module Main"

@@ -36,6 +36,9 @@ module Loader (
   , loadModuleTextIn
   , searchCandidates
   , searchCandidatesWith
+  , DiskModule(..)
+  , diskModulesIn
+  , moduleNamesIn
   ) where
 
 import Control.Monad (when)
@@ -49,12 +52,14 @@ import Data.List (find, nub)
 import Data.Maybe (fromMaybe)
 import qualified Data.Graph as Graph
 import Data.Graph (SCC(..))
-import System.Directory (doesFileExist)
+import System.Directory (doesFileExist, doesDirectoryExist, listDirectory)
 import System.FilePath
   ( dropExtension
   , isAbsolute
   , normalise
   , takeDirectory
+  , takeExtension
+  , takeFileName
   , (</>)
   )
 import System.FilePath (splitDirectories)
@@ -66,7 +71,7 @@ import Module
 import Parser (chunk, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn, sourceMapFor)
 import Qualified (UseKind(..), QualUse(..), qualUses, mapQualified)
 import Span (Span, noSpan)
-import Utils (splitQualified, qualifyName)
+import Utils (splitQualified, qualifyName, simpleModuleName)
 import qualified Morko.Lock as Lock
 import qualified StdlibSources
 import qualified Suggest
@@ -129,6 +134,79 @@ loadProgramIn dirs path = do
     else readSourceFile path >>= \case
       Left err -> pure $ Left $ LoadError noSpan err []
       Right src -> loadTextIn dirs path src
+
+-- | A module a project has on disk but the checked program has not loaded.
+--
+--   'dmValues' is what the module's export list offers as values, computed
+--   from the file alone: its imports are not read, so a name it merely
+--   re-exports is not offered here.  That is enough for the editor's
+--   add-import fix, which only needs to know whether the module declares the
+--   name it is about to import.
+data DiskModule = DiskModule {
+    dmPath   :: FilePath
+  , dmName   :: Text
+  , dmValues :: [(Text, DeclKind)]
+} deriving (Eq, Show)
+
+-- | The modules a project has on disk, without loading any of them.
+--
+--   The directories are the project's module directories, the directory of
+--   the entry file, and -- only when the lock turns the built-in set off --
+--   the standard library's.  A file is skipped when its base name is not a
+--   module name a plain import can write, or when it does not parse; a file
+--   that only exists to be edited still appears, because nothing here resolves
+--   its imports.
+diskModulesIn :: [FilePath] -> FilePath -> IO [DiskModule]
+diskModulesIn dirs entry = do
+  layout <- packageLayout entry
+  let stdDirs
+        | layoutBuiltin layout = []
+        | otherwise = map snd (layoutStdDirs layout)
+      roots = nub (dirs <> [takeDirectory entry] <> stdDirs)
+  paths <- marrFilesIn roots
+  concat <$> mapM readDiskModule paths
+  where
+    readDiskModule path = readSourceFile path >>= \case
+      Left _ -> pure []
+      Right src -> pure $ case parseFromTextInfo path chunk src of
+        Left _ -> []
+        Right c -> diskModule path src c
+
+    diskModule path src c
+      | not (simpleModuleName moduleName) = []
+      | otherwise =
+          [ DiskModule path moduleName
+              [ (name, imKind imp) | (name, imp) <- tableEntries published ]
+          ]
+      where
+        moduleName = T.pack (dropExtension (takeFileName path))
+        node = Node path src c [] Map.empty Map.empty
+        published = publishOf (Map.singleton path node) Map.empty path
+
+-- | Every @*.marr@ file directly inside one of these directories.  A
+--   directory that does not exist contributes nothing.
+marrFilesIn :: [FilePath] -> IO [FilePath]
+marrFilesIn roots = concat <$> mapM one (nub roots)
+  where
+    one dir = do
+      exists <- doesDirectoryExist dir
+      if not exists
+        then pure []
+        else do
+          names <- listDirectory dir
+          pure [ dir </> name | name <- names, takeExtension name == ".marr" ]
+
+-- | The module names these directories hold, one per @*.marr@ file a plain
+--   import can write.  This is what a misspelled import is compared against.
+moduleNamesIn :: [FilePath] -> IO [Text]
+moduleNamesIn roots = do
+  paths <- marrFilesIn roots
+  pure $ nub
+    [ name
+    | path <- paths
+    , let name = T.pack (dropExtension (takeFileName path))
+    , simpleModuleName name
+    ]
 
 -- | Read a source file as UTF-8, whatever the process locale says.
 --
@@ -384,10 +462,18 @@ readGraph dirs layout mainPath mainSource mainChunk =
     missingModule sp name candidates packageFile =
       case (layoutBuiltin layout, embeddedModule name) of
         (True, Just path) -> pure $ Right $ SrcModule path
-        _ -> pure $ Left $ LoadError sp (T.concat [
-            "cannot find the module `", name, "`"
-          ]) [ "looked for: " <> T.intercalate ", " (map T.pack (candidates <> maybe [] pure packageFile))
-             , standardNote ]
+        _ -> do
+          -- The names actually on disk, not the paths that were tried: a
+          -- typo is a misspelling of a module that exists beside it.
+          known <- moduleNamesIn (map takeDirectory candidates)
+          pure $ Left $ LoadError sp (T.concat [
+              "cannot find the module `", name, "`"
+            ]) ( [ "looked for: " <> T.intercalate ", " (map T.pack (candidates <> maybe [] pure packageFile))
+                 , standardNote
+                 ]
+                 <> maybe [] (\s -> ["did you mean `" <> s <> "`?"])
+                      (Suggest.best known name)
+               )
 
     standardNote
       | layoutBuiltin layout =

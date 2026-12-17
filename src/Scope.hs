@@ -37,6 +37,7 @@ module Scope (
   typeNames,
   effectNames,
   qualifiedNames,
+  privateNames,
   globalScope,
   nativeScope
 )
@@ -85,6 +86,7 @@ enterScope scope = Scope
   scope.rowLacks
   scope.effLacks
   (Just scope)
+  []
   []
 
 leaveScope :: Scope -> Except String Scope
@@ -229,6 +231,17 @@ qualifiedNames = go
       let here = scope.qualifiedHints
           outer = maybe [] go scope.parent
       in here <> filter (`notElem` here) outer
+
+-- | The names an import left out because the module does not export them,
+--   each with the module that declares it, nearest scope first.
+privateNames :: Scope -> [(Text, Text)]
+privateNames = go
+  where
+    go :: Scope -> [(Text, Text)]
+    go scope =
+      let here = scope.privateHints
+          outer = maybe [] go scope.parent
+      in here <> filter (\(n, _) -> n `notElem` map fst here) outer
 
 -- | The keys of one of the three maps, walking the chain of enclosing scopes
 --   and keeping the first occurrence of every name.
@@ -644,6 +657,7 @@ buildNativeScope visible _args = do
         Map.empty
         Map.empty
         Nothing
+        []
         []
 
       tSay = TVar boundSay

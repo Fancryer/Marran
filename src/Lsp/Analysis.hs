@@ -32,6 +32,7 @@ module Lsp.Analysis
   , RenameEdit(..)
   , ImportSuggestion(..)
   , CodeActionIdea(..)
+  , withDiskModules
   , symbolAtPosition
   , referencesAt
   , prepareRenameAt
@@ -65,7 +66,8 @@ import Module (
 import Span (Span(..), isNoSpan)
 import qualified Types
 import qualified TypedIR
-import Utils (Pretty(..))
+import Loader (DiskModule(..))
+import Utils (Pretty(..), simpleModuleName)
 
 import qualified Lsp.References as R
 import Lsp.Position
@@ -81,10 +83,22 @@ data Analysis = Analysis
   , analysisTyped       :: Maybe (Program TypedIR.TopLevelStat)
   , analysisSources     :: Map FilePath Text
   , analysisOccurrences :: Map FilePath [R.Occurrence]
+    -- | The modules the project has on disk that this program did not load.
+    --
+    --   The editor's add-import fix offers them, because the file a reader is
+    --   writing usually names a module nothing imports yet.  They are empty
+    --   until a request fills them, and no checker ever reads them.
+  , analysisDiskModules :: [DiskModule]
   }
 
 analysisOf :: Program Types.TopLevelStat -> Program TypedIR.TopLevelStat -> Analysis
 analysisOf elaborated typed = analysisOfElaborated elaborated (Just typed)
+
+-- | Record the modules the project has on disk, so the add-import fix can
+--   offer a module the checked program does not mention.
+withDiskModules :: [DiskModule] -> Analysis -> Analysis
+withDiskModules modules analysis =
+  analysis {analysisDiskModules = modules}
 
 -- | An analysis of a program the checker rejected.  The elaborated program is
 --   still there, so references, rename and code actions work; only hover's
@@ -98,6 +112,7 @@ analysisOfElaborated elaborated typed = Analysis
   , analysisTyped = typed
   , analysisSources = sources
   , analysisOccurrences = occurrences
+  , analysisDiskModules = []
   }
   where
     sources = Map.fromList
@@ -1211,25 +1226,21 @@ suggestedNameOf message =
           let suggestion = T.takeWhile (/= '`') (T.drop (T.length "did you mean `") rest)
           in if T.null suggestion then Nothing else Just suggestion
 
--- | Every module of the checked program that publishes this name as a value
---   and could be named from this file with a plain import.
+-- | Every module that publishes this name as a value and that this file can
+--   name with a plain import: the modules of the checked program, and the
+--   modules the project has on disk that the program did not load.  The second
+--   set is why a file that nothing imports yet can still be offered a module.
 importSuggestions :: Analysis -> FilePath -> Text -> [ImportSuggestion]
 importSuggestions analysis file name =
   case (moduleAt elaborated file, sourceFor analysis file) of
     (Just current, Just source)
       | isNoSpan (mhSpan header) -> []
-      | otherwise ->
-          [ s
-          | (path, _) <- progSources elaborated
-          , normalise path /= normalise file
-          , Just other <- [moduleAt elaborated path]
-          , kind <- valueKinds other
-          , Just s <- [suggestionFor path kind]
-          ]
+      | otherwise -> firstOfEach (loaded <> onDisk)
       where
         header = modHeader current
         insertAt = Position (importInsertLine source header) 0
         ownDirectory = takeDirectory (normalise file)
+        loadedPaths = map (normalise . fst) (progSources elaborated)
 
         valueKinds other =
           [ imKind imported
@@ -1238,36 +1249,59 @@ importSuggestions analysis file name =
           , namespaceOf (imKind imported) == "value"
           ]
 
+        -- Any import of the file is enough.  A second line for a module the
+        -- header already names would bring the same declarations twice.
         alreadyImported path =
-          any ((== normalise path) . originPath . imOrigin)
-            (Map.findWithDefault [] name (mhResolved header))
+          any (\(_, imp) -> originPath (imOrigin imp) == normalise path)
+            (tableEntries (mhResolved header))
           where
             originPath (FromModule p) = normalise p
             originPath (FromNative _) = ""
 
-        suggestionFor path kind =
-          let relative = makeRelative ownDirectory (normalise path)
-              moduleName = T.pack (dropExtension relative)
-          in if simpleModuleName moduleName && not (alreadyImported path)
-               then Just ImportSuggestion
-                 { importModuleName = moduleName
-                 , importPosition = insertAt
-                 , importText = "import " <> moduleName <> " [" <> name <> "]\n"
-                 , importKind = kind
-                 }
-               else Nothing
+        suggestion moduleName kind = ImportSuggestion
+          { importModuleName = moduleName
+          , importPosition = insertAt
+          , importText = "import " <> moduleName <> " [" <> name <> "]\n"
+          , importKind = kind
+          }
+
+        loaded =
+          [ suggestion moduleName kind
+          | (path, _) <- progSources elaborated
+          , normalise path /= normalise file
+          , Just other <- [moduleAt elaborated path]
+          , kind <- valueKinds other
+          , let moduleName = T.pack (dropExtension (makeRelative ownDirectory (normalise path)))
+          , simpleModuleName moduleName
+          , not (alreadyImported path)
+          ]
+
+        onDisk =
+          [ suggestion (dmName disk) kind
+          | disk <- analysisDiskModules analysis
+          , let path = normalise (dmPath disk)
+          , path /= normalise file
+          , path `notElem` loadedPaths
+          , not (alreadyImported (dmPath disk))
+          , kind <-
+              [ k
+              | (published, k) <- dmValues disk
+              , published == name
+              , namespaceOf k == "value"
+              ]
+          ]
+
+        -- Two directories can hold a module of one name; the reader wants one
+        -- line, so the first is offered and the rest are dropped.
+        firstOfEach = go []
+          where
+            go _ [] = []
+            go seen (s : rest)
+              | importModuleName s `elem` seen = go seen rest
+              | otherwise = s : go (importModuleName s : seen) rest
     _ -> []
   where
     elaborated = analysisElaborated analysis
-
--- | A module name the plain @import a [x]@ form can write.  A path with a
---   separator would need the directory form, which this fix does not build.
-simpleModuleName :: Text -> Bool
-simpleModuleName name = case T.uncons name of
-  Nothing -> False
-  Just (first, rest) -> isAlpha first && T.all wordChar rest
-  where
-    wordChar c = isAlphaNum c || c == '_'
 
 -- | Where a new import goes: after the last import line, or after the module
 --   line when there are none.  The header's span ends at the first declaration,

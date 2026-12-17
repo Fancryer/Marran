@@ -41,7 +41,7 @@ did.
 | Go to definition | jumps to the declaration's name token |
 | References | every use of a top-level or local name, with or without its declaration |
 | Rename | renames a value or a type; a built-in is refused and an `import ... as` renames the imported spelling, not the alias |
-| Code actions | for `E0007`, the did-you-mean replacement and an import of a name another module publishes |
+| Code actions | for `E0007`, the did-you-mean replacement and an import of a name another module publishes; a module the project has on disk is offered even when nothing imports it yet |
 | Completion | declarations in scope and built-ins |
 | Document symbols | top-level declarations, with the name token as the selection |
 | Formatting | the whole document in the canonical layout of `marran fmt`; a document that does not parse is left alone |

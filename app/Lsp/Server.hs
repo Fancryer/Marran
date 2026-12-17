@@ -39,7 +39,7 @@ import Config (ConfigPatch(..), parseConfigLayer)
 import qualified Format
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
-import Loader (loadModuleTextIn)
+import Loader (diskModulesIn, loadModuleTextIn)
 import Release (releaseBanner)
 import Suite (
     Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSourceIn
@@ -762,19 +762,32 @@ codeActionResult params = case params of
     { L._textDocument = document
     , L._context = context
     } -> do
+      config <- getConfig
       result <- withAnalysis document $ \path analysis ->
         case L.uriToFilePath (identifierUri document) of
           Nothing -> pure (L.InL [])
           Just raw -> do
             uri <- liftIO (L.filePathToUri <$> absolutePath raw)
+            let missing =
+                  [ (diagnostic, fromLspRange (diagnosticRange diagnostic))
+                  | diagnostic <- codeActionDiagnostics context
+                  , isUndefinedVariable diagnostic
+                  ]
+            -- Only a missing name needs the modules on disk, and reading them
+            -- is what makes a module nothing imports yet offerable.  The check
+            -- itself still loads nothing extra.
+            dirs <- liftIO (readTVarIO (serverModules config))
+            disks <- if null missing
+              then pure []
+              else liftIO (diskModulesIn dirs path)
+            let analysis' = A.withDiskModules disks analysis
             pure . L.InL $
               [ toCodeAction uri diagnostic idea
-              | diagnostic <- codeActionDiagnostics context
-              , isUndefinedVariable diagnostic
+              | (diagnostic, range) <- missing
               , idea <- A.codeActionsFor
-                  analysis path
+                  analysis' path
                   (diagnosticMessage diagnostic)
-                  (fromLspRange (diagnosticRange diagnostic))
+                  range
               ]
       pure (fromMaybe (L.InL []) result)
 
