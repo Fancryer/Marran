@@ -130,7 +130,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.3 | Layout | `marran fmt` and the canonical layout; the language server's `textDocument/formatting`; every source under `app/` written in it | `fmt --check app` gates CI (released 2026-12-15) |
 | 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value (released 2026-12-16) |
 | 0.2.9.5 | Packages | the stdlib becomes eight packages, and `marran new` and `morko init` ship the project templates | the stdlib installs through Mörkö (released 2026-12-16) |
-| 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions, `morko list` | everyday work without a hand-written skeleton |
+| 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions, `morko list`, semantic tokens (`design/ux-0.2.9.6.md`) | everyday work without a hand-written skeleton |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -155,7 +155,8 @@ still depends on what FFI exposes.
 The order is: FFI and the opaque declaration form at `0.3.0`; graphics at
 `0.3.1`; container opacity at `0.3.2`; contracts at `0.3.3`; protocols at
 `0.3.4` for the MVP members (`funct`, `val`) with only `Show`, `Eq` and `Ord`
-native.  The container `show`/`equal` functions already exist in `0.2.6`;
+native; refactorings at `0.3.5`.  The container `show`/`equal` functions
+already exist in `0.2.6`;
 `0.3.2` only makes the record opaque.  `Ord` can later supply a default
 dictionary to `Map`/`Set`, but the stored comparator stays: it is what allows
 two orderings for one key type without a newtype wrapper.
@@ -481,8 +482,17 @@ did not: diagnostics can carry colour, the binary ships shell completions, and
 a diagnostic suggests the declaration it was probably meant to name.  The same
 release gives `morko` the command that answers "what do I depend on, is it on
 disk, and what versions exist": `morko list`, `--registry` for the catalog and
-a name for the versions of one package (`design/morko-list.md`).  No syntax,
-static semantics, evaluated value or layout changes.
+a name for the versions of one package (`design/morko-list.md`).  The editor
+gets the other half of the colour theme: semantic tokens for names, so an
+identifier is coloured by what it resolved to and not only by what it looks
+like, with `effect` and `row` as kinds of their own.  Colour is decided by
+`--color` and the `NO_COLOR`/`CLICOLOR` family in both binaries, the completion
+scripts are static and generated from one table, and the add-import action
+reaches a module that nothing imports yet.  `design/ux-0.2.9.6.md` records the
+policy and the costs, including what is deliberately left out: no warning
+channel, no structural refactorings, no configuration key.  No syntax, static
+semantics, evaluated value or layout changes, and every byte written through a
+pipe stays what it is today.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0
@@ -576,6 +586,16 @@ plan.
   members are `funct` and `val`, and only `Show`, `Eq`, `Ord` are native.
   The call spelling is still open.  `Ord` may supply a default dictionary to
   `Map`/`Set`, but the stored comparator stays for per-value orderings.
+- **0.3.5 — refactorings.** The language server gains the code actions that
+  write code rather than edit a name: extract a function from a selection,
+  inline a `val`, move a declaration to another module, rename a module with
+  its file and its imports.  They need a printer, and `src/Format.hs` prints
+  nothing from a parsed value by design, so the route is a token splice: the
+  token ranges of the moved subtree, the tokens of the new header and call, and
+  the canonical layout applied to the result, which keeps literals and comments
+  on their original spans.  Criterion: a selection becomes a function and the
+  file still formats, checks and passes its tests.  `design/ux-0.2.9.6.md` §5
+  records why it does not ship in `0.2.9.6`.
 - **0.3.x — TUI and concurrency.** The `tui` package (ANSI rendering, the
   `Term` and `Input` effects, raw keys from a native builtin) and
   `concurrent`/`sync` (tasks, channels, mutexes, structured concurrency).
