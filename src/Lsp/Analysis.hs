@@ -56,6 +56,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import System.FilePath (dropExtension, makeRelative, normalise, takeDirectory)
 
+import qualified BuiltinNames
 import qualified Builtins
 import ErrorContext (Diagnostic(..), Label(..))
 import Infer (Interface(..), declaredInterface)
@@ -352,7 +353,7 @@ identifierAt src (Position line column)
 
 hoverAt :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverAt analysis file position =
-  moduleNameHover analysis file position <|>
+  (moduleNameHover analysis file position <|>
     case occurrenceAtCursor analysis file position of
       Just occurrence ->
         case R.occurrenceSymbol occurrence of
@@ -361,9 +362,14 @@ hoverAt analysis file position =
             -- The name of a declaration or an import is best described by its
             -- declared scheme, not by the type the checker instantiated at this
             -- particular use: `id` is `forall T. T -> T` even though the use
-            -- here picked `Int`.
+            -- here picked `Int`.  A builtin type comes first: `std.text`
+            -- re-exports `Bytes` as an alias, but the elaborator reads the
+            -- spelling as the native byte string, so its description fits the
+            -- use better than "type Bytes" does.
             fmap (\hover -> hover {hoverRange = occurrenceRange occurrence})
-              (hoverName analysis file position <|> hoverTyped analysis file position)
+              (builtinHover analysis file position
+                <|> hoverName analysis file position
+                <|> hoverTyped analysis file position)
       Nothing -> do
         src <- sourceFor analysis file
         -- A keyword or a delimiter is not an expression.  Without this guard
@@ -378,11 +384,34 @@ hoverAt analysis file position =
             hover <- hoverName analysis file position
               <|> typedNameAt analysis file position tokenRange
             pure hover {hoverRange = Just tokenRange}
-          Nothing -> hoverTyped analysis file position <|> hoverName analysis file position
+          Nothing -> hoverTyped analysis file position <|> hoverName analysis file position)
+    <|> builtinHover analysis file position
   where
     occurrenceRange occurrence = do
       src <- sourceFor analysis (occurrenceFile occurrence)
       pure (rangeOfSpan src (R.occurrenceSpan occurrence))
+
+-- | Hover for a type or effect the language provides.
+--
+--   A built-in mostly has no declaration and no typed expression of its own:
+--   it is a spelling the elaborator understands, which is why the lookups
+--   above miss it.  The guide's one-line description is the useful answer
+--   here.  A local binder of the same spelling still wins, because it is a
+--   value the reader introduced, not the type.
+--
+--   `Nil` is left out.  It is the list constructor as well as the unit type,
+--   and in a value position the constructor's own hover is the right answer.
+builtinHover :: Analysis -> FilePath -> Position -> Maybe Hover
+builtinHover analysis file position = do
+  src <- sourceFor analysis file
+  token <- R.nameTokenAt file src position
+  let name = R.nameTokenText token
+  guard (name /= "Nil")
+  text <- BuiltinNames.description name
+  pure Hover
+    { hoverText = name <> " — " <> text
+    , hoverRange = Just (rangeOfSpan src (R.nameTokenSpan token))
+    }
 
 -- | Is the cursor on a keyword or on punctuation that is not a value?
 --

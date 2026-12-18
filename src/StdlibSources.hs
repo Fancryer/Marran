@@ -20,6 +20,7 @@ module StdlibSources
   , packages
   , packageModules
   , builtin
+  , isEmbeddedPath
   ) where
 
 import qualified Data.ByteString as BS
@@ -32,7 +33,7 @@ import qualified Data.Text.Encoding as TE
 import Language.Haskell.TH (Exp, Q, listE, runIO)
 import Language.Haskell.TH.Syntax (addDependentFile, lift)
 import System.Directory (listDirectory)
-import System.FilePath (dropExtension, takeExtension)
+import System.FilePath (dropExtension, pathSeparator, takeExtension)
 
 import Av (Entry(..), Value(..), ValueNode(..))
 import qualified Av
@@ -146,3 +147,11 @@ builtin :: [(Text, Text, [(Text, Text)])]
            | (name, (_, _, v, _, deps)) <- zip names results
            ])
        ) |])
+
+-- | Whether a path names a source compiled into this executable.  The map's
+--   spelling uses @/@, while a graph path uses the platform's separator.
+isEmbeddedPath :: FilePath -> Bool
+isEmbeddedPath path =
+  Map.member path sources || Map.member (map slash path) sources
+  where
+    slash c = if c == pathSeparator then '/' else c

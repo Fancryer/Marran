@@ -37,8 +37,8 @@ did.
 | Feature | Behaviour |
 |---|---|
 | Diagnostics | errors and warnings for the open document and the files it imports, placed at the token that caused them |
-| Hover | the inferred type of an expression, the declared scheme of a top-level name, or the type of a local binding |
-| Go to definition | jumps to the declaration's name token |
+| Hover | the inferred type of an expression, the declared scheme of a top-level name, the type of a local binding, or a one-line description of a built-in type or effect |
+| Go to definition | jumps to the declaration's name token; a standard-library declaration opens from the source compiled into the server |
 | References | every use of a top-level or local name, with or without its declaration |
 | Rename | renames a value or a type; a built-in is refused and an `import ... as` renames the imported spelling, not the alias |
 | Code actions | for `E0007`, the did-you-mean replacement and an import of a name another module publishes; a module the project has on disk is offered even when nothing imports it yet |
@@ -64,7 +64,18 @@ a save is the editor's setting, not the server's.  In VS Code:
 Hover and go to definition answer only on a name token, so a word inside a
 comment or a string is not mistaken for a name.  A parameter, `val`, match
 pattern or handler argument shadows a top-level name of the same spelling, and
-hover describes the local binding.
+hover describes the local binding.  A built-in type or effect has no
+declaration to show, so hover gives the guide's one-line description instead:
+`String — text`, `Output — writes text to the output`.  `Bytes` says the same
+whether it was written bare or imported from `std.text`, because the checker
+reads the spelling as the native byte string in either case.
+
+The source of a standard-library module is compiled into the server.
+Go to definition writes the file it needs to the user's cache — on Unix
+`$XDG_CACHE_HOME/marr/stdlib/<version>/`, usually `~/.cache/marr/stdlib/`, and
+on Windows `%LOCALAPPDATA%\marr\stdlib\<version>\` — and opens that copy, so
+the declaration is in a real file even though the project has no `packages/`
+tree.  A source file that exists in the project is opened where it is.
 
 !!! note "Highlighting has two layers"
 
@@ -72,10 +83,11 @@ hover describes the local binding.
     the server sends semantic tokens for names only, resolved against the
     checked program: a declared type is a type, a constructor is an enum
     member, a record field is a property, and a name the language provides
-    carries the `defaultLibrary` modifier.  A name the server cannot resolve is
-    left to the grammar.  The tokens come from the analysis of the last check,
-    so a file that does not type-check still colours the names its declarations
-    resolve.
+    carries the `defaultLibrary` modifier.  An imported `Bytes` is painted as
+    the native type it elaborates to, exactly like `String`.  A name the server
+    cannot resolve is left to the grammar.  The tokens come from the analysis
+    of the last check, so a file that does not type-check still colours the
+    names its declarations resolve.
 
 ## 4. Settings
 

@@ -40,6 +40,29 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Just hover -> "Int" `T.isInfixOf` hoverText hover
       Nothing -> False
 
+  it "describes a builtin type and effect" $ do
+    intAnalysis <- successfulAnalysis goodSource
+    hoverTextOf intAnalysis (positionOf "Int" goodSource) `shouldBe`
+      Just "Int — whole numbers, without a bound"
+    effectAnalysis <- successfulAnalysis boundLambdaSource
+    hoverTextOf effectAnalysis (positionOf "Output" boundLambdaSource) `shouldBe`
+      Just "Output — writes text to the output"
+
+  it "describes an imported Bytes as the native type it is" $ do
+    -- `std.text` re-exports `Bytes` as a one-line alias, but the elaborator
+    -- reads the spelling as the built-in byte string.  The hover should say
+    -- what `String` says, not "type Bytes".
+    analysis <- successfulAnalysis bytesSource
+    hoverTextOf analysis (positionAfter "b Bytes" 2 bytesSource) `shouldBe`
+      Just "Bytes — an opaque, contiguous byte string"
+
+  it "points a standard-library name at the embedded source" $ do
+    analysis <- successfulAnalysis bytesSource
+    case definitionAt analysis "main.marr" (positionOf "length b" bytesSource) of
+      Nothing -> expectationFailure "no definition"
+      Just loc ->
+        locationFile loc `shouldBe` "packages/std.text/src/bytes.marr"
+
   it "hovers a local binder instead of the builtin it shadows" $ do
     analysis <- successfulAnalysis shadowBuiltinSource
     let open = positionOf "(pred" shadowBuiltinSource
@@ -608,6 +631,15 @@ polymorphicSource = T.unlines
   , "  match e to | #Left _ => true | _ => false"
   , ""
   , "funct pick [A B C] (a `A) (b `B) (c `C) : `C = c"
+  ]
+
+-- | A program that imports the standard library's byte string.
+bytesSource :: T.Text
+bytesSource = T.unlines
+  [ "module Main"
+  , "import bytes [Bytes length]"
+  , ""
+  , "funct size (b Bytes) : Int = length b"
   ]
 
 -- | A parameter named after a builtin.  The body uses the parameter, so the

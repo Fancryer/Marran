@@ -157,6 +157,7 @@ tests:
       LspPositionSpec
       LspAnalysisSpec
       LspSemanticTokensSpec
+      LspStdlibCacheSpec
       LspServerSpec
       PhaseSpec
       StdlibSpec

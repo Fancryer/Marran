@@ -578,7 +578,7 @@
     "types": {
       "comment": "The type names the language provides.  A program may shadow one with `type`, and then this is the wrong colour, but the declaration is the rarer of the two.",
       "name": "support.type.marr",
-      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(Int|Float|Boolean|String|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(Int|Float|Boolean|String|Bytes|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
     },
 
     "names": {

@@ -101,6 +101,31 @@ lspSemanticTokensSpec = describe "lsp semantic tokens" $ do
     tokensOf tokens functionSource "Int"
       `shouldSatisfy` all ((== [ModifierDefaultLibrary]) . snd)
 
+  it "colours an imported Bytes as the native type it elaborates to" $ do
+    -- `std.text` declares `type Bytes = Bytes`, but the elaborator reads the
+    -- spelling as the built-in byte string.  The colour follows the checker,
+    -- not the file that happened to introduce the alias.
+    analysis <- analysisOfSource bytesSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens bytesSource "Bytes"
+      `shouldSatisfy` (not . null)
+    tokensOf tokens bytesSource "Bytes"
+      `shouldSatisfy` all ((== [ModifierDefaultLibrary]) . snd)
+
+  it "colours Nothing as a builtin type" $ do
+    analysis <- analysisOfSource nothingSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens nothingSource "Nothing"
+      `shouldBe` [(TokenType, [ModifierDefaultLibrary])]
+
+  it "colours the network and process effects the language provides" $ do
+    analysis <- analysisOfSource nativeEffectSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens nativeEffectSource "Net"
+      `shouldBe` [(TokenType, [ModifierDefaultLibrary])]
+    tokensOf tokens nativeEffectSource "Process"
+      `shouldBe` [(TokenType, [ModifierDefaultLibrary])]
+
   it "colours an import and a qualifier as namespaces" $ do
     let mainFile = T.unlines
           [ "module Main"
@@ -231,6 +256,30 @@ variableSource = T.unlines
   , "import @native"
   , ""
   , "funct pick [A B] (a `A) (b `B) : `A = a"
+  ]
+
+bytesSource :: T.Text
+bytesSource = T.unlines
+  [ "module Main"
+  , "import bytes [Bytes]"
+  , ""
+  , "funct keep (b Bytes) : Bytes = b"
+  ]
+
+nothingSource :: T.Text
+nothingSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct ignore (x Nothing) : Int = 1"
+  ]
+
+nativeEffectSource :: T.Text
+nativeEffectSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct main () : {Net; Process} () = ()"
   ]
 
 effectSource :: T.Text

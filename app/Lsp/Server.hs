@@ -40,6 +40,7 @@ import qualified Format
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
 import qualified Lsp.SemanticTokens as ST
+import qualified Lsp.StdlibCache as StdlibCache
 import Loader (diskModulesIn, loadModuleTextIn)
 import Release (releaseBanner)
 import Suite (
@@ -365,10 +366,12 @@ publishFailure
   -> LspM ServerConfig [L.NormalizedUri]
 publishFailure _config previous fallback sources diagnostics = do
   pairs <- liftIO . forM (Map.toList groupsFor) $ \(file, values) -> do
-    absolute <- absolutePath file
+    absolute <- StdlibCache.openable sourceOf file
     pure (absolute, values)
   publishDocuments previous (Map.fromListWith (<>) pairs)
   where
+    sourceOf path = lookup (normalise path)
+      [ (normalise name, text) | (name, text) <- sources ]
     groupsFor = Map.fromListWith (<>)
       [ (file, [toDiagnostic diagnostic range])
       | diagnostic <- diagnostics
@@ -453,7 +456,7 @@ definitionResult params = case params of
       case A.definitionAt analysis path (toAnalysisPosition position) of
         Nothing -> pure (L.InR (L.InR L.Null))
         Just location -> do
-          file <- liftIO (absolutePath (A.locationFile location))
+          file <- liftIO (StdlibCache.openable (A.sourceFor analysis) (A.locationFile location))
           pure . L.InL . L.Definition . L.InL $ L.Location
             { L._uri = L.filePathToUri file
             , L._range = toLspRange (A.locationRange location)
@@ -519,7 +522,7 @@ referencesResult params = case params of
           Nothing -> pure (L.InR L.Null)
           Just references -> do
             locations <- liftIO . forM references $ \reference -> do
-              file <- absolutePath (A.referenceFile reference)
+              file <- StdlibCache.openable (A.sourceFor analysis) (A.referenceFile reference)
               pure L.Location
                 { L._uri = L.filePathToUri file
                 , L._range = toLspRange (A.referenceRange reference)

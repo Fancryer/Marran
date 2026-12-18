@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## Unreleased
+
+A hover answers for the names the language provides, an imported `Bytes`
+carries the same colour as `String`, and a standard-library declaration opens
+in a file that exists.
+
+- Hover on a built-in type or effect gives the guide's one-line description
+  instead of nothing: `Int — whole numbers, without a bound`, `String — text`,
+  `Output — writes text to the output`.  `Bytes` says the same whether it was
+  written bare or imported from `std.text`, and `Nothing` is described like the
+  other built-in types.  A local binder of the same spelling still wins.
+- An imported `Bytes` is a `defaultLibrary` type, like `String`: the checker
+  reads the spelling as the native byte string, so the colour follows the
+  checker rather than the alias in `std.text`.  `Nothing` is sent as a
+  built-in type too.  The TextMate grammar's type list gains `Bytes`, which
+  reaches an editor with the next extension release.
+- Go to definition and references for a standard-library module no longer
+  point at a project-relative `packages/...` path that does not exist.  The
+  server writes the source it already carries to
+  `$XDG_CACHE_HOME/marr/stdlib/<version>/` (`%LOCALAPPDATA%\marr\...` on
+  Windows) and returns that absolute path; a source that exists in the project
+  is still opened where it is.
+
 ## 0.2.9.6 - 2026-12-17
 
 Everyday work: the diagnostics a terminal shows are painted, both binaries

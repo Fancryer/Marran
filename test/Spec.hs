@@ -38,6 +38,7 @@ import InitSpec (initSpec)
 import LspPositionSpec (lspPositionSpec)
 import LspAnalysisSpec (lspAnalysisSpec)
 import LspSemanticTokensSpec (lspSemanticTokensSpec)
+import LspStdlibCacheSpec (lspStdlibCacheSpec)
 import LspServerSpec (lspServerSpec)
 import VersionSpec (versionSpec)
 import MorkoNameSpec (morkoNameSpec)
@@ -98,6 +99,7 @@ main = hspec $ do
   describe "lsp positions" lspPositionSpec
   describe "lsp analysis" lspAnalysisSpec
   describe "lsp semantic tokens" lspSemanticTokensSpec
+  describe "lsp stdlib cache" lspStdlibCacheSpec
   describe "lsp server" lspServerSpec
   versionSpec
   morkoNameSpec

@@ -29,6 +29,7 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import System.FilePath (normalise)
 
+import qualified BuiltinNames
 import Module (DeclKind(..), Module(..), moduleAt)
 import qualified Types
 import qualified Lsp.Analysis as A
@@ -145,7 +146,7 @@ tokensFor analysis file = case A.sourceFor analysis file of
 
     modifiersOf occurrence = nub
       ([ ModifierDeclaration | isDeclaration occurrence ]
-        <> [ ModifierDefaultLibrary | isNative occurrence ]
+        <> [ ModifierDefaultLibrary | isNative occurrence || isBuiltinSpelling occurrence ]
         <> [ ModifierReadonly | isReadonly occurrence ]
         <> [ ModifierDeclaration | isField occurrence ])
 
@@ -153,6 +154,14 @@ tokensFor analysis file = case A.sourceFor analysis file of
     isNative occurrence = case R.occurrenceSymbol occurrence of
       R.Native {} -> True
       _ -> False
+    -- An imported `Bytes` is a declaration in `std.text`, but the elaborator
+    -- still reads the spelling as the native byte string.  The colour follows
+    -- what the checker made of the name, not which file happened to declare
+    -- the alias.  A declaration itself stays a declaration: it is the one
+    -- place where a shadowing spelling is introduced.
+    isBuiltinSpelling occurrence =
+      not (R.occurrenceDefinition occurrence)
+        && R.occurrenceText occurrence `Set.member` builtinTypeNames
     isField occurrence = case R.occurrenceSymbol occurrence of
       R.Field {} -> True
       _ -> False
@@ -165,18 +174,13 @@ tokensFor analysis file = case A.sourceFor analysis file of
       Just (Types.TFunct _) -> True
       _ -> False
 
--- | The names the language itself provides.  They resolve to no declaration,
+-- | The names the language itself provides.  Most resolve to no declaration,
 --   so the occurrence walk does not emit them; the grammar's spelling is
---   enough to recognise them, and a user declaration under one of these
---   spellings is an occurrence and wins.
+--   enough to recognise them.  `Nil` is left out because it is also the list
+--   constructor, and a value position must not be painted as a type.
 builtinTypeNames :: Set.Set Text
 builtinTypeNames = Set.fromList
-  [ "Int", "Float", "Boolean", "String", "Bytes"
-    -- The native effects.  A row names an effect rather than importing a
-    -- declaration for it, so the walk has nothing to resolve.
-  , "Output", "Input", "Env", "File", "Random", "Time", "System", "Error"
-  , "Var", "Read", "Rebind", "Cell"
-  ]
+  (filter (/= "Nil") (BuiltinNames.typeNames <> BuiltinNames.effectNames))
 
 kindOfDecl :: DeclKind -> TokenKind
 kindOfDecl = \case

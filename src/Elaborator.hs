@@ -21,6 +21,7 @@ module Elaborator (
 where
 
 import qualified Ast
+import qualified BuiltinNames
 import qualified Types
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..),
                Unit(..), Program(..), DeclKind(..), tableEntries)
@@ -765,7 +766,7 @@ elaborateFunct renv tenv env (Ast.Funct i o fxs) =
 -- | The type names the language provides by itself, used to suggest a
 --   correction when a declared name is misspelled.
 builtinTypeNames :: [Text]
-builtinTypeNames = ["Int", "Float", "Boolean", "String", "Bytes", "Nil", "Nothing"]
+builtinTypeNames = BuiltinNames.typeNames
 
 elaborateType' :: RowEnv -> TypEnv -> ElabEnv -> [Text] -> Ast.Typ -> ElabM Types.Typ
 elaborateType' renv tenv env visiting = \case

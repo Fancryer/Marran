@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Highlight `Bytes` as a built-in type.
+
 ## 0.1.3 - 2026-12-01
 
 - Download the matching `marran-exe` from GitHub Releases into extension
