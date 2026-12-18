@@ -47,6 +47,12 @@ did.
 | Document symbols | top-level declarations, with the name token as the selection |
 | Formatting | the whole document in the canonical layout of `marran fmt`; a document that does not parse is left alone |
 
+Unused-binding warnings are opt-in through `warnings.unused` in `marr.av`
+(see [the warning groups](../cli.md#45-unused-warnings)); the server reads
+those settings too.  An enabled warning appears in the problem list with
+severity Warning, tag Unnecessary and source `marran`, and has no error code.
+Warnings never stop a check or a run.
+
 Formatting is the same layout `marran fmt` writes to a file: width 90, a
 construct that fits on one line, and a fixed shape for `if`/`else`, the arms of
 `match` and `handle`, blocks and lambdas; a comment and a blank line stay where

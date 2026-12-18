@@ -109,6 +109,39 @@ marran-exe -i src/Other.marr check
 Unknown keys, duplicate keys and values of the wrong type are configuration
 errors (`E0022`), reported like any other diagnostic.
 
+### Unused-binding warnings
+
+Unused-binding warnings are off by default.  A project can opt into groups in
+`marr.av`; absent groups stay false:
+
+```av
+warnings {
+  unused {
+    bindings true
+    parameters true
+    patterns true
+    declarations true
+    effectOperations true
+    effects true
+    imports true
+    typeVariables true
+    constructors true
+    fields true
+  }
+}
+```
+
+Each group covers one kind of unused name, such as `bindings` for local
+bindings or `imports` for imported names and modules.  Layers merge warning
+leaves independently, so a lower layer's leaf is kept unless a higher layer
+names the same leaf.  The command line can override any leaf with
+`--warn unused.<group>` or `--no-warn unused.<group>`.  When a group is
+enabled, `check`, `run`, `test` and `build` print `warning:` lines to standard
+error without changing standard output or exit codes; warnings have no error
+code and never fail a command.
+An unknown group is `E0022`.  The reference lists
+[all groups and their exact rules](../cli.md#45-unused-warnings).
+
 ## 4. Exit codes
 
 | Code | Meaning |

@@ -108,14 +108,45 @@ first, then at the operation that introduced the missing label.
 | `E0019` | the program exhausted memory |
 | `E0020` | the program failed at run time: uncaught `error`, failed `assert`, uncaught zero divisor of `/` or `%`, zero divisor of `quot`/`rem`, unreadable value |
 | `E0021` | a `match` does not cover every value of its subject |
-| `E0022` | a configuration file is invalid |
+| `E0022` | a configuration file is invalid, or a warning group is unknown |
 | `E0023` | an interface file is invalid or stale |
 | `E0024` | a BAMSE archive is invalid or stale |
 
 The full descriptions, including the module and import errors that have no
 code, are in the [diagnostics reference](../errors.md).
 
-## 5. Run-time diagnostics
+## 5. Warnings
+
+Warnings are separate from the numbered error codes.  The compiler's unused
+binding warnings are opt-in, off by default, and do not fail a check, run,
+test or build.
+
+Enable them in `marr.av` under `warnings.unused`, or override one group on the
+command line with `--warn unused.<group>` and `--no-warn unused.<group>`:
+
+```av
+warnings {
+  unused {
+    bindings true
+    imports true
+  }
+}
+```
+
+Each leaf is a group: `bindings`, `parameters`, `patterns`, `declarations`,
+`effectOperations`, `effects`, `imports`, `typeVariables`, `constructors` and
+`fields`.  A group not set in any layer is false, and layers merge per leaf;
+the command line overrides the configuration files.  An unknown group is
+`E0022`.  The full list of what each group checks is in the
+[command line reference](../cli.md#45-unused-warnings).
+
+With a group enabled, `check`, `run`, `test` and `build` print `warning: ...`
+lines to standard error; standard output and exit codes stay unchanged, and
+`dump` prints no warnings.  In the editor the language server reads the same
+`marr.av` settings and publishes each warning as a diagnostic with severity
+Warning, tag Unnecessary (`DiagnosticTag.Unnecessary`) and source `marran`.
+
+## 6. Run-time diagnostics
 
 A run-time failure uses the same renderer but is not a type error.  It happens
 after the program has started, so output printed before the failure has already
@@ -149,6 +180,6 @@ A malformed standard-input line is a run-time diagnostic as well, because the
 wants to recover should read a string and parse it itself, where the failure is
 visible in the type.
 
-## 6. Next
+## 7. Next
 
 Chapter 18 puts the pieces together in one larger program.

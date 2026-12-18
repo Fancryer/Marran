@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## Unreleased
+
+Opt-in unused-name warnings, off by default.  Ten groups can be enabled under
+`warnings.unused` in `marr.av` or with `--warn unused.<group>` /
+`--no-warn unused.<group>`; layers merge per leaf and an unknown group is
+`E0022`.
+
+- The command line prints enabled warnings to standard error for `check`,
+  `run`, `test` and `build` without changing standard output or exit codes.
+  Warnings carry no error code; `dump` prints none.
+- The language server reads the same settings from `marr.av` and publishes
+  warnings as diagnostics with severity Warning, tag Unnecessary and source
+  `marran`.
+
 ## 0.2.9.7 - 2026-12-18
 
 A hover answers for the names the language provides, an imported `Bytes`

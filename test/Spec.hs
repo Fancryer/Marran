@@ -20,6 +20,7 @@ import BenchmarkSpec (benchSpec)
 import ConformanceSpec (conformanceSpec)
 import AvSpec (avSpec)
 import ConfigSpec (configSpec)
+import WarningSpec (warningSpec)
 import IlynSpec (ilynSpec)
 import BamseBuildSpec (bamseBuildSpec)
 import BamseGenSpec (bamseGenSpec)
@@ -85,6 +86,7 @@ main = hspec $ do
   describe "completions" completionsSpec
   describe "fmt" formatSpec
   describe "config" configSpec
+  describe "unused warnings" warningSpec
   describe "ilyn" ilynSpec
   describe "bamse" bamseSpec
   describe "bamse build" bamseBuildSpec

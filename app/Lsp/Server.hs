@@ -35,7 +35,9 @@ import Language.LSP.Server
 import Language.LSP.VFS (virtualFileText)
 
 import ErrorContext (Diagnostic(..))
-import Config (ConfigPatch(..), parseConfigLayer)
+import Config (Config(..), ConfigPatch(..), WarningSettings(..),
+               allWarningsOff, applyPatch, parseConfigLayer)
+import qualified Config as Cfg
 import qualified Format
 import qualified Lsp.Analysis as A
 import qualified Lsp.Position as P
@@ -46,6 +48,7 @@ import Release (releaseBanner)
 import Suite (
     Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSourceIn
   )
+import qualified Warnings
 
 -- ---------------------------------------------------------------------------
 -- State
@@ -66,6 +69,7 @@ data ServerConfig = ServerConfig
   , serverGenerations :: TVar (Map.Map FilePath Int)
   , serverRoot        :: TVar (Maybe FilePath)
   , serverModules     :: TVar [FilePath]
+  , serverWarnings    :: TVar WarningSettings
   , serverCache       :: TVar (Map.Map FilePath CachedAnalysis)
   }
 
@@ -75,9 +79,12 @@ data ServerConfig = ServerConfig
 --   cheaper.  Every imported source is stored so a lookup can verify that the
 --   program it was computed from is still the program on disk.
 data CachedAnalysis = CachedAnalysis
-  { cachedSource   :: Text
-  , cachedImports  :: [(FilePath, Text)]
-  , cachedAnalysis :: A.Analysis
+  { cachedSource             :: Text
+  , cachedImports            :: [(FilePath, Text)]
+  , cachedAnalysis           :: A.Analysis
+  , cachedWarnings           :: WarningSettings
+  , cachedWarningDiagnostics :: [Diagnostic]
+  , cachedWarningSources     :: [(FilePath, Text)]
   }
 
 -- | How many documents the cache keeps.  An editor has only a few files open,
@@ -95,8 +102,9 @@ runLanguageServer = do
   generations <- newTVarIO Map.empty
   root <- newTVarIO Nothing
   modules <- newTVarIO []
+  warnings <- newTVarIO allWarningsOff
   cache <- newTVarIO Map.empty
-  runServer (definition (ServerConfig docs jobs generations root modules cache))
+  runServer (definition (ServerConfig docs jobs generations root modules warnings cache))
 
 definition :: ServerConfig -> ServerDefinition ServerConfig
 definition config = ServerDefinition
@@ -133,23 +141,28 @@ initialize env _request = do
       -- The loader looks for bundled modules and `marr.av` relative to the
       -- process, so the process should stand where the project is.
       setCurrentDirectory dir
-      modules <- projectModules dir
-      atomically $ writeTVar (serverModules config) modules
+      (modules, warnings) <- projectConfig dir
+      atomically $ do
+        writeTVar (serverModules config) modules
+        writeTVar (serverWarnings config) warnings
   pure (Right env)
 
--- | The directory a project keeps its modules in, from @modules@ in
---   @marr.av@.  A missing or unreadable configuration means the root, which
---   the loader already searches; a broken configuration is reported by the
---   command line, not by the editor.
-projectModules :: FilePath -> IO [FilePath]
-projectModules dir = do
+-- | The module directories and unused-warning settings from @marr.av@.  A
+--   missing or unreadable configuration means the root and warnings off,
+--   which the loader already searches; a broken configuration is reported by
+--   the command line, not by the editor.
+projectConfig :: FilePath -> IO ([FilePath], WarningSettings)
+projectConfig dir = do
   let path = dir </> "marr.av"
   exists <- doesFileExist path
   if exists
     then parseConfigLayer path >>= \case
-      Right patch -> pure (maybe [] pure (cpModules patch))
-      Left _ -> pure []
-    else pure []
+      Right patch -> pure
+        ( maybe [] pure (cpModules patch)
+        , cfgWarnings (applyPatch Cfg.defaultConfig patch)
+        )
+      Left _ -> pure ([], allWarningsOff)
+    else pure ([], allWarningsOff)
 
 -- ---------------------------------------------------------------------------
 -- Handlers
@@ -251,13 +264,15 @@ checkDocument config uri path generation = do
       let source = virtualFileText file
       cached <- liftIO (lookupCachedAnalysis config path source)
       case cached of
-        Just analysis -> do
+        Just entry -> do
           current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
           when (current == generation) $ do
             previous <- previousDiagnostics config path
-            publishClean config uri path analysis previous
+            publishClean config uri path (cachedAnalysis entry)
+              (cachedWarningDiagnostics entry) (cachedWarningSources entry) previous
         Nothing -> do
           dirs <- liftIO (readTVarIO (serverModules config))
+          settings <- liftIO (readTVarIO (serverWarnings config))
           result <- liftIO $ frontendSourceIn dirs path source
           current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
           when (current == generation) $ do
@@ -265,8 +280,10 @@ checkDocument config uri path generation = do
             case result of
               Right front -> do
                 let analysis = A.analysisOf (frontElaborated front) (frontTyped front)
-                liftIO (rememberAnalysis config path source analysis)
-                publishClean config uri path analysis previous
+                    warnings = Warnings.warningDiagnostics settings (frontProgram front)
+                    sources = frontSources front
+                liftIO (rememberAnalysis config path source settings warnings sources analysis)
+                publishClean config uri path analysis warnings sources previous
                 refreshSemanticTokens
               Left failure -> do
                 -- The checker rejected the program, but its declarations still
@@ -305,39 +322,46 @@ refreshSupported L.ClientCapabilities { L._workspace = workspace } =
 -- | A clean check still tells the editor about the file, so a diagnostic from
 --   the previous version disappears at once.
 publishClean
-  :: ServerConfig -> L.NormalizedUri -> FilePath -> A.Analysis -> [L.NormalizedUri]
+  :: ServerConfig -> L.NormalizedUri -> FilePath -> A.Analysis -> [Diagnostic]
+  -> [(FilePath, Text)] -> [L.NormalizedUri]
   -> LspM ServerConfig ()
-publishClean config uri path analysis previous = do
-  published <- publishDocuments (filter (/= uri) previous) Map.empty
-  publishDiagnostics 100 uri Nothing noDiagnostics
-  storeDocument config path (Just analysis) (uri : published)
+publishClean config uri path analysis warnings sources previous = do
+  groups <- liftIO (diagnosticGroups L.DiagnosticSeverity_Warning
+    (Just [L.DiagnosticTag_Unnecessary]) path sources warnings)
+  published <- publishDocuments (uri : filter (/= uri) previous) groups
+  storeDocument config path (Just analysis) published
 
--- | The cached whole-program result for this document, if its text and every
---   imported file are unchanged.  Reading the imports again is cheaper than
---   checking the program, and it makes a stale entry impossible to serve.
-lookupCachedAnalysis :: ServerConfig -> FilePath -> Text -> IO (Maybe A.Analysis)
+-- | The cached whole-program result for this document, if its text, every
+--   imported file and the warning settings are unchanged.  Reading the
+--   imports again is cheaper than checking the program, and it makes a stale
+--   entry impossible to serve.
+lookupCachedAnalysis :: ServerConfig -> FilePath -> Text -> IO (Maybe CachedAnalysis)
 lookupCachedAnalysis config path source = do
+  settings <- readTVarIO (serverWarnings config)
   cache <- readTVarIO (serverCache config)
   case Map.lookup path cache of
     Just entry
-      | cachedSource entry == source -> do
+      | cachedSource entry == source
+      , cachedWarnings entry == settings -> do
           valid <- and <$> mapM importsMatch (cachedImports entry)
-          pure (if valid then Just (cachedAnalysis entry) else Nothing)
+          pure (if valid then Just entry else Nothing)
     _ -> pure Nothing
   where
     importsMatch (file, text) = do
       exists <- doesFileExist file
       if not exists then pure False else (== text) <$> TIO.readFile file
 
-rememberAnalysis :: ServerConfig -> FilePath -> Text -> A.Analysis -> IO ()
-rememberAnalysis config path source analysis = atomically $
+rememberAnalysis
+  :: ServerConfig -> FilePath -> Text -> WarningSettings -> [Diagnostic]
+  -> [(FilePath, Text)] -> A.Analysis -> IO ()
+rememberAnalysis config path source settings warnings sources analysis = atomically $
   modifyTVar' (serverCache config) $ \cache ->
     let imports =
           [ (file, text)
           | (file, text) <- Map.toList (A.analysisSources analysis)
           , normalise file /= normalise path
           ]
-        entry = CachedAnalysis source imports analysis
+        entry = CachedAnalysis source imports analysis settings warnings sources
         cache' = Map.insert path entry cache
     in if Map.size cache' > cacheSize then Map.deleteMin cache' else cache'
 
@@ -365,10 +389,20 @@ publishFailure
   :: ServerConfig -> [L.NormalizedUri] -> FilePath -> [(FilePath, Text)] -> [Diagnostic]
   -> LspM ServerConfig [L.NormalizedUri]
 publishFailure _config previous fallback sources diagnostics = do
-  pairs <- liftIO . forM (Map.toList groupsFor) $ \(file, values) -> do
+  groups <- liftIO $ diagnosticGroups L.DiagnosticSeverity_Error Nothing fallback sources diagnostics
+  publishDocuments previous groups
+
+-- | Group diagnostics by the file their labels point at, opening standard
+--   library files the same way errors do.
+diagnosticGroups
+  :: L.DiagnosticSeverity -> Maybe [L.DiagnosticTag] -> FilePath
+  -> [(FilePath, Text)] -> [Diagnostic]
+  -> IO (Map.Map FilePath [L.Diagnostic])
+diagnosticGroups severity tags fallback sources diagnostics = do
+  pairs <- forM (Map.toList groupsFor) $ \(file, values) -> do
     absolute <- StdlibCache.openable sourceOf file
     pure (absolute, values)
-  publishDocuments previous (Map.fromListWith (<>) pairs)
+  pure (Map.fromListWith (<>) pairs)
   where
     sourceOf path = lookup (normalise path)
       [ (normalise name, text) | (name, text) <- sources ]
@@ -379,12 +413,12 @@ publishFailure _config previous fallback sources diagnostics = do
       ]
     toDiagnostic diagnostic range = L.Diagnostic
       { L._range = toLspRange range
-      , L._severity = Just L.DiagnosticSeverity_Error
+      , L._severity = Just severity
       , L._code = fmap L.InR (diagCode diagnostic)
       , L._codeDescription = Nothing
       , L._source = Just "marran"
       , L._message = messageOf diagnostic
-      , L._tags = Nothing
+      , L._tags = tags
       , L._relatedInformation = Nothing
       , L._data_ = Nothing
       }

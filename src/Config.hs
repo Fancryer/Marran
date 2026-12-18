@@ -7,9 +7,14 @@
 module Config
   ( Config(..)
   , ConfigPatch(..)
+  , WarningSettings(..)
+  , WarningPatch(..)
   , ConfigError(..)
   , defaultConfig
   , emptyPatch
+  , allWarningsOff
+  , emptyWarningPatch
+  , warningGroupNames
   , mergePatch
   , applyPatch
   , resolveConfig
@@ -35,7 +40,7 @@ import System.FilePath ((</>), isAbsolute, normalise, takeDirectory)
 import System.Info (os)
 
 import Av
-import Cli (CliOptions(..))
+import Cli (CliOptions(..), WarningToggle(..))
 import Morko.Registry (registryProblem)
 import ErrorContext
   ( Severity(SevError)
@@ -49,12 +54,74 @@ import ErrorContext
   )
 import Span (Span(..))
 
+data WarningSettings = WarningSettings
+  { warnBindings         :: Bool
+  , warnParameters       :: Bool
+  , warnPatterns         :: Bool
+  , warnDeclarations     :: Bool
+  , warnEffectOperations :: Bool
+  , warnEffects          :: Bool
+  , warnImports          :: Bool
+  , warnTypeVariables    :: Bool
+  , warnConstructors     :: Bool
+  , warnFields           :: Bool
+  } deriving (Eq, Show)
+
+data WarningPatch = WarningPatch
+  { wpBindings         :: Maybe Bool
+  , wpParameters       :: Maybe Bool
+  , wpPatterns         :: Maybe Bool
+  , wpDeclarations     :: Maybe Bool
+  , wpEffectOperations :: Maybe Bool
+  , wpEffects          :: Maybe Bool
+  , wpImports          :: Maybe Bool
+  , wpTypeVariables    :: Maybe Bool
+  , wpConstructors     :: Maybe Bool
+  , wpFields           :: Maybe Bool
+  } deriving (Eq, Show)
+
+allWarningsOff :: WarningSettings
+allWarningsOff = WarningSettings
+  { warnBindings = False
+  , warnParameters = False
+  , warnPatterns = False
+  , warnDeclarations = False
+  , warnEffectOperations = False
+  , warnEffects = False
+  , warnImports = False
+  , warnTypeVariables = False
+  , warnConstructors = False
+  , warnFields = False
+  }
+
+emptyWarningPatch :: WarningPatch
+emptyWarningPatch = WarningPatch
+  { wpBindings = Nothing
+  , wpParameters = Nothing
+  , wpPatterns = Nothing
+  , wpDeclarations = Nothing
+  , wpEffectOperations = Nothing
+  , wpEffects = Nothing
+  , wpImports = Nothing
+  , wpTypeVariables = Nothing
+  , wpConstructors = Nothing
+  , wpFields = Nothing
+  }
+
+warningGroupNames :: [Text]
+warningGroupNames =
+  [ "bindings", "parameters", "patterns", "declarations"
+  , "effectOperations", "effects", "imports", "typeVariables"
+  , "constructors", "fields"
+  ]
+
 data Config = Config
   { cfgInputFile :: FilePath
   , cfgModules   :: FilePath
   , cfgArgs      :: [Text]
   , cfgLogLevel  :: Maybe Text
   , cfgRegistry  :: Maybe Text
+  , cfgWarnings  :: WarningSettings
   } deriving (Eq, Show)
 
 -- | One layer.  Every field is optional, so a layer only says what it changes.
@@ -64,6 +131,7 @@ data ConfigPatch = ConfigPatch
   , cpArgs      :: Maybe [Text]
   , cpLogLevel  :: Maybe Text
   , cpRegistry  :: Maybe Text
+  , cpWarnings  :: WarningPatch
   } deriving (Eq, Show)
 
 defaultConfig :: Config
@@ -73,6 +141,7 @@ defaultConfig = Config
   , cfgArgs = []
   , cfgLogLevel = Nothing
   , cfgRegistry = Nothing
+  , cfgWarnings = allWarningsOff
   }
 
 emptyPatch :: ConfigPatch
@@ -82,6 +151,35 @@ emptyPatch = ConfigPatch
   , cpArgs = Nothing
   , cpLogLevel = Nothing
   , cpRegistry = Nothing
+  , cpWarnings = emptyWarningPatch
+  }
+
+mergeWarningPatch :: WarningPatch -> WarningPatch -> WarningPatch
+mergeWarningPatch high low = WarningPatch
+  { wpBindings = wpBindings high <|> wpBindings low
+  , wpParameters = wpParameters high <|> wpParameters low
+  , wpPatterns = wpPatterns high <|> wpPatterns low
+  , wpDeclarations = wpDeclarations high <|> wpDeclarations low
+  , wpEffectOperations = wpEffectOperations high <|> wpEffectOperations low
+  , wpEffects = wpEffects high <|> wpEffects low
+  , wpImports = wpImports high <|> wpImports low
+  , wpTypeVariables = wpTypeVariables high <|> wpTypeVariables low
+  , wpConstructors = wpConstructors high <|> wpConstructors low
+  , wpFields = wpFields high <|> wpFields low
+  }
+
+applyWarningPatch :: WarningSettings -> WarningPatch -> WarningSettings
+applyWarningPatch w p = WarningSettings
+  { warnBindings = fromMaybe (warnBindings w) (wpBindings p)
+  , warnParameters = fromMaybe (warnParameters w) (wpParameters p)
+  , warnPatterns = fromMaybe (warnPatterns w) (wpPatterns p)
+  , warnDeclarations = fromMaybe (warnDeclarations w) (wpDeclarations p)
+  , warnEffectOperations = fromMaybe (warnEffectOperations w) (wpEffectOperations p)
+  , warnEffects = fromMaybe (warnEffects w) (wpEffects p)
+  , warnImports = fromMaybe (warnImports w) (wpImports p)
+  , warnTypeVariables = fromMaybe (warnTypeVariables w) (wpTypeVariables p)
+  , warnConstructors = fromMaybe (warnConstructors w) (wpConstructors p)
+  , warnFields = fromMaybe (warnFields w) (wpFields p)
   }
 
 -- | The first patch wins; the second is the weaker layer.
@@ -92,6 +190,7 @@ mergePatch high low = ConfigPatch
   , cpArgs = cpArgs high <|> cpArgs low
   , cpLogLevel = cpLogLevel high <|> cpLogLevel low
   , cpRegistry = cpRegistry high <|> cpRegistry low
+  , cpWarnings = mergeWarningPatch (cpWarnings high) (cpWarnings low)
   }
 
 applyPatch :: Config -> ConfigPatch -> Config
@@ -101,6 +200,7 @@ applyPatch c p = Config
   , cfgArgs = fromMaybe (cfgArgs c) (cpArgs p)
   , cfgLogLevel = cpLogLevel p <|> cfgLogLevel c
   , cfgRegistry = cpRegistry p <|> cfgRegistry c
+  , cfgWarnings = applyWarningPatch (cfgWarnings c) (cpWarnings p)
   }
 
 data ConfigError = ConfigError
@@ -231,6 +331,9 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
                "log" -> do
                  level <- logLevel value
                  go seen' patch { cpLogLevel = level } rest
+               "warnings" -> do
+                 wp <- warningsValue value
+                 go seen' patch { cpWarnings = wp } rest
                "registry" -> do
                  address <- stringValue "registry" value
                  if userLayer
@@ -258,8 +361,98 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
                  , ceSource = src
                  , ceSpan = Just keySp
                  , ceMessage = "unknown configuration key `" <> key <> "`"
-                 , ceNotes = ["expected `inputFile`, `modules`, `args`, `log` or `registry`"]
+                 , ceNotes =
+                     ["expected `inputFile`, `modules`, `args`, `log`, `warnings` or `registry`"]
                  }
+
+    warningsValue value = case valueNode value of
+      VMap entries -> goWarnings Map.empty emptyWarningPatch entries
+      _ -> Left (badType "warnings" "a map" value)
+
+    goWarnings _ wp [] = Right wp
+    goWarnings seen wp (Entry key keySp value : rest) =
+      case Map.lookup key seen of
+        Just firstSp -> Left ConfigError
+          { ceFile = Just path
+          , ceSource = src
+          , ceSpan = Just keySp
+          , ceMessage = "duplicate key `" <> key <> "` in `warnings`"
+          , ceNotes =
+              [ "first defined at line " <> tshow (spanStartLine firstSp)
+                  <> ", column " <> tshow (spanStartColumn firstSp)
+              ]
+          }
+        Nothing -> case key of
+          "unused" -> do
+            wp' <- unusedValue value
+            goWarnings (Map.insert key keySp seen) (mergeWarningPatch wp' wp) rest
+          _ -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just keySp
+            , ceMessage = "unknown configuration key `" <> key <> "` in `warnings`"
+            , ceNotes = ["expected `unused`"]
+            }
+
+    unusedValue value = case valueNode value of
+      VMap entries -> goUnused Map.empty emptyWarningPatch entries
+      _ -> Left (badType "warnings.unused" "a map" value)
+
+    goUnused _ wp [] = Right wp
+    goUnused seen wp (Entry key keySp value : rest) =
+      case Map.lookup key seen of
+        Just firstSp -> Left ConfigError
+          { ceFile = Just path
+          , ceSource = src
+          , ceSpan = Just keySp
+          , ceMessage = "duplicate key `" <> key <> "` in `warnings.unused`"
+          , ceNotes =
+              [ "first defined at line " <> tshow (spanStartLine firstSp)
+                  <> ", column " <> tshow (spanStartColumn firstSp)
+              ]
+          }
+        Nothing ->
+          let seen' = Map.insert key keySp seen
+          in case key of
+               "bindings" -> boolValue "warnings.unused.bindings" value >>= \b ->
+                 goUnused seen' wp { wpBindings = Just b } rest
+               "parameters" -> boolValue "warnings.unused.parameters" value >>= \b ->
+                 goUnused seen' wp { wpParameters = Just b } rest
+               "patterns" -> boolValue "warnings.unused.patterns" value >>= \b ->
+                 goUnused seen' wp { wpPatterns = Just b } rest
+               "declarations" -> boolValue "warnings.unused.declarations" value >>= \b ->
+                 goUnused seen' wp { wpDeclarations = Just b } rest
+               "effectOperations" -> boolValue "warnings.unused.effectOperations" value >>= \b ->
+                 goUnused seen' wp { wpEffectOperations = Just b } rest
+               "effects" -> boolValue "warnings.unused.effects" value >>= \b ->
+                 goUnused seen' wp { wpEffects = Just b } rest
+               "imports" -> boolValue "warnings.unused.imports" value >>= \b ->
+                 goUnused seen' wp { wpImports = Just b } rest
+               "typeVariables" -> boolValue "warnings.unused.typeVariables" value >>= \b ->
+                 goUnused seen' wp { wpTypeVariables = Just b } rest
+               "constructors" -> boolValue "warnings.unused.constructors" value >>= \b ->
+                 goUnused seen' wp { wpConstructors = Just b } rest
+               "fields" -> boolValue "warnings.unused.fields" value >>= \b ->
+                 goUnused seen' wp { wpFields = Just b } rest
+               _ -> Left ConfigError
+                 { ceFile = Just path
+                 , ceSource = src
+                 , ceSpan = Just keySp
+                 , ceMessage = "unknown configuration key `" <> key <> "` in `warnings.unused`"
+                 , ceNotes =
+                     ["expected " <> T.intercalate ", " (map (\n -> "`" <> n <> "`") warningGroupNames)]
+                 }
+
+    boolValue name value = case valueNode value of
+      VAtom "true" -> Right True
+      VAtom "false" -> Right False
+      _ -> Left ConfigError
+        { ceFile = Just path
+        , ceSource = src
+        , ceSpan = Just (valueSpan value)
+        , ceMessage = "`" <> name <> "` must be `true` or `false`"
+        , ceNotes = ["found " <> valueKind value]
+        }
 
     logLevel value = case valueNode value of
       VMap entries -> goLog Map.empty Nothing entries
@@ -361,15 +554,57 @@ resolveConfig cli = do
     u <- user
     p <- project
     e <- env
+    cli' <- cliPatch cli
     let patch =
-          mergePatch (cliPatch cli)
+          mergePatch cli'
             (mergePatch (fromMaybe emptyPatch e)
               (mergePatch (fromMaybe emptyPatch p)
                 (fromMaybe emptyPatch u)))
     pure (applyPatch defaultConfig patch)
 
-cliPatch :: CliOptions -> ConfigPatch
-cliPatch cli = emptyPatch { cpInputFile = cliInputFile cli }
+cliPatch :: CliOptions -> Either ConfigError ConfigPatch
+cliPatch cli = do
+  warnings <- applyCliWarnings (cliWarnings cli)
+  pure emptyPatch
+    { cpInputFile = cliInputFile cli
+    , cpWarnings = warnings
+    }
+
+applyCliWarnings :: [WarningToggle] -> Either ConfigError WarningPatch
+applyCliWarnings = go emptyWarningPatch
+  where
+    go wp [] = Right wp
+    go wp (toggle : rest) = do
+      wp' <- one wp toggle
+      go wp' rest
+
+    one wp (WarnEnable raw) = setGroup raw True wp
+    one wp (WarnDisable raw) = setGroup raw False wp
+
+    setGroup raw enabled wp =
+      case T.stripPrefix "unused." raw of
+        Nothing -> Left (unknown raw)
+        Just key
+          | key == "bindings" -> Right wp { wpBindings = Just enabled }
+          | key == "parameters" -> Right wp { wpParameters = Just enabled }
+          | key == "patterns" -> Right wp { wpPatterns = Just enabled }
+          | key == "declarations" -> Right wp { wpDeclarations = Just enabled }
+          | key == "effectOperations" -> Right wp { wpEffectOperations = Just enabled }
+          | key == "effects" -> Right wp { wpEffects = Just enabled }
+          | key == "imports" -> Right wp { wpImports = Just enabled }
+          | key == "typeVariables" -> Right wp { wpTypeVariables = Just enabled }
+          | key == "constructors" -> Right wp { wpConstructors = Just enabled }
+          | key == "fields" -> Right wp { wpFields = Just enabled }
+          | otherwise -> Left (unknown raw)
+
+    unknown raw = ConfigError
+      { ceFile = Nothing
+      , ceSource = ""
+      , ceSpan = Nothing
+      , ceMessage = "unknown warning group `" <> raw <> "`"
+      , ceNotes =
+          [ "expected " <> T.intercalate ", " (map ("unused." <>) warningGroupNames) ]
+      }
 
 loadOptionalWith ::
   (FilePath -> IO (Either ConfigError ConfigPatch)) ->

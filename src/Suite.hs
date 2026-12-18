@@ -23,10 +23,12 @@ module Suite (
   , runProgramStreamingOn
   , runProgramStreamingKeepingOn
   , runProgramStreamingKeepingOnIn
+  , runProgramStreamingKeepingOnInWithProgram
   , Backend(..)
   , checkProgram
   , checkProgramKeeping
   , checkProgramKeepingIn
+  , checkProgramKeepingInWithProgram
   , dumpProgram
   , dumpProgramIn
   , runUntilPhase
@@ -298,11 +300,27 @@ runProgramStreamingKeepingOnIn ::
   -> [String]
   -> IO (Either Failure (String, Program Types.TopLevelStat))
 runProgramStreamingKeepingOnIn dirs backend name input args =
+  fmap (fmap (\(out, elaborated, _, _) -> (out, elaborated)))
+    (runProgramStreamingKeepingOnInWithProgram dirs backend name input args)
+
+-- | 'runProgramStreamingKeepingOnIn', also keeping the raw loaded program and
+--   the sources it was loaded from, so callers can analyse warnings without a
+--   second front end run.
+runProgramStreamingKeepingOnInWithProgram ::
+     [FilePath]
+  -> Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> IO (Either Failure
+      (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
+       [(FilePath, T.Text)]))
+runProgramStreamingKeepingOnInWithProgram dirs backend name input args =
   programPath name >>= \case
     Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      runSourceWithCaptureKeepingOnIn dirs backend False path input args src
+      runSourceWithCaptureKeepingOnInWithProgram dirs backend False path input args src
 
 -- | Parse, elaborate and type-check without interpreting.  A library is
 --   checkable where it is written: the @module Main@ rule belongs to running
@@ -321,11 +339,23 @@ checkProgramKeeping = checkProgramKeepingIn []
 -- | 'checkProgramKeeping' with the project's module directories.
 checkProgramKeepingIn :: [FilePath] -> FilePath -> IO (Either Failure (Program Types.TopLevelStat))
 checkProgramKeepingIn dirs name =
+  fmap (fmap (\(elaborated, _, _) -> elaborated))
+    (checkProgramKeepingInWithProgram dirs name)
+
+-- | 'checkProgramKeepingIn', also returning the raw loaded program and the
+--   sources it came from for warning analysis.
+checkProgramKeepingInWithProgram ::
+     [FilePath]
+  -> FilePath
+  -> IO (Either Failure
+       (Program Types.TopLevelStat, Program Ast.TopLevelStat,
+        [(FilePath, T.Text)]))
+checkProgramKeepingInWithProgram dirs name =
   programPath name >>= \case
     Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      checkSourceKeepingIn dirs path src
+      checkSourceKeepingInWithProgram dirs path src
 
 -- | Run one phase and render its result.
 dumpProgram :: Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
@@ -475,9 +505,26 @@ runSourceWithCaptureKeepingOnIn ::
   -> T.Text
   -> IO (Either Failure (String, Program Types.TopLevelStat))
 runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
+  fmap (fmap (\(out, elaborated, _, _) -> (out, elaborated)))
+    (runSourceWithCaptureKeepingOnInWithProgram
+      dirs backend capture path input args src)
+
+runSourceWithCaptureKeepingOnInWithProgram ::
+     [FilePath]
+  -> Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure
+      (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
+       [(FilePath, T.Text)]))
+runSourceWithCaptureKeepingOnInWithProgram dirs backend capture path input args src =
   loadStageIn dirs path src >>= \case
     Left failure -> pure (Left failure)
-    Right (sources, program) ->
+    Right (sources, program) -> do
+      let sourcePairs = fileSources path src program
       elaborateStage sources program >>= \case
         Left failure -> pure (Left failure)
         Right elaborated ->
@@ -492,7 +539,7 @@ runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
                 ViaTrollRequired -> trollRequired sources elaborated inferred
                 ViaTrollBuilt -> trollBuilt False sources elaborated inferred
                 ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
-              pure (fmap (\out -> (out, elaborated)) result)
+              pure (fmap (\out -> (out, elaborated, program, sourcePairs)) result)
   where
     troll traced sources elaborated inferred =
       vmArchive path elaborated inferred >>= \case
@@ -675,6 +722,17 @@ checkSourceKeeping = checkSourceKeepingIn []
 
 checkSourceKeepingIn :: [FilePath] -> FilePath -> T.Text -> IO (Either Failure (Program Types.TopLevelStat))
 checkSourceKeepingIn dirs path src =
+  fmap (fmap (\(elaborated, _, _) -> elaborated))
+    (checkSourceKeepingInWithProgram dirs path src)
+
+checkSourceKeepingInWithProgram ::
+     [FilePath]
+  -> FilePath
+  -> T.Text
+  -> IO (Either Failure
+       (Program Types.TopLevelStat, Program Ast.TopLevelStat,
+        [(FilePath, T.Text)]))
+checkSourceKeepingInWithProgram dirs path src =
   loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
@@ -683,7 +741,7 @@ checkSourceKeepingIn dirs path src =
         Right elaborated ->
           inferStage sources elaborated >>= \case
             Left failure -> pure (Left failure)
-            Right _ -> pure (Right elaborated)
+            Right _ -> pure (Right (elaborated, program, fileSources path src program))
 
 -- | Parse, elaborate and type-check a source, returning the elaborated
 --   program.  Interface emission needs exactly this stage; it is exported so
@@ -820,6 +878,8 @@ inferStage sources elaborated =
 data Frontend = Frontend
   { frontElaborated :: Program Types.TopLevelStat
   , frontTyped      :: Program TypedIR.TopLevelStat
+  , frontProgram    :: Program Ast.TopLevelStat
+  , frontSources    :: [(FilePath, T.Text)]
   }
 
 -- | A front end failure as structured diagnostics, with the rendered text the
@@ -846,7 +906,7 @@ frontendSourceIn dirs path src = loadModuleTextIn dirs path src >>= \case
       Left ds -> pure (failWith ds)
       Right elaborated -> case inferStageDiagnostics elaborated of
         Left ds -> pure (failWith ds)
-        Right typed -> pure $ Right $ Frontend elaborated typed
+        Right typed -> pure $ Right $ Frontend elaborated typed program sourcePairs
 
 frontLoadFailure :: FilePath -> T.Text -> LoadError -> FrontendFailure
 frontLoadFailure path src err =

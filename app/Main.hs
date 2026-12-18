@@ -25,17 +25,18 @@ import Cli
 import Color (styleOf)
 import Completions (completionScript)
 import Config
-import ErrorContext (Style, emptySourceMap, insertSource, renderDiagnosticsWith)
+import ErrorContext (Diagnostic, Style, emptySourceMap, insertSource, renderDiagnosticsWith)
 import qualified Ilyn
 import Lsp.Server (runLanguageServer)
 import Module (Program)
 import FormatCli (runFmt)
 import New (newProject, renderNewError)
 import Release (releaseBanner)
-import Suite (Failure(..), Backend(..), checkProgramKeepingIn, dumpProgramIn,
+import Suite (Failure(..), Backend(..), checkProgramKeepingInWithProgram, dumpProgramIn,
               frontendSourceIn, Frontend(..), FrontendFailure(..),
-              plainFailure, programPath, runProgramStreamingKeepingOnIn, runSuite)
+              plainFailure, programPath, runProgramStreamingKeepingOnInWithProgram, runSuite)
 import qualified Types
+import qualified Warnings
 
 main :: IO ()
 main = getArgs >>= \case
@@ -120,9 +121,10 @@ runResolved :: Style -> Backend -> Config -> FilePath -> [String] -> IO ()
 runResolved style backend cfg name args = do
   applyLogLevel cfg
   let programArgs = if null args then map T.unpack (cfgArgs cfg) else args
-  runProgramStreamingKeepingOnIn [cfgModules cfg] backend name "" programArgs >>= \case
+  runProgramStreamingKeepingOnInWithProgram [cfgModules cfg] backend name "" programArgs >>= \case
     Left failure -> failFailure style failure
-    Right (_, elaborated) -> do
+    Right (_, elaborated, program, sources) -> do
+      renderWarnings style sources (Warnings.warningDiagnostics (cfgWarnings cfg) program)
       putStrLn "(done)"
       writeIlynFor style elaborated
 
@@ -137,9 +139,11 @@ applyLogLevel cfg = case cfgLogLevel cfg of
 checkCommand :: Style -> CliOptions -> Maybe FilePath -> IO ()
 checkCommand style cli target = withConfig style cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
-  checkProgramKeepingIn [cfgModules cfg] name >>= \case
+  checkProgramKeepingInWithProgram [cfgModules cfg] name >>= \case
     Left failure -> failFailure style failure
-    Right program -> writeIlynFor style program
+    Right (program, rawProgram, sources) -> do
+      renderWarnings style sources (Warnings.warningDiagnostics (cfgWarnings cfg) rawProgram)
+      writeIlynFor style program
 
 -- | Build the @ilyn@ and BAMSE artifacts of a program.  The alpha @.1@
 --   archive carries the canonical tables and the symbol table but no code;
@@ -156,6 +160,8 @@ buildCommand style cli target = withConfig style cli $ \cfg -> do
         Right front -> do
           let program = frontElaborated front
               typed = frontTyped front
+          renderWarnings style (frontSources front)
+            (Warnings.warningDiagnostics (cfgWarnings cfg) (frontProgram front))
           writeIlynFor style program
           root <- makeAbsolute "."
           case planBuild root Ilyn.defaultCompilerVersion builtinVersion program typed of
@@ -269,6 +275,15 @@ failFrontendFailure style failure = do
         emptySourceMap (frontFailureSources failure)
   TIO.hPutStrLn stderr (renderDiagnosticsWith style sources (frontFailureDiagnostics failure))
   exitWith (ExitFailure (frontFailureCode failure))
+
+-- | Warnings are advisory: they go to standard error and never change the
+--   exit code or standard output of a successful command.
+renderWarnings :: Style -> [(FilePath, T.Text)] -> [Diagnostic] -> IO ()
+renderWarnings style sources diagnostics =
+  unless (null diagnostics) $ do
+    let sourceMap = foldl (\sm (p, t) -> insertSource (T.pack p) t sm)
+          emptySourceMap sources
+    TIO.hPutStrLn stderr (renderDiagnosticsWith style sourceMap diagnostics)
 
 unlessOk :: Bool -> IO ()
 unlessOk ok = unless ok exitFailure

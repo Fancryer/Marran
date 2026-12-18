@@ -125,6 +125,7 @@ tests:
       CompletionsSpec
       FormatSpec
       ConfigSpec
+      WarningSpec
       IlynSpec
       BamseBuildSpec
       BamseLoadSpec

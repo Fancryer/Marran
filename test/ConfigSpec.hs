@@ -19,19 +19,169 @@ import System.FilePath (dropTrailingPathSeparator, (</>), takeDirectory)
 import System.IO (hClose, openTempFile)
 import Test.Hspec
 
-import Cli (CliOptions(..), Command(..), Engine(..))
+import Cli (CliOptions(..), Command(..), Engine(..), WarningToggle(..))
 import Color (ColorChoice(ColorAuto))
 import Config
 
 plain :: CliOptions
-plain = CliOptions Nothing Nothing EngineTroll False ColorAuto CommandSuite
+plain = CliOptions Nothing Nothing EngineTroll False ColorAuto CommandSuite []
 
 withInput :: Maybe FilePath -> Maybe FilePath -> CliOptions
-withInput config input = CliOptions config input EngineTroll False ColorAuto CommandSuite
+withInput config input = CliOptions config input EngineTroll False ColorAuto CommandSuite []
 
 configSpec :: Spec
 configSpec = describe "configuration" $ do
   registrySpec
+
+  describe "unused warnings" $ do
+    it "defaults every warning group to off" $
+      allWarningsOff `shouldBe`
+        WarningSettings False False False False False False False False False False
+
+    it "reads the nested warnings.unused map" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file $ unlines
+          [ "warnings {"
+          , "  unused {"
+          , "    bindings true"
+          , "    parameters false"
+          , "    patterns true"
+          , "    declarations true"
+          , "    effectOperations true"
+          , "    effects true"
+          , "    imports true"
+          , "    typeVariables true"
+          , "    constructors true"
+          , "    fields true"
+          , "  }"
+          , "}"
+          ]
+        r <- parseConfigLayer file
+        fmap cpWarnings r `shouldBe` Right WarningPatch
+          { wpBindings = Just True
+          , wpParameters = Just False
+          , wpPatterns = Just True
+          , wpDeclarations = Just True
+          , wpEffectOperations = Just True
+          , wpEffects = Just True
+          , wpImports = Just True
+          , wpTypeVariables = Just True
+          , wpConstructors = Just True
+          , wpFields = Just True
+          }
+
+    it "leaves absent warning leaves unset" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "warnings { unused { fields true } }"
+        r <- parseConfigLayer file
+        fmap cpWarnings r `shouldBe` Right
+          emptyWarningPatch { wpFields = Just True }
+
+    it "merges warning leaves independently across layers" $
+      withTempDir $ \dir ->
+      withCurrentDirectory dir $
+      withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+      withEnv "MARR_CONFIG" (Just (dir </> "env" </> "marr.av")) $ do
+        let userFile = dir </> "xdg" </> "marr" </> "marr.av"
+            projectFile = dir </> "proj" </> "marr.av"
+            envFile = dir </> "env" </> "marr.av"
+        writeConfig userFile
+          "warnings { unused { bindings true fields true } }"
+        writeConfig projectFile
+          "warnings { unused { bindings false constructors true } }"
+        writeConfig envFile
+          "warnings { unused { fields false } }"
+        let cli = (withInput (Just projectFile) Nothing)
+              { cliWarnings = [WarnDisable "unused.constructors"] }
+        r <- resolveConfig cli
+        fmap cfgWarnings r `shouldBe` Right
+          allWarningsOff
+            { warnBindings = False
+            , warnConstructors = False
+            , warnFields = False
+            }
+        r2 <- resolveConfig (withInput (Just projectFile) Nothing)
+        fmap cfgWarnings r2 `shouldBe` Right
+          allWarningsOff { warnConstructors = True, warnFields = False }
+
+    it "applies command line warning toggles over files" $
+      withTempDir $ \dir ->
+      withCurrentDirectory dir $
+      withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+      withEnv "MARR_CONFIG" Nothing $ do
+        let projectFile = dir </> "marr.av"
+        writeConfig projectFile "warnings { unused { bindings true } }"
+        let cli = (withInput (Just projectFile) Nothing)
+              { cliWarnings =
+                  [ WarnEnable "unused.fields"
+                  , WarnEnable "unused.bindings"
+                  , WarnDisable "unused.bindings"
+                  ]
+              }
+        r <- resolveConfig cli
+        fmap cfgWarnings r `shouldBe` Right
+          allWarningsOff { warnBindings = False, warnFields = True }
+
+    it "reports an unknown warning group with E0022" $
+      withTempDir $ \dir ->
+      withCurrentDirectory dir $
+      withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+      withEnv "MARR_CONFIG" Nothing $ do
+        let cli = plain { cliWarnings = [WarnEnable "unused.nope"] }
+        r <- resolveConfig cli
+        case r of
+          Left e -> do
+            ceMessage e `shouldBe` "unknown warning group `unused.nope`"
+            T.unpack (renderConfigError e) `shouldSatisfy` ("E0022" `isInfixOf`)
+          Right _ -> expectationFailure "expected an unknown-group error"
+
+    it "rejects a non-boolean warning leaf" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "warnings { unused { bindings \"yes\" } }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "`warnings.unused.bindings` must be `true` or `false`"
+          Right _ -> expectationFailure "expected a warning type error"
+
+    it "rejects a non-map warnings value" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "warnings true"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe` "`warnings` must be a map"
+          Right _ -> expectationFailure "expected a warnings type error"
+
+    it "rejects an unknown key in warnings" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "warnings { all true }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "unknown configuration key `all` in `warnings`"
+          Right _ -> expectationFailure "expected an unknown-warnings-key error"
+
+    it "rejects a duplicate key in warnings.unused" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file $ unlines
+          [ "warnings {"
+          , "  unused {"
+          , "    fields true"
+          , "    fields false"
+          , "  }"
+          , "}"
+          ]
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "duplicate key `fields` in `warnings.unused`"
+          Right _ -> expectationFailure "expected a duplicate-warning-key error"
 
   it "defaults to main.marr and no arguments" $
     withTempDir $ \dir ->

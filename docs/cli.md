@@ -9,6 +9,7 @@ command, and (for `run`) the program's own arguments.
 ```text
 marran-exe [--config FILE] [--input-file FILE | -i FILE]
            [--interpreter] [--vm-trace] [--color auto|always|never]
+           [--warn unused.<group>] [--no-warn unused.<group>]
            COMMAND ...
 marran-exe --help | -h
 marran-exe --version | -V
@@ -188,6 +189,11 @@ This release provides:
   what an editor's `format on save` asks for.  A document that does not parse
   is answered with null, so the editor leaves the text alone.
 
+The server reads warning settings from `marr.av` and publishes enabled
+unused-binding warnings as diagnostics with severity Warning, tag Unnecessary
+(`DiagnosticTag.Unnecessary`) and source `marran`.  They have no error code
+and do not stop the analysis.
+
 The server opens any module, not only `module Main`: like `check`, it reads
 the file and the imports it reaches, which is what a multi-file project needs.
 `run` and `test` still require a `Main` module, because that is a rule about
@@ -244,11 +250,14 @@ bundled example suite do not write interfaces.  A write failure is reported as
 | `--interpreter` | run `run` and `test` with the interpreter instead of TROLL |
 | `--vm-trace` | write every TROLL instruction to standard error |
 | `--color auto\|always\|never` | whether diagnostics on standard error carry colour |
+| `--warn unused.<group>` | enable an unused-warning group; `--warn=unused.<group>` is also accepted |
+| `--no-warn unused.<group>` | disable an unused-warning group; `--no-warn=unused.<group>` is also accepted |
 | `--help`, `-h` | print the usage and exit 0 |
 
 Options are global: they may appear before the command.  A command may appear
 only once.  An unknown option, an unknown dump phase or a missing option
-argument is a usage error.
+argument is a usage error.  An unknown warning group is `E0022`, and a
+`--warn` / `--no-warn` flag overrides the configuration files.
 
 `--color` defaults to `auto`: a diagnostic is painted when standard error is a
 terminal and `TERM` is not `dumb`.  `NO_COLOR` (set to anything) and `CLICOLOR=0`
@@ -290,6 +299,7 @@ string, integer, list or map; there is no application.
 | `modules` | string | `.` | the directory whose `*.marr` files are this project's modules |
 | `args` | list of strings | `[]` | arguments passed to the interpreted program |
 | `log` | map | unset | the `log.level` used by the command line |
+| `warnings` | map | all off | opt-in unused-binding warnings under `warnings.unused` |
 
 `log` has one key, `level`, which is `debug`, `info`, `warn` or `error` in any
 case.  When it is set, the command line exports it as `MARR_LOG_LEVEL` before
@@ -305,6 +315,31 @@ loader reads no package's configuration.  It is a project key: the user
 configuration may not set it, and doing so is an error.  Unknown keys,
 duplicate keys and values of the wrong type are configuration errors
 (`E0022`).
+
+`warnings` has one key, `unused`, a map from a warning group to `true` or
+`false`:
+
+```av
+warnings {
+  unused {
+    bindings true
+    parameters true
+    patterns true
+    declarations true
+    effectOperations true
+    effects true
+    imports true
+    typeVariables true
+    constructors true
+    fields true
+  }
+}
+```
+
+Every warning leaf defaults to false, so absent leaves are false unless a
+lower layer enables them.  Layers merge per warning leaf, and the command line
+overrides the files.  Unknown keys or groups and non-boolean leaves are
+configuration errors (`E0022`).
 
 Relative paths in a configuration file are resolved against the directory of
 that file, not against the working directory.  A path on the command line is
@@ -337,13 +372,48 @@ From weakest to strongest:
 4. the file named by `MARR_CONFIG`;
 5. the command line.
 
-A layer only states the fields it changes.  `MARR_CONFIG` names one extra
-file; it is the only environment variable that affects the configuration.
+A layer only states the fields it changes.  Within `warnings.unused`, each
+warning leaf merges independently: an absent leaf leaves the lower layer's
+value in place, and the command line's `--warn` / `--no-warn` flags override
+the files.  `MARR_CONFIG` names one extra file; it is the only environment
+variable that affects the configuration.
 
 ### 4.4. Errors
 
 A configuration problem is reported with the ordinary diagnostic renderer and
 exit code `2`.  It never aborts through a Haskell exception.
+
+### 4.5. Unused warnings
+
+Unused-binding warnings are opt-in and off by default.  A group can be enabled
+or disabled in `marr.av` under `warnings.unused` (§4.1) or with
+`--warn unused.<group>` and `--no-warn unused.<group>`; the command line wins
+over every configuration layer.  An unknown group is `E0022`.
+
+| Group | Warns about |
+|---|---|
+| `bindings` | local `val`, `var` and `imm` and `let` bindings, except record-pattern bindings (`fields`) |
+| `parameters` | function, lambda and handler parameters, and the `then`-binding |
+| `patterns` | names bound in `match` patterns and `as` patterns |
+| `declarations` | types, functions, enums, rows and effects |
+| `effectOperations` | operations declared in effects and unused by the file |
+| `effects` | concrete effect names in declared signature rows that the function body does not perform; row variables and `main` are skipped, and exported functions are still checked |
+| `imports` | imported names and modules unused by the file |
+| `typeVariables` | unused type, effect and row parameters |
+| `constructors` | unused enum constructors |
+| `fields` | named fields in record types and literals unused by access, update or destructuring, and record-pattern bindings in `let #{val x} = r` whose bound name is never used |
+
+Visibility follows the module's exports: a declaration named in an explicit
+export list is considered used, and so is every declaration in a library
+module without an export list.  In `module Main` without an export list, only
+declarations reachable from `main` are considered used.
+
+With a group enabled, `check`, `run`, `test` and `build` print `warning: ...`
+lines to standard error.  Standard output and exit codes are unchanged, and
+warnings carry no error code and do not fail a command.  `dump` is untouched
+and prints no warnings.  The language server reads the same settings from
+`marr.av` and publishes warnings as diagnostics with severity Warning, tag
+Unnecessary and source `marran`.
 
 ## 5. Exit codes
 

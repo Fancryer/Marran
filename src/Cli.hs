@@ -11,6 +11,7 @@ module Cli
   , OutputFormat(..)
   , Engine(..)
   , CliOptions(..)
+  , WarningToggle(..)
   , parseCliOptions
   , testTarget
   , usage
@@ -65,6 +66,13 @@ data Engine
   | EngineInterpreter
   deriving (Eq, Show)
 
+-- | One command line warning override.  The group is kept as the word the
+--   reader wrote; "Config" validates it and turns it into an @E0022@.
+data WarningToggle
+  = WarnEnable T.Text
+  | WarnDisable T.Text
+  deriving (Eq, Show)
+
 data CliOptions = CliOptions
   { cliConfig    :: Maybe FilePath
   , cliInputFile :: Maybe FilePath
@@ -72,6 +80,7 @@ data CliOptions = CliOptions
   , cliVmTrace   :: Bool
   , cliColor     :: ColorChoice
   , cliCommand   :: Command
+  , cliWarnings  :: [WarningToggle]
   } deriving (Eq, Show)
 
 parseCliOptions :: [String] -> Either String CliOptions
@@ -88,6 +97,7 @@ parseCliOptions args
       , cliVmTrace = False
       , cliColor = ColorAuto
       , cliCommand = CommandSuite
+      , cliWarnings = []
       }
 
     go opts [] = Right opts
@@ -104,6 +114,12 @@ parseCliOptions args
     go opts ("--interpreter" : rest) =
       go opts { cliEngine = EngineInterpreter } rest
     go opts ("--vm-trace" : rest) = go opts { cliVmTrace = True } rest
+    go opts ("--warn" : rest) = warn WarnEnable opts rest
+    go opts ("--no-warn" : rest) = warn WarnDisable opts rest
+    go opts (arg : rest)
+      | Just value <- stripPrefix "--warn=" arg = warnValue WarnEnable opts value rest
+    go opts (arg : rest)
+      | Just value <- stripPrefix "--no-warn=" arg = warnValue WarnDisable opts value rest
     go opts ("run" : rest) = run opts rest
     go opts ("--run" : rest) = run opts rest
     go opts ("test" : rest) = test opts rest
@@ -137,6 +153,13 @@ parseCliOptions args
     color opts value rest = case parseColorChoice value of
       Just choice -> go opts { cliColor = choice } rest
       Nothing -> Left ("unknown colour mode `" ++ value ++ "`: expected auto, always or never")
+
+    warn toggle opts rest = case rest of
+      [] -> Left "`--warn` and `--no-warn` need a warning group: unused.<group>"
+      value : rest' -> warnValue toggle opts value rest'
+
+    warnValue toggle opts value rest =
+      go opts { cliWarnings = cliWarnings opts <> [toggle (T.pack value)] } rest
 
     run opts rest = do
       let (opts', rest') = engineFlags opts rest
@@ -296,6 +319,8 @@ marranCompletion = CompletionSpec {
       , ("--interpreter", "run with the interpreter instead of TROLL", NoValue)
       , ("--vm-trace", "write every TROLL instruction to standard error", NoValue)
       , ("--color", "when to paint diagnostics", FixedValues ["auto", "always", "never"])
+      , ("--warn", "enable an unused warning group", WordValue "unused.<group>")
+      , ("--no-warn", "disable an unused warning group", WordValue "unused.<group>")
       , ("--format", "how to print a dump", FixedValues ["pretty", "sexp"])
       , ("--check", "check without writing", NoValue)
       , ("--run", "run a program", NoValue)
@@ -315,17 +340,19 @@ marranCompletion = CompletionSpec {
 usage :: String
 usage = unlines $
   [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
-  , "                  [--interpreter] [--vm-trace]"
+  , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
   , "                  run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
-  , "                  [--interpreter] [--vm-trace]"
+  , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
   , "                  --run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
-  , "                  [--interpreter] [--vm-trace]"
+  , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
   , "                  test [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  [--warn unused.<group>]"
   , "                  check [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  [--warn unused.<group>]"
   , "                  build [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"

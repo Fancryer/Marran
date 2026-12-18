@@ -85,19 +85,27 @@ one atom, string, integer, list or map; there is no application.
 
 ### 2.2. Schema v1
 
-Only fields that the compiler actually uses are in the schema.  The first
-slice has three:
+Only fields that the compiler actually uses are in the schema.  The schema
+includes:
 
 | Key | Type | Meaning |
 |---|---|---|
 | `inputFile` | string | the source file the command starts from |
 | `args` | list of strings | arguments passed to the Mårran program |
 | `log` | map | the logging level as `log.level` |
+| `warnings` | map | opt-in unused-binding warnings as `warnings.unused` |
 
 `inputFile` defaults to `main.marr` when neither the configuration nor the
 command line names one.  `args` defaults to the empty list.  `log` is absent by
 default; its one key, `level`, is `debug`, `info`, `warn` or `error` in any
 case and is rejected otherwise.
+
+`warnings` has one key, `unused`, a map from a warning group to `true` or
+`false`.  The ten groups are `bindings`, `parameters`, `patterns`,
+`declarations`, `effectOperations`, `effects`, `imports`, `typeVariables`,
+`constructors` and `fields`.  Every leaf defaults to false, so absent leaves
+are false unless another layer enables them; layers merge per warning leaf.
+An unknown key or group and a non-boolean leaf are `E0022`.
 
 Relative paths written in a configuration file are resolved against the
 directory of that file, not against the current working directory.  A path
@@ -135,10 +143,11 @@ applies.
 `MARR_CONFIG` names one extra file and is the only environment variable that
 affects the configuration.  It does not set individual fields.  When it is
 set, its fields override the project configuration and are overridden by the
-command line.
+command line.  Warning leaves merge independently across the layers.
 
-The command line accepts the global `--config FILE` and `--input-file FILE`
-(`-i`), then one command:
+The command line accepts the global `--config FILE`, `--input-file FILE`
+(`-i`), `--warn unused.<group>` and `--no-warn unused.<group>`, then one
+command:
 
 - `run [FILE] [-- ARGS...]`, with `--run` as the long spelling;
 - `test [FILE] [-- ARGS...]`, which defaults to `tests.marr`;

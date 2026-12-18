@@ -1,6 +1,9 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module CliSpec (cliSpec) where
 
 import Data.Either (isLeft)
+import Data.List (isInfixOf)
 import Test.Hspec
 
 import Cli
@@ -8,10 +11,10 @@ import Color (ColorChoice(..))
 import Completions (Shell(..))
 
 plain :: Command -> CliOptions
-plain = CliOptions Nothing Nothing EngineTroll False ColorAuto
+plain = \c -> CliOptions Nothing Nothing EngineTroll False ColorAuto c []
 
 withInput :: Maybe FilePath -> Maybe FilePath -> Command -> CliOptions
-withInput config input = CliOptions config input EngineTroll False ColorAuto
+withInput config input = \c -> CliOptions config input EngineTroll False ColorAuto c []
 
 cliSpec :: Spec
 cliSpec = describe "CLI options" $ do
@@ -111,19 +114,48 @@ cliSpec = describe "CLI options" $ do
     parseCliOptions ["--interpreter", "run", "file.marr"]
       `shouldBe`
         Right (CliOptions Nothing Nothing EngineInterpreter False ColorAuto
-          (CommandRun (Just "file.marr") []))
+          (CommandRun (Just "file.marr") []) [])
 
   it "traces a TROLL run with --vm-trace" $
     parseCliOptions ["run", "--vm-trace", "file.marr"]
       `shouldBe`
         Right (CliOptions Nothing Nothing EngineTroll True ColorAuto
-          (CommandRun (Just "file.marr") []))
+          (CommandRun (Just "file.marr") []) [])
 
   it "reads --color in both spellings" $ do
     parseCliOptions ["--color=always", "check", "file.marr"] `shouldBe`
       Right ((plain (CommandCheck (Just "file.marr"))) { cliColor = ColorAlways })
     parseCliOptions ["--color", "never", "check"] `shouldBe`
       Right ((plain (CommandCheck Nothing)) { cliColor = ColorNever })
+
+  it "reads warning toggles in different spellings" $
+    parseCliOptions
+      [ "--warn", "unused.bindings"
+      , "--no-warn=unused.fields"
+      , "--warn=unused.imports"
+      ]
+      `shouldBe`
+        Right (plain CommandSuite)
+          { cliWarnings =
+              [ WarnEnable "unused.bindings"
+              , WarnDisable "unused.fields"
+              , WarnEnable "unused.imports"
+              ]
+          }
+
+  it "keeps warning toggles in command line order" $
+    parseCliOptions ["--warn", "unused.fields", "--no-warn", "unused.fields"]
+      `shouldBe`
+        Right (plain CommandSuite)
+          { cliWarnings =
+              [ WarnEnable "unused.fields"
+              , WarnDisable "unused.fields"
+              ]
+          }
+
+  it "rejects a missing warning group" $ do
+    parseCliOptions ["--warn"] `shouldSatisfy` isLeft
+    parseCliOptions ["--no-warn"] `shouldSatisfy` isLeft
 
   it "rejects an unknown colour mode" $ do
     parseCliOptions ["--color", "sometimes"] `shouldSatisfy` isLeft
@@ -215,6 +247,9 @@ cliSpec = describe "CLI options" $ do
 
   it "rejects unknown options" $
     parseCliOptions ["--nope"] `shouldSatisfy` isLeft
+
+  it "names warning flags in the usage text" $
+    usage `shouldSatisfy` ("--warn unused.<group>" `isInfixOf`)
 
   it "rejects extra arguments after --run" $
     parseCliOptions ["--run", "a", "b"] `shouldSatisfy` isLeft
