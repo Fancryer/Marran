@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
-## Unreleased
+## 0.2.9.7 - 2026-12-18
 
 A hover answers for the names the language provides, an imported `Bytes`
 carries the same colour as `String`, and a standard-library declaration opens

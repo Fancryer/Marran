@@ -131,6 +131,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.4 | VM performance | the six places of `design/bench-0.2.9.0-zeta.md` §6, one design and one measurement at a time | each item is measured on an `-O2` build and changes no syntax, effect or observable value (released 2026-12-16) |
 | 0.2.9.5 | Packages | the stdlib becomes eight packages, and `marran new` and `morko init` ship the project templates | the stdlib installs through Mörkö (released 2026-12-16) |
 | 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions, `morko list`, semantic tokens (`design/ux-0.2.9.6.md`) | everyday work without a hand-written skeleton (released 2026-12-17) |
+| 0.2.9.7 | Editor fixes | built-in hover, imported `Bytes` colour, standard-library navigation | the editor describes built-ins, paints `Bytes` like `String` and opens a standard-library declaration (released 2026-12-18) |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
