@@ -10,6 +10,9 @@ docs_dir: docs
 theme:
   name: material
   language: en
+  custom_dir: overrides
+  logo: assets/logo/marran-wordmark.svg
+  favicon: assets/logo/marran-icon-light.svg
   features:
     - navigation.sections
     - navigation.top
@@ -51,6 +54,9 @@ plugins:
         #     Home: Главная
         #     Guide: Руководство
         #     Reference: Справочник
+
+extra_css:
+  - stylesheets/extra.css
 
 markdown_extensions:
   - admonition

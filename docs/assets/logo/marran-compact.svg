@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-100 -100 200 200" role="img" aria-label="Mårran">
+  <polyline points="-46.80,62.40 -46.80,-62.40 0.00,0.00 46.80,-62.40 46.80,62.40" fill="none" stroke="#9ed9f5" stroke-width="4.5" opacity="0.85" stroke-linejoin="round"/>
+  <g transform="translate(-46.8,62.4)"><path d="M 0 -16 L 5.12 -5.12 L 16 0 L 5.12 5.12 L 0 16 L -5.12 5.12 L -16 0 L -5.12 -5.12 Z" fill="#e2eef8"/></g>
+  <g transform="translate(-46.8,-62.4)"><path d="M 0 -16 L 5.12 -5.12 L 16 0 L 5.12 5.12 L 0 16 L -5.12 5.12 L -16 0 L -5.12 -5.12 Z" fill="#e2eef8"/></g>
+  <g><path d="M 0 -16 L 5.12 -5.12 L 16 0 L 5.12 5.12 L 0 16 L -5.12 5.12 L -16 0 L -5.12 -5.12 Z" fill="#e2eef8"/></g>
+  <g transform="translate(46.8,-62.4)"><path d="M 0 -16 L 5.12 -5.12 L 16 0 L 5.12 5.12 L 0 16 L -5.12 5.12 L -16 0 L -5.12 -5.12 Z" fill="#e2eef8"/></g>
+  <g transform="translate(46.8,62.4)"><path d="M 0 -16 L 5.12 -5.12 L 16 0 L 5.12 5.12 L 0 16 L -5.12 5.12 L -16 0 L -5.12 -5.12 Z" fill="#e2eef8"/></g>
+</svg>

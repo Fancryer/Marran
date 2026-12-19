@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/marran-wordmark.svg">
+    <img src="docs/assets/logo/marran-wordmark-light.svg" alt="Mårran" width="320">
+  </picture>
+</p>
+
 # Mårran
 
 Mårran is an experimental statically typed programming language exploring the interaction between non-strict evaluation, controlled mutation, and algebraic effects.
