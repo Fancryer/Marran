@@ -89,8 +89,9 @@ when the name is omitted — and resolves its lock once without the network:
 `std.core` and `std.test` at the compiler's version are recorded as `builtin`,
 so the template builds before anything is downloaded.  The package name is the
 directory name and is validated by the rules in section 8; a directory that is
-not empty is refused rather than written over.  The file list is in
-[the design §7](https://github.com/Fancryer/Marran/blob/0.2/design/stdlib-0.2.9.5.md).
+not empty is refused rather than written over.  Its `marr.av` sets `modules
+"src"` and lists all ten `warnings.unused` groups as `false`.  The file list is
+in [the design §7](https://github.com/Fancryer/Marran/blob/0.2/design/stdlib-0.2.9.5.md).
 
 `morko completions` writes the same kind of static script the compiler writes:
 the commands, the flags, their fixed values and file paths, with no project,

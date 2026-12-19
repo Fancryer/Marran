@@ -30,7 +30,7 @@ import qualified Data.Map as Map
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
-import Language.Haskell.TH (Exp, Q, listE, runIO)
+import Language.Haskell.TH (listE, runIO)
 import Language.Haskell.TH.Syntax (addDependentFile, lift)
 import System.Directory (listDirectory)
 import System.FilePath (dropExtension, pathSeparator, takeExtension)

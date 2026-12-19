@@ -167,8 +167,10 @@ dSpec = describe "diagnostic rendering" $ do
       stripAnsi painted `shouldBe` plain
 
     it "paints the severity, the code and the names in a message" $
-      head (T.lines painted) `shouldBe`
-        "\ESC[1;31merror\ESC[0m\ESC[2m[E0003]\ESC[0m: cannot unify \ESC[1m`Boolean`\ESC[0m with \ESC[1m`Int`\ESC[0m"
+      case T.lines painted of
+        (firstLine : _) -> firstLine `shouldBe`
+          "\ESC[1;31merror\ESC[0m\ESC[2m[E0003]\ESC[0m: cannot unify \ESC[1m`Boolean`\ESC[0m with \ESC[1m`Int`\ESC[0m"
+        [] -> expectationFailure "the rendered diagnostic has no lines"
 
     it "paints the primary caret run in the severity colour" $ do
       let caretLine = T.lines painted !! 4

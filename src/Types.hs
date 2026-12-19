@@ -46,7 +46,6 @@ module Types (
   pattern Assign,
   pattern Expr,
   atStatSpan,
-  statSpan,
   Lambda(..),
   -- NativeLambda(..),
   TopLevelStat(..),
@@ -110,8 +109,6 @@ import Text.Printf (PrintfArg (formatArg))
 import Data.Set (Set)
 import Data.Map (Map)
 import qualified Data.Map as Map
-import qualified Control.Applicative as Set
-import qualified Data.Set as Set
 import Span (Span, noSpan, mergeSpan, mergeSpans)
 import Module (Module(..))
 
@@ -254,10 +251,6 @@ data Funct = Funct Typ Typ EffRow deriving (Show, Ord, Eq)
 instance Pretty Funct where
   pretty (Funct i o fxs) = pretty i <> " -> " <> prettyFxs fxs <> pretty o
 
-data RowLacks = RowLacks {
-  rowVariable :: Taste,
-  forbiddenEffects :: Set EffCons
-}
 
 data Scheme a = Scheme {
   _ts :: [Taste],

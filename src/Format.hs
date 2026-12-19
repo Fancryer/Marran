@@ -24,7 +24,7 @@ module Format (
   ) where
 
 import Control.Monad (forM)
-import Control.Monad.State.Strict (StateT (..), get, gets, modify', runStateT)
+import Control.Monad.State.Strict (StateT (..), get, modify', runStateT)
 import Data.Char (isSpace)
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -36,9 +36,7 @@ import Ast
 import Lexer (Keyword (..), LToken (..), Token (TParenL, TParenR, TBraceL, TBraceR,
   TSquareL, TSquareR, TSharpBraceL, TSharpSquareL, TSharp, TAssign, TRebind,
   TPipe, TSemi, TComma, TColon, TColonColon, TAt, TDollar, TEllipsis, TArrow,
-  TStartsArrow, TEndsArrow, TRevArrow, TMatchArrow, THRPArrow, TUnderscore,
-  TKW, TName, TInfixName, TTVar, TInt, TFloat, THexInt, THexFloat, TString))
-import Module
+  TStartsArrow, TEndsArrow, TMatchArrow, THRPArrow, TKW))
 import Parser (ParseErrorInfo (..), chunk, parseFromTextInfo, parseTokensNamed)
 import Span (Span (..), noSpan)
 
@@ -163,13 +161,6 @@ hasHard = \case
   Group x -> hasHard x
   Measured x -> hasHard x
   Hinge -> False
-
--- | A construct whose expanded form is the rule: it is one line only when it
---   really is one line.
-strictGroup :: Doc -> Doc
-strictGroup d
-  | hasHard d = Force d
-  | otherwise = Group d
 
 data Mode = Flat | Break
   deriving (Eq)
@@ -311,7 +302,6 @@ finish rendered =
 -- | A comment, with the offsets of its text and the lines it spans.
 data Cm = Cm
   { cmStart :: !Int
-  , cmEnd :: !Int
   , cmLine :: !Int
   , cmEndLine :: !Int
   , cmText :: Text
@@ -341,9 +331,6 @@ data St = St
 
 type R = StateT St (Either String)
 
-envR :: R Env
-envR = gets stEnv
-
 -- | Scan the two comment forms of the language, skipping a string literal so
 --   that @'a //| b'@ is not read as a comment.
 scanComments :: Text -> [Cm]
@@ -356,7 +343,7 @@ scanComments src = go 0 1 (T.unpack src)
     go off line ('/' : '/' : '|' : rest) =
       let (body, rest') = break (== '\n') rest
           text = "//|" ++ body
-      in Cm off (off + length text) line line (T.pack text)
+      in Cm off line line (T.pack text)
            : go (off + length text) line rest'
     go off line ('/' : '|' : rest) =
       let (inner, after) = breakOnClose rest
@@ -364,7 +351,7 @@ scanComments src = go 0 1 (T.unpack src)
             Nothing -> ("/|" ++ inner, [])
             Just rest'' -> ("/|" ++ inner ++ "|\\", rest'')
           endLine = line + countNl text
-      in Cm off (off + length text) line endLine (T.pack text)
+      in Cm off line endLine (T.pack text)
            : go (off + length text) endLine rest'
     go off line ('\n' : rest) = go (off + 1) (line + 1) rest
     go off line (_ : rest) = go (off + 1) line rest
@@ -435,22 +422,6 @@ peekKind = do
   pure $ if stIx st >= V.length (envKind env)
     then Nothing
     else Just (envKind env V.! stIx st)
-
--- | The source offset of the token that comes next.
-peekOffset :: R (Maybe Int)
-peekOffset = do
-  st <- get
-  let env = stEnv st
-  pure $ if stIx st >= V.length (envOff env)
-    then Nothing
-    else Just (envOff env V.! stIx st)
-
--- | The line on which the next token starts.
-peekLine :: R Int
-peekLine = do
-  st <- get
-  let env = stEnv st
-  pure $ if stIx st >= V.length (envLine env) then 0 else envLine env V.! stIx st
 
 -- | Print the next token, whatever it is.
 takeTok :: R Text
@@ -536,23 +507,6 @@ slotB keep flatSep = do
             | n >= 2 || (n >= 1 && keep) || commented = pre <> Nl (max 1 n)
             | otherwise = pre <> flatSep
       pure (sep, commented, n)
-
--- | The separator inside a delimited group: the author's own line breaks do
---   not decide anything there, but a comment still forces a break.
-slotC :: Doc -> R (Doc, Bool)
-slotC flatSep = do
-  st <- get
-  let env = stEnv st
-  if stIx st >= V.length (envOff env)
-    then pure (Empty, False)
-    else do
-      let off = envOff env V.! stIx st
-          line = envLine env V.! stIx st
-      (pre, prevLine) <- drainComments off
-      let n = line - prevLine
-          commented = not (docNull pre)
-      let sep = if commented then pre <> Nl (max 1 n) else pre <> flatSep
-      pure (sep, commented)
 
 -- | The arms of a @match@ or a @handle@: the gap before the first arm decides
 --   whether the whole block shares the line with the keyword, and every arm
@@ -655,8 +609,9 @@ docName n = case T.splitOn "::" n of
   [_] -> atomTok
   parts -> go parts
   where
-    go [x] = atomTok
-    go (x : rest) = do
+    go [] = pure Empty
+    go [_] = atomTok
+    go (_ : rest) = do
       a <- atomTok
       sep <- takeKind TColonColon
       b <- go rest
@@ -928,13 +883,6 @@ headWidth = \case
   Measured x -> headWidth x
   Hinge -> 0
 
--- | A binding's value: on the line that introduces it when its first line
---   fits there, otherwise on the next line two columns in (§5.10).
-placeValue :: Doc -> Doc -> Doc
-placeValue prefix vd
-  | headWidth prefix + 1 + headWidth vd <= canonicalWidth = prefix <> txt " " <> vd
-  | otherwise = prefix <> Nest 2 (Nl 1 <> vd)
-
 -- | 'placeValue' for a binding: a comment or a blank line after @=@ is a
 --   barrier and the value takes the next line; otherwise the value stays on
 --   the @=@ line while its first line fits there, and starts at @base+2@ when
@@ -995,6 +943,7 @@ parenWrapped sp = do
 matchingParen :: V.Vector Token -> Int -> Int -> Maybe Int
 matchingParen ks start end = go start 0
   where
+    go :: Int -> Int -> Maybe Int
     go i d
       | i > end = Nothing
       | otherwise = case ks V.! i of
@@ -1058,7 +1007,7 @@ docPatNode = \case
     nm <- docName n
     ds <- mapM docPat args
     pure (Group (txt sharp <> nm <> Nest 2 (mconcat (map (\d -> Soft <> d) ds))))
-  PAs p n -> do
+  PAs p _ -> do
     d <- docPat p
     kw <- takeKind (TKW KWAs)
     nm <- atomTok
@@ -1204,7 +1153,7 @@ docExp (Exp sp node) = case node of
   NLiteral l -> docLiteral l
   NPair _ _ -> docPair (Exp sp node)
   NLet p w b -> docLet p w b
-  NPropAccess e n -> do
+  NPropAccess e _ -> do
     d <- docExp e
     at <- takeKind TAt
     nm <- atomTok

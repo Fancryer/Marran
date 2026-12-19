@@ -70,7 +70,7 @@ import Types (
     TypeArg(..),
     typeArgToTyp,
     typToTypeArg,
-    TARecordProp(TARecordProp), ECons (..), tasteName, tasteDisplay
+    TARecordProp(TARecordProp), ECons (..), tasteDisplay
   )
 import qualified Data.Map as Map hiding (map)
 import qualified Data.IntMap ()

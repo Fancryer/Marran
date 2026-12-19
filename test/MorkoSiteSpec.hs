@@ -129,8 +129,8 @@ inOrder needles haystack = go needles haystack
   where
     go [] _ = True
     go (needle : rest) source =
-      let (_, after) = T.breakOn needle source
-       in not (T.null after) && go rest (T.drop (T.length needle) after)
+      let (_, suffix) = T.breakOn needle source
+       in not (T.null suffix) && go rest (T.drop (T.length needle) suffix)
 
 range :: Text -> Range
 range = either (error . T.unpack) id . parseRange

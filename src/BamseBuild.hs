@@ -56,7 +56,7 @@ import Ilyn
   )
 import Module
   ( DeclKind(..), ImportOrigin(..), Imported(..), Module(..), ModuleHeader(..)
-  , Program(..), Unit(..), prettyDeclKind, tableEntries
+  , Program(..), Unit(..), tableEntries
   )
 import qualified Types
 import qualified TypedIR
@@ -184,7 +184,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
         | path <- unitPaths unit
         ]
       sources =
-        [ (path, src) | (path, src, _) <- sortOn (\(_, _, key) -> key) sourcesWithKey ]
+        [ (path, src) | (path, src, _) <- sortOn (\(_, _, sortKey) -> sortKey) sourcesWithKey ]
       pathKeyOf path = Map.findWithDefault (T.pack path) path unitKeys
 
       -- The concatenated blobs and each file's range in them.
@@ -274,9 +274,10 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
           <> guStrings generated
         ))
 
+      stringIndex :: Map Text Word32
       stringIndex = Map.fromList
         [ (s, fromIntegral i) | (i, s) <- zip [0 :: Int ..] strings ]
-      strIndex s = fromIntegral (Map.findWithDefault 0 s stringIndex)
+      strIndex s = Map.findWithDefault 0 s stringIndex
 
       -- The FILE table is in the order of the placed sources, so the file
       -- index of a span is the position of its module path in that table.
@@ -290,6 +291,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       blockOf = auBlockOf assembled
 
       -- A function of this unit, by the name the interface exports it under.
+      compiledTarget :: Text -> Maybe Word32
       compiledTarget name = listToMaybe
         [ fromIntegral i
         | (path, _) <- unitModules typedUnit

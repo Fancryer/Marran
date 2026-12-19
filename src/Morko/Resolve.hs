@@ -119,6 +119,7 @@ pinOfLockSource source = case source of
   RegistryLock _ _ -> error "a registry source has no pin"
   GitLock url rev _ -> PinGit url rev
   PathLock directory -> PinPath directory
+  BuiltinLock -> error "a builtin source has no pin"
 
 -- ---------------------------------------------------------------------------
 -- Errors

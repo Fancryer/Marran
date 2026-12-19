@@ -191,33 +191,14 @@ resetImplicitVars = do
 extendMap :: Lens' ElabEnv (TextMap Taste) -> [(Text, Taste)] -> ElabEnv -> ElabEnv
 extendMap m bs env = env & m %~ Map.union (Map.fromList bs)
 
-lookupTyp, lookupEff, lookupRow ::
-  ElabEnv -> Text -> Maybe Taste
+lookupTyp :: ElabEnv -> Text -> Maybe Taste
 lookupTyp  = lookupMap typBounds
-lookupEff  = lookupMap effBounds
-lookupRow  = lookupMap rowBounds
 
 extendTyp, extendEff, extendRow ::
   [(Text, Taste)] -> ElabEnv -> ElabEnv
 extendTyp  = extendMap typBounds
 extendEff  = extendMap effBounds
 extendRow  = extendMap rowBounds
-
-resolveTypTaste, resolveEffTaste, resolveRowTaste :: ElabEnv -> Text -> ElabM Taste
-resolveTypTaste env n =
-  case lookupTyp env n of
-    Just t -> pure t
-    Nothing -> throwError $ UnboundVarError $ "Unbound type variable: " <> n
-
-resolveEffTaste env n =
-  case lookupEff env n of
-    Just t -> pure t
-    Nothing -> throwError $ UnboundVarError $ "Unbound eff variable: " <> n
-
-resolveRowTaste env n =
-  case lookupRow env n of
-    Just t -> pure t
-    Nothing -> throwError $ UnboundVarError $ "Unbound row variable: " <> n
 
 elaborate :: Ast.Chunk -> ElabM Types.Chunk
 elaborate (Module header stats) = do
@@ -294,9 +275,9 @@ importedDecls chunks header =
       , local /= imName imp
       ]
 
-    rename renames local = \case
-      ImportedType (_, d) -> ImportedType (local, renameAlias renames d)
-      ImportedRow (_, ps, r) -> ImportedRow (local, ps, renameRow renames r)
+    rename aliasRenames local = \case
+      ImportedType (_, d) -> ImportedType (local, renameAlias aliasRenames d)
+      ImportedRow (_, ps, r) -> ImportedRow (local, ps, renameRow aliasRenames r)
       ImportedEffect _ k -> ImportedEffect local k
 
 -- | Rewrite the names a file renames inside an alias' body.

@@ -7,7 +7,6 @@
 module FreezeSpec (fSpec) where
 
 import Control.Monad (forM_)
-import Data.Either (isLeft)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Data.Text (Text)
@@ -15,20 +14,16 @@ import Test.Hspec
 
 import qualified Eff
 import qualified Infer
-import qualified Scope
 
 import Types
-  ( Taste(..)
-  , Typ(..)
+  ( Typ(..)
   , EffRow(..)
   , EffCons(..)
-  , ECons(..)
   , Funct(..)
   , TRecordProp(..)
   , TypeArg(..)
   , TARecordProp(..)
   , Mutability(..)
-  , Scheme(..)
   )
 
 import TypedIR (Scope(..))
@@ -39,11 +34,9 @@ import Unify
   , runTypeCheckM
   , freshMetaM
   , freshBoundM
-  , freshMetaRowM
-  , freshMetaEffM
   , unifyEffRows
   , applyEffRowSubst
-  , withNewLevel, TypeCheckError
+  , TypeCheckError
   )
 import ErrorContext (ErrorStack)
 
@@ -74,6 +67,8 @@ emptyScope = Scope
   , effLacks = Map.empty
   , rowLacks = Map.empty
   , parent = Nothing
+  , qualifiedHints = []
+  , privateHints = []
   }
 
 runWithScope :: (Scope -> TypeCheckM a) -> Either (ErrorStack, TypeCheckError) a

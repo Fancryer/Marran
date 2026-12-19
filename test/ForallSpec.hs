@@ -31,6 +31,10 @@ import Types
   )
 import Utils (Pretty (..))
 
+firstOf :: [a] -> a
+firstOf (x : _) = x
+firstOf [] = error "ForallSpec: expected a non-empty list"
+
 forallSpec :: Spec
 forallSpec = describe "forall binder scope" $ do
 
@@ -88,7 +92,7 @@ forallSpec = describe "forall binder scope" $ do
         case ([ t | (_, TVar t) <- fArgs other ], [ t | (_, TVar t) <- [fRet other] ]) of
           ([z1], [z2]) -> do
             z1 `shouldBe` z2
-            z1 `shouldNotBe` head argTyps
+            z1 `shouldNotBe` firstOf argTyps
           otherTyps -> expectationFailure ("unexpected other signature: " <> show otherTyps)
       _ -> expectationFailure "same and other were not elaborated"
 

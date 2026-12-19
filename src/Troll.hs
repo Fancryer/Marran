@@ -51,7 +51,7 @@ import Bamse
 import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findBindingEnv, findStackOperation
-  , forceValue, forceIntArg, freezeArgument, freezeCapture, freezeCell, freshHandlerId, getEnv
+  , forceValue, forceIntArg, freezeArgument, freezeCapture, freshHandlerId, getEnv
   , makeEffectClosure, withFreshFreezeMemo, recordFields
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
@@ -61,7 +61,6 @@ import Interpreter
   --   both engines is counted in one place (AB4).
   , Event(..), logEvent
   )
-import Span (Span)
 import qualified Span as S
 import TypeText (decodeTypeText, decodeTypeTypWith)
 import Types (ECons(..), Mutability(..))
@@ -214,13 +213,6 @@ runArchiveWith traced root fallbacks arc = do
           [ strings V.!? fromIntegral (filePath f)
           | f <- arcFiles arc ]
       }
-
--- | Enter a block from the interpreter and return the cell holding its
---   result.  This is the host side of @THUNK@ and of a deferred call to a
---   compiled block: the machine runs until the block returns, then hands the
---   address back instead of unwinding to the program's entry frame.
-runBlock :: Runtime -> Int -> [Address] -> Interp Address
-runBlock rt blk args = runBlockWith rt False blk args []
 
 -- | 'runBlock' with the captures of a compiled closure.  The frame's slots are
 --   the arguments, then the captured cells, which is the layout @LOADCAP@
@@ -853,7 +845,7 @@ execSlow rt pc fr stack rest = do
               setCurrentEnv opsEnv
               bodyAddr <- runBlockWith rt handlerFrozen bodyBlk [] cs
               bodyAddr' <- whnfAddr bodyAddr
-              finishWithThen bodyAddr'
+              _ <- finishWithThen bodyAddr'
               pure bodyAddr'
       result <- if delayed
         then do
@@ -1251,6 +1243,7 @@ retire rt (caller : rest) result (Just (RetFrame pc)) =
   execAt rt pc caller (IValue result : frStack caller) rest
 retire _ [] _ (Just (RetFrame _)) = vmError "RETURN found no caller frame"
 retire _ [] result Nothing = ExecTop <$> (whnfAddr result >>= readCell)
+retire _ (_ : _) _ Nothing = vmError "RETURN found a frame with no return target"
 
 -- ---------------------------------------------------------------------------
 -- Operands
@@ -1669,6 +1662,7 @@ opcodeName = \case
   OpRaise -> "RAISE"
   OpPerform -> "PERFORM"
   OpOperationValue -> "OPVALUE"
+  OpFreeze -> "FREEZE"
   OpHandle -> "HANDLE"
   OpResume -> "RESUME"
   OpNative -> "NATIVE"
@@ -1718,14 +1712,9 @@ captureBox who rt fr depth index
       vmError (who <> ": a capture depth above zero is outside the compiled subset")
   | otherwise = do
       block <- blockAt rt (frBlock fr)
-      let slot = fromIntegral (blockArity block) + fromIntegral index
-      bindingBox who (frSlots fr) (fromIntegral slot)
-
--- | The cell a box names: the binding's current value wherever it stands.
-boxTarget :: Text -> Address -> Interp Address
-boxTarget who box = readCell box >>= \case
-  VVarBox target -> pure target
-  _ -> vmError (who <> " read a cell that is not a mutable binding")
+      let slot :: Word32
+          slot = blockArity block + index
+      bindingBox who (frSlots fr) slot
 
 -- | Give the binding a new cell, leaving the box where it is so that every
 --   holder of it sees the assignment, as the interpreter's environment does.

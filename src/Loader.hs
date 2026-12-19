@@ -435,7 +435,7 @@ readGraph dirs layout mainPath mainSource mainChunk =
                     )
 
     -- A native import names no file.
-    sourceOf importer sp True (name, _) = pure $ Right $ SrcNative name
+    sourceOf _ _ True (name, _) = pure $ Right $ SrcNative name
     -- An import that names no module and is not native cannot happen: the
     -- parser only allows a bare import after `@native`.
     sourceOf _ _ False ("", _) = pure $ Right $ SrcNative ""
@@ -500,11 +500,6 @@ readGraph dirs layout mainPath mainSource mainChunk =
             [ package <> " " <> renderVersion version
             | (package, version) <- layoutStdVersions layout
             ]
-
-    existingPackage Nothing = pure Nothing
-    existingPackage found@(Just (_, path)) = do
-      exists <- doesFileExist path
-      pure (if exists then found else Nothing)
 
     loadAll nodes [] = pure $ Right (nodes, [])
     loadAll nodes (p : ps)

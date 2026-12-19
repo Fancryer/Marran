@@ -18,12 +18,22 @@ import BamseGen
     GHandlerClause(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit, unclassifiedNatives
   )
+
 import Module (Program(..), Unit(..), Module(..))
 import Suite (Failure(..), prepareTyped)
 import qualified Types
 import TypeText (decodeTypeText)
 import qualified TypedIR as IR
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
+
+firstOf :: [a] -> a
+firstOf (x : _) = x
+firstOf [] = error "BamseGenSpec: expected a non-empty list"
+
+operands3 :: [a] -> (a, a, a)
+operands3 xs = case xs of
+  [a, b, c] -> (a, b, c)
+  _ -> error "BamseGenSpec: expected three operands"
 
 -- | The generator's own contract: what the compiled subset accepts, what it
 --   refuses, and the instruction shape it emits for a call.  The end-to-end
@@ -99,10 +109,11 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       `shouldBe` [OpLoadLocal, OpForce, OpStoreLocal]
     -- A constructor test names the case constant and its arity and jumps out
     -- on a mismatch; the field is then read from the cell the test accepted.
-    let caseIndex = head
+    let caseIndex = firstOf
           [ i | (i, insn) <- zip [0 :: Int ..] radiusInsns
           , instrOpcode insn == OpCase ]
-        [caseConst, arity, failAt] = instrOperands (radiusInsns !! caseIndex)
+        (caseConst, arity, failAt) =
+          operands3 (instrOperands (radiusInsns !! caseIndex))
     arity `shouldBe` 1
     case auConstants asm !! fromIntegral caseConst of
       CString s -> strings !! fromIntegral s `shouldBe` "Circle"
@@ -155,7 +166,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     map gbName (guBlocks gen) `shouldBe` ["noisyBool", "main", "<lambda>"]
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         mainInsns = blockInstructions asm 1
-    [ (instrOpcode i, head (instrOperands i), instrFlags i)
+    [ (instrOpcode i, firstOf (instrOperands i), instrFlags i)
       | i <- mainInsns, instrOpcode i == OpCall
       , instrFlags i /= 0 ]
       `shouldBe` [(OpCall, 1, 1), (OpCall, 0, 1)]
@@ -217,9 +228,9 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         mainInsns = blockInstructions asm 1
     [ instrOperands i | i <- mainInsns, instrOpcode i == OpClosure ]
       `shouldBe` [[0, 0]]
-    let firstCall = head [ i | (i, insn) <- zip [0 :: Int ..] mainInsns
+    let firstCall = firstOf [ i | (i, insn) <- zip [0 :: Int ..] mainInsns
                          , instrOpcode insn == OpCall ]
-    head (instrOperands (mainInsns !! firstCall)) `shouldBe` 1
+    firstOf (instrOperands (mainInsns !! firstCall)) `shouldBe` 1
     map (instrOpcode . (mainInsns !!)) [firstCall - 2, firstCall - 1]
       `shouldBe` [OpClosure, OpConst]
 
@@ -261,7 +272,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         pointInsns = blockInstructions asm 0
         sumInsns = blockInstructions asm 1
-    let ctorIndex = head
+    let ctorIndex = firstOf
           [ i | (i, c) <- zip [0 :: Int ..] (auConstants asm)
           , CCtor _ _ _ _ <- [c] ]
     [ instrOperands i | i <- pointInsns, instrOpcode i == OpConstruct ]
@@ -327,7 +338,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     mapM_
       (\(i, pushed) -> case auConstants asm !! fromIntegral i of
          CCtor _ _ arity muts -> do
-           fromIntegral pushed `shouldBe` arity
+           pushed `shouldBe` arity
            fromIntegral pushed `shouldBe` length muts
          other -> expectationFailure ("a constructor names " <> show other))
       [ (i, pushed)
@@ -365,7 +376,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     gen <- generated fusedInt
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         insnsOf name =
-          head [ blockInstructions asm i
+          firstOf [ blockInstructions asm i
                | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
                , gbName b == name ]
     map instrOpcode (insnsOf "inc") `shouldBe`
@@ -398,7 +409,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "gives a call the span of its application" $ do
     gen <- generated total
     let asm = assembleUnit (const 0) (const 0) Map.empty gen
-        i = head [ j | (j, b) <- zip [0 :: Int ..] (guBlocks gen)
+        i = firstOf [ j | (j, b) <- zip [0 :: Int ..] (guBlocks gen)
                      , snd (gbKey b) == "main" ]
         block = auBlocks asm !! i
         start = fromIntegral (blockCodeOffset block)
@@ -431,7 +442,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         handles = [ i | i <- auInstructions asm, instrOpcode i == OpHandle ]
     length handles `shouldBe` 1
     let blockBy key =
-          head [ b | b <- guBlocks gen, gbKey b == key ]
+          firstOf [ b | b <- guBlocks gen, gbKey b == key ]
     case (guHandlers gen, auHandlers asm) of
       ([h], [entry]) -> do
         ghEffect h `shouldBe` "Ask"
@@ -443,22 +454,23 @@ bamseGenSpec = describe "BAMSE code generation" $ do
           `shouldBe` replicate (length comps) (length (ghCaptures h))
         -- The entry names the effect's position and the operation's position
         -- inside that effect, not its position in the flattened table.
-        let askIndex = head
+        let askIndex = firstOf
               [ fromIntegral i
               | (i, GEffect e _) <- zip [0 :: Int ..] (guEffects gen)
               , e == "Ask" ]
         handlerEffect entry `shouldBe` askIndex
         map clauseOperation (handlerClauses entry) `shouldBe` [1, 0]
         map (fromIntegral . clauseArity) (handlerClauses entry)
-          `shouldBe` [1, 1]
+          `shouldBe` ([1, 1] :: [Int])
         -- Neither clause mentions `resume`, so neither is passed the
         -- operation's continuation.
         map clauseFlags (handlerClauses entry) `shouldBe` [0, 0]
         -- HANDLE names the handler entry and its body block.
-        let blockIndexOf key = head
+        let blockIndexOf key = firstOf
               [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
                   , gbKey b == key ]
-            [handlerAt', bodyAt, _contAt] = instrOperands (head handles)
+            (handlerAt', bodyAt, _contAt) =
+              operands3 (instrOperands (firstOf handles))
         handlerAt' `shouldBe` 0
         bodyAt `shouldBe` fromIntegral (blockIndexOf (ghBodyKey h))
         -- `then` is a block of its own, named by the entry.
@@ -466,7 +478,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         -- The fixture binds the handler, and a binding's right-hand side is a
         -- delayed position, so the instruction allocates a cell instead of
         -- installing the handler where it stands.
-        instrFlags (head handles) `shouldBe` 1
+        instrFlags (firstOf handles) `shouldBe` 1
       other -> expectationFailure
         ("expected one handler, got " <> show (length (fst other)))
 
@@ -487,7 +499,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
         [c] -> do
           ghcFlags c `shouldBe` 1
           let block =
-                head [ b | b <- guBlocks gen, gbKey b == ghcBlock c ]
+                firstOf [ b | b <- guBlocks gen, gbKey b == ghcBlock c ]
           -- The operation argument and the continuation.
           gbArity block `shouldBe` 2
         other -> expectationFailure
@@ -572,7 +584,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       `shouldBe` [("Error", "try", 2)]
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         boomBlock =
-          head [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
+          firstOf [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
                , gbName b == "boom" ]
         insns = blockInstructions asm boomBlock
     map instrOpcode insns `shouldBe` [OpOperationValue, OpConst, OpTailCall]
@@ -1117,9 +1129,9 @@ generated src =
     Right typed ->
       let mods = [ (T.pack path, m)
                  | u <- progUnits typed, (path, m) <- unitModules u ]
-          enums = Map.fromList
+          enumModules = Map.fromList
             [ (Types.enumName def, path)
             | (path, Module _ decls) <- mods
             , IR.SEnumDef def <- decls ]
       in pure (genUnit (Map.fromList [ (k, "Main.marr") | (k, _) <- mods ])
-                       "Main.marr" Map.empty enums mods)
+                       "Main.marr" Map.empty enumModules mods)

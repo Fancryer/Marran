@@ -65,7 +65,7 @@ module BamseGen
   , unclassifiedNatives
   ) where
 
-import Control.Monad (foldM, forM, forM_, unless, when)
+import Control.Monad (foldM, forM, forM_, unless)
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (elemIndex, nub, sortOn)
@@ -95,8 +95,7 @@ import Resume (ResumeInfo(..))
 import Span (Span, noSpan, isNoSpan)
 import qualified Span as S
 import Utils (pretty)
-import TypeText (decodeTypeTyp, encodeTypeText, encodeTypeTextIn,
-                 encodeTypeTextInWith, encodeTypeRepText)
+import TypeText (encodeTypeTextIn, encodeTypeTextInWith, encodeTypeRepText)
 
 -- ---------------------------------------------------------------------------
 -- The generated unit
@@ -1712,7 +1711,7 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
       -- names win over an outer one's.  `then` is evaluated in the handler's
       -- own environment and sees no such binding.
       shadowed = Map.fromList
-        [ (name, (effectLabel fx, fromIntegral arity))
+        [ (name, (effectLabel fx, arity))
         | (name, _, _, arity) <- clauses ]
       -- A binding of the same name outside the handler is shadowed too: the
       -- operation environment is inserted between the body and the namespace
@@ -1743,7 +1742,7 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
     effectLabel (Types.ECons name _) = name
 
     planClause inner outer (name, lam, resume, arity) = do
-      (args, body) <- flattenLambda lam
+      (args, clauseBody) <- flattenLambda lam
       unless (length args == fromIntegral arity) $
         Left "a handler clause does not match the operation's arity"
       -- The continuation is not a source parameter: the VM passes it after the
@@ -1752,7 +1751,7 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
             NoResume -> False
             _ -> True
           params = if resumes then args <> ["resume"] else args
-      (block, caps) <- planHandlerBlock inner outer params body
+      (block, caps) <- planHandlerBlock inner outer params clauseBody
       pure ( PlanClause
         { pcOperation = name
         , pcArity = fromIntegral (length args)
@@ -1761,11 +1760,11 @@ analyzeHandler ana ctx (IR.Handler fx body clauses thenLam) = do
         }, caps)
 
     planThen outer lam = do
-      (args, body) <- flattenLambda lam
+      (args, thenBody) <- flattenLambda lam
       case args of
         [_] -> pure ()
         _ -> Left "a handler then clause does not take one argument"
-      (block, caps) <- planHandlerBlock ana outer args body
+      (block, caps) <- planHandlerBlock ana outer args thenBody
       pure (block, caps)
 
 -- | A component of a handler: its parameters are locals of the block, and
@@ -1903,7 +1902,7 @@ freePlanExpr = \case
 analyzeCall :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeCall ana ctx expr =
   case unfoldApply expr of
-    (head@(IR.TEXVar n typ), args)
+    (calleeVar@(IR.TEXVar n typ), args)
       | Set.member n (anLocals ana) -> do
           headPlan <- localPlan ana ctx n
           analyzeValueCall ana (IR.teSpan expr) ctx headPlan args
@@ -1928,7 +1927,7 @@ analyzeCall ana ctx expr =
       | otherwise -> do
           (target, arity) <- resolveCall ana n typ
           let argc = length args
-              headSpan = IR.teSpan head
+              headSpan = IR.teSpan calleeVar
           if argc < arity
             then analyzePartial ana (IR.teSpan expr) headSpan ctx target args
             else
@@ -2063,7 +2062,7 @@ analyzeSaturated ana sp headSp ctx target arity args = do
   -- instruction with one span.
   pure $ case target of
     TNative key (NOperation _) _ ->
-      PEApply sp (PEOperationValue headSp key (fromIntegral arity)
+      PEApply sp (PEOperationValue headSp key arity
                    (operationScopeFor ana (snd key))) plans ctx form
     _ -> PECall sp target plans ctx form
 
@@ -2137,8 +2136,17 @@ mayDeferBlock ana0 (PlanBlock stats final) = go ana0 stats
               then ana { anDeferred = Set.insert n ana.anDeferred }
               else ana)
            rest
-      PlanLetBind _ e -> go ana rest
+      PlanLetBind _ _ -> go ana rest
       PlanRebind _ _ -> go ana rest
+      PlanPathRebind _ _ _ _ _ _ -> go ana rest
+      PlanImmBind _ n plan ->
+        let deferred = case plan of
+              ImmLazy _ -> True
+              ImmEager rhs -> mayDefer ana rhs
+        in go (if deferred
+                 then ana { anDeferred = Set.insert n ana.anDeferred }
+                 else ana)
+              rest
       PlanExprStat _ -> go ana rest
 
 unfoldApply :: IR.TypedExpr -> (IR.TypedExpr, [IR.TypedExpr])
@@ -2258,7 +2266,9 @@ builtinTarget n t = case findBuiltin n of
 --   at run time, and only the name reaches the machine; the smallest effect
 --   name keeps the archive deterministic.
 operationKeyArity :: [(Text, Int)] -> (Text, Int)
-operationKeyArity entries = head (sortOn fst (nub entries))
+operationKeyArity entries = case sortOn fst (nub entries) of
+  (first : _) -> first
+  [] -> error "operationKeyArity: an operation has no key"
 
 findBuiltin :: Text -> Maybe Builtins.Builtin
 findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
@@ -2524,48 +2534,48 @@ targetsIn (PlanBlock stats final) =
 --   have to reach the unit's tables.
 valueTargetsIn :: PlanBlock -> [CallTarget]
 valueTargetsIn (PlanBlock stats final) =
-  concatMap statTargets stats <> exprTargets final
+  concatMap statTargets stats <> localTargets final
   where
     statTargets = \case
-      PlanBind _ e -> exprTargets e
-      PlanVarBind _ e -> exprTargets e
-      PlanLetBind _ e -> exprTargets e
-      PlanRebind _ e -> exprTargets e
+      PlanBind _ e -> localTargets e
+      PlanVarBind _ e -> localTargets e
+      PlanLetBind _ e -> localTargets e
+      PlanRebind _ e -> localTargets e
       PlanPathRebind _ _ _ recv _ lam ->
-        exprTargets recv <> exprTargets (PELambda lam)
-      PlanImmBind _ _ plan -> exprTargets (immExpr plan)
-      PlanExprStat e -> exprTargets e
-    exprTargets = \case
+        localTargets recv <> localTargets (PELambda lam)
+      PlanImmBind _ _ plan -> localTargets (immExpr plan)
+      PlanExprStat e -> localTargets e
+    localTargets = \case
       PEConst _ -> []
       PELocal _ -> []
       PELocalVar _ -> []
       PEForkVar _ -> []
       PEValue (ValueImport key) -> [TImported key]
       PEValue (ValueNative key arity) -> [TNative key NValue arity]
-      PECall _ _ args _ _ -> concatMap exprTargets args
+      PECall _ _ args _ _ -> concatMap localTargets args
       PEApply _ headExpr args _ _ ->
-        concatMap exprTargets (headExpr : args)
-      PETypeApp _ e _ -> exprTargets e
+        concatMap localTargets (headExpr : args)
+      PETypeApp _ e _ -> localTargets e
       PELambda pl -> valueTargetsIn pl.plBody
       PESelfLambda pl _ -> valueTargetsIn pl.plBody
       PESelfCell _ pl _ -> valueTargetsIn pl.plBody
       PEOperationValue _ key arity _ ->
         [TNative key (NOperation (fst key)) (fromIntegral arity)]
       PELet _ bound body _ ->
-        exprTargets bound <> exprTargets body
+        localTargets bound <> localTargets body
       PEHandle h ->
         valueTargetsIn (plBody (phBody h))
           <> valueTargetsIn (plBody (phThen h))
           <> concatMap (valueTargetsIn . plBody . pcBlock) (phClauses h)
-      PEIf c t f -> concatMap exprTargets [c, t, f]
+      PEIf c t f -> concatMap localTargets [c, t, f]
       PEBlock block -> valueTargetsIn block
-      PEArray es -> concatMap exprTargets es
-      PEPair l r -> exprTargets l <> exprTargets r
-      PEConstruct _ es -> concatMap exprTargets es
-      PEFieldGet _ _ e -> exprTargets e
+      PEArray es -> concatMap localTargets es
+      PEPair l r -> localTargets l <> localTargets r
+      PEConstruct _ es -> concatMap localTargets es
+      PEFieldGet _ _ e -> localTargets e
       PEMatch subject clauses ->
-        exprTargets subject
-          <> concatMap (\c -> maybe [] exprTargets c.pmcGuard
+        localTargets subject
+          <> concatMap (\c -> maybe [] localTargets c.pmcGuard
                                <> valueTargetsIn c.pmcBody) clauses
 
 exprTargets :: PlanExpr -> [CallTarget]
@@ -3215,6 +3225,7 @@ genLet pat bound body cg0 = do
   cg3 <- genExpr body cg2
   pure cg3 { cgSlots = saved }
   where
+    destructure :: PlanLetPattern -> CG -> Either Text CG
     destructure p cg = case p of
       PLPName m n ->
         let (slot, cg') = bindSlot n cg
@@ -3253,6 +3264,7 @@ genLet pat bound body cg0 = do
     -- A component leaves its own cell on the stack, and the nested pattern
     -- consumes it: a name stores that cell, a pair destructures it again, and
     -- a wildcard drops it unforced.
+    component :: CG -> Int -> Int -> PlanLetPattern -> Either Text CG
     component cg slot i p =
       destructure p (emitOp OpPairGet [OWord (fromIntegral i)]
         (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
@@ -3260,6 +3272,7 @@ genLet pat bound body cg0 = do
     -- is `var`: the interpreter's @matchPattern@ takes the cell directly, so
     -- the second operand is 0.  The name then binds the cell the field
     -- already has, which is still what the pattern promises.
+    field :: Int -> CG -> (Int, PlanLetPattern) -> Either Text CG
     field slot cg (i, p) =
       destructure p (emitOp OpFieldGet [OWord (fromIntegral i), OWord 0]
         (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
@@ -3507,10 +3520,10 @@ genCall tailCall target args deferred cg0 = do
       if tailCall
         then emitOpF flag OpTailCall [OWord n] cg2
         else emitOpF flag OpCall [OWord n, OCont] cg2
-    TNative key@(_, nativeName) NValue arity
+    TNative key@(_, nativeNm) NValue arity
       | deferred == Now
       , fromIntegral (length args) == arity
-      , Just prim <- fusedIntOp nativeName ->
+      , Just prim <- fusedIntOp nativeNm ->
           emitOp prim [] cg2
       | otherwise ->
           emitOpF flag OpNative [ONative key, OWord n] cg2
@@ -3587,11 +3600,11 @@ genUnit unitOf ownKey publishedNames programEnums modules =
         , (opName, funct) <- ops
         ]
       opArity (Types.Funct _ out _) = 1 + maybe 0 id (arityOf out)
-      analyze pureFuns =
+      analyze pureSet =
         [ p
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
-        , Right p <- [analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors
+        , Right p <- [analyzeFun pureSet ownKey unitOf unitFuns unitOps ctors
                                  programEnums publishedNames modKey m fd]
         ]
       pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
@@ -4034,8 +4047,8 @@ emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps importOf
             GLabel l -> (Map.insert l n seen, revInsns, n)
             GOp sp flags op ops -> (seen, GOp sp flags op ops : revInsns, n + 1)
             GHandlerDef _ -> (seen, revInsns, n)
-          (seen, rev, _) = foldl step (Map.empty, [], 0) items
-      in (seen, reverse rev)
+          (seenFinal, rev, _) = foldl step (Map.empty, [], 0) items
+      in (seenFinal, reverse rev)
 
 patch ::
      Int

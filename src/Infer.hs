@@ -538,8 +538,8 @@ data Interface = Interface {
 --   The variables are compared by 'Taste', not by spelling: the elaborator
 --   gives every binder a distinct variable, so a nested lambda that declares
 --   its own `T` cannot be confused with the enclosing one.
-usedRuntimeTypes :: (Text -> Bool) -> Set.Set Taste -> Types.Block -> Set.Set Taste
-usedRuntimeTypes isValue own = goBlock Set.empty
+usedRuntimeTypes :: (Text -> Bool) -> Types.Block -> Set.Set Taste
+usedRuntimeTypes isValue = goBlock Set.empty
   where
     goBlock bound (stats, result) =
       Set.unions (map (goStat bound) stats) <> goExpr bound result
@@ -639,7 +639,7 @@ declaredInterface (Module header stats) =
     , inTypeDirected = Set.fromList
         [ d.fName
         | Types.SFunctDef _ d <- stats
-        , not (Set.null (usedRuntimeTypes (const True) (functTypeParams d) d.fBlock))
+        , not (Set.null (usedRuntimeTypes (const True) d.fBlock))
         ]
     }
 
@@ -930,7 +930,6 @@ inferModule globalScope (Module header chunk) = do
                 (\n -> case Scope.findBindingWithRow True scope1 n of
                     Just _ -> True
                     Nothing -> False)
-                own
                 d.fBlock
         , not (Set.null (Set.intersection own used))
         ]
@@ -1548,8 +1547,8 @@ inferPattern scope subject (MkPattern sp node) = do
         eTyp <- typeOfTypedExprIn sc1 eT'
         sc2 <- unifyTypes sc1 t eTyp
         -- Comparing two values of a type that holds cells reads those cells.
-        reads <- typeHoldsCell sc2 t
-        let row = if reads then Eff.unionEffRows eFxs (Eff.closedOfFlat "Read") else eFxs
+        readsCell <- typeHoldsCell sc2 t
+        let row = if readsCell then Eff.unionEffRows eFxs (Eff.closedOfFlat "Read") else eFxs
         finish sc2 (TPValue eT') [] row
       -- @[a b]@ is exactly two elements, @[a; rest]@ is a head and a tail, and
       -- @[a b; rest]@ is at least two; the parser records which of the three
@@ -1895,7 +1894,7 @@ valueIsTypeDirected scope = \case
         isValue n = case Scope.findBindingWithRow True scope n of
           Just _ -> True
           Nothing -> False
-    in not (Set.null (Set.intersection own (usedRuntimeTypes isValue own lam.lBlock)))
+    in not (Set.null (Set.intersection own (usedRuntimeTypes isValue lam.lBlock)))
   XVar v -> maybe False isTypeDirectedBinding (Scope.findBindingWithRow True scope v)
   Paren ([], inner) -> valueIsTypeDirected scope inner
   Annot inner _ -> valueIsTypeDirected scope inner
@@ -2166,7 +2165,7 @@ inferHandler scope handler = withNewLevel $
             "`", n, "` is not an effect a handler can handle"
           , ": it marks a mutable binding, it has no operations to intercept"
           ]
-      decl@(EffDef _ params declaredOps) <- case effectDeclaration scope n of
+      EffDef _ params declaredOps <- case effectDeclaration scope n of
         Nothing -> throwTypeCheckErrorWithNotes
           (HandlerError $ "there is no effect named `" <> n <> "` in scope")
           (maybe [] pure (suggestionNote
@@ -2482,7 +2481,7 @@ inferApply scope callee0 arg0 = do
   (scope1, chain, inputs) <- foldM addStep (calleeScope, [calleeT'], []) args
 
   (scope2, slots, waiting, argFxs) <-
-    foldM checkOne (scope1, [], [], Eff.empty) (zip3 [0 ..] args inputs)
+    foldM checkOne (scope1, [], [], Eff.empty) (zip3 [0 :: Int ..] args inputs)
 
   -- The lambdas that waited are read now, against the parameter type the other
   -- arguments have settled.
@@ -2684,7 +2683,7 @@ inferLambda scope lam = withNewLevel $ do
         Just _ -> True
         Nothing -> False
       typeDirected =
-        not (Set.null (Set.intersection own (usedRuntimeTypes isValue own lam.lBlock)))
+        not (Set.null (Set.intersection own (usedRuntimeTypes isValue lam.lBlock)))
 
   pure $ InferResult
     (TypedIR.Lambda
@@ -3543,22 +3542,22 @@ freeOccurs target = go Set.empty
       Apply f x -> go bound f || go bound x
       Record me props ->
         maybe False (go bound) me || any (go bound . erExpr) props
-      With e _ _ _ -> go bound e
+      With e' _ _ _ -> go bound e'
       Handle (Types.Handler _ block clauses thenLam) ->
         goBlock bound block
           || any (\(_, l) -> goLambda bound l) clauses
           || goLambda bound thenLam
       Paren block -> goBlock bound block
-      Resume e -> go bound e
+      Resume e' -> go bound e'
       Let lp rhs body ->
         let names = letPatternNames lp
             rhsBound =
               if isRecursiveLet lp then Set.union names bound else bound
         in go rhsBound rhs || go (Set.union names bound) body
-      PropAccess e _ -> go bound e
+      PropAccess e' _ -> go bound e'
       IfElse p t f -> go bound p || go bound t || go bound f
-      Annot e _ -> go bound e
-      Match e clauses -> go bound e || any (goClause bound) clauses
+      Annot e' _ -> go bound e'
+      Match e' clauses -> go bound e' || any (goClause bound) clauses
 
     goLambda :: Set.Set Text -> Types.Lambda -> Bool
     goLambda bound (Types.Lambda _ _ arg _ _ _ block) =
@@ -3936,7 +3935,7 @@ freezeTypExcept excluded scope = \case
 --   snapshot of an enum value immutable: without it the checker would still
 --   see a `var` field and let the program assign to it.
 freezeTypeArgExcept :: Set Taste -> Scope -> TypeArg -> TypeCheckM (Scope, TypeArg)
-freezeTypeArgExcept excluded = go
+freezeTypeArgExcept _excluded = go
   where
     go scope = \case
       TAArray t -> do

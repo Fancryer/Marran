@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## Unreleased
+
+The compiler builds without GHC warnings across the library, executables and
+tests, and both project templates list every unused-name warning group.
+
+- `marran new` and `morko init` write `warnings.unused` in `marr.av` with all
+  ten groups set to `false`, so a project shows the available switches without
+  enabling any.
+- The library, executables and test suite compile under the configured warning
+  flags without GHC warnings: unused imports, bindings and exports, duplicate
+  exports, shadowed names and partial matches are removed without changing
+  behaviour.
+
 ## 0.2.9.8 - 2026-12-19
 
 Unused-name warnings, opt-in and off by default.  No syntax, static semantics,

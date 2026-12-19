@@ -257,9 +257,6 @@ noPages name = Left ("no page for " <> name)
 noPagesWithTui :: Text -> Either Text [IndexEntry]
 noPagesWithTui = pageLookup (Map.fromList [("tui", [tuiEntry, tuiOldEntry])])
 
-pagesForA :: Text -> Either Text [IndexEntry]
-pagesForA = pageLookup (Map.fromList [("a", [aEntry 1 0 0 [], aEntry 1 1 0 [], aEntry 2 0 0 []])])
-
 names :: Either ResolveError Resolution -> Either String [(Text, Version)]
 names result = case result of
   Left err -> Left (T.unpack (renderResolveError err))

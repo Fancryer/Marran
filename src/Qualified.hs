@@ -91,9 +91,9 @@ mapQualified f chunk = runWriter (goChunk chunk)
 
     goEffectOp sp (EffectOp n funct) = EffectOp n <$> goFunct sp funct
     goEnumCase sp (EnumCase n fields) =
-      EnumCase n <$> forM fields (\(q, f, t) -> do
+      EnumCase n <$> forM fields (\(q, fieldName, t) -> do
         t' <- goTyp sp t
-        pure (q, f, t'))
+        pure (q, fieldName, t'))
 
     goFunctArg sp = \case
       NamedFunctArg n t -> NamedFunctArg n <$> goTyp sp t
@@ -109,7 +109,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
       TArray t -> TArray <$> goTyp sp t
       TParen t -> TParen <$> goTyp sp t
       TPair l r -> TPair <$> goTyp sp l <*> goTyp sp r
-      TFunct f -> TFunct <$> goFunct sp f
+      TFunct funct -> TFunct <$> goFunct sp funct
       TRecord r -> TRecord <$> goRecordTyp sp r
       TPending t r -> TPending <$> goTyp sp t <*> goRow sp r
       TForall tps eps t -> TForall tps eps <$> goTyp sp t
@@ -187,7 +187,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
       NLet p w b -> NLet <$> goLetPattern sp p <*> goExp w <*> goExp b
       NBacktick op a b -> NBacktick op <$> goExp a <*> goExp b
       NPropAccess a n -> NPropAccess <$> goExp a <*> pure n
-      NIfThenElse p t f -> NIfThenElse <$> goExp p <*> goExp t <*> goExp f
+      NIfThenElse p t alt -> NIfThenElse <$> goExp p <*> goExp t <*> goExp alt
       NUnder u -> NUnder <$> goUnder u
       NResume a -> NResume <$> goExp a
       NParen b -> NParen <$> goBlock b

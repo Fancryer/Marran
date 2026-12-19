@@ -39,7 +39,7 @@ initSpec = describe "project templates" $ do
         let target = dir </> "hello"
         newProject target `shouldReturn` Right ()
         config <- TIO.readFile (target </> "marr.av")
-        config `shouldBe` "inputFile \"main.marr\"\n"
+        config `shouldBe` expectedConfig "main.marr" []
         program <- TIO.readFile (target </> "main.marr")
         program `shouldSatisfy` T.isInfixOf "module Main"
         program `shouldSatisfy` T.isInfixOf "import @native Output [sayn]"
@@ -80,6 +80,8 @@ initSpec = describe "project templates" $ do
           doesFileExist (target </> name) `shouldReturn` True
         manifest <- TIO.readFile (target </> "morko.av")
         manifest `shouldSatisfy` T.isInfixOf "name \"widgets\""
+        config <- TIO.readFile (target </> "marr.av")
+        config `shouldBe` expectedConfig "src/main.marr" ["modules \"src\""]
         manifest `shouldSatisfy` T.isInfixOf "version \"0.1.0\""
         manifest `shouldSatisfy` T.isInfixOf "marr \">="
         lockText <- TIO.readFile (target </> "morko.lock")
@@ -132,6 +134,29 @@ initSpec = describe "project templates" $ do
 -- ---------------------------------------------------------------------------
 -- Fixtures
 -- ---------------------------------------------------------------------------
+
+expectedConfig :: Text -> [Text] -> Text
+expectedConfig input extra =
+  T.unlines
+    ( [ "inputFile \"" <> input <> "\"" ]
+    <> extra
+    <> [ ""
+       , "warnings {"
+       , "  unused {"
+       , "    bindings false"
+       , "    parameters false"
+       , "    patterns false"
+       , "    declarations false"
+       , "    effectOperations false"
+       , "    effects false"
+       , "    imports false"
+       , "    typeVariables false"
+       , "    constructors false"
+       , "    fields false"
+       , "  }"
+       , "}"
+       ]
+    )
 
 templateFiles :: [FilePath]
 templateFiles =

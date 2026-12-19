@@ -9,7 +9,7 @@ import Data.Either (isLeft)
 import Data.List (sortOn)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
-import Data.Word (Word32, Word8)
+import Data.Word (Word32)
 import System.Directory
   ( createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory
   , removePathForcibly, withCurrentDirectory

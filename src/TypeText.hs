@@ -26,7 +26,6 @@ import Data.Text (Text)
 
 import qualified Av
 import qualified Ilyn
-import qualified Types
 import Types (ECons(..), EffCons(..), EffRow(..), Funct(..), Mutability(..),
                TRecordProp(..), Taste(..), Typ(..), TypeArg(..), typToTypeArg)
 import TypedIR
@@ -37,24 +36,24 @@ import TypedIR
 --   An enumeration's reference carries the module that declares it, and a
 --   bare 'Typ' does not: 'Ilyn.renderTypeText' refuses such a type rather than
 --   writing a reference the loader would have to guess at.
-encodeTypeText :: Types.Typ -> Either Text Text
+encodeTypeText :: Typ -> Either Text Text
 encodeTypeText = Ilyn.renderTypeText
 
 -- | The same text for a type that names enumerations, with the module of each
 --   declaration supplied by the caller.
-encodeTypeTextIn :: Text -> Map.Map Text Text -> Types.Typ -> Either Text Text
+encodeTypeTextIn :: Text -> Map.Map Text Text -> Typ -> Either Text Text
 encodeTypeTextIn = Ilyn.renderTypeTextIn
 
 -- | The same with the declaration's type parameters seeded, for a field type
 --   of an enumeration.
 encodeTypeTextInWith ::
-     Text -> Map.Map Text Text -> [Taste] -> Types.Typ -> Either Text Text
+     Text -> Map.Map Text Text -> [Taste] -> Typ -> Either Text Text
 encodeTypeTextInWith = Ilyn.renderTypeTextInWith
 
 -- | The canonical text of a run-time type, as a @with@ argument carries it.
 --
 --   A representation is the value side of the same grammar, so writing it is
---   the inverse of 'decodeTypeText': the shape becomes a 'Types.Typ' and the
+--   the inverse of 'decodeTypeText': the shape becomes a 'Typ' and the
 --   ordinary encoder writes it.  A shape that the encoder cannot spell -- an
 --   unresolved type variable, or a type the language does not build -- is
 --   refused, which leaves the declaration to the interpreter.
@@ -93,7 +92,7 @@ decodeTypeText src = typeRepWithEnums Map.empty <$> decodeTypeTyp src
 
 -- | Read a @TYPE@ entry as the checker's type, which is what an enumeration
 --   declaration is built from.
-decodeTypeTyp :: Text -> Either Text Types.Typ
+decodeTypeTyp :: Text -> Either Text Typ
 decodeTypeTyp = decodeTypeTypWith Map.empty
 
 -- | 'decodeTypeTyp' with the declaration's parameters bound already.
@@ -102,7 +101,7 @@ decodeTypeTyp = decodeTypeTypWith Map.empty
 --   @a1@, …; seeding those names with the parameter 'Taste's makes the field
 --   share them, which is what lets a later substitution recognize the
 --   variable.  A name the seed does not hold is a variable of its own.
-decodeTypeTypWith :: Map.Map Text Taste -> Text -> Either Text Types.Typ
+decodeTypeTypWith :: Map.Map Text Taste -> Text -> Either Text Typ
 decodeTypeTypWith seed src = do
   value <- case Av.parseInterface "TYPE" src of
     Left err -> Left ("the entry is not an interface document: " <> Av.aeMessage err)
@@ -171,10 +170,10 @@ flatOf m = do
     Just _ -> failWith "a native reference is a string"
     Nothing -> failWith "a standalone reference must name a native type"
 
-decodeProp :: Map.Map Text Taste -> Av.Value -> Reader Types.TRecordProp
+decodeProp :: Map.Map Text Taste -> Av.Value -> Reader TRecordProp
 decodeProp seed v = do
   m <- asMap "a record field" v
-  Types.TRecordProp
+  TRecordProp
     <$> (textField "mut" m >>= decodeMut)
     <*> textField "name" m
     <*> (field "type" m >>= decodeTyp seed)

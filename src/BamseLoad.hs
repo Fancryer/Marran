@@ -39,20 +39,18 @@ import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
-import System.FilePath ((</>))
 
 import Bamse
   ( Archive(..), ArgTuple(..), BamseError(..), Block(..), Constant(..)
   , EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
-  , FileEntry(..), HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
+  , FileEntry(..), HandlerClause(..), HandlerEntry(..)
   , Import(..), Instruction(..), Meta(..)
   , NativeEntry(..), Opcode(..), PatternEntry(..), SpanEntry(..)
   , TypeEntry(..), noEntry
   )
 import BamseBuild
   ( bamseDirectory, readIndexAt, readVerifiedUnitsAt )
-import BamseIndex (Index(..), IndexUnit(..))
 
 -- | A symbol the archive exports, keyed by @(unit, kind, name)@.
 data Symbol = Symbol

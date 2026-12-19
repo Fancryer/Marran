@@ -366,7 +366,7 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
                  }
 
     warningsValue value = case valueNode value of
-      VMap entries -> goWarnings Map.empty emptyWarningPatch entries
+      VMap keyEntries -> goWarnings Map.empty emptyWarningPatch keyEntries
       _ -> Left (badType "warnings" "a map" value)
 
     goWarnings _ wp [] = Right wp
@@ -395,7 +395,7 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
             }
 
     unusedValue value = case valueNode value of
-      VMap entries -> goUnused Map.empty emptyWarningPatch entries
+      VMap keyEntries -> goUnused Map.empty emptyWarningPatch keyEntries
       _ -> Left (badType "warnings.unused" "a map" value)
 
     goUnused _ wp [] = Right wp
@@ -455,11 +455,11 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
         }
 
     logLevel value = case valueNode value of
-      VMap entries -> goLog Map.empty Nothing entries
+      VMap keyEntries -> goLog Map.empty Nothing keyEntries
       _ -> Left (badType "log" "a map" value)
 
     goLog _ level [] = Right level
-    goLog seen level (Entry key keySp value : rest) =
+    goLog seen _ (Entry key keySp value : rest) =
       case Map.lookup key seen of
         Just firstSp -> Left ConfigError
           { ceFile = Just path

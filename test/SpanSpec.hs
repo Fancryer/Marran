@@ -85,7 +85,7 @@ walkBlock :: Block -> [Bad]
 walkBlock (Block sts e) = concatMap walkStat sts <> walkExp e
 
 walkStat :: BlockStat -> [Bad]
-walkStat st@(BlockStat sp n) =
+walkStat (BlockStat sp n) =
   spanCheck ("statement at line " <> show (spanStartLine sp)) sp
     <> case n of
       BExpNode e -> walkExp e

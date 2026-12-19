@@ -73,7 +73,9 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
               , T.pack ("packages/" <> T.unpack name <> "/" <> dir <> "/") `T.isPrefixOf` T.pack path
               ]
         length owners `shouldBe` 1
-        let owner = head owners
+        let owner = case owners of
+              (o : _) -> o
+              [] -> error "StdlibPackagesSpec: module has no owner package"
             dir = maybe "." id (Map.lookup owner StdlibSources.packageModules)
         T.pack path
           `shouldBe` T.pack
@@ -127,7 +129,7 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
               `shouldSatisfy` any (T.isInfixOf "pins the standard library at std.core 0.9.9")
 
     it "reads a fixture package through its locked module directory" $
-      withFixtureProject $ \root project -> do
+      withFixtureProject $ \_ project -> do
         result <- loadProgram (project </> "main.marr")
         case result of
           Left err -> expectationFailure (T.unpack (leMessage err))

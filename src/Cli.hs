@@ -199,12 +199,12 @@ parseCliOptions args
       [] -> Left "`dump` needs a phase: lex, parse, elaborate, infer, interpret or bamse"
       phaseName : rest'
         | map toLower phaseName == "bamse" -> do
-            let (check, rest'') = case rest' of
+            let (checkFlag, rest'') = case rest' of
                   "--check" : more -> (True, more)
                   _ -> (False, rest')
             (target, rest''') <- targetArg rest''
             noRest rest'''
-            setCommand opts (CommandBamse target check)
+            setCommand opts (CommandBamse target checkFlag)
         | otherwise -> case readPhase phaseName of
             Nothing -> Left ("unknown dump phase: " ++ phaseName)
             Just phase -> do

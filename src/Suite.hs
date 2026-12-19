@@ -75,7 +75,7 @@ import Cli (Phase(..), OutputFormat(..))
 import Elaborator (elaborateProgram, initialElabState)
 import ErrorContext (
     insertSource, emptySourceMap,
-    renderDiagnostic, renderDiagnostics, diagnostic, Severity(SevError),
+    renderDiagnostics, diagnostic, Severity(SevError),
     errorDiagnosticWith, primaryLabel,
     Diagnostic(..), innermost, SourceMap
   )
@@ -93,7 +93,7 @@ import BamseLoad (Linked(..), linkArchives, loadTree)
 import qualified Ilyn
 import qualified Troll
 import Lexer (LToken(..))
-import Loader (LoadError(..), loadModuleText, loadModuleTextIn, loadText, loadTextIn)
+import Loader (LoadError(..), loadModuleTextIn, loadTextIn)
 import Parser (parseTokensNamed)
 import Sexp (Sexp(..))
 import Span (isNoSpan)
@@ -116,6 +116,14 @@ cases =
   , ("imm_make",          ["0", "0"])
   , ("imm_recursion",     ["15"])
   , ("row_poly",          ["hello", "42"])
+  , ("compare",           [ "ok: 1 < 2"
+                          , "ok: 2 < 1 is false"
+                          , "ok: 2 < 2 is false"
+                          , "ok: 2 > 1"
+                          , "ok: 3 = 3"
+                          ])
+  , ("random_range",      ["ok"])
+  , ("gene",              [])
   , ("under",             ["1"])
   , ("effect_in_function", ["3"])
   , ("empty_arrays",      ["[[1], []]", "[[], [1]]", "[]"])
@@ -448,15 +456,6 @@ runSourceDetailedOnIn ::
 runSourceDetailedOnIn dirs backend path input args src =
   runSourceWithCaptureOnIn dirs backend True path input args src
 
-runSourceWithCapture ::
-     Bool
-  -> FilePath
-  -> String
-  -> [String]
-  -> T.Text
-  -> IO (Either Failure String)
-runSourceWithCapture = runSourceWithCaptureOn ViaInterpreter
-
 runSourceWithCaptureOn ::
      Backend
   -> Bool
@@ -484,17 +483,6 @@ runSourceWithCaptureOnIn dirs backend capture path input args src =
 --   CLI writes the interfaces from it: emitting them is a reader of the
 --   elaborated program, and running the front end again to obtain it would
 --   parse, elaborate and type-check every imported file a second time.
-runSourceWithCaptureKeepingOn ::
-     Backend
-  -> Bool
-  -> FilePath
-  -> String
-  -> [String]
-  -> T.Text
-  -> IO (Either Failure (String, Program Types.TopLevelStat))
-runSourceWithCaptureKeepingOn backend capture path input args src =
-  runSourceWithCaptureKeepingOnIn [] backend capture path input args src
-
 runSourceWithCaptureKeepingOnIn ::
      [FilePath]
   -> Backend
@@ -675,7 +663,7 @@ fallbackVector ::
   -> Map.Map FilePath EnvId
   -> Archive
   -> Interp (V.Vector (Maybe Address))
-fallbackVector projectRoot root elaborated inferred envs arc = do
+fallbackVector projectRoot _ elaborated inferred envs arc = do
   let ifaces = Ilyn.interfaceUnits projectRoot elaborated
       keyToPaths = Map.fromList
         [ (Ilyn.uiKey iface, unitPaths unit)
@@ -717,14 +705,6 @@ firstJustM (action : rest) = action >>= \case
 
 -- | Check a file without running it.  The file may be a library: the
 --   @module Main@ rule belongs to execution, not to reading a module.
-checkSourceKeeping :: FilePath -> T.Text -> IO (Either Failure (Program Types.TopLevelStat))
-checkSourceKeeping = checkSourceKeepingIn []
-
-checkSourceKeepingIn :: [FilePath] -> FilePath -> T.Text -> IO (Either Failure (Program Types.TopLevelStat))
-checkSourceKeepingIn dirs path src =
-  fmap (fmap (\(elaborated, _, _) -> elaborated))
-    (checkSourceKeepingInWithProgram dirs path src)
-
 checkSourceKeepingInWithProgram ::
      [FilePath]
   -> FilePath
@@ -820,9 +800,6 @@ loadStageIn dirs path src = loadStageWith (loadTextIn dirs) path src
 -- | Load the file as a module, which is what reading it means: @check@ and
 --   the dump phases up to @infer@ take this path, so a library is checkable
 --   where it is written and a package without a @Main@ can be checked at all.
-loadStageRead :: FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
-loadStageRead = loadStageReadIn []
-
 -- | 'loadStageRead' with the project's module directories.
 loadStageReadIn :: [FilePath] -> FilePath -> T.Text -> IO (Either Failure (SourceMap, Program Ast.TopLevelStat))
 loadStageReadIn dirs path src = loadStageWith (loadModuleTextIn dirs) path src

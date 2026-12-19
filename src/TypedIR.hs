@@ -33,13 +33,12 @@ module TypedIR(
   EnumDef(..),
   EnumCase(..),
   atTypedSpan,
-  teSpan,
   Block,
   Lambda(..),
   Stat(..),
   StatNode(..),
   pattern Bind, pattern Rebind, pattern Expr,
-  atTypedStatSpan, tStatSpan, blockSpan,
+  atTypedStatSpan, blockSpan,
   FunctDecl(..),
   Handler(..),
   Scope(..),
@@ -502,7 +501,7 @@ instance Pretty TypedExpr where
     TERecord (Just anchor) ps _ -> T.concat ["${", pretty anchor, " | ", T.intercalate "; " $ map pretty ps, "}"]
     TEHandle h _ -> pretty h
     TEParen b -> "(" <> pretty b <> ")"
-    TEResume e t -> "resume " <> pretty e
+    TEResume e _ -> "resume " <> pretty e
     -- -- Let LetPattern TypedExpr TypedExpr
     -- PropAccess e n -> pretty e <> "@" <> n
     TEIfElse p t f -> "if " <> pretty p <> " then " <> pretty t <> " else " <> pretty f

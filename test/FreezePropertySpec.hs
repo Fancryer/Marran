@@ -264,6 +264,8 @@ emptyScope = Scope
   , effLacks = Map.empty
   , rowLacks = Map.empty
   , parent = Nothing
+  , qualifiedHints = []
+  , privateHints = []
   }
 
 runWithScope :: (Scope -> TypeCheckM a) -> Either (ErrorStack, TypeCheckError) a

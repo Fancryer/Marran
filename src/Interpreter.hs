@@ -89,7 +89,7 @@ import Data.Scientific (Scientific, fromFloatDigits, normalize, scientific, toRe
 import Control.Monad.Cont (ContT(..), callCC)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Span (Span, noSpan)
-import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), Unit(..), Program(..), moduleAt, tableEntries, DeclKind(..), QualifiedAlias(..), qualifiedAliases)
+import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), Unit(..), Program(..), tableEntries, DeclKind(..), QualifiedAlias(..), qualifiedAliases)
 import Utils (TextMap, Pretty (..))
 import Data.Foldable (find)
 import Data.List (intercalate, nub, sort)
@@ -104,7 +104,7 @@ import TypedIR (
     pattern TEMatch,
     pattern TEWith,
     TypeRep(..), TypeShape(..), TypeRepProp(..),
-    typeRepWithEnums, enumCaseReps,
+    enumCaseReps,
     TPattern(..), TPatternNode(..), TMatchClause(..),
     Lambda(..), Block, TERecordProp(..))
 import Control.Monad.State.Strict
@@ -149,7 +149,6 @@ import Data.IORef
 import qualified Builtins
 import qualified Data.IntMap.Strict as IM
 import Data.IntMap.Strict (IntMap)
-import qualified Data.IntMap as IntMap
 
 -- Address to Int
 addrToInt :: Address -> Int
@@ -624,9 +623,6 @@ getHandlerStack = gets sKstack
 setHandlerStack :: [HandlerFrame] -> Interp ()
 setHandlerStack stack = modify $ \s -> s { sKstack = stack }
 
-getCurrentEnv :: Interp Env
-getCurrentEnv = getEnv =<< currentEnv
-
 modifyCurrentEnv :: (Env -> Env) -> Interp EnvId
 modifyCurrentEnv f = flip modifyEnv f =<< currentEnv
 
@@ -702,9 +698,6 @@ getCell e x = Map.lookup x e.bindings
 getRef :: Env -> Text -> Maybe Address
 getRef e x = snd <$> getCell e x
 
-getMut :: Env -> Text -> Maybe Mutability
-getMut e x = fst <$> getCell e x
-
 -- | Read a cell.  Reading a cell always succeeds: a cell exists exactly while
 --   something can reach it, which is what moving the store to the Haskell heap
 --   buys us.
@@ -733,9 +726,6 @@ freshCell v = do
   n <- nextFrom =<< gets sNextAddr
   ref <- liftIO $ newIORef v
   pure Address {addrId = n, addrCell = ref}
-
-unpackRef :: Env -> Text -> Maybe Address
-unpackRef e x = getRef e x
 
 -- | Код замыкания (нужен, чтобы снимок мог переписать функцию, а не только её данные)
 --
@@ -844,10 +834,6 @@ rtError msg = do
   sp <- currentSpan
   raise sp msg
 
--- | Raise a runtime error at a known node.
-rtErrorAt :: Span -> Text -> Interp a
-rtErrorAt = raise
-
 raise :: Span -> Text -> Interp a
 raise sp msg = lift $ throwError (InterpError msg sp Nothing)
 
@@ -910,12 +896,12 @@ runTop :: Span -> [String] -> (EnvId -> Interp Value) -> IO (Either InterpError 
 runTop sp cmdArgs action = do
   rootRef <- newIORef (Env Map.empty Nothing Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
-  state <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
+  initialState <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
   outcome <- try $ runInterp (do
     setCurrentEnv root
     _ <- buildInitialEnv cmdArgs
     action root
-    ) state
+    ) initialState
 
   case outcome of
     Right (result, finalState) -> do
@@ -2411,10 +2397,10 @@ buildInitialEnv _cmdArgs = do
             let size = fromIntegral (BS.length bs) :: Integer
                 start = if s <= 0 then 0
                         else if s >= size then size
-                        else fromIntegral s
+                        else s
                 len = if k <= 0 then 0
                       else if k >= size - start then size - start
-                      else fromIntegral k
+                      else k
             alloc $ VBytes (BS.take (fromIntegral len) (BS.drop (fromIntegral start) bs))
     args -> arityError "bytes_slice" 3 args
   bytesConcatAddr <- native1 "bytes_concat" $ \a ->
@@ -2532,12 +2518,12 @@ buildInitialEnv _cmdArgs = do
             modify $ \s -> s {sKstack = kstack0}
             setCurrentEnv env
             finish result
-          catchClause args k = case args of
+          catchClause args _ = case args of
             [msgAddr] -> do
               modify $ \s -> s {sKstack = kstack0}
               setCurrentEnv env
               applyTo "try" onError msgAddr >>= (whnf >=> finishWithThen)
-            args -> arityError "error" 1 args
+            _ -> arityError "error" 1 args
           handler = HandlerFrame
             handlerId
             (Eff.elabel "Error")
@@ -3552,14 +3538,14 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
           tryPatterns (p : ps) =
             matchTPattern p subjectAddr >>= \case
               Nothing -> tryPatterns ps
-              Just bindings -> pure $ Just [(n, (Val, a)) | (n, a) <- bindings]
+              Just matched -> pure $ Just [(n, (Val, a)) | (n, a) <- matched]
           runClauses [] =
             rtError "no clause of this `match` accepts the value, although the checker proved one must"
           runClauses (TMatchClause ps guard block : rest) = do
             tryPatterns ps >>= \case
               Nothing -> runClauses rest
-              Just bindings -> do
-                clauseEnv <- newEnv Env {bindings = Map.fromList bindings, parent = Just subjectEnv, fieldCache = Nothing}
+              Just matched -> do
+                clauseEnv <- newEnv Env {bindings = Map.fromList matched, parent = Just subjectEnv, fieldCache = Nothing}
                 oldEnv <- currentEnv
                 setCurrentEnv clauseEnv
                 guardOk <- case guard of
@@ -4499,7 +4485,9 @@ rebindPath name names t = do
     parent = Just e,
     fieldCache = Nothing
   }
-  let (targetEnv, targetField, _, _) = head (reverse levels)
+  (targetEnv, targetField) <- case reverse levels of
+    ((targetEid, fieldName, _, _) : _) -> pure (targetEid, fieldName)
+    [] -> rtError "internal error: an assignment path is empty"
   addr' <- alloc $ VThunk t rhsEnv
   _ <- modifyEnv targetEnv $ \env ->
     env {bindings = Map.insert targetField (Var, addr') env.bindings}
@@ -4591,11 +4579,6 @@ reportEvents declared = do
 alloc :: Value -> Interp Address
 alloc = freshCell
 
-bindVal :: Text -> Value -> Interp Address
-bindVal x v = do
-  eid <- currentEnv
-  bindValIn eid x v
-
 bindValIn :: EnvId -> Text -> Value -> Interp Address
 bindValIn e x v = bindValAddrIn e x =<< alloc v
 
@@ -4603,15 +4586,6 @@ bindValAddrIn :: EnvId -> Text -> Address -> Interp Address
 bindValAddrIn e x a = do
   _ <- modifyEnv e $ \env ->
     env {bindings = Map.insert x (Val, a) env.bindings}
-  pure a
-
-bindVarIn :: EnvId -> Text -> Value -> Interp Address
-bindVarIn e x v = bindVarAddrIn e x =<< alloc v
-
-bindVarAddrIn :: EnvId -> Text -> Address -> Interp Address
-bindVarAddrIn e x a = do
-  _ <- modifyEnv e $ \env ->
-    env {bindings = Map.insert x (Var, a) env.bindings}
   pure a
 
 bindImm :: Text -> TypedExpr -> Interp Address
@@ -4640,11 +4614,6 @@ bindImm name expr = do
       modify $ \s -> s {sFreezeMemo = saved}
       _ <- extendEnv name Imm a'
       pure a'
-
-lookupCell :: EnvId -> Text -> Interp (Mutability, Address)
-lookupCell eid name = do
-  (_, m, a) <- findBindingEnv eid name
-  pure (m, a)
 
 lookupRef :: EnvId -> Text -> Interp Address
 lookupRef eid name = do
@@ -4701,8 +4670,8 @@ freeVars = \case
     let boundFV = freeVars bound
         bodyFV = freeVars body
         -- удаляем имена, связанные в паттерне
-        patternVars = letPatternVars pat
-    in Set.union boundFV (Set.difference bodyFV patternVars)
+        patVars = letPatternVars pat
+    in Set.union boundFV (Set.difference bodyFV patVars)
   TEPropAccess e _ -> freeVars e
   TEIfElse p t f -> Set.unions [freeVars p, freeVars t, freeVars f]
   TEAnnot e _ -> freeVars e
@@ -4744,12 +4713,6 @@ freeVarsBlock (stats, expr) = go Set.empty stats
       IR.Bind _ n e -> (Set.difference (freeVars e) bound, Set.insert n bound)
       IR.Rebind n _ e -> (Set.difference (Set.insert n (freeVars e)) bound, bound)
       IR.Expr e -> (Set.difference (freeVars e) bound, bound)
-
-freeVarsStat :: IR.Stat -> Set.Set Text
-freeVarsStat = \case
-  IR.Bind _ _ e -> freeVars e
-  IR.Rebind _ _ e -> freeVars e
-  IR.Expr e -> freeVars e
 
 freeVarsHandler :: IR.Handler -> Set.Set Text
 freeVarsHandler = \case
@@ -5263,49 +5226,6 @@ matchPattern pat addr = do
 -- | Force a cell only if the pattern about to match it destructures.
 valueIfNeeded :: LetPattern -> Address -> Interp Address
 valueIfNeeded pat addr = if needsValue pat then whnf addr else pure addr
-
-isImmutableValue :: Value -> Interp Bool
-isImmutableValue v = evalStateT (go v) IntMap.empty
-  where
-    go = \case
-      VArray addrs -> V.foldM (\acc a -> (acc &&) <$> checkAddr a ) True addrs
-      VPair l r -> (&&) <$> checkAddr l <*> checkAddr r
-      VEnum _ fs -> foldM (\acc (m, a) ->
-        if m == Var then pure False else (acc &&) <$> checkAddr a) True fs
-      -- A partial keeps the arguments it already received; they are values of
-      -- the snapshot too.
-      VPartial _ _ args _ _ -> foldM (\acc a -> (acc &&) <$> checkAddr a) True args
-      VTypeApp target _ -> checkAddr target
-      VRecord eid -> do
-        env <- lift $ getEnv eid
-        foldM
-          (\acc (mut, addr) ->
-            -- `Var` is checked first: a `Var` field is not frozen
-            -- even if its target is an ancestor (a cycle).
-            if mut == Var
-            then pure False
-            else (acc &&) <$> checkAddr addr)
-          True
-          $ Map.elems env.bindings
-
-      VBottom; VThunk{} -> pure False
-      VIndirect target -> checkAddr target
-      VVarBox target -> checkAddr target
-      VDefer _ -> pure False
-      _ -> pure True
-
-    checkAddr a = do
-      memo <- get
-      case IM.lookup (addrId a) memo of
-        Just b -> pure b
-        Nothing -> do
-          -- Coinductive assumption: a cycle re-entering this cell sees `True`.
-          put (IM.insert (addrId a) True memo)
-          v' <- lift $ readCell a
-          result <- go v'
-          modify' (IM.insert (addrId a) result)
-          pure result
-
 
 isPureClosure :: EffRow -> Bool
 isPureClosure (RClosed []) = True

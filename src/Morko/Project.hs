@@ -182,15 +182,15 @@ loadProject root = do
                 lockText <- readFileText lockPath
                 pure $ case lockText of
                   Left err -> Left err
-                  Right source -> case parseLock lockPath source of
+                  Right lockSourceText -> case parseLock lockPath lockSourceText of
                     Left morkoError -> Left (ProjectLockError morkoError)
                     Right lock -> Right (Project root manifest (Just lock))
 
 readFileText :: FilePath -> IO (Either ProjectError Text)
 readFileText path = do
-  read <- try (BS.readFile path) :: IO (Either IOException ByteString)
-  pure $ case read of
-    Left ioError -> Left (ProjectIo path (T.pack (show ioError)))
+  body <- try (BS.readFile path) :: IO (Either IOException ByteString)
+  pure $ case body of
+    Left ioErr -> Left (ProjectIo path (T.pack (show ioErr)))
     Right bytes -> case TE.decodeUtf8' bytes of
       Left _ -> Left (ProjectIo path "the file is not UTF-8")
       Right source -> Right source
@@ -294,7 +294,7 @@ writeText :: FilePath -> Text -> IO (Either ProjectError ())
 writeText path text = do
   written <- try (BS.writeFile path (TE.encodeUtf8 text)) :: IO (Either IOException ())
   pure $ case written of
-    Left ioError -> Left (ProjectIo path (T.pack (show ioError)))
+    Left ioErr -> Left (ProjectIo path (T.pack (show ioErr)))
     Right () -> Right ()
 
 -- | The snapshot this compiler carries, as the resolver needs it: the version,
@@ -534,18 +534,18 @@ copyInto target source = do
       then try (removePathForcibly target) :: IO (Either IOException ())
       else pure (Right ())
   case removed of
-    Left ioError -> pure (Left (ProjectIo target (T.pack (show ioError))))
+    Left ioErr -> pure (Left (ProjectIo target (T.pack (show ioErr))))
     Right () -> do
       created <- try (createDirectoryIfMissing True target) :: IO (Either IOException ())
       case created of
-        Left ioError -> pure (Left (ProjectIo target (T.pack (show ioError))))
+        Left ioErr -> pure (Left (ProjectIo target (T.pack (show ioErr))))
         Right () -> copyEntries target source
 
 copyEntries :: FilePath -> FilePath -> IO (Either ProjectError ())
 copyEntries target source = do
   listed <- try (listDirectory source) :: IO (Either IOException [FilePath])
   case listed of
-    Left ioError -> pure (Left (ProjectIo source (T.pack (show ioError))))
+    Left ioErr -> pure (Left (ProjectIo source (T.pack (show ioErr))))
     Right names -> go names
   where
     go [] = pure (Right ())
@@ -558,12 +558,12 @@ copyEntries target source = do
           then do
             created <- try (createDirectoryIfMissing True to) :: IO (Either IOException ())
             case created of
-              Left ioError -> pure (Left (ProjectIo to (T.pack (show ioError))))
+              Left ioErr -> pure (Left (ProjectIo to (T.pack (show ioErr))))
               Right () -> copyEntries to from
           else do
             result <- try (copyFile from to) :: IO (Either IOException ())
             pure $ case result of
-              Left ioError -> Left (ProjectIo from (T.pack (show ioError)))
+              Left ioErr -> Left (ProjectIo from (T.pack (show ioErr)))
               Right () -> Right ()
       case copied of
         Left err -> pure (Left err)

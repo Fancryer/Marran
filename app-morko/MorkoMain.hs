@@ -188,6 +188,9 @@ dispatch style fetcher options project = case optionCommand options of
   MorkoRemove name -> remove name
   MorkoPublish -> publish
   MorkoYank {} -> failMessage "`yank` does not read a project"
+  MorkoIndex _ -> failMessage "`index` does not read a project"
+  MorkoInit _ -> failMessage "`init` does not read a project"
+  MorkoCompletions _ -> failMessage "`completions` does not read a project"
   where
     root = projectRoot project
     manifestPath = root </> "morko.av"
@@ -327,7 +330,7 @@ dispatch style fetcher options project = case optionCommand options of
             }
       case outcome of
         Left problems -> failProblems problems
-        Right lines -> mapM_ TIO.putStrLn lines
+        Right output -> mapM_ TIO.putStrLn output
 
     -- | The name and the requirement are checked before the file is touched,
     --   so a typo leaves the manifest alone.
@@ -441,7 +444,7 @@ runYank options name versionText = do
         }
   case outcome of
     Left problems -> failProblems problems
-    Right lines -> mapM_ TIO.putStrLn lines
+    Right output -> mapM_ TIO.putStrLn output
 
 -- | The token is read once, from the flag or the environment.  It is never
 --   printed and never written anywhere; @--token@ exists for a one-off run,

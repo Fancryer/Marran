@@ -107,20 +107,20 @@ prepare target = do
     then do
       entries <- try (listDirectory target) :: IO (Either IOException [FilePath])
       pure $ case entries of
-        Left ioError -> Left (InitIo target (T.pack (show ioError)))
+        Left ioErr -> Left (InitIo target (T.pack (show ioErr)))
         Right [] -> Right ()
         Right _ -> Left (InitNotEmpty target)
     else do
       created <- try (createDirectory target) :: IO (Either IOException ())
       pure $ case created of
-        Left ioError -> Left (InitIo target (T.pack (show ioError)))
+        Left ioErr -> Left (InitIo target (T.pack (show ioErr)))
         Right () -> Right ()
 
 writeTemplate :: FilePath -> Text -> IO (Either InitError ())
 writeTemplate target name = do
   made <- try (createDirectoryIfMissing True (target </> "src")) :: IO (Either IOException ())
   case made of
-    Left ioError -> pure (Left (InitIo (target </> "src") (T.pack (show ioError))))
+    Left ioErr -> pure (Left (InitIo (target </> "src") (T.pack (show ioErr))))
     Right () -> do
       let files =
             [ (target </> "morko.av", manifestText name)
@@ -142,7 +142,7 @@ writeText :: FilePath -> Text -> IO (Either InitError ())
 writeText path text = do
   written <- try (TIO.writeFile path text) :: IO (Either IOException ())
   pure $ case written of
-    Left ioError -> Left (InitIo path (T.pack (show ioError)))
+    Left ioErr -> Left (InitIo path (T.pack (show ioErr)))
     Right () -> Right ()
 
 -- | The range names the compiler that wrote the template, not a fixed release:
@@ -169,6 +169,21 @@ configText =
   T.unlines
     [ "inputFile \"src/main.marr\""
     , "modules \"src\""
+    , ""
+    , "warnings {"
+    , "  unused {"
+    , "    bindings false"
+    , "    parameters false"
+    , "    patterns false"
+    , "    declarations false"
+    , "    effectOperations false"
+    , "    effects false"
+    , "    imports false"
+    , "    typeVariables false"
+    , "    constructors false"
+    , "    fields false"
+    , "  }"
+    , "}"
     ]
 
 programText :: Text

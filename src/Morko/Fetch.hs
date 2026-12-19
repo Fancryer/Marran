@@ -191,14 +191,14 @@ fetchText fetcher name cached url
       if not exists
         then pure (Left (FetchNoPage name ("there is no " <> T.pack source)))
         else do
-          read <- try (BS.readFile source) :: IO (Either IOException ByteString)
-          case read of
-            Left ioError -> pure (Left (FetchIo source (T.pack (show ioError))))
+          body <- try (BS.readFile source) :: IO (Either IOException ByteString)
+          case body of
+            Left ioErr -> pure (Left (FetchIo source (T.pack (show ioErr))))
             Right bytes -> do
               _ <- ensureParent cached
               written <- try (BS.writeFile cached bytes) :: IO (Either IOException ())
               case written of
-                Left ioError -> pure (Left (FetchIo cached (T.pack (show ioError))))
+                Left ioErr -> pure (Left (FetchIo cached (T.pack (show ioErr))))
                 Right () -> readCached
 
     readCached = do
@@ -206,9 +206,9 @@ fetchText fetcher name cached url
       if not exists
         then pure (Left (FetchNoPage name "it is not cached"))
         else do
-          read <- try (BS.readFile cached) :: IO (Either IOException ByteString)
-          pure $ case read of
-            Left ioError -> Left (FetchIo cached (T.pack (show ioError)))
+          cachedBody <- try (BS.readFile cached) :: IO (Either IOException ByteString)
+          pure $ case cachedBody of
+            Left ioErr -> Left (FetchIo cached (T.pack (show ioErr)))
             Right bytes -> case TE.decodeUtf8' bytes of
               Left _ -> Left (FetchBadPage ("the page " <> T.pack cached <> " is not UTF-8"))
               Right source -> Right (cached, source)
@@ -217,7 +217,7 @@ ensureParent :: FilePath -> IO (Either FetchError ())
 ensureParent path = do
   created <- try (createDirectoryIfMissing True (takeDirectory path)) :: IO (Either IOException ())
   pure $ case created of
-    Left ioError -> Left (FetchIo (takeDirectory path) (T.pack (show ioError)))
+    Left ioErr -> Left (FetchIo (takeDirectory path) (T.pack (show ioErr)))
     Right () -> Right ()
 
 -- ---------------------------------------------------------------------------
@@ -453,7 +453,7 @@ forgetRepository directory = do
   let repository = directory </> ".git"
   removed <- try (removePathForcibly repository) :: IO (Either IOException ())
   pure $ case removed of
-    Left ioError -> Left (FetchIo repository (T.pack (show ioError)))
+    Left ioErr -> Left (FetchIo repository (T.pack (show ioErr)))
     Right () -> Right ()
 
 looksLikeCommit :: Text -> Bool
@@ -463,14 +463,14 @@ ensureDirectory :: FilePath -> IO (Either FetchError ())
 ensureDirectory path = do
   created <- try (createDirectoryIfMissing True path) :: IO (Either IOException ())
   pure $ case created of
-    Left ioError -> Left (FetchIo path (T.pack (show ioError)))
+    Left ioErr -> Left (FetchIo path (T.pack (show ioErr)))
     Right () -> Right ()
 
 placeTree :: FilePath -> FilePath -> IO (Either FetchError FilePath)
 placeTree staging target = do
   moved <- try (renameDirectory staging target) :: IO (Either IOException ())
   pure $ case moved of
-    Left ioError -> Left (FetchIo target (T.pack (show ioError)))
+    Left ioErr -> Left (FetchIo target (T.pack (show ioErr)))
     Right () -> Right target
 
 withTempFile :: FilePath -> String -> (FilePath -> IO a) -> IO a

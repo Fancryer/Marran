@@ -520,7 +520,6 @@ hoverLocalOccurrence analysis file position occurrence =
            else fromBinding <|> typedHere <|> fromUse
     _ -> Nothing
   where
-    here = rangeAt file (R.occurrenceSpan occurrence)
     rangeAt path span' = do
       src <- sourceFor analysis path
       pure (rangeOfSpan src span')
@@ -579,7 +578,7 @@ typedLambdaRegions m =
   ]
     <> [ (lam, TypedIR.blockSpan (TypedIR.lBlock lam))
        | expr <- typedExprs m
-       , TypedIR.TEHandleNode (TypedIR.Handler _ _ clauses thenLam) _ <- [TypedIR.teNode expr]
+       , TypedIR.TEHandleNode (TypedIR.Handler _ _ clauses _) _ <- [TypedIR.teNode expr]
        , (_, lam, _, _) <- clauses
        ]
     <> [ (thenLam, TypedIR.blockSpan (TypedIR.lBlock thenLam))
@@ -624,8 +623,8 @@ binderDeclType analysis occurrence = do
       binderStart = spanStartOf binderSpan
   firstOf
     [ typ
-    | Types.SFunctDef declSpan decl <- modDecls m
-    , withinSpan declSpan binderSpan
+    | Types.SFunctDef defSpan decl <- modDecls m
+    , withinSpan defSpan binderSpan
     , binderStart < spanStartOf (Types.blockSpan (Types.fBlock decl))
     , Just typ <- [lookup (R.occurrenceText occurrence) (Types.fArgs decl)]
     ]
@@ -805,8 +804,8 @@ typedExpr expr@(TypedIR.MkTypedExpr _ node) = expr : case node of
   TypedIR.TEWithNode x _ _ -> typedExpr x
   TypedIR.TEMatchNode subject _ clauses ->
     typedExpr subject
-      <> concatMap (\(TypedIR.TMatchClause _ guard block) ->
-            maybe [] typedExpr guard <> typedBlock block) clauses
+      <> concatMap (\(TypedIR.TMatchClause _ guardExpr block) ->
+            maybe [] typedExpr guardExpr <> typedBlock block) clauses
   _ -> []
 
 -- | Every statement in the typed program, including the ones inside a block
@@ -850,8 +849,8 @@ typedBlocks (Module _ stats) = concatMap top stats
       TypedIR.TEWithNode x _ _ -> exprBlocks x
       TypedIR.TEMatchNode subject _ clauses ->
         exprBlocks subject
-          <> concatMap (\(TypedIR.TMatchClause _ guard block) ->
-                maybe [] exprBlocks guard <> blockAndNested block) clauses
+          <> concatMap (\(TypedIR.TMatchClause _ guardExpr block) ->
+                maybe [] exprBlocks guardExpr <> blockAndNested block) clauses
       _ -> []
 
 hoverName :: Analysis -> FilePath -> Position -> Maybe Hover
@@ -1073,25 +1072,25 @@ symbolOf analysis file _ stat = case stat of
            (Just (caseFields c)) sp []
        | c <- Types.enumCases d ]]
   where
-    symbol name declKind kind detail sp children = DocumentSymbol
+    symbol name symDeclKind kind detail sp children = DocumentSymbol
       { symbolName = name
       , symbolDetail = detail
       , symbolKind = kind
       , symbolRange = rangeFor sp
-      , symbolSelection = selectionFor name declKind sp
+      , symbolSelection = selectionFor name symDeclKind sp
       , symbolChildren = children
       }
     rangeFor sp = maybe (Range origin origin) (`rangeOfSpan` sp)
       (sourceFor analysis file)
     -- The declaration occurrence carries the exact name token; the editor
     -- selects that token when the reader picks the symbol from the outline.
-    selectionFor name declKind sp =
+    selectionFor name symDeclKind sp =
       case listToMaybe
         [ rangeOfSpan src (R.occurrenceSpan occurrence)
         | Just src <- [sourceFor analysis file]
         , occurrence <- allOccurrences analysis
         , R.occurrenceDefinition occurrence
-        , selects occurrence name declKind
+        , selects occurrence name symDeclKind
         , withinSpan sp (R.occurrenceSpan occurrence)
         ] of
         Just range -> range

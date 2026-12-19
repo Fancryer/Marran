@@ -56,7 +56,7 @@ parsePage file source = do
   name <- case findEntry "name" fields of
     Nothing -> Left (morkoErrorNoSpan file source "an index page has no `name`")
     Just entry -> case Av.valueNode (Av.entryValue entry) of
-      Av.VString value -> Right value
+      Av.VString nameText -> Right nameText
       _ -> Left (morkoErrorAt file source (Av.valueSpan (Av.entryValue entry)) "`name` is a string")
   versionsSpan <- case findEntry "versions" fields of
     Nothing -> Left (morkoErrorNoSpan file source "an index page has no `versions`")

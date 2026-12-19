@@ -14,6 +14,10 @@ import Cli (marranCompletion, usage)
 import Completions
 import Morko.Cli (morkoCompletion, usageLines)
 
+firstOf :: [a] -> a
+firstOf (x : _) = x
+firstOf [] = error "CompletionsSpec: expected a non-empty list"
+
 completionsSpec :: Spec
 completionsSpec = describe "completions" $ do
 
@@ -35,7 +39,7 @@ completionsSpec = describe "completions" $ do
         it (T.unpack program <> " " <> renderShell shell <> " names every command and flag") $ do
           let script = completionScript spec shell
           script `shouldSatisfy` T.isSuffixOf "\n"
-          script `shouldSatisfy` T.isInfixOf (head (specPrograms spec))
+          script `shouldSatisfy` T.isInfixOf (firstOf (specPrograms spec))
           forM_ (map fst (specCommands spec)) $ \command ->
             script `shouldSatisfy` T.isInfixOf command
           forM_ [name | (name, _, _) <- specOptions spec] $ \option ->

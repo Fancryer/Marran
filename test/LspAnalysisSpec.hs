@@ -15,7 +15,7 @@ import System.FilePath (takeFileName, (</>))
 import Test.Hspec
 
 import Module (Program(..))
-import Loader (diskModulesIn, loadText)
+import Loader (loadText)
 import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
 import Lsp.Position
@@ -723,8 +723,8 @@ positionOf needle src = go 0 (T.lines src)
   where
     go _ [] = Position 0 0
     go line (l : ls) = case T.breakOn needle l of
-      (before, rest)
-        | not (T.null rest) -> Position line (utf16Length before)
+      (prefix, rest)
+        | not (T.null rest) -> Position line (utf16Length prefix)
         | otherwise -> go (line + 1) ls
 
 -- | A position inside the first occurrence of a substring.

@@ -1,7 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 module ExamplesSpec (eSpec) where
 
-import Control.Exception (AsyncException (HeapOverflow))
 import Control.Monad (forM_)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Maybe (listToMaybe)
@@ -9,9 +8,6 @@ import qualified Data.Text as T
 import System.Environment (setEnv)
 import Test.Hspec
 
-import Interpreter (InterpError (..), errorCodeOf, heapError)
-import Span (isNoSpan, spanAt)
-import Utils (Pretty (..))
 import Suite (cases, rejectedProgram, programPath)
 import Strict (runProgram, runProgramWithInput, runSource, runSourceWithInput)
 

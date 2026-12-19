@@ -78,7 +78,8 @@ interpret` require `module Main`, while `dump lex`, `parse`, `elaborate` and
 ### `new`
 
 `new NAME` writes a project into `NAME/`: `marr.av` with `inputFile
-"main.marr"`, the quickstart program and a `.gitignore` for `.marran/`.
+"main.marr"` and all ten `warnings.unused` groups listed as `false`, the
+quickstart program and a `.gitignore` for `.marran/`.
 Nothing package-related is written — no `morko.av`, no lock — and the compiler
 is not run.  The name is required (the current directory is not a target) and
 the directory must not exist, or must be empty.

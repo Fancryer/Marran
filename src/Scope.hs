@@ -48,7 +48,6 @@ import Types (
     Mutability(..),
     Typ(..),
     TypeArg(..),
-    TRecordProp(..),
     EffDef(..),
     Funct(..),
     TypeScheme,
@@ -769,8 +768,8 @@ buildNativeScope visible _args = do
 
       -- An operation of a built-in effect.  The program sees it as a function
       -- whose latent row names the effects it may perform.
-      operation name input output effects =
-        (name, [], [], TFunct $ Funct input output $ RClosed (map Eff.label effects))
+      operation name input output fx =
+        (name, [], [], TFunct $ Funct input output $ RClosed (map Eff.label fx))
 
       entries =
         [ native n t | (n, t) <- fieldTypes ] <>

@@ -194,7 +194,7 @@ badValue file source span_ key problem =
   morkoErrorAt file source span_ ("`" <> key <> "` cannot be read: " <> problem)
 
 isJustHash :: Text -> Bool
-isJustHash text = case decodeHash text of
+isJustHash raw = case decodeHash raw of
   Just _ -> True
   Nothing -> False
 

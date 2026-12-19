@@ -58,6 +58,7 @@ checkDir path dir
   where
     raw = T.unpack dir
     escapes = go 0 (splitDirectories (normalise raw))
+    go :: Int -> [FilePath] -> Bool
     go _ [] = False
     go depth (part : rest)
       | part == ".." = depth <= 0 || go (depth - 1) rest

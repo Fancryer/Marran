@@ -61,13 +61,13 @@ prepare target = do
     then do
       entries <- try (listDirectory target) :: IO (Either IOException [FilePath])
       pure $ case entries of
-        Left ioError -> Left (NewIo target (T.pack (show ioError)))
+        Left err -> Left (NewIo target (T.pack (show err)))
         Right [] -> Right ()
         Right _ -> Left (NewNotEmpty target)
     else do
       created <- try (createDirectory target) :: IO (Either IOException ())
       pure $ case created of
-        Left ioError -> Left (NewIo target (T.pack (show ioError)))
+        Left err -> Left (NewIo target (T.pack (show err)))
         Right () -> Right ()
 
 writeFiles :: FilePath -> IO (Either NewError ())
@@ -85,11 +85,29 @@ writeText :: FilePath -> Text -> IO (Either NewError ())
 writeText path text = do
   written <- try (TIO.writeFile path text) :: IO (Either IOException ())
   pure $ case written of
-    Left ioError -> Left (NewIo path (T.pack (show ioError)))
+    Left err -> Left (NewIo path (T.pack (show err)))
     Right () -> Right ()
 
 configText :: Text
-configText = "inputFile \"main.marr\"\n"
+configText =
+  T.unlines
+    [ "inputFile \"main.marr\""
+    , ""
+    , "warnings {"
+    , "  unused {"
+    , "    bindings false"
+    , "    parameters false"
+    , "    patterns false"
+    , "    declarations false"
+    , "    effectOperations false"
+    , "    effects false"
+    , "    imports false"
+    , "    typeVariables false"
+    , "    constructors false"
+    , "    fields false"
+    , "  }"
+    , "}"
+    ]
 
 -- | The quickstart's program: one native import, one function and @main@.
 programText :: Text

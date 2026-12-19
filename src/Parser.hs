@@ -94,11 +94,10 @@ import Lexer (
   )
 import Data.Scientific (Scientific)
 import Data.Maybe (fromMaybe, isJust)
-import Control.Monad.Combinators.Expr (makeExprParser, Operator (InfixR, Postfix, Prefix, InfixL))
+import Control.Monad.Combinators.Expr (makeExprParser, Operator (InfixR))
 import Data.Functor (($>), void)
 import Span (Span(..), mergeSpan)
 import Ast
-import Control.Monad (MonadPlus)
 import qualified Data.Text as T
 import Utils (Pretty(pretty), qualifyName)
 import Data.Foldable (toList)
@@ -1535,12 +1534,6 @@ tupleOrExp = do
     [] -> first
     xs -> foldr1 EPair (first:xs)
 
-simpleTerm :: Parser Exp
-simpleTerm =
-    loc (NLiteral <$> literal)
-    <|> parensThing
-    <|> loc (NName <$> qualifiedName)
-
 handlerClause :: Parser HandlerClause
 handlerClause = do
   pipesym
@@ -1572,38 +1565,6 @@ sepBy1Trailing p sep = do
   xs <- many (try (sep *> p))
   _ <- optional sep
   pure (x : xs)
-
-sepBy2 :: MonadPlus m => m a -> m sep -> m [a]
-sepBy2 p sep = do
-  a <- p
-  _ <- sep
-  b <- p
-  rest <- many (sep *> p)
-  pure $ a : b : rest
-
-resumeOp :: Operator Parser Exp
-resumeOp = Prefix $ keyword KWResume $> EResume
-
-postfixProp :: Operator Parser Exp
-postfixProp =
-  Postfix $
-    symbol TAt *> do
-      n <- name
-      pure $ \e -> EPropAccess e n
-
-postfixWith :: Operator Parser Exp
-postfixWith =
-  Postfix $
-    keyword KWWith *> do
-      ts <- typeApps
-      es <- effApps
-      pure $ \e -> EWith e ts es
-
-backtickOp :: Operator Parser Exp
-backtickOp = InfixL $ EBacktick <$> infixName
-
-dollarOp :: Operator Parser Exp
-dollarOp = InfixR $ symbol TDollar $> EDollar
 
 literal :: Parser Literal
 literal = choice [

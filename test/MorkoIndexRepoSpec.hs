@@ -325,10 +325,10 @@ withBuild status action =
       pendingWith "a stand-in compiler needs a POSIX shell"
       action
     else withTemporary $ \bin -> do
-      let executable = bin </> "marran"
-      writeFile executable ("#!/bin/sh\necho boom >&2\nexit " <> show status <> "\n")
-      permissions <- getPermissions executable
-      setPermissions executable permissions {executable = True}
+      let compilerPath = bin </> "marran"
+      writeFile compilerPath ("#!/bin/sh\necho boom >&2\nexit " <> show status <> "\n")
+      permissions <- getPermissions compilerPath
+      setPermissions compilerPath permissions {executable = True}
       bracket (getEnv "PATH") (\old -> setEnv "PATH" old) $ \old -> do
         setEnv "PATH" (bin <> ":" <> old)
         action

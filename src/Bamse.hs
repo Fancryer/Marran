@@ -1849,7 +1849,7 @@ validateArchive arc = do
   forM_ (zip [0 :: Int ..] instructions) $ \(i, insn) -> do
     check (length (instrOperands insn) == opcodeOperands (instrOpcode insn))
       ("instruction " <> tshow i <> " has the wrong operand count")
-    validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
+    validateOperands constantIndex blockIndex handlerIndex operationIndex
       nativeIndex (length (arcImports arc)) (length instructions)
       (length (arcArgTuples arc)) (length (arcPatterns arc)) insn
   forM_ (arcExports arc) $ \e -> do
@@ -1893,7 +1893,7 @@ validateArchive arc = do
       stringIndex (nameString b)
       check (nameMutability b <= mutImm) "name mutability is invalid"
   where
-    validateOperands constantIndex blockIndex handlerIndex effectIndex operationIndex
+    validateOperands constantIndex blockIndex handlerIndex operationIndex
       nativeIndex importCount count tupleCount patternCount insn =
       let op = instrOpcode insn
           ops = instrOperands insn
@@ -1987,7 +1987,6 @@ validateArchive arc = do
           OpStoreCapVar -> pure ()
           OpForkVar -> pure ()
           OpForkCapVar -> pure ()
-          OpOperationValue -> pure ()
           -- A value freeze names no block; a lazy one runs the block it names
           -- when the snapshot is forced.
           OpFreeze

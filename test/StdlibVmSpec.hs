@@ -98,10 +98,10 @@ entryPath :: FilePath
 entryPath = "test/StdlibVmSpec.marr"
 
 stdlibUnit :: String -> T.Text -> (T.Text, T.Text)
-stdlibUnit moduleName name =
+stdlibUnit modName name =
   ( T.pack
-      (maybe (error ("StdlibVmSpec: no path for " <> moduleName)) id
-        (Map.lookup (T.pack moduleName) StdlibSources.modulePaths))
+      (maybe (error ("StdlibVmSpec: no path for " <> modName)) id
+        (Map.lookup (T.pack modName) StdlibSources.modulePaths))
   , name
   )
 
@@ -112,9 +112,9 @@ coverageSource = T.unlines $
   [ "module Main"
   , "import @native"
   ]
-  <> [ "import " <> T.pack moduleName <> " ["
-       <> name <> " as cov_" <> T.pack moduleName <> "]"
-     | (moduleName, name) <- coverageImports
+  <> [ "import " <> T.pack modName <> " ["
+       <> name <> " as cov_" <> T.pack modName <> "]"
+     | (modName, name) <- coverageImports
      ]
   <> [ ""
      , "funct main () : {Output} () ="

@@ -302,24 +302,24 @@ nextFrame handle seconds = do
                 else pure (Just length')
           | otherwise -> headerLength deadline (maybe length' id (parseLength trimmed))
 
-    readLine deadline = go deadline []
+    readLine deadline = go []
       where
-        go deadline acc = do
+        go acc = do
           byte <- nextByte deadline
           case byte of
             Nothing -> pure Nothing
             Just byte'
               | byte' == '\n' -> pure (Just (stripCR (BS.pack (reverse acc))))
-              | otherwise -> go deadline (byte' : acc)
+              | otherwise -> go (byte' : acc)
 
-    readBytes deadline count = go deadline count []
+    readBytes deadline count = go count []
       where
-        go deadline 0 acc = pure (Just (BS.pack (reverse acc)))
-        go deadline remaining acc = do
+        go 0 acc = pure (Just (BS.pack (reverse acc)))
+        go remaining acc = do
           byte <- nextByte deadline
           case byte of
             Nothing -> pure Nothing
-            Just byte' -> go deadline (remaining - 1) (byte' : acc)
+            Just byte' -> go (remaining - 1) (byte' : acc)
 
     nextByte deadline = do
       now <- getMonotonicTime

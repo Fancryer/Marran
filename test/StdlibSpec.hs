@@ -20,7 +20,6 @@ import qualified Data.Text.IO as TIO
 import Data.List (isInfixOf)
 import System.Directory
   ( createDirectory
-  , createDirectoryIfMissing
   , getTemporaryDirectory
   , listDirectory
   , removeDirectoryRecursive

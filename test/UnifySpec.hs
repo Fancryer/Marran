@@ -18,7 +18,6 @@ import TypedIR (Scope(..))
 import ErrorContext (ErrorStack)
 import Utils (Pretty(pretty))
 import Scope (globalScope)
-import Control.Lens (use)
 import Test.QuickCheck (property, (==>))
 import Test.Hspec.QuickCheck (prop)
 import qualified Data.Map as Map

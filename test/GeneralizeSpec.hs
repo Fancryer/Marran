@@ -6,7 +6,7 @@ module GeneralizeSpec (
 ) where
 import Test.Hspec (Spec, describe, it, Expectation, expectationFailure, shouldBe, shouldNotBe, shouldContain)
 import Types
-import Unify (TypeCheckError (..), TypeCheckM, evalTypeCheckM, TypeCheckState (..), freshMetaM, freshMetaRowM, freshMetaEffM, bindRowVar, throwTypeCheckError, addRowLacks, bindEffVar, addEffLacks, currentLevel, applyTypeSubst, unifyTypes, freshBoundM, unifyEffRows)
+import Unify (TypeCheckError (..), TypeCheckM, evalTypeCheckM, TypeCheckState (..), freshMetaM, bindRowVar, throwTypeCheckError, addRowLacks, bindEffVar, addEffLacks, currentLevel, applyTypeSubst, unifyTypes, freshBoundM, unifyEffRows)
 import ErrorContext (ErrorStack)
 import TypedIR (Scope (..))
 import Scope (globalScope, addBinding)
@@ -14,8 +14,8 @@ import qualified Data.Map as Map
 import qualified Data.Set as Set
 import Data.Set
 import Data.Text (Text)
-import Infer (instantiateTypeScheme, generalize, InferResult (InferResult), inferExpr, typeOfTypedExprUnsafe)
-import Eff (elabel, label, empty)
+import Infer (instantiateTypeScheme, generalize, inferExpr)
+import Eff (label, empty)
 import Control.Lens (use, (.=))
 
 initialState :: TypeCheckState
@@ -38,12 +38,6 @@ runWithScope action assertion =
   assertion $
     evalTypeCheckM (testScope >>= action) initialState
 
-freshMetaAtLevelM :: Int -> TypeCheckM Taste
-freshMetaAtLevelM lvl = do
-  freshMetaM >>= \case
-    Meta name ident _ -> pure (Meta name ident lvl)
-    _ -> error "freshMetaM returned a non-Meta value"
-
 shouldBeRight :: Either e a -> Expectation
 shouldBeRight result =
   case result of
@@ -57,14 +51,6 @@ shouldBeLeft result =
     Left _ -> pure ()
     Right _ ->
       expectationFailure "Expected Left, got Right"
-
-shouldReturnType :: (Eq a, Show a) => a -> Either e a -> Expectation
-shouldReturnType expected result =
-  case result of
-    Left _ ->
-      expectationFailure "Expected successful substitution, got Left"
-    Right actual ->
-      actual `shouldBe` expected
 
 mutationEffects :: Set Text
 mutationEffects = Set.fromList ["Read", "Var", "Rebind", "Cell"]
