@@ -1,2 +1,10 @@
 cradle:
   stack:
+    - path: "./src"
+      component: "Marran:lib"
+    - path: "./app"
+      component: "Marran:exe:marran-exe"
+    - path: "./app-morko"
+      component: "Marran:exe:morko-exe"
+    - path: "./test"
+      component: "Marran:test:marran-test"
