@@ -21,12 +21,12 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.2.9` release line.  The current release is `0.2.9.7`,
-an editor-facing release: a hover describes a built-in type or effect, an
-imported `Bytes` is coloured like `String`, and a standard-library declaration
-opens in a file that exists.  The guide follows the language of the release.
-The release carries two programs of one version: `marran-exe`, the compiler,
-and `morko`, the package manager described in [Packages and `morko`](morko.md).
+The site documents the `0.2.9` release line.  The current release is `0.2.9.8`,
+the warnings release: ten opt-in unused-name warning groups can be enabled in
+`marr.av` or on the command line, and the language server publishes the same
+warnings as diagnostics.  The guide follows the language of the release.  The
+release carries two programs of one version: `marran-exe`, the compiler, and
+`morko`, the package manager described in [Packages and `morko`](morko.md).
 
 The editor extension paints structure, keywords and literals with its TextMate
 grammar and names with the language server's semantic tokens; a name the server

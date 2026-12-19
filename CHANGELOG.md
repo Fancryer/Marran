@@ -6,12 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
-## Unreleased
+## 0.2.9.8 - 2026-12-19
 
-Opt-in unused-name warnings, off by default.  Ten groups can be enabled under
-`warnings.unused` in `marr.av` or with `--warn unused.<group>` /
-`--no-warn unused.<group>`; layers merge per leaf and an unknown group is
-`E0022`.
+Unused-name warnings, opt-in and off by default.  No syntax, static semantics,
+evaluated value or layout changes; with every group off, the compiler behaves
+as before.
+
+Ten groups can be enabled under `warnings.unused` in `marr.av` or with
+`--warn unused.<group>` / `--no-warn unused.<group>`; layers merge per leaf and
+an unknown group is `E0022`.
 
 - The command line prints enabled warnings to standard error for `check`,
   `run`, `test` and `build` without changing standard output or exit codes.

@@ -132,6 +132,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.5 | Packages | the stdlib becomes eight packages, and `marran new` and `morko init` ship the project templates | the stdlib installs through Mörkö (released 2026-12-16) |
 | 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions, `morko list`, semantic tokens (`design/ux-0.2.9.6.md`) | everyday work without a hand-written skeleton (released 2026-12-17) |
 | 0.2.9.7 | Editor fixes | built-in hover, imported `Bytes` colour, standard-library navigation | the editor describes built-ins, paints `Bytes` like `String` and opens a standard-library declaration (released 2026-12-18) |
+| 0.2.9.8 | Warnings | opt-in unused-name warnings in ten groups, on the command line and in the language server | a project turns on exactly the unused names it cares about (released 2026-12-19) |
 | 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
 
 ## Language surface after the freeze
@@ -495,6 +496,19 @@ records the policy and the costs, including what is deliberately left out: no
 warning channel, no structural refactorings, no configuration key.  No syntax,
 static semantics, evaluated value or layout changes, and every byte written
 through a pipe stays what it is today.
+
+**0.2.9.8. Warnings.** Unused-name warnings, off by default and opt-in per
+group: `bindings`, `parameters`, `patterns`, `declarations`,
+`effectOperations`, `effects`, `imports`, `typeVariables`, `constructors` and
+`fields`.  A project enables them under `warnings.unused` in `marr.av` or one
+group at a time with `--warn unused.<group>` / `--no-warn unused.<group>`.
+Layers merge per leaf, the command line overrides every file, and an unknown
+group is `E0022`.  The command line prints enabled warnings to standard error
+for `check`, `run`, `test` and `build` without changing standard output or
+exit codes; warnings carry no error code and `dump` prints none.  The language
+server reads the same settings and publishes warnings with severity Warning,
+tag Unnecessary and source `marran`.  No syntax, static semantics, evaluated
+value or layout changes.
 
 **0.2.9.9. RC.** Re-check P0, the full conformance suite, the guide and the
 reference, deprecations, and fix the list of known limitations and the 0.3.0
