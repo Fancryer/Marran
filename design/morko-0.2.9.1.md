@@ -2,7 +2,8 @@
 
 Status: **design in progress**, 2026-12-13.  D1–D19 are accepted by the
 maintainer.  The `0.3.x` surface directions in §11–§13 are fixed and their release is not
-assigned; §14 is an idea, not a decision.  The data model is implemented —
+assigned; §14 is an idea and is only partly settled by §15; §15 is decided for
+`0.3.x` on 2026-12-21 but not implemented.  The data model is implemented —
 versions, package names, the manifest, the lock and its staleness check, an
 index entry and the resolver, each with tests.  The `morko` binary serves
 `check`, `fetch`, `build` and `update` over a `file://` or `https://` index,
@@ -675,17 +676,17 @@ import @tui 'widgets/buttons/' [Buttons [draw] Util]
   No new production is needed, and there is no `@tui widgets/buttons` form:
   the path is a string, not part of the name.  `@tui/widgets` is therefore a
   name with a slash, and the error says to write `@tui 'widgets/' [Widgets]`.
-- `import @tui` alone is an error.  The native scope is closed and has a
-  meaningful "everything"; a package's module set is open, so "all modules of
-  `tui`" has no meaning a resolver should invent.
+- `import @tui` alone introduces the package qualifier for `tui::m::d`, as
+  decided in §15; it does not import every declaration of every module.
+  Modules of the package are resolved on demand.
 - The unit's path is relative to the package root.  A candidate that is
   absolute, or that normalises outside the root, is an error; by D18 the same
   rule applies to the package's own imports, so a package cannot reach the
   consumer's files with `import '../../secret'`.
-- A qualified name is still module-based (`Buttons::draw`).  Two packages with
-  a module of the same name collide in the qualified table; the module `as` of
-  §12 is the answer today, and a package segment in a qualified name is an
-  idea recorded in §14, not a decision.
+- A qualified name is still module-based (`Buttons::draw`) unless the package
+  is named (`tui::Buttons::draw`, §14/§15).  Two packages with a module of the
+  same name make the bare qualified name ambiguous; naming the package
+  disambiguates it, and a module alias is still a possible shorthand.
 - The directory form currently concatenates the string and the unit name, so
   `'lib' [Base]` looks for `libBase.marr`; the guide therefore writes
   `'lib/'`.  `0.3.0` fixes the join in `ImportDir` and makes the trailing `/`
@@ -696,8 +697,13 @@ import @tui 'widgets/buttons/' [Buttons [draw] Util]
 
 ## 12. Planned surface for `0.3.x`: qualified-only imports
 
+Superseded as a syntax proposal by §15, which makes qualified-only imports the
+default with `import m` and uses `[_]` for unqualified names.  This section is
+kept for its rationale, the qualified-table design and the module alias
+discussion; `import module m` is not adopted.
+
 Also not part of `0.2.9.1`.  An import can bring a module into the table
-without putting any of its names into the unqualified scope:
+without putting any of its names into the unqualified scope.
 
 ```marr
 import module widgets             //| nothing unqualified; widgets::draw works
@@ -808,9 +814,9 @@ a bare `E0013`: it reports "`#` is no longer accepted in an import; write
 enters the unqualified scope, so `import a::f` reads as "take exactly the
 qualified name" -- a qualified-only import of one name, `import module a [f]`
 of §12 -- which is the opposite of what `#` did.  Replacing `#` with `::`
-would silently change what the migrated line imports.  If the one-name
-qualified-only shorthand is ever wanted, it belongs with §12: it is a second
-spelling of an existing form, not a replacement for this one.
+would silently change what the migrated line imports.  If a one-name
+qualified-only shorthand is ever wanted, it is a separate form; §15 makes
+`import a` itself qualified-only and does not add a `::` import spelling.
 
 ### 13.3 What the change touches
 
@@ -824,7 +830,7 @@ spelling of an existing form, not a replacement for this one.
 
 The release is `0.3.0`: `0.2.9.x` keeps `#`, because the surface is frozen.
 
-## 14. Idea, not decided: a package in a qualified name
+## 14. Idea, partly decided: a package in a qualified name
 
 Today `::` is binary: `Module::name`, and `qualifiedName` in `src/Parser.hs`
 takes at most one `::`.  A package could add a third level, so that one
@@ -841,13 +847,14 @@ The reason to consider it is the collision §12 exists for: two packages may
 ship a module called `widgets`, and `widgets::draw` is then ambiguous.  A third
 segment would settle that at the reference, without a binder at the import.
 
-Every point below is a language decision, so none of them is taken here.
+§15 decides that `import @p` introduces the package qualifier so that
+`p::m::d` works for modules of `p` without importing each module, and that
+`import @p m` gives both `m::d` and `p::m::d`.  The points below are still
+open language decisions.
 
-1. **Does `tui::widgets::draw` stand alone?**  If a three-segment name selects
-   the package root and the module by itself, a reference can reach a module
-   the program never imported, and the import only declares the dependency.
-   If it does not, it is sugar for `widgets::draw` after `import @tui widgets`
-   and adds spelling without reach.
+1. **Does `tui::widgets::draw` stand alone?**  §15 makes the name work after
+   `import @tui` without naming the module.  Whether a three-segment name can
+   select a package and module with no import at all is still open.
 2. **How is it parsed?**  `::` is one token and `qualifiedName` reads one
    optional continuation.  A chain `a::b::c` is either right-associative (a
    qualified name may continue) or a flat three-part production of its own;
@@ -867,4 +874,91 @@ The alternative that needs no new grammar is §12's module `as`, plus a
 package-level `as` if a package needs one binder rather than one per module.
 The three-segment form is recorded because it is the natural reading of "fully
 qualified", and because choosing the binder alone should be a decision rather
-than an omission.
+than an omission.  §15's proposal for qualified-only imports by default and
+`import @p` would make the third segment part of normal module resolution
+rather than only an alternative spelling.
+
+## 15. Decided for `0.3.x`, not implemented: qualified-only imports by default
+
+Decided 2026-12-21 for `0.3.0` or later; not implemented in `0.2.9.9`.  The
+current `import` has two effects at once: it puts a module in the qualified
+table and puts all of its exports, or a selected list, in the unqualified
+scope.  This decision separates them and makes the qualified spelling the
+default:
+
+```marr
+import m                 //| only m::d works; no unqualified names
+import @p m              //| m::d and p::m::d; no unqualified names
+import m [f g as h]      //| f, g (h) also enter the unqualified scope
+import m [_]             //| every export also enters the unqualified scope
+import @p m [_]          //| the same, from a package
+import @p                //| the package qualifier for p::m::d
+```
+
+It replaces §12's `import module m` with the ordinary spelling and removes the
+need for a `module` keyword in imports.  The decisions are:
+
+1. **Additive selective imports.**  `import m` puts every export in the
+   qualified table; `import m [f g as h]` adds `f` and `g` (as `h`) to the
+   unqualified scope without narrowing the qualified table.  `m::d` remains
+   available for names not listed in the brackets.  The same rule applies to
+   `import @p m [f]` and to each module inside the directory form.
+2. **Wildcard spelling and grammar.**  The wildcard is `[_]`, never a bare
+   `_`.  It is allowed only as the sole element of a module's bracket list
+   (`import m [_]`), not mixed with names (`[_ f]`), not kinded (`[funct _]`),
+   and not after a package or native scope alone: `import @p [_]` and
+   `import @native [_]` are not forms of this decision, and modules of a
+   package or native scope are named individually.  `[_]` brings every export
+   of the module into the unqualified scope while the module remains
+   qualified.  In the directory form it is attached to a module name:
+   `import 'lib/' [Base [_] Util]`.  Whether `import @native [_]` should exist
+   as a temporary shortcut was left as a separate open question.
+3. **Package qualifiers.**  `import @p` introduces the package qualifier for
+   `p::m::d` for the modules of package `p`, without requiring `import @p m`
+   for each module.  Modules are resolved and loaded on demand rather than
+   requiring the whole package to be loaded eagerly.  `import @p m` gives both
+   `m::d` and `p::m::d`.  If two imported packages provide a module `m`, the
+   bare `m::d` is ambiguous and `p::m::d` / `q::m::d` disambiguate it.
+4. **Native imports.**  `@native` is a scope marker, not a package named
+   `native`.  `import @native` puts every native module in the qualified table
+   under its bare module name, so `Numbers::+`, `Output::sayn` and
+   `Bytes::append` work; `import @native Numbers` puts one module in the
+   qualified table; `import @native Numbers [f]` and `import @native Numbers
+   [_]` add unqualified names by the same rules as source modules.  Existing
+   qualified spellings such as `Output::sayn` are preserved.
+
+The decision is attractive for three reasons:
+
+- It gives one rule for source modules, packages and native modules instead of
+  a special `import module` form.
+- It makes `Bytes::append` and `bytes::append` coexist without prefixes: the
+  native module and the Mårran wrapper have different qualifiers, and
+  `import @native` no longer dumps every native name into the unqualified
+  scope.  Native prefixes such as `bytes_`, `file_`, `net_`, `process_` and
+  `time_` could then be removed; removing them is not decided here.
+- It works with package-qualified names `p::m::d` in §14: `import @p` names
+  the package and `import @p m` gives both the package and the module spelling.
+
+Still open, to be settled before implementation:
+
+1. **Aliases and re-exports.**  Qualified-only imports make a module alias
+   (`import m as M`, `import @p m as M`) more important; §12 proposed it, but
+   it is not in the current grammar.  Modules without an export list re-export
+   source declarations they imported; whether qualified-only imports are
+   re-exported and what `import M [_]` then sees must be stated.
+2. **Types and effects.**  With `import maybe` qualified-only, the type
+   `Maybe`, its constructors and the effect `Output` need an unqualified
+   import (`import maybe [Maybe]`, `import maybe [_]`, or a qualified effect
+   spelling) before ordinary signatures can use them.  Constructor behaviour
+   of `[_]` follows once this is settled.
+3. **Native renaming and provisional status.**  Whether native prefixes are
+   removed in the same release is undecided.  If native names are renamed in
+   the release, every native module becomes a `provisional` name in chapter 10
+   of the `0.2.9.9` manual.
+4. **Surface and migration.**  Every existing `import Base` that relies on
+   unqualified names changes meaning, including `import @native`,
+   `import @native Module`, the directory form and most examples.  The change
+   belongs to `0.3.0` or later and needs a migration note and a clear
+   diagnostic for the old uses.  It also touches the parser, resolver,
+   diagnostics, formatter and language server, and the table for `p::m::d` in
+   §14.
