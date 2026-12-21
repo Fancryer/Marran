@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.2.9.8
+version:             0.2.9.9
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -110,6 +110,7 @@ tests:
       ForallSpec
       ExamplesSpec
       GuideSpec
+      ReferenceManualSpec
       SpanSpec
       DiagnosticSpec
       ParserSpec

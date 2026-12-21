@@ -6,18 +6,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
-## Unreleased
+## 0.2.9.9 - 2026-12-21
 
-The compiler builds without GHC warnings across the library, executables and
-tests, and both project templates list every unused-name warning group.
+Release candidate closing the `0.2` line: the English normative reference
+manual, the consolidated limitations and deprecation record, and TROLL/BAMSE
+parity fixes.  No syntax or evaluated value changes; the static restriction on
+`imm` snapshots of enumerations with mutable content is tightened.
 
-- `marran new` and `morko init` write `warnings.unused` in `marr.av` with all
-  ten groups set to `false`, so a project shows the available switches without
-  enabling any.
-- The library, executables and test suite compile under the configured warning
-  flags without GHC warnings: unused imports, bindings and exports, duplicate
-  exports, shadowed names and partial matches are removed without changing
-  behaviour.
+- The reference manual is complete: fifteen normative chapters for
+  `0.2.9.9` under `docs/reference-manual/`, with the companion reference pages
+  updated to the same release.  Complete examples under `app/marr/reference/`
+  are checked verbatim against their chapter by `ReferenceManualSpec` and run
+  through the differential harness.
+- Known limitations and the deprecation status of the release are consolidated
+  in `docs/limitations.md`; the chapter 14 compatibility policy and the fixed
+  `0.3.0` plan are normative text.
+- The `0.3.x` design note records the qualified-only import decision of
+  2026-12-21 (`design/morko-0.2.9.1.md` §15): `import m` is qualified-only,
+  selective lists are additive, `[_]` is the sole-element wildcard,
+  `import @p` introduces `p::m::d` with on-demand loading, and `@native` is a
+  scope marker.  Implementation is left to `0.3.x`.
+- Chapter 10 classifies the standard library for `0.3`: a single provisional
+  table lists names that are planned or likely to change, including the whole
+  modules `map`, `set`, `net`, `http`, `regex`, `format`, `process`, `time`,
+  `path`, `bytes` and `math`, plus native `Bytes` and `Random`; every other
+  name is stable.  The classification is a plan: a breaking change to a
+  stable name in `0.3` still carries a migration note.
+- `imm` refuses to freeze an enumeration whose content contains mutable state:
+  an own `var` field, a field type or type argument reaching a `var` field or
+  mutation effect, a nested unfreezable enum, or an abstract type argument.
+  Enumerations with only freezable `val`/`imm` fields still snapshot normally.
+  The visible case is rejected by the checker (`E0001`); a value hidden behind
+  polymorphism or a closure is refused by the run-time copy (`E0020`).
+- TROLL matches the interpreter on assignment failures (`rtError`), on
+  captures frozen by deferred block calls and delayed handlers (no spurious
+  `EvSnapRead`), on `CASEFIELD` reads of `var` fields through the `read` flag,
+  and on deferred lambdas that capture mutable bindings.  `CASEFIELD` accepts
+  only the `read` flag and the disassembler prints `CASEFIELD.read`.
+- Every strict test program is now differential between TROLL and the
+  interpreter, `TrollSpec` compares both plain and `MARRAN_CHECK_EVENTS=1`
+  runs, and accepted conformance programs run through both engines.
+- Both project templates list every unused-name warning group, and the
+  library, executables and test suite build without GHC warnings.
+  - `marran new` and `morko init` write `warnings.unused` in `marr.av` with all
+    ten groups set to `false`, so a project shows the available switches
+    without enabling any.
+  - Unused imports, bindings and exports, duplicate exports, shadowed names
+    and partial matches are removed without changing behaviour.
+- The final vector logo assets are wired into the site, README and
+  stylesheets, and the site ships its own favicon set (SVG, PNG sizes, ICO
+  fallback and touch icon) instead of the Material default.  The guide,
+  reference pages and manual now share the northern content styling, code
+  highlighting palette, cards and navigation states; Av/ilyn documents,
+  standard-library signatures and command synopses and console examples have
+  their own highlighting.  The
+  standard-library packages remain the `0.2.9.5` snapshot.
 
 ## 0.2.9.8 - 2026-12-19
 
@@ -1657,8 +1700,9 @@ which of its names an importer sees.
 - `app/modules.marr` is removed.  It was marked deprecated, and the module
   system replaces it.
 
-Known limitations of the 0.2 line remain open in `docs/todo.md`: the soundness
-of the `Cell` analysis and the completeness of `freeze`.
+Known limitations of the 0.2 line were recorded in the working notes at the
+time; the `0.2.9.9` list is in
+[Known limitations and deprecations](docs/limitations.md).
 
 Tests: 483 examples, 0 failures.
 

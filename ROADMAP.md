@@ -133,7 +133,7 @@ release themes, ordering and exit criteria.
 | 0.2.9.6 | UX | coloured diagnostics, shell completions, better suggestions, `morko list`, semantic tokens (`design/ux-0.2.9.6.md`) | everyday work without a hand-written skeleton (released 2026-12-17) |
 | 0.2.9.7 | Editor fixes | built-in hover, imported `Bytes` colour, standard-library navigation | the editor describes built-ins, paints `Bytes` like `String` and opens a standard-library declaration (released 2026-12-18) |
 | 0.2.9.8 | Warnings | opt-in unused-name warnings in ten groups, on the command line and in the language server | a project turns on exactly the unused names it cares about (released 2026-12-19) |
-| 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed |
+| 0.2.9.9 | RC | re-check P0, conformance, docs, deprecations | the 0.2 line is closed (released 2026-12-21) |
 
 ## Language surface after the freeze
 
@@ -152,6 +152,8 @@ still depends on what FFI exposes.
 | Conditional `Read` | Landed: an unsolved inference variable defers the `Read` charge, and each declaration flushes the obligations at its end. | Deciding `Read` too early rejected programs that later became pure; deciding it too late hid a real read. | — |
 | Opaque types | `0.3.0` adds the declaration form together with FFI, so a handle is opaque from the first release that exposes one; `0.3.2` makes `Map`/`Set` opaque.  `Map`/`Set` already store their comparator and export `map::show`/`map::equal` in 0.2.6; the `0.3.2` step hides the record, so callers cannot forge a map or depend on the array inside. | Without opacity, `Map`/`Set` cannot change to a tree or hash representation, and FFI handles stay visible. | A decision on `show`/`==` for opaque types beyond `Map`/`Set` |
 | Negative literals | `0.3.x`, with FFI (decision 2026-12-15): a negative numeric literal is admitted.  The spelling — a signed literal versus a unary minus — is not chosen yet; until then `neg n` is the only spelling. | `-1` is the partial application `- 1` today, and inside a `try` handler the resulting type error is confusing. | The FFI release, because that is where the surface opens |
+| Top-level constants | `0.3.x` admits limited constants at the top level (decision 2026-12-21); the syntax, kinds and restrictions are still open.  The standard-library nullary constants are functions in `0.2.9.9` and are marked provisional in chapter 10. | `Bytes.empty ()`, `Math.pi ()` and `Math.e ()` are constants written as calls because the `0.2` surface has no top-level constant form. | The `0.3.x` surface opening |
+| Qualified-only imports by default | Decided for `0.3.x` (2026-12-21; `design/morko-0.2.9.1.md` §15): `import m` and `import @p m` bring only qualified names, selective lists are additive, `[_]` is the sole-element wildcard, `import @p` gives `p::m::d` with on-demand loading, and `@native` is a scope marker.  It replaces the `import module m` proposal of §12; aliases, re-exports, native renaming and migration diagnostics remain open. | Import syntax becomes uniform and explicit and native prefixes could be removed, but most current examples change meaning and the change is not implemented in `0.2.9.9`. | Surface opening in `0.3.x`, after the package-qualified name questions of §14 |
 | Protocols | `0.3.4`, after the container `show`/`equal`.  Proposal (`design/protocols.md`): dictionaries, package-level orphan rule, one implementation per type head.  No syntax, no implementation.  A `Length`/`Measurable` protocol for `alen`/`length`/`slen` is a candidate member after that release (decision 2026-12-15); the three names stay until it exists. | A container library wants `Show`, `Eq`, `Ord` and later `Iter`; the native trio is the only generic dispatch today.  Three length names are three representations with no common entry point. | Opaque types, explicit `map::show`/`map::equal`, the call spelling |
 
 The order is: FFI and the opaque declaration form at `0.3.0`; graphics at
@@ -764,18 +766,30 @@ plan.
 
 ## Exit criteria for the 0.2 line
 
-- [ ] P0 is closed (0.2.3.0) and re-checked in 0.2.9.9.
+- [x] P0 is closed (0.2.3.0) and re-checked in 0.2.9.9.
 - [x] The syntax is frozen from 0.2.3.2; the conformance suite is green.
 - [x] The future tokens `pattern`, `demands`, `ensures`, `unwinds`, `${` and
       `<-` are hard reserved at the freeze.
-- [ ] stdlib groups 1–6 and 7a are ready; 7b is ready or explicitly moved.
-- [ ] The guide and the reference manual are in English, with examples
+- [x] stdlib groups 1–6 and 7a are ready; 7b is ready or explicitly moved.
+- [x] The guide and the reference manual are in English, with examples
       checked in CI.
 - [x] `marr.av`, `ilyn` and the CLI are documented; there are no dead fields or
       flags.
 - [x] LSP v1 works on a multi-file project.
-- [ ] TROLL runs the differential and conformance suites against the
+- [x] TROLL runs the differential and conformance suites against the
       interpreter with the same output.
-- [ ] Mörkö builds a project from the registry; the stdlib installs as
+- [x] Mörkö builds a project from the registry; the stdlib installs as
       packages.
-- [ ] The 0.3.0 (FFI and opaque types) plan is fixed.
+- [x] The 0.3.0 (FFI and opaque types) plan is fixed.
+
+The `0.2.9.9` re-check is recorded in `docs/reference-manual/` and
+`docs/limitations.md`: the P0 residual (a state-bearing record as an enum type
+argument refused at run time) remains documented together with its
+`ExamplesSpec`/`FreezeSpec` regressions.  Guide and manual examples are
+checked by `GuideSpec` and `ReferenceManualSpec`.  TROLL and interpreter parity
+is enforced by `Strict.strictRun`, `TrollSpec` (plain and
+`MARRAN_CHECK_EVENTS=1`), and the accepted conformance programs in
+`ConformanceSpec`.  Registry and package installation are covered by
+`MorkoProjectSpec`, `MorkoIndexRepoSpec`, `MorkoPublishSpec` and
+`StdlibPackagesSpec`.  The fixed `0.3.0` plan is in chapter 14 and in the
+language-surface section above.
