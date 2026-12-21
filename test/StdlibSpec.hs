@@ -46,12 +46,14 @@ import Test.Hspec
 
 import Platform (skipOnWindows)
 import qualified StdlibSources
-import Strict (runSource, runSourceWithInput)
+import Strict (runSource, runSourceOnce, runSourceWithInput)
 import Suite (withModuleHeader)
 
 stdlibSpec :: Spec
 stdlibSpec = describe "standard library" $ do
   let run src = runSource "test/StdlibSpec.marr" "" (withModuleHeader src)
+      -- The loopback tests own a one-shot server, so the program runs once.
+      runOne src = runSourceOnce "test/StdlibSpec.marr" "" (withModuleHeader src)
 
   it "Map stores its comparator and lets the second map win in `union`" $ do
     r <- run $ T.unlines
@@ -1440,7 +1442,7 @@ stdlibSpec = describe "standard library" $ do
 
   it "Net resolves, connects to a loopback echo server and reports the peer" $ do
     withEchoServer $ \port -> do
-      r <- run $ T.unlines
+      r <- runOne $ T.unlines
         [ "import @native Output [sayn]"
         , "import @native Conv [show]"
         , "import either [Either Left Right]"
@@ -1579,7 +1581,7 @@ stdlibSpec = describe "standard library" $ do
 
   it "Http reads a loopback response with Content-Length" $ do
     withHttpServer $ \port -> do
-      r <- run $ T.unlines
+      r <- runOne $ T.unlines
         [ "import @native Output [sayn]"
         , "import @native Strings [++]"
         , "import either [Either Left Right]"
@@ -1600,7 +1602,7 @@ stdlibSpec = describe "standard library" $ do
     setEnv "MARR_TEST_HTTP_PORT" (show port)
     result <- newEmptyMVar
     _ <- forkIO $ httpClient port result
-    r <- run $ T.unlines
+    r <- runOne $ T.unlines
       [ "import @native Output [sayn]"
       , "import @native Strings [++]"
       , "import @native Conv [show]"
@@ -1824,7 +1826,7 @@ runSourceCapturingStderr input src = do
   bracket (hDuplicate stderr) (\saved -> hDuplicateTo saved stderr >> hClose saved) $ \saved -> do
     hDuplicateTo h stderr
     hSetBuffering stderr LineBuffering
-    r <- runSource "test/StdlibSpec.marr" input (withModuleHeader src)
+    r <- runSourceOnce "test/StdlibSpec.marr" input (withModuleHeader src)
     hFlush stderr
     hDuplicateTo saved stderr
     hSeek h AbsoluteSeek 0

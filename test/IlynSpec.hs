@@ -249,6 +249,16 @@ ilynSpec = describe "ilyn writer" $ do
       either ieCode (const "") (readEnvelope "test.ilyn" (renderDocument doc))
         `shouldBe` "E0023"
 
+    it "rejects formatVersion 0 and negative versions with E0023" $ do
+      let check v = either ieCode (const "") (readEnvelope "test.ilyn"
+            (renderDocument (obj
+              [ ("format", text "ilyn")
+              , ("formatVersion", int v)
+              , ("compilerVersion", text "0.2.9.9")
+              ])))
+      check 0 `shouldBe` "E0023"
+      check (-1) `shouldBe` "E0023"
+
 freshDirectory :: IO FilePath
 freshDirectory = do
   tmp <- getTemporaryDirectory

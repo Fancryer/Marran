@@ -27,6 +27,11 @@ module Interpreter
   --   the interpreter's, not a second copy that could drift.
   , forceIntArg
   , deferApply, freezeCell, freezeArgument, freezeCapture
+  -- | Run an action as snapshot code when the flag asks for it, and refuse a
+  --   freshly built enumeration whose content contains mutable state.  The
+  --   machine shares these so hidden polymorphic and closure values give the
+  --   same @E0020@ in both engines.
+  , inFrozenIf, checkFrozenEnum, registerEnumDefs
   -- | Run a snapshot copy with a memo of its own.  @bindImm@ and @freezeCell@
   --   share one table per snapshot so the copy keeps the graph's sharing and
   --   terminates on a cycle; a compiled @FREEZE@ does the same by clearing the
@@ -69,6 +74,9 @@ module Interpreter
 
 import qualified TypedIR as IR
 import Types (
+    Typ(..),
+    Funct(..),
+    TRecordProp(..),
     Mutability(..),
     ECons(..),
     EffCons(..),
@@ -79,7 +87,8 @@ import Types (
     TypeArg(..),
     TARecordProp(..),
     tasteName,
-    enumCases, enumCaseName, enumCaseFields
+    typeArgToTyp,
+    EnumDef, enumName, enumParams, enumCases, enumCaseName, enumCaseFields
   )
 import qualified Data.Map as Map
 import Data.Map (Map)
@@ -104,7 +113,7 @@ import TypedIR (
     pattern TEMatch,
     pattern TEWith,
     TypeRep(..), TypeShape(..), TypeRepProp(..),
-    enumCaseReps,
+    enumCaseReps, substTypeArgsInTyp, typeOfTypedExpr,
     TPattern(..), TPatternNode(..), TMatchClause(..),
     Lambda(..), Block, TERecordProp(..))
 import Control.Monad.State.Strict
@@ -252,15 +261,17 @@ data Defer = Defer
   }
 
 -- | Allocate the cell of a delayed application.  @run@ performs it on the
---   argument addresses; the copier hands it the frozen copies instead.
-deferApply :: [Address] -> ([Address] -> Interp Address) -> Interp Address
-deferApply args run = do
+--   argument addresses; the copier hands it the frozen copies instead.  A
+--   delayed call built by frozen code keeps that context when it is forced,
+--   and its snapshot copy always runs as frozen code.
+deferApply :: Bool -> [Address] -> ([Address] -> Interp Address) -> Interp Address
+deferApply frozen args run = do
   sp <- currentSpan
-  alloc (VDefer (Defer (run args) (copy sp) sp))
+  alloc (VDefer (Defer (inFrozenIf frozen (run args)) (copy sp) sp))
   where
     copy sp = do
       args' <- mapM freezeArgument args
-      pure (Defer (run args') (copy sp) sp)
+      pure (Defer (inFrozenIf True (run args')) (copy sp) sp)
 
 -- | A closure whose code is a block of the BAMSE image rather than a typed
 --   expression.  The machine owns the block and its operand stack; the
@@ -292,12 +303,14 @@ data BlockClosure = BlockClosure
 --   its whole parameter list at once, so the prefix is what bridges the two.
 applyBlockClosure :: BlockClosure -> Address -> Interp Address
 applyBlockClosure bc argAddr = do
+  frozenNow <- gets sFrozen
+  let frz = bcFrozen bc || frozenNow
   let args' = bcArgs bc <> [argAddr]
       (ready, rest) = splitAt (bcArity bc) args'
   if length ready < bcArity bc
-    then alloc (VBlockClosure bc { bcArgs = ready })
+    then alloc (VBlockClosure bc { bcArgs = ready, bcFrozen = frz })
     else do
-      result <- bcRun bc (bcFrozen bc) ready (bcCaps bc)
+      result <- inFrozenIf frz (bcRun bc frz ready (bcCaps bc))
       foldM applyValue result rest
 
 -- | Значения во время выполнения
@@ -333,14 +346,21 @@ data Value
   --   and prints it the way it applies and prints its own closures.
   | VBlockClosure BlockClosure
   | VThunk TypedExpr EnvId
+  -- | The delayed right-hand side of an @imm@ binding.  It evaluates as
+  --   snapshot code and its value may not be an enumeration with mutable
+  --   content, even when that value was built after the snapshot by a native
+  --   such as @parse@ through a hidden type parameter.
+  | VImmThunk TypedExpr EnvId
   | VBThunk Block EnvId
   -- | A tail call waiting for the driver.  Function bodies do not call
   --   themselves in Haskell: `evalBlockTail` returns one of these cells, and
   --   'chaseValue' applies it in a loop.  The cell never escapes to the
   --   program: every reader forces it first.  The span is the application
   --   that asked for the call, so a diagnostic raised by the callee points at
-  --   the call a reader can find.
-  | VTailCall Span Address Address
+  --   the call a reader can find.  The 'Bool' keeps the frozen context of
+  --   snapshot code across the tail call, so a value built by the callee is
+  --   still checked against the snapshot rules.
+  | VTailCall Bool Span Address Address
   -- | A forwarding cell.  A tail call does not wait for its result before the
   --   cells of the chain that reached it are memoised: writing the eventual
   --   value would mean carrying their addresses across the whole loop.  They
@@ -419,8 +439,9 @@ instance Show Value where
       , T.pack (show (length (bcArgs bc)))
       , T.pack (show (length (bcCaps bc))), ")" ])
     VThunk te _ -> "!vthunk" <> show te <> "!"
+    VImmThunk te _ -> "!vthunk" <> show te <> "!"
     VBThunk b _ -> "!bthunk" <> show b <> "!"
-    VTailCall _ f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
+    VTailCall _ _ f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
     VIndirect a -> concat ["(VIndirect ", show a, ")"]
     VVarBox a -> concat ["(VVarBox ", show a, ")"]
     VDefer _ -> "!defer!"
@@ -447,8 +468,9 @@ instance Pretty Value where
     VPartial _ name args _ _ -> if null args then name else partialName name
     VBlockClosure bc -> if null (bcArgs bc) then bcName bc else partialName (bcName bc)
     VThunk e _env -> T.concat ["!vthunk: ", pretty e,"!"]
+    VImmThunk e _env -> T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
-    VTailCall _ _ _ -> "<tail call>"
+    VTailCall _ _ _ _ -> "<tail call>"
     VIndirect a -> pretty a
     VVarBox a -> pretty a
     VDefer _ -> "<deferred call>"
@@ -497,8 +519,9 @@ instance Stringify Value where
     VPartial _ name args _ _ -> pure $ if null args then name else partialName name
     VBlockClosure bc -> pure $ if null (bcArgs bc) then bcName bc else partialName (bcName bc)
     VThunk e _env -> pure $ T.concat ["!vthunk: ", pretty e,"!"]
+    VImmThunk e _env -> pure $ T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
-    VTailCall _ _ _ -> pure "<tail call>"
+    VTailCall _ _ _ _ -> pure "<tail call>"
     VIndirect a -> stringify a
     VVarBox a -> stringify a
     VDefer _ -> pure "<deferred call>"
@@ -741,21 +764,31 @@ freshCell v = do
 data Stage = Whole | Partial
 
 data Code
-  = CodeLam IR.Lambda
+  = CodeLam Bool IR.Lambda
   -- | The hidden type parameters still to be consumed, then the value
   --   arguments.  Keeping the two lists apart lets a snapshot rebuild the
   --   chain and lets an ordinary `apply` say why it cannot call the value.
-  | CodeFun Stage Text [Text] [Text] IR.Block
+  --   The 'Bool' is the frozen flag: a closure copied by a snapshot runs its
+  --   body as snapshot code, and a value that body returns may not be an
+  --   enumeration with mutable content.
+  | CodeFun Bool Stage Text [Text] [Text] IR.Block
   | CodeNative Stage Text
+
+-- | Whether a closure is snapshot code.
+codeFrozen :: Code -> Bool
+codeFrozen = \case
+  CodeLam f _ -> f
+  CodeFun f _ _ _ _ _ -> f
+  CodeNative _ _ -> False
 
 -- | How a function prints.  A value with no recorded code (a continuation, an
 --   effect operation built on the fly) says only that it is a function, which
 --   is true and says nothing it cannot support.
 codeName :: Maybe Code -> Text
 codeName = \case
-  Just (CodeFun Whole n _ _ _) -> n
-  Just (CodeFun Partial n _ _ _) -> partialName n
-  Just (CodeLam _) -> "<lambda>"
+  Just (CodeFun _ Whole n _ _ _) -> n
+  Just (CodeFun _ Partial n _ _ _) -> partialName n
+  Just (CodeLam _ _) -> "<lambda>"
   Just (CodeNative Whole n) -> n
   Just (CodeNative Partial n) -> partialName n
   Nothing -> "<function>"
@@ -784,6 +817,8 @@ data InterpState = InterpState
   , sSpan       :: IORef Span            -- ^ where the interpreter currently is
   , sCmdArgs    :: [String]              -- ^ the command line, read by `System@args`
   , sVarCtors   :: Set Text              -- ^ constructors that allocate a `var` field
+  , sEnumDefs   :: Map Text EnumDef      -- ^ declarations for the run-time enum check
+  , sFrozen     :: Bool                  -- ^ evaluating snapshot code right now
   , sNetHandles :: IntMap NetHandle      -- ^ open sockets and listeners, by handle
   , sNextNetHandle :: Int                -- ^ the next handle number
   }
@@ -844,6 +879,39 @@ programError :: Text -> Interp a
 programError msg = do
   sp <- currentSpan
   lift $ throwError (InterpError msg sp (Just "E0020"))
+
+-- | Evaluate an action as snapshot code.  A false flag leaves the current
+--   context alone: snapshot code calling an ordinary function propagates the
+--   frozen context into that call, while a frozen closure called from ordinary
+--   code turns it on and restores it when the call returns.
+inFrozenIf :: Bool -> Interp a -> Interp a
+inFrozenIf False act = act
+inFrozenIf True act = do
+  was <- gets sFrozen
+  if was
+    then act
+    else do
+      modify $ \st -> st {sFrozen = True}
+      result <- act
+      modify $ \st -> st {sFrozen = False}
+      pure result
+
+-- | Record the enumeration declarations of a unit so the run-time backstop can
+--   tell whether an enum value's content contains mutable state.
+registerEnumDefs :: [EnumDef] -> Interp ()
+registerEnumDefs defs =
+  modify $ \st -> st {sEnumDefs = Map.union (Map.fromList [(enumName d, d) | d <- defs]) st.sEnumDefs}
+
+-- | Refuse an enumeration built by snapshot code if its content contains
+--   mutable state.  The checker catches visible types statically; a value
+--   hidden behind polymorphism or a closure reaches this backstop at run time.
+checkFrozenEnum :: Address -> Interp ()
+checkFrozenEnum a = do
+  frozen <- gets sFrozen
+  when frozen $ do
+    mutable <- enumValueHasMutableState a
+    when mutable $
+      programError "a snapshot cannot freeze an enumeration whose content contains mutable state"
 
 -- | The diagnostic code a runtime error is reported under.  A program that is
 --   well typed only reaches one of these by running out of memory; the rest are
@@ -1038,7 +1106,7 @@ evalModule env0 chunk = do
           _ -> Just IM.empty
     fn <- makeTopLevelClosure env0 fd
     void $ bindValIn env0 (IR.fName fd) $ VClosure env0 cache
-          (Just (CodeFun Whole (IR.fName fd) fd.fHiddenTypes
+          (Just (CodeFun False Whole (IR.fName fd) fd.fHiddenTypes
             (map fst $ IR.fArgs fd) (IR.fBlock fd))) fn
 
   -- The constructors of a declared enumeration are ordinary functions of the
@@ -1052,6 +1120,7 @@ evalModule env0 chunk = do
           , c <- enumCases def
           , allocatesCell c
           ]
+  registerEnumDefs enumDefs
   modify $ \st -> st {sVarCtors = Set.union varCtors st.sVarCtors}
   forM_ enumDefs $ \def ->
     forM_ (enumCases def) $ \c -> do
@@ -1794,8 +1863,9 @@ describe = \case
         [ "a partially applied `", bcName bc, "` with "
         , T.pack (show (length (bcArgs bc))), " argument(s)" ]
   VThunk _ _ -> "an unevaluated expression"
+  VImmThunk _ _ -> "an unevaluated expression"
   VBThunk _ _ -> "an unevaluated expression"
-  VTailCall _ _ _ -> "an internal tail call"
+  VTailCall _ _ _ _ -> "an internal tail call"
   VIndirect a -> "a forwarding cell to " <> T.pack (show a)
   VVarBox _ -> "a mutable binding"
   VDefer _ -> "an unevaluated call"
@@ -2244,7 +2314,8 @@ buildInitialEnv _cmdArgs = do
           VTypeApp target reps -> do
             g <- applyTypeArgs target reps
             applyValue g argAddr >>= resolveTail
-          VClosure env _ _ clos -> runInEnv env (clos argAddr) >>= resolveTail
+          VClosure env _ code clos ->
+            inFrozenIf (maybe False codeFrozen code) (runInEnv env (clos argAddr)) >>= resolveTail
           VPartial env name args arity run ->
             applyPartial env name args arity run argAddr >>= resolveTail
           VBlockClosure bc -> applyBlockClosure bc argAddr >>= resolveTail
@@ -3082,12 +3153,13 @@ evalChunk mod'@(Module _ chunk) = do
           _ -> Just IM.empty
     fn <- makeTopLevelClosure env0 fd
     void $ bindValIn env0 fd.fName $ VClosure env0 cache
-          (Just (CodeFun Whole fd.fName fd.fHiddenTypes
+          (Just (CodeFun False Whole fd.fName fd.fHiddenTypes
             (map fst $ IR.fArgs fd) (IR.fBlock fd))) fn
 
   -- The constructors of a declared enumeration are ordinary functions of the
   -- program's scope, so a value is built by applying one: `Some 5`.
   let enumDefs = [ed | IR.SEnumDef ed <- chunk]
+  registerEnumDefs enumDefs
   forM_ enumDefs $ \def ->
     forM_ (enumCases def) $ \c -> do
       let muts = [m | (m, _, _) <- enumCaseFields c]
@@ -3115,7 +3187,7 @@ findMain (Module _ decls) = find isMain decls
 
 makeTopLevelClosure :: EnvId -> IR.FunctDecl -> Interp (Address -> Interp Address)
 makeTopLevelClosure env fd =
-  makeClosureChain env fd.fName fd.fHiddenTypes (map fst $ IR.fArgs fd) (IR.fBlock fd)
+  makeClosureChain env False fd.fName fd.fHiddenTypes (map fst $ IR.fArgs fd) (IR.fBlock fd)
 
 -- | A curried function, as nested lambdas: each argument extends the scope of
 --   the previous one, and the first extends the scope where the function is
@@ -3129,10 +3201,10 @@ makeTopLevelClosure env fd =
 --   `with [T]` then resolves `T` through that binding.  A value that reaches
 --   this stage through an ordinary application (there is no type to bind) is
 --   reported instead of being silently treated as an argument.
-makeClosureChain :: EnvId -> Text -> [Text] -> [Text] -> IR.Block -> Interp (Address -> Interp Address)
-makeClosureChain _ _ _ [] _ =
+makeClosureChain :: EnvId -> Bool -> Text -> [Text] -> [Text] -> IR.Block -> Interp (Address -> Interp Address)
+makeClosureChain _ _ _ _ [] _ =
   rtError "internal error: a top-level function was declared with no arguments"
-makeClosureChain env name hidden args block = pure $ \argAddr -> do
+makeClosureChain env frozen name hidden args block = pure $ \argAddr -> inFrozenIf frozen $ do
   let (isTypeArg, argName, hidden', args') = nextParam hidden args
   when isTypeArg $ do
     v <- whnf argAddr >>= readCell
@@ -3156,11 +3228,12 @@ makeClosureChain env name hidden args block = pure $ \argAddr -> do
       pure result
     else do
       -- The rest of the function closes over this argument's scope.
-      restClosure <- makeClosureChain eid name hidden' args' block
+      restClosure <- makeClosureChain eid frozen name hidden' args' block
       -- The closure this stage returns is the rest of the function, not the
       -- function: it is missing an argument, and printing says so.
+      frozenNow <- gets sFrozen
       result <- allocClosure eid (Just IM.empty)
-        (CodeFun Partial name hidden' args' block) restClosure
+        (CodeFun frozenNow Partial name hidden' args' block) restClosure
       setCurrentEnv outer
       pure result
   where
@@ -3284,7 +3357,8 @@ applyValue fAddr argAddr = do
     VTypeApp target reps -> do
       g <- applyTypeArgs target reps
       applyValue g argAddr
-    VClosure env _ _ clos -> runInEnv env (clos argAddr)
+    VClosure env _ code clos ->
+      inFrozenIf (maybe False codeFrozen code) (runInEnv env (clos argAddr))
     VPartial env name args arity run ->
       applyPartial env name args arity run argAddr
     VBlockClosure bc -> applyBlockClosure bc argAddr
@@ -3360,8 +3434,9 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       env <- currentEnv
       traceEval $ "evalExpr [TEXLambda] | " <> T.unpack (pretty lam)
       body <- evalLambda env lam
+      frozenNow <- gets sFrozen
       let cache = if isPureClosure lam.lFxs then Just IM.empty else Nothing
-      cont =<< allocClosure env cache (CodeLam lam) body
+      cont =<< allocClosure env cache (CodeLam frozenNow lam) body
     -- A native name in value position is not a node the interpreter ever
     -- evaluates: `Scope.valueOf` puts a `TENLambda` into the binding for the
     -- checker to name the type, and the interpreter finds the value in the
@@ -3394,10 +3469,12 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
                 ]
               pure cached
             _ -> do
-              oldEnv <- currentEnv
-              setCurrentEnv env'
-              result <- clos xAddr >>= resolveTail
-              setCurrentEnv oldEnv
+              result <- inFrozenIf (maybe False codeFrozen code) $ do
+                oldEnv <- currentEnv
+                setCurrentEnv env'
+                r <- clos xAddr >>= resolveTail
+                setCurrentEnv oldEnv
+                pure r
               -- Memoisation keeps one entry, not a growing table: an argument
               -- is a fresh cell on every call of a function written as a
               -- recursion, so a table keyed by argument address would only
@@ -3407,7 +3484,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
               -- costs a recomputation.
               writeCell fAddr (VClosure env' (Just (IM.singleton (addrToInt xAddr) result)) code clos)
               pure result
-        VClosure env' _ _ clos -> runInEnv env' (clos xAddr) >>= resolveTail
+        VClosure env' _ code clos ->
+          inFrozenIf (maybe False codeFrozen code) (runInEnv env' (clos xAddr)) >>= resolveTail
         VPartial {} -> applyValue fAddr xAddr >>= resolveTail
         VBlockClosure {} -> applyValue fAddr xAddr >>= resolveTail
         _ -> rtError $ "the left side of an application is not a function: it is " <> describe v
@@ -3593,7 +3671,8 @@ evalExprTail expr = atSpan (teSpan expr) $ case expr of
     traceEval $ "evalExprTail [TEApply] | f: " <> T.unpack (pretty f) <> ", x: " <> T.unpack (pretty x)
     fAddr <- force =<< evalExpr f pure
     xAddr <- delayArg x
-    alloc (VTailCall (teSpan expr) fAddr xAddr)
+    frozenNow <- gets sFrozen
+    alloc (VTailCall frozenNow (teSpan expr) fAddr xAddr)
   TEAnnot e _ -> evalExprTail e
   TEWith e reps passed ->
     if passed
@@ -3631,6 +3710,7 @@ blackholeError a = do
   current <- currentSpan
   let sp = case v of
         VThunk e _ -> teSpan e
+        VImmThunk e _ -> teSpan e
         VDefer d -> deferSpan d
         _ -> current
       message = T.concat [
@@ -3689,7 +3769,8 @@ forceDeep a = readCell a >>= \case
 resolveTail :: Address -> Interp Address
 resolveTail addr = ContT $ \k ->
   let go a = liftIO (readIORef (addrCell a)) >>= \case
-        VTailCall sp f x -> runContT (atSpan sp (applyValue f x)) go
+        VTailCall frozen sp f x ->
+          runContT (atSpan sp (inFrozenIf frozen (applyValue f x))) go
         _ -> k a
   in go addr
 
@@ -3727,6 +3808,26 @@ chaseValue addr = ContT $ \k -> do
               void $ runContT (blackholeError a) k
             liftIO $ writeIORef seenRef (IS.insert (addrId a) visited)
             let action = do
+                  oldEnv <- currentEnv
+                  setCurrentEnv env'
+                  resultAddr <- case expr of
+                    TEParen b -> evalBlockTail b
+                    _ -> evalExprTail expr
+                  setCurrentEnv oldEnv
+                  pure resultAddr
+            runContT action $ \resultAddr ->
+              go (budget - 1)
+                 (if budget > 0 then a : pending else pending)
+                 resultAddr
+          VImmThunk expr env' -> do
+            -- The delayed right-hand side of a snapshot is itself snapshot
+            -- code: a hidden polymorphic or closure value it builds is refused
+            -- by the checks in the enum constructor and the copy.
+            visited <- liftIO $ readIORef seenRef
+            when (IS.member (addrId a) visited) $
+              void $ runContT (blackholeError a) k
+            liftIO $ writeIORef seenRef (IS.insert (addrId a) visited)
+            let action = inFrozenIf True $ do
                   oldEnv <- currentEnv
                   setCurrentEnv env'
                   resultAddr <- case expr of
@@ -3779,9 +3880,9 @@ chaseValue addr = ContT $ \k -> do
           -- itself (`val x : Int = f x` with `f x = x`); pointing the chain
           -- back at it would build a loop that 'readCell' follows forever.
           -- It is reported as the blackhole it is instead.
-          VTailCall sp f x -> do
+          VTailCall frozen sp f x -> do
             liftIO $ writeIORef seenRef IS.empty
-            runContT (atSpan sp (applyValue f x)) $ \resultAddr -> do
+            runContT (atSpan sp (inFrozenIf frozen (applyValue f x))) $ \resultAddr -> do
               let cells = addr : a : pending
               offender <- liftIO $ firstClosedLoop resultAddr cells
               case offender of
@@ -3861,7 +3962,8 @@ forceValue addr = withForcing addr $ do
   v0 <- readCell addr
   case v0 of
     VThunk _ _ -> forceChased
-    VTailCall _ _ _ -> forceChased
+    VImmThunk _ _ -> forceChased
+    VTailCall _ _ _ _ -> forceChased
     VIndirect _ -> forceChased
     VDefer _ -> forceChased
     -- A cell may already hold an aggregate whose components are still thunks:
@@ -3919,8 +4021,9 @@ evalLambda eid lam
   -- A type-directed lambda consumes its type parameters first, exactly like a
   -- type-directed function; the body then sees them as bindings of its
   -- environment.
-  | lam.lTypeDirected && not (null lam.lTvars) =
-      makeClosureChain eid "<lambda>"
+  | lam.lTypeDirected && not (null lam.lTvars) = do
+      frozenNow <- gets sFrozen
+      makeClosureChain eid frozenNow "<lambda>"
         (map tasteName lam.lTvars)
         [lam.lArg]
         lam.lBlock
@@ -4209,10 +4312,10 @@ snapshotEnv countReads scope names = do
 -- | Свободные переменные кода замыкания
 codeFreeVars :: Code -> Set Text
 codeFreeVars = \case
-  CodeLam lam ->
+  CodeLam _ lam ->
     foldr Set.delete (Set.delete lam.lArg (freeVarsBlock lam.lBlock))
       (map tasteName lam.lTvars)
-  CodeFun _ _ hidden args block ->
+  CodeFun _ _ _ hidden args block ->
     foldr Set.delete (freeVarsBlock block) (hidden <> args)
   -- A native function's code is Haskell, not a block: it closes over nothing
   -- the snapshot has to rewrite.
@@ -4221,14 +4324,14 @@ codeFreeVars = \case
 -- | Переписанный код и функция, собранная из него в окружении env'
 freezeCode :: EnvId -> Code -> Interp (Code, Address -> Interp Address)
 freezeCode env' = \case
-  CodeLam lam -> do
+  CodeLam _ lam -> do
     let lam' = freezeLambda lam
-    fn <- evalLambda env' lam'
-    pure (CodeLam lam', fn)
-  CodeFun stage name hidden args block -> do
+    fn <- inFrozenIf True (evalLambda env' lam')
+    pure (CodeLam True lam', fn)
+  CodeFun _ stage name hidden args block -> do
     let block' = freezeBlock block
-    fn <- makeClosureChain env' name hidden args block'
-    pure (CodeFun stage name hidden args block', fn)
+    fn <- makeClosureChain env' True name hidden args block'
+    pure (CodeFun True stage name hidden args block', fn)
   CodeNative _ name -> do
     -- Unreachable: 'freezeCell' keeps a native function as the atom it is,
     -- because it captures no bindings for a snapshot to copy.
@@ -4249,6 +4352,162 @@ withFreshFreezeMemo act = do
   modify $ \st -> st {sFreezeMemo = saved}
   pure result
 
+-- | Does an enumeration type (after substituting its type arguments) contain
+--   mutable state?  This is the run-time counterpart of the checker's
+--   predicate, using the declarations registered for the unit.
+enumContentHasMutableStateAt :: Map Text EnumDef -> Set Text -> Typ -> Bool
+enumContentHasMutableStateAt defs = go
+  where
+    go seen = \case
+      TEnum n args
+        | any (argMutable seen) args -> True
+        | Set.member n seen -> False
+        | otherwise -> case Map.lookup n defs of
+            Nothing -> False
+            Just def ->
+              let su = zip (enumParams def) args
+                  fields =
+                    [ (m, substTypeArgsInTyp su ft)
+                    | c <- enumCases def
+                    , (m, _, ft) <- enumCaseFields c
+                    ]
+              in any (\(m, t) -> m == Var || go (Set.insert n seen) t) fields
+      TRecord props _ ->
+        any (\(TRecordProp m _ t) -> m == Var || go seen t) props
+      TArray t _ -> go seen t
+      TPair l r _ -> go seen l || go seen r
+      TFunct (Funct i o fxs) -> go seen i || go seen o || rowMutable fxs
+      TForall _ _ _ _ _ t -> go seen t
+      TVar _ -> True
+      _ -> False
+
+    argMutable seen = \case
+      TAVar _ -> True
+      ta -> go seen (typeArgToTyp ta)
+
+    rowMutable = \case
+      RClosed cs -> any isMutation cs
+      ROpen cs _ -> any isMutation cs
+      RVar _ -> False
+      where
+        isMutation = \case
+          EffCons (ECons n _) -> n `elem` ["Var", "Read", "Rebind", "Cell"]
+          EVar _ -> False
+
+-- | Does a type contain an enumeration that cannot be frozen?  Plain records,
+--   arrays and functions are freezable; only an enumeration inside them makes
+--   the type unrepresentable after freezing.
+typeContainsMutableEnumAt :: Map Text EnumDef -> Typ -> Bool
+typeContainsMutableEnumAt defs = go
+  where
+    go = \case
+      t@(TEnum _ _) -> enumContentHasMutableStateAt defs Set.empty t
+      TRecord props _ -> any (\(TRecordProp _ _ t) -> go t) props
+      TArray t _ -> go t
+      TPair l r _ -> go l || go r
+      TFunct (Funct i o _) -> go i || go o
+      TForall _ _ _ _ _ t -> go t
+      _ -> False
+
+-- | Could the expression's value be mutable state when it is the content of an
+--   enumeration?  The type is enough for literals, records, functions and
+--   enumerations; a thunk whose expression type is an abstract variable is
+--   treated as possibly mutable, as the checker's rule does.
+exprContentHasMutableState :: Map Text EnumDef -> TypedExpr -> Bool
+exprContentHasMutableState defs expr = case typeOfTypedExpr expr of
+  Right t -> enumContentHasMutableStateAt defs Set.empty t
+  Left _ -> False
+
+-- | Does the declaration of an enumeration contain mutable state that does
+--   not depend on its type arguments?  A parameter's own type is checked on
+--   the actual field value instead, because a parameterized enum with freezable
+--   arguments may still be snapshotted.
+enumDeclHasMutableStateAt :: Map Text EnumDef -> Typ -> Bool
+enumDeclHasMutableStateAt defs = go Set.empty
+  where
+    go seen = \case
+      TEnum n args
+        | Set.member n seen -> False
+        | otherwise -> case Map.lookup n defs of
+            Nothing -> False
+            Just def ->
+              let su = zip (enumParams def) args
+                  fields =
+                    [ (m, substTypeArgsInTyp su ft)
+                    | c <- enumCases def
+                    , (m, _, ft) <- enumCaseFields c
+                    ]
+              in any (\(m, t) -> m == Var || go (Set.insert n seen) t) fields
+      TRecord props _ ->
+        any (\(TRecordProp m _ t) -> m == Var || go seen t) props
+      TArray t _ -> go seen t
+      TPair l r _ -> go seen l || go seen r
+      TFunct (Funct i o fxs) -> go seen i || go seen o || rowMutable fxs
+      TForall _ _ _ _ _ t -> go seen t
+      TVar _ -> False
+      _ -> False
+    rowMutable = \case
+      RClosed cs -> any isMutation cs
+      ROpen cs _ -> any isMutation cs
+      RVar _ -> False
+      where
+        isMutation = \case
+          EffCons (ECons n _) -> n `elem` ["Var", "Read", "Rebind", "Cell"]
+          EVar _ -> False
+
+-- | Does a value contain mutable state anywhere in its data?  Used when a
+--   snapshot copies or a frozen computation builds an enumeration: its
+--   declaration fixes the field types, so the copy could not expose a frozen
+--   representation.  Lazy fields are inspected through their expression type
+--   instead of being forced, preserving the snapshot's laziness.
+valueHasMutableState :: Map Text EnumDef -> IS.IntSet -> Address -> Interp Bool
+valueHasMutableState defs = go
+  where
+    go seen a
+      | IS.member (addrId a) seen = pure False
+      | otherwise = do
+          let seen' = IS.insert (addrId a) seen
+          readCell a >>= \case
+            VEnum n fs ->
+              let decl = case find (any ((== n) . enumCaseName) . enumCases)
+                              (Map.elems defs) of
+                    Nothing -> False
+                    Just def -> enumDeclHasMutableStateAt defs
+                      (TEnum (enumName def) (map TAVar (enumParams def)))
+              in if decl
+                   then pure True
+                   else or <$> mapM (\(m, x) ->
+                     if m == Var then pure True else go seen' x) fs
+            VRecord eid -> do
+              env <- getEnv eid
+              or <$> mapM (\(m, x) -> if m == Var then pure True else go seen' x)
+                (Map.elems env.bindings)
+            VArray as -> or <$> mapM (go seen') (V.toList as)
+            VPair l r -> (||) <$> go seen' l <*> go seen' r
+            VThunk expr _ -> pure (exprContentHasMutableState defs expr)
+            VImmThunk expr _ -> pure (exprContentHasMutableState defs expr)
+            VVarBox _ -> pure True
+            VIndirect target -> go seen' target
+            VClosure env _ mcode _ -> case mcode of
+              Nothing -> pure False
+              Just code -> do
+                or <$> mapM (bindingMutable seen' env) (Set.toList (codeFreeVars code))
+            VBlockClosure bc ->
+              or <$> mapM (go seen') (bcCaps bc <> bcArgs bc)
+            VPartial _ _ args _ _ -> or <$> mapM (go seen') args
+            _ -> pure False
+    bindingMutable seen' env name = do
+      found <- findBindingMaybe env name
+      case found of
+        Nothing -> pure False
+        Just (m, addr) -> if m == Var then pure True else go seen' addr
+
+-- | Does an enumeration value contain a mutable cell anywhere in its data?
+enumValueHasMutableState :: Address -> Interp Bool
+enumValueHasMutableState a = do
+  defs <- gets sEnumDefs
+  valueHasMutableState defs IS.empty a
+
 freezeCell :: Address -> Interp Address
 freezeCell a = do
   memo <- gets sFreezeMemo
@@ -4260,7 +4519,7 @@ freezeCell a = do
         VClosure env cache code _ -> do
           conts <- gets sContAddrs
           when (IS.member (addrId a) conts) $
-            rtError "a snapshot cannot capture `resume`: a handler continuation is one-shot and cannot be frozen"
+            programError "a snapshot cannot capture `resume`: a handler continuation is one-shot and cannot be frozen"
           case code of
             -- A closure without recorded code is a builtin or an effect
             -- operation.  Such closures are stateless atoms: the operation
@@ -4279,28 +4538,8 @@ freezeCell a = do
               (code', fn') <- freezeCode env' code0
               setCell a' (VClosure env' (fmap (const IM.empty) cache) (Just code') fn')
               pure a'
-        VThunk expr env -> do
-          -- A thunk that mentions a constructor with a `var` field cannot be
-          -- frozen lazily: forcing it later would allocate a cell, after the
-          -- snapshot has already been given a type that creates nothing.  The
-          -- expression is a *value* the user is snapshotting, so evaluate it
-          -- here -- the `imm` charges the row of its right-hand side, `Cell`
-          -- included -- and freeze the value it makes.
-          varCtors <- gets sVarCtors
-          if Set.null (Set.intersection varCtors (freeVars expr))
-            then do
-              a' <- placeholder
-              env' <- snapshotEnv False env (freeVars expr)
-              setCell a' (VThunk (freeze expr) env')
-              pure a'
-            else do
-              valueAddr <- whnf a
-              a' <- freezeCell valueAddr
-              -- Keep sharing: another occurrence of this thunk in the snapshot
-              -- must see this very copy, not force the expression again.
-              modify $ \st ->
-                st {sFreezeMemo = IM.insert (addrId a) a' st.sFreezeMemo}
-              pure a'
+        VThunk expr env -> freezeThunk expr env
+        VImmThunk expr env -> freezeThunk expr env
         VVarBox target -> do
           a' <- placeholder
           target' <- freezeCell target
@@ -4328,6 +4567,9 @@ freezeCell a = do
           setCell a' (VRecord eid')
           pure a'
         VEnum n fs -> do
+          mutable <- enumValueHasMutableState a
+          when mutable $
+            programError "a snapshot cannot freeze an enumeration whose content contains mutable state"
           a' <- placeholder
           fs' <- forM fs $ \(m, x) -> do
             when (m == Var) $ logEvent EvSnapRead
@@ -4345,7 +4587,7 @@ freezeCell a = do
           -- creates nothing.  Refusing the snapshot is the honest answer.
           varCtors <- gets sVarCtors
           when (name `Set.member` varCtors) $
-            rtError $ T.concat [
+            programError $ T.concat [
                 "cannot take a snapshot of `", name, "`: a constructor with a ",
                 "`var` field allocates storage each time it is applied"
               ]
@@ -4377,7 +4619,7 @@ freezeCell a = do
         -- A tail call is a transient control marker, not a value the program
         -- can hold.  If it reaches a snapshot, the evaluator failed to chase
         -- it, which is an interpreter bug rather than a program one.
-        VTailCall _ _ _ ->
+        VTailCall _ _ _ _ ->
           rtError "internal error: a snapshot tried to copy an unevaluated tail call"
         -- A delayed call is copied the way a thunk is: the callee and its
         -- arguments are frozen, and the copy runs the call again.  Sharing the
@@ -4397,6 +4639,37 @@ freezeCell a = do
       remember a a'
       pure a'
     setCell x val = writeCell x val
+    freezeThunk expr env = do
+      -- A hidden enum value can sit behind a polymorphic thunk whose static
+      -- type was an abstract variable.  Its expression type still names the
+      -- enum, so the copy refuses it before freezing would rewrite the
+      -- mutable content into an immutable-looking value.
+      defs <- gets sEnumDefs
+      when (either (const False) (typeContainsMutableEnumAt defs) (typeOfTypedExpr expr)) $
+        programError "a snapshot cannot freeze an enumeration whose content contains mutable state"
+      -- A thunk that mentions a constructor with a `var` field cannot be
+      -- frozen lazily: forcing it later would allocate a cell, after the
+      -- snapshot has already been given a type that creates nothing.  The
+      -- expression is a *value* the user is snapshotting, so evaluate it
+      -- here -- the `imm` charges the row of its right-hand side, `Cell`
+      -- included -- and freeze the value it makes.
+      varCtors <- gets sVarCtors
+      if Set.null (Set.intersection varCtors (freeVars expr))
+        then do
+          a' <- placeholder
+          env' <- snapshotEnv False env (freeVars expr)
+          -- The copied thunk is snapshot code: forcing it later runs the
+          -- frozen rules and refuses a hidden enum built through a native.
+          setCell a' (VImmThunk (freeze expr) env')
+          pure a'
+        else do
+          valueAddr <- whnf a
+          a' <- freezeCell valueAddr
+          -- Keep sharing: another occurrence of this thunk in the snapshot
+          -- must see this very copy, not force the expression again.
+          modify $ \st ->
+            st {sFreezeMemo = IM.insert (addrId a) a' st.sFreezeMemo}
+          pure a'
 
 -- | Freeze a value a snapshot reached as a value rather than as a binding.
 --   The machine wraps a @val@ binding in a forwarding cell of its own; the
@@ -4599,7 +4872,7 @@ bindImm name expr = do
       env <- currentEnv
       frozenEnv <- snapshotEnv True env (freeVars expr)
       modify $ \s -> s {sFreezeMemo = saved}
-      addr <- alloc $ VThunk expr frozenEnv
+      addr <- alloc $ VImmThunk expr frozenEnv
       _ <- extendEnv name Imm addr
       pure addr
     else do
@@ -4971,7 +5244,9 @@ buildParsedValue rep value =
               ]
           | otherwise -> do
             addrs <- zipWithM (\(m, t) v -> (m,) <$> buildParsedValue t v) fieldReps args
-            alloc (VEnum n addrs)
+            a <- alloc (VEnum n addrs)
+            checkFrozenEnum a
+            pure a
     (ShapeVar v, _) ->
       callError $ T.concat [
           "`parse`: the type variable `", v,
@@ -5017,8 +5292,10 @@ makeConstructor env name muts = case muts of
   -- A constructor without fields is the value itself, not a function.
   [] -> alloc (VEnum name [])
   _ ->
-    alloc $ VPartial env name [] (length muts) $ \args ->
-      alloc (VEnum name (zip muts args))
+    alloc $ VPartial env name [] (length muts) $ \args -> do
+      a <- alloc (VEnum name (zip muts args))
+      checkFrozenEnum a
+      pure a
 
 -- | Decide whether a value is the one a pattern accepts, and return the names
 --   the pattern binds.
@@ -5258,6 +5535,8 @@ initialInterpState root = do
   sSpan       = spanRef,
   sCmdArgs    = [],
   sVarCtors   = Set.empty,
+  sEnumDefs   = Map.empty,
+  sFrozen     = False,
   sNetHandles = IM.empty,
   sNextNetHandle = 0
   }

@@ -539,10 +539,10 @@ buildNativeScope visible _args = do
           [ poly "id" [idT] [] $ fn (t idT) (t idT)
           , poly "const" [constA, constB] [] $ fn (t constA) (fn (t constB) (t constA))
           -- `flip` applies the function it is given, so its row is `R`; the
-          -- two arrows of the result are pure, because building the closures
-          -- performs nothing.
+          -- row belongs to the final arrow, and building the closures performs
+          -- nothing.
           , poly "flip" [flipA, flipB, flipC] [flipR] $
-              fn (fnR (t flipA) (fnR (t flipB) (t flipC) flipR) flipR)
+              fn (fn (t flipA) (fnR (t flipB) (t flipC) flipR))
                  (fn (t flipB) (fnR (t flipA) (t flipC) flipR))
           , poly "compose" [compA, compB, compC] [compR] $
               fn (fnR (t compB) (t compC) compR)
@@ -556,7 +556,7 @@ buildNativeScope visible _args = do
               fn (fnR (TPair (t curryA) (t curryB) (RClosed [])) (t curryC) curryR) $
                 fn (t curryA) (fnR (t curryB) (t curryC) curryR)
           , poly "uncurry" [uncurryA, uncurryB, uncurryC] [uncurryR] $
-              fn (fnR (t uncurryA) (fnR (t uncurryB) (t uncurryC) uncurryR) uncurryR)
+              fn (fn (t uncurryA) (fnR (t uncurryB) (t uncurryC) uncurryR))
                  (fnR (TPair (t uncurryA) (t uncurryB) (RClosed [])) (t uncurryC) uncurryR)
           ]
 
@@ -699,8 +699,8 @@ buildNativeScope visible _args = do
         -- are the pure counterparts: a zero divisor there is a diagnostic,
         -- because the caller already promised the divisor is non-zero.
         , ("+", i2i), ("-", i2i), ("*", i2i)
-        , ("/", TFunct $ Funct TInt (tfunc TInt TInt) Eff.fxError)
-        , ("%", TFunct $ Funct TInt (tfunc TInt TInt) Eff.fxError)
+        , ("/", tfunc TInt (TFunct $ Funct TInt TInt Eff.fxError))
+        , ("%", tfunc TInt (TFunct $ Funct TInt TInt Eff.fxError))
         , ("quot", i2i), ("rem", i2i)
         , ("neg", i1i), ("abs", i1i), ("max", i2i), ("min", i2i)
         , ("ieq", i2b), ("ineq", i2b)
@@ -767,9 +767,15 @@ buildNativeScope visible _args = do
       quantified name tvs typ = (name, tvs, [], typ)
 
       -- An operation of a built-in effect.  The program sees it as a function
-      -- whose latent row names the effects it may perform.
+      -- whose latent row names the effects it may perform.  As with a declared
+      -- operation and every curried `funct`, the row belongs on the last
+      -- arrow of the spine: applying the operation to a prefix builds a
+      -- closure and performs nothing until the final argument arrives.
       operation name input output fx =
-        (name, [], [], TFunct $ Funct input output $ RClosed (map Eff.label fx))
+        (name, [], [], go input output (RClosed (map Eff.label fx)))
+        where
+          go i (TFunct (Funct i' o' _)) row = tfunc i (go i' o' row)
+          go i o row = TFunct $ Funct i o row
 
       entries =
         [ native n t | (n, t) <- fieldTypes ] <>

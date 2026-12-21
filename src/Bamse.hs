@@ -1119,6 +1119,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
         | instrFlags insn .&. 2 /= 0 -> ".deferred"
       OpOperationValue
         | instrFlags insn .&. 2 /= 0 -> ".lexical"
+      OpCaseField
+        | instrFlags insn .&. 2 /= 0 -> ".read"
       OpFreeze
         | instrFlags insn .&. 2 /= 0 -> ".value"
       _
@@ -1900,8 +1902,9 @@ validateArchive arc = do
           at i = ops !! i
       in do
         -- Bit 1 is CLOSURE's `value` flag, FRESHVAR's `quiet` flag,
-        -- SELFCLOSURE's `deferred` flag and OPVALUE's `lexical` flag; bit 0 is
-        -- the delayed flag of the instructions that have a deferred form.
+        -- SELFCLOSURE's `deferred` flag, OPVALUE's `lexical` flag and
+        -- CASEFIELD's `read` flag; bit 0 is the delayed flag of the
+        -- instructions that have a deferred form.
         if op == OpClosure
           then unless (instrFlags insn .&. 0xfffd == 0) $
                  Left (BamseError Nothing
@@ -1918,6 +1921,10 @@ validateArchive arc = do
             then unless (instrFlags insn .&. 0xfffd == 0) $
                    Left (BamseError Nothing
                      ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else if op == OpCaseField
+            then unless (instrFlags insn .&. 0xfffd == 0) $
+                 Left (BamseError Nothing
+                   ("instruction has unknown flags " <> tshow (instrFlags insn)))
           else if op == OpFreeze
             then unless (instrFlags insn .&. 0xfffc == 0) $
                    Left (BamseError Nothing

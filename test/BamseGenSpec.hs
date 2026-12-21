@@ -119,8 +119,9 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       CString s -> strings !! fromIntegral s `shouldBe` "Circle"
       other -> expectationFailure ("a case test names " <> show other)
     instrOpcode (radiusInsns !! fromIntegral failAt) `shouldBe` OpMatch
-    [ instrOperands i | i <- radiusInsns, instrOpcode i == OpCaseField ]
-      `shouldBe` [[0]]
+    [ (instrOperands i, instrFlags i)
+      | i <- radiusInsns, instrOpcode i == OpCaseField ]
+      `shouldBe` [([0], 2)]
     -- One @MATCH@ precedes each written pattern, in source order, and the
     -- operand is the entry's index.
     [ instrOperands i | i <- radiusInsns, instrOpcode i == OpMatch ]
@@ -137,6 +138,21 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     -- instead of leaving the match.
     length [ i | i <- kindInsns, instrOpcode i == OpJumpIfNot ]
       `shouldBe` 1
+
+  -- A pattern reaches a field only when its sub-pattern is not a wildcard:
+  -- the read flag is set for a binding and cleared for `_`, so a `var` field
+  -- counts a read only when the block receives the cell.
+  it "sets CASEFIELD's read flag only for a sub-pattern that reaches the field" $ do
+    gen <- generated enumRead
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        names = map gbName (guBlocks gen)
+        flagsFor name =
+          let idx = length (takeWhile (/= name) names)
+          in [ instrFlags i | i <- blockInstructions asm idx
+                            , instrOpcode i == OpCaseField ]
+    names `shouldContain` ["peek", "unbox"]
+    flagsFor "peek" `shouldBe` [0]
+    flagsFor "unbox" `shouldBe` [2]
 
   -- A binding is a thunk in the interpreter, so a native application in its
   -- right-hand side may not run at binding time.  The generator keeps that
@@ -819,6 +835,30 @@ matches = T.unlines
   , "  sayn (kind 0);"
   , "  sayn (kind (- 0 5));"
   , "  sayn (kind 7)"
+  ]
+
+-- | An enumeration with a `var` field, matched once with a wildcard and once
+--   with a binding.  Only the binding reaches the field.
+enumRead :: T.Text
+enumRead = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "enum Mut | Box (var x : Int) | Empty"
+  , ""
+  , "funct peek (b Mut) : Int ="
+  , "  match (b) to"
+  , "    | #Box _ => 0"
+  , "    | #Empty => 0"
+  , ""
+  , "funct unbox (b Mut) : {Read} Int ="
+  , "  match (b) to"
+  , "    | #Box x => x"
+  , "    | #Empty => 0"
+  , ""
+  , "funct main () : {Output; Var; Read; Cell} () ="
+  , "  sayn (peek (Box 1));"
+  , "  sayn (unbox (Box 2))"
   ]
 
 -- | A record literal, a record parameter and a record result.  The literal

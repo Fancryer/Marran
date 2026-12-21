@@ -55,6 +55,7 @@ import Interpreter
   , makeEffectClosure, withFreshFreezeMemo, recordFields
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
+  , inFrozenIf, checkFrozenEnum, registerEnumDefs
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
   -- | The mutation counters are the interpreter's own, so a value touched by
@@ -166,6 +167,7 @@ runArchiveWith traced root fallbacks arc = do
     (reason : _) ->
       vmError ("the enum table entry cannot be read: " <> reason)
     [] -> pure (Map.fromList [ (n, d) | (n, Right d) <- decodedEnums ])
+  registerEnumDefs (Map.elems enums)
   let rt = runtime enums
   entry <- case metaEntryBlock (arcMeta arc) of
     b | b == noEntry -> vmError "the archive has no entry block"
@@ -541,7 +543,7 @@ execSlow rt pc fr stack rest = do
           IClosure blk caps ->
             enterBlockCall rt frozen blk caps args argc cont fr stack2 rest
           IValue fun -> do
-            result <- foldM applyValue fun args
+            result <- inFrozenIf frozen (foldM applyValue fun args)
             execAt rt cont fr (IValue result : stack2) rest
 
     OpTailCall -> do
@@ -557,7 +559,7 @@ execSlow rt pc fr stack rest = do
           IClosure blk caps ->
             leaveBlockCall rt frozen blk caps args argc (frRet fr) rest
           IValue fun -> do
-            result <- foldM applyValue fun args
+            result <- inFrozenIf frozen (foldM applyValue fun args)
             retire rt rest result (frRet fr)
 
     OpReturn -> do
@@ -570,11 +572,11 @@ execSlow rt pc fr stack rest = do
       if delayed
         then do
           fun <- nativeAt rt (op 0)
-          cell <- deferApplyValue fun args
+          cell <- deferApplyValue frozen fun args
           execAt rt (pc + 1) fr (IValue cell : stack') rest
         else do
           fun <- nativeAt rt (op 0)
-          result <- foldM applyValue fun args
+          result <- inFrozenIf frozen (foldM applyValue fun args)
           execAt rt (pc + 1) fr (IValue result : stack') rest
 
     -- One step where @NATIVE@ does a root lookup, allocates a partial
@@ -749,11 +751,11 @@ execSlow rt pc fr stack rest = do
       if delayed
         then do
           fun <- operationAt rt (op 0)
-          cell <- deferApplyValue fun args
+          cell <- deferApplyValue frozen fun args
           execAt rt (pc + 1) fr (IValue cell : stack') rest
         else do
           fun <- operationAt rt (op 0)
-          result <- foldM applyValue fun args
+          result <- inFrozenIf frozen (foldM applyValue fun args)
           execAt rt (pc + 1) fr (IValue result : stack') rest
 
     OpHandle -> do
@@ -856,7 +858,7 @@ execSlow rt pc fr stack rest = do
           -- action, which is what @deferApply@ does for a native.
           sp <- currentSpan
           let copy = do
-                caps' <- mapM freezeCapture caps
+                caps' <- mapM freezeArgument caps
                 pure (Defer (runHandler True caps') copy sp)
           cell <- alloc (VDefer (Defer (runHandler frozen caps) copy sp))
           pure cell
@@ -915,6 +917,7 @@ execSlow rt pc fr stack rest = do
           when (length muts /= fields) $
             vmError "an enum case does not match its layout"
           a <- alloc (VEnum name (zip muts values))
+          inFrozenIf frozen (checkFrozenEnum a)
           advance fr (IValue a : stack')
 
     -- A field read: the receiver is forced to weak head normal form, then the
@@ -987,10 +990,10 @@ execSlow rt pc fr stack rest = do
         else do
           levels <- walkPath lhs base target path
           case reverse levels of
-            [] -> vmError "internal error: an assignment path is empty"
+            [] -> rtError "internal error: an assignment path is empty"
             (targetEnv, targetField, targetMut, _) : _ -> do
               when (targetMut /= Var) $
-                vmError $ T.concat [
+                rtError $ T.concat [
                     "cannot assign to `", lhs, "`: the field `", targetField,
                     "` is bound with `", T.pack (show targetMut), "`, not `var`"
                   ]
@@ -1050,7 +1053,13 @@ execSlow rt pc fr stack rest = do
       v <- whnfAddr subject >>= readCell
       case v of
         VEnum _ fs -> case drop (fromIntegral (op 0)) fs of
-          ((_, a) : _) -> advance fr (IValue a : stack')
+          ((m, a) : _) -> do
+            -- A `var` field is a cell: a sub-pattern that reaches the field
+            -- reads it, while a wildcard asks for nothing.  The generator
+            -- sets flag bit 1 on the fields the source pattern touches, so
+            -- the count matches `matchTPattern`.
+            when (instrFlags insn .&. 2 /= 0 && m == Var) $ logEvent EvRead
+            advance fr (IValue a : stack')
           [] -> vmError "CASEFIELD read a field the case does not have"
         _ -> vmError "CASEFIELD read a field of a value that is not an enum"
 
@@ -1106,7 +1115,7 @@ deferCall :: Runtime -> Bool -> Item -> [Address] -> Interp Address
 deferCall rt frozen callee args = case callee of
   IBlock blk -> deferBlockCall rt frozen blk [] args
   IClosure blk caps -> deferBlockCall rt frozen blk caps args
-  IValue fun -> deferApplyValue fun args
+  IValue fun -> deferApplyValue frozen fun args
 
 -- | The delayed form of a compiled call.  A full argument list runs the block
 --   when forced; a shorter or longer one builds the closure then and applies
@@ -1129,19 +1138,22 @@ deferBlockCall rt frozen blk caps args = do
             foldM applyValue cell as
       -- A snapshot copies the delayed call: the arguments and the captures are
       -- frozen, and the copy runs with the frozen bit, as the interpreter's
-      -- copy of a thunk runs the frozen expression.
+      -- copy of a thunk runs the frozen expression.  The interpreter freezes a
+      -- thunk's environment with @snapshotEnv False@, so a mutable capture is
+      -- copied without counting an @EvSnapRead@; only a closure's captures
+      -- count one.
       copy = do
         as <- mapM freezeArgument args
-        cs <- mapM freezeCapture caps
+        cs <- mapM freezeArgument caps
         pure (Defer (run True as cs) copy sp)
   alloc (VDefer (Defer (run frozen args caps) copy sp))
 
 -- | The same for a callee the machine holds as an address: a native, an
 --   operation, or a closure the linker bound across the boundary.
-deferApplyValue :: Address -> [Address] -> Interp Address
-deferApplyValue fun args = do
+deferApplyValue :: Bool -> Address -> [Address] -> Interp Address
+deferApplyValue frozen fun args = do
   sp <- currentSpan
-  deferApply (fun : args) $ \case
+  deferApply frozen (fun : args) $ \case
     f : rest -> atSpan sp (foldM applyValue f rest)
     [] -> vmError "a deferred call lost its callee"
 
@@ -1208,7 +1220,7 @@ enterBlockCall rt frozen blk caps args argc cont caller callerStack rest = do
         -- arguments beyond its arity are applied to that value, one at a time,
         -- as the interpreter's curried application does.
         cell <- mkBlockClosure rt frozen blk caps []
-        result <- foldM applyValue cell args
+        result <- inFrozenIf frozen (foldM applyValue cell args)
         execAt rt cont caller (IValue result : callerStack) rest
 
 -- | The tail position: the callee replaces the current frame, so a self tail
@@ -1230,7 +1242,7 @@ leaveBlockCall rt frozen blk caps args argc ret rest = do
         retire rt rest cell ret
       else do
         cell <- mkBlockClosure rt frozen blk caps []
-        result <- foldM applyValue cell args
+        result <- inFrozenIf frozen (foldM applyValue cell args)
         retire rt rest result ret
 
 -- | Leave a frame with a result.  A host frame answers 'runBlock'; a caller
@@ -1601,7 +1613,7 @@ walkPath lhs base = go
           VRecord eid -> do
             env <- getEnv eid
             case Map.lookup field env.bindings of
-              Nothing -> vmError $ T.concat [
+              Nothing -> rtError $ T.concat [
                   "the record at `", base, "` has no field `", field,
                   "`, so `", lhs, "` cannot be assigned"
                 ]
@@ -1610,7 +1622,7 @@ walkPath lhs base = go
                 _ -> do
                   when (fm == Var) $ logEvent EvRead
                   ((eid, field, fm, fa) :) <$> go fa rest
-          other -> vmError $ T.concat [
+          other -> rtError $ T.concat [
               "cannot assign to `", lhs, "`: ",
               describe other, " is not a record, so it has no field `",
               field, "`"

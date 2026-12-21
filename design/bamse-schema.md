@@ -338,7 +338,10 @@ the lookup starts there; without the bit it starts at the root environment and
 falls through to the handler stack, which is where the interpreter resolves a
 name no binding names.  The machine reads only the name, so an ambiguity the
 stack reports is reported at the name's position, exactly as an interpreted run
-reports it.  The linker
+reports it.  `CASEFIELD` owns bit 1 too, `read`: the sub-pattern reaches the
+field, so reading a `var` field logs `EvRead`; a wildcard, or a chain of aliases
+and casts around one, clears the bit and declines the cell without counting a
+read.  The linker
 keeps such an import an import even when the declaration was compiled.  The
 delayed form allocates
 a `VDefer` cell instead of performing the call, so a `val` bound to such a call
@@ -388,7 +391,7 @@ when the declaration stays interpreted.
 | `1d` | `PAIR` | — | pop two cells, push the pair |
 | `1e` | `CASE` | ctor const, n, fail | pop the subject, jump unless it is that case with n fields |
 | `1f` | `TESTCONST` | const, fail | pop the subject, jump unless it is that literal |
-| `20` | `CASEFIELD` | field | pop a case, push the cell of one field |
+| `20` | `CASEFIELD` | field | pop a case, push the cell of one field; bit 1 `read` logs `EvRead` for a `var` field |
 | `21` | `PAIRGET` | component | pop a pair, push the cell of one component |
 | `22` | `ARRAYTEST` | n, tail, fail | pop the subject, jump unless it is an array of n elements (or at least n with a tail) |
 | `23` | `ARRAYFIELD` | index | pop an array, push the cell of one element |
@@ -405,6 +408,15 @@ when the declaration stays interpreted.
 | `2e` | `FORKCAPVAR` | depth, index | the same for a captured mutable binding |
 | `2f` | `OPVALUE` | op ref32 | push the interpreter's value for the effect operation; bit 1 `lexical` starts the lookup in the handler's environment |
 | `30` | `FREEZE` | block ref32, n captures | pop n captured cells and push the frozen deferred call of the block, or with bit 1 `value`, pop a value and push its snapshot |
+| `31` | `IADD` | — | pop two cells, force both as `Int` left to right, push their sum |
+| `32` | `ISUB` | — | the difference |
+| `33` | `IMUL` | — | the product |
+| `34` | `IEQ` | — | the Boolean equality test |
+| `35` | `INEQ` | — | the Boolean inequality test |
+| `36` | `ILT` | — | the Boolean less-than test |
+| `37` | `IGT` | — | the Boolean greater-than test |
+| `38` | `ILE` | — | the Boolean less-than-or-equal test |
+| `39` | `IGE` | — | the Boolean greater-than-or-equal test |
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
@@ -506,9 +518,10 @@ normal form, as a field read does, and pushes the field's cell without forcing
 it.  The first operand is the field's index in the canonical sorted order,
 which is also the interpreter's `Env` map order, so the read needs no name
 operand; the second is the field's mutability, and a `var` field logs the
-`EvRead` the interpreter logs.  A pattern reads a field with a zero there,
-because the interpreter's pattern matching takes the cell without counting a
-read.  A
+`EvRead` the interpreter logs.  A pattern reads a field through `CASEFIELD`
+instead, whose `read` flag carries the same decision for the sub-pattern that
+reaches the field: a `var` field logs `EvRead` unless the sub-pattern is a
+wildcard (or aliases or casts a wildcard).  A
 literal field is a thunk in the interpreter, so the generator plans it in a
 delayed position: a pure call stays eager, an impure one takes the deferred
 form and runs when the field is forced, and reading one field does not run
@@ -579,6 +592,15 @@ append-only.  This is the same staging as the stage ladder in
 `design/vm-bamse-round2.md` §8: effects, handlers and `resume` are the delta
 increment.
 
+`IADD`–`IGE` fuse a saturated, non-delayed call of the integer natives
+`+`, `-`, `*`, `ieq`, `ineq`, `<`, `>`, `<=` and `>=`.  Each pops the two
+operands, forces both with the native's own `Int` shape check and message,
+left to right, and pushes a fresh cell holding the result — an `Int` for the
+three arithmetic opcodes, a `Boolean` for the six tests.  They carry no
+operands and no flags.  A partial or delayed application is not fused: it
+keeps its cell and its deferral, and `NATIVE` performs it.  `/` and `%` and
+the float operators are not fused and stay `NATIVE`.
+
 The numbers are append-only: a later compiler may add an opcode, never renumber
 one.  The stack effects and control rules are the interpreter's and the ABI's;
 this table fixes the encoding, not a second semantics.  A reader rejects an
@@ -625,8 +647,10 @@ private declarations are not symbols of its export table, so the loader accepts
 the self-import without a symbol and the run binds it by name in the unit's own
 modules.
 
-`GLOB` holds the unit's top-level `var` cells; a top-level `val` is a code
-block and has no entry.  `initBlock` is `0xffffffff` when there is no
+`GLOB` is the table of top-level mutable cells.  The language has no top-level
+`val` or `var` declaration, so `0.2.9.9` writes `GLOB` with `count = 0`.
+`LOADGLOBAL` and `STOREGLOBAL` are in the opcode set and pass validation, but
+the generator does not emit them and TROLL has no execution case for them.  `initBlock` is `0xffffffff` when there is no
 initializer, otherwise a code block that returns the initial value.  The linker
 creates one shared `Address` per exported `var` symbol, so an imported alias
 points at the same cell (Q36 i).  Initializers run in the interpreter's order:
@@ -700,17 +724,20 @@ The loader reads the index, then each unit in dependency order:
 
 1. Check magic, `formatVersion`, `compilerVersion` and `builtinVersion`.
 2. Validate the section table, the counts and every index before allocating.
-3. Verify `interfaceHash` against the current `ilyn` and each `sourceHash`
-   against the embedded source; verify `payloadHash` from the index.
+3. Verify the index `compilerVersion` and `builtinVersion`; for each unit verify
+   its `metaUnitKey`, `interfaceHash` and `payloadHash` against the index
+   entry, its `compilerVersion` and `builtinVersion`, and each embedded `FILE`
+   source hash against `SRC `.  The loader does not compare `interfaceHash`
+   with the current `ilyn` files.
 4. Merge `STR `, `TYPE`, `EFF ` and `NAT ` into the process tables; assign
    dense ids and patch `ref32` operands.  `TYPE` brings its enum declarations
    and `with` argument tuples along: the loader concatenates them with the
    units' own and rewrites every type index a field or a tuple holds.
-5. Create one shared `Address` per global `var` and resolve imports against the
-   exporting unit's symbols.  An export with the "not compiled" flag is bound
-   to the interpreter through the AB8 adapter instead of a code block.
-6. Run the `GLOB` initializer blocks in Q43 order.
-7. Start TROLL at the root unit's `entryBlock`; a runtime unit (Q47) is linked
+5. Resolve imports against the exporting unit's symbols.  An export with the
+   "not compiled" flag is bound to the interpreter through the AB8 adapter
+   instead of a code block.  The `GLOB` table is empty in `0.2.9.9`, so there
+   are no global cells and no initializer blocks to run.
+6. Start TROLL at the root unit's `entryBlock`; a runtime unit (Q47) is linked
    read-only and is not an entry point.
 
 The executable view is one image assembled from the ordered units.  The merged
@@ -750,7 +777,7 @@ but a normal run does not.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.2.9.8"
+  compilerVersion: "0.2.9.9"
   builtinVersion: 1
   units: [
     {
@@ -775,7 +802,8 @@ but a normal run does not.
   is SHA-256 over the whole `.bamse` file.
 - `build` writes each unit atomically (temporary file, rename) and writes the
   index last under a lock file (Q49 i).  A crash leaves at most an unreferenced
-  unit and a rebuildable index.
+  unit and, when the previous index survives, a stale index that asks for
+  `build`.
 - `dump bamse --check` validates the preamble, every section, the cross-table
   indices, the hashes and the index.  It reports the first failure as `E0024`.
 
@@ -817,8 +845,8 @@ The canonical writer fixes every choice that could vary:
 - a `ref32` namespace bit is part of the value, not of the formatting.
 
 The same source, compiler version, builtin table and flags produce the same
-bytes.  This is what makes the build cache, the differential runner and the
-golden disassembly meaningful.
+bytes.  This is what makes the differential runner and the golden disassembly
+meaningful.
 
 ## 9. Alpha
 

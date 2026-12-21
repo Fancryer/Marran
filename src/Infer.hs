@@ -2886,7 +2886,6 @@ inferStatNode scope stat =
 
           -- Freeze the inferred type, including latent function effects.
           inferredTyp' <- applyTypeSubst scope1 inferredTyp
-          (scope', frozenTyp) <- freezeTypExcept excluded scope1 inferredTyp'
 
           -- Freezing rewrites the `var` bindings of the code it captures into
           -- `val`, so the only storage a frozen function can still create is
@@ -2894,12 +2893,15 @@ inferStatNode scope stat =
           -- not rewritten.  Such a function would allocate on every call while
           -- its frozen row promises nothing.  A value built before the
           -- snapshot is a different matter: 'freezeCell' copies it.
-          when (mentionsVarCtor scope1 inferredTypedExpr && isFunctionTyp frozenTyp) $
+          when (mentionsVarCtor scope1 inferredTypedExpr && isFunctionTyp inferredTyp') $
             throwTypeCheckError $ TypeError $ T.concat [
                 "a snapshot cannot hold a function that applies a constructor ",
                 "with a `var` field: the constructor allocates storage each ",
                 "time it is applied"
               ]
+
+          checkSnapshotEnums scope1 (fvTyped inferredTypedExpr)
+          (scope', frozenTyp) <- freezeTypExcept excluded scope1 inferredTyp'
 
           -- Remove explicit mutation effects and constrain the remaining
           -- effect variables and row tails that belong to the frozen value.
@@ -3226,17 +3228,36 @@ collectRvarsFromEffRow except fx =
 --   (неизвестные эффекты).
 --   У стрелки учитывается только её собственный ряд, а не тип результата: функция,
 --   которая создаёт состояние (make), само состояние не держит.
-bearsState :: Typ -> Maybe Bool
-bearsState = go
+bearsState :: Scope -> Typ -> Maybe Bool
+bearsState scope = go Set.empty
   where
-    go = \case
-      TArray t r -> combine [go t, Just (effRowBearsState r)]
-      TPair l r fx -> combine [go l, go r, Just (effRowBearsState fx)]
+    go seen = \case
+      TArray t r -> combine [go seen t, Just (effRowBearsState r)]
+      TPair l r fx -> combine [go seen l, go seen r, Just (effRowBearsState fx)]
       TFunct (Funct _ _ row) -> Just (effRowBearsState row)
       TRecord props fx
         | any ((== Var) . tMut) props -> Just True
         | otherwise ->
-            combine (map (go . tTyp) props <> [Just (effRowBearsState fx)])
+            combine (map (go seen . tTyp) props <> [Just (effRowBearsState fx)])
+      -- An enumeration's fields come from its declaration with the type
+      -- arguments substituted.  A `var` field always carries state, and a
+      -- field whose type carries state makes the enumeration carry it too.
+      -- Recursion terminates by not expanding an enumeration already seen: a
+      -- cycle with no `var` field anywhere holds no cell.
+      TEnum n args
+        | Set.member n seen -> Just False
+        | otherwise -> case Scope.findEnum True scope n of
+            Nothing -> Just True
+            Just def ->
+              let su = zip (enumParams def) args
+                  fields =
+                    [ (m, substTypeArgs su ft)
+                    | c <- enumCases def
+                    , (m, _, ft) <- enumCaseFields c
+                    ]
+              in if any (\(m, _) -> m == Var) fields
+                   then Just True
+                   else combine (map (go (Set.insert n seen) . snd) fields)
       -- An inference variable may still be instantiated with a type that
       -- carries state, so the answer is not known yet.  A rigid variable
       -- (bound by a signature, or a skolem) cannot: nothing can make it a
@@ -3254,8 +3275,8 @@ bearsState = go
 -- | The final answer: a variable that is still unresolved when the enclosing
 --   declaration is closed is polymorphic or dead, and a type parameter cannot
 --   be a state type.  This matches the rule for rigid variables above.
-bearsStateFinal :: Typ -> Bool
-bearsStateFinal = fromMaybe False . bearsState
+bearsStateFinal :: Scope -> Typ -> Bool
+bearsStateFinal scope = fromMaybe False . bearsState scope
 
 -- | Does this row name a read or a rebind?
 --
@@ -3343,7 +3364,7 @@ classifyMention scope n =
             then pure MentionState
             else do
               t' <- applyTypeSubst scope t
-              pure $ case bearsState t' of
+              pure $ case bearsState scope t' of
                 Just True -> MentionState
                 Just False -> MentionPure
                 Nothing -> MentionUnknown mut t row
@@ -3481,7 +3502,7 @@ flushReadObligations scope = do
         needs <- or <$> forM bindings (\(mut, t, bindingRow) -> do
           t' <- applyTypeSubst sc t
           row' <- applyEffRowSubst sc bindingRow
-          pure $ mut == Var || effRowBearsState row' || bearsStateFinal t')
+          pure $ mut == Var || effRowBearsState row' || bearsStateFinal sc t')
         applied <- applyEffRowSubst sc row
         if needs
           then requireRead sc applied
@@ -3850,6 +3871,108 @@ freeze = \case
       TPEnds l r -> TPEnds (freezePattern l) (freezePattern r)
       node' -> node'
 
+-- | Does the content of an enumeration (its fields after substituting the
+--   type arguments, or a type argument itself) contain mutable state?
+--
+--   This is the predicate used while walking inside an enumeration.  A `var`
+--   field, a record with a `var` field, a mutation effect in a function type,
+--   an unfreezable nested enumeration, and an abstract or unresolved type
+--   variable all count as mutable state: the enumeration declaration fixes
+--   the field type, so a snapshot cannot rewrite it to a frozen one.
+enumContentHasMutableState :: Scope -> Set.Set Text -> Typ -> Bool
+enumContentHasMutableState scope = go
+  where
+    go seen = \case
+      TEnum n args
+        | any (typeArgHasMutableState seen) args -> True
+        | Set.member n seen -> False
+        | otherwise -> case Scope.findEnum True scope n of
+            Nothing -> False
+            Just def ->
+              let su = zip (enumParams def) args
+                  fields =
+                    [ (m, substTypeArgs su ft)
+                    | c <- enumCases def
+                    , (m, _, ft) <- enumCaseFields c
+                    ]
+              in any (\(m, t) -> m == Var || go (Set.insert n seen) t) fields
+      TRecord props _ ->
+        any (\(TRecordProp m _ t) -> m == Var || go seen t) props
+      TArray t _ -> go seen t
+      TPair l r _ -> go seen l || go seen r
+      TFunct (Funct i o fxs) ->
+        go seen i || go seen o || rowHasMutableState fxs
+      TForall _ _ _ _ _ t -> go seen t
+      TVar v -> resolveTypeVar seen v
+      _ -> False
+
+    typeArgHasMutableState seen = \case
+      TAVar v -> resolveTypeVar seen v
+      ta -> go seen (typeArgToTyp ta)
+
+    resolveTypeVar seen v = case Map.lookup v (typeSubst scope) of
+      Just t -> go seen t
+      Nothing -> case Map.lookup v (typeArgSubst scope) of
+        Just (TAVar w) | w /= v -> resolveTypeVar seen w
+        Just (TAVar _) -> unresolvedVar v
+        Just ta -> typeArgHasMutableState seen ta
+        Nothing -> unresolvedVar v
+
+    unresolvedVar = \case
+      Meta {} -> False
+      _ -> True
+
+    rowHasMutableState = \case
+      RClosed cs -> any isMutation cs
+      ROpen cs _ -> any isMutation cs
+      RVar _ -> False
+      where
+        isMutation = \case
+          EffCons (ECons n _) -> n `elem` ["Var", "Read", "Rebind", "Cell"]
+          EVar _ -> False
+
+-- | Can this enumeration be frozen by a snapshot?
+enumIsUnfreezable :: Scope -> Text -> [TypeArg] -> Bool
+enumIsUnfreezable scope n args =
+  enumContentHasMutableState scope Set.empty (TEnum n args)
+
+-- | Does a type contain an enumeration that cannot be frozen?  Plain records,
+--   arrays and functions are freezable; only an enumeration inside them makes
+--   the type unrepresentable after freezing.
+typeContainsUnfreezableEnum :: Scope -> Typ -> Bool
+typeContainsUnfreezableEnum scope = go
+  where
+    go = \case
+      TEnum n args -> enumIsUnfreezable scope n args
+      TRecord props _ -> any (go . tTyp) props
+      TArray t _ -> go t
+      TPair l r _ -> go l || go r
+      TFunct (Funct i o _) -> go i || go o
+      TForall _ _ _ _ _ t -> go t
+      TVar v -> case Map.lookup v (typeSubst scope) of
+        Just t -> go t
+        Nothing -> case Map.lookup v (typeArgSubst scope) of
+          Just (TAVar w) | w /= v -> go (TVar w)
+          Just (TAVar _) -> False
+          Just ta -> go (typeArgToTyp ta)
+          Nothing -> False
+      _ -> False
+
+-- | Reject a snapshot whose captured free variable has an enumeration type
+--   that cannot be frozen.
+checkSnapshotEnums :: Scope -> Set.Set Text -> TypeCheckM ()
+checkSnapshotEnums scope = mapM_ check . Set.toList
+  where
+    check name = case Scope.findBindingWithRow True scope name of
+      Just (ValueBinding (Scheme _ _ _ _ _ t) _ _ _ _) -> do
+        t' <- applyTypeSubst scope t
+        when (not (isFunctionTyp t') && typeContainsUnfreezableEnum scope t') $
+          throwTypeCheckError $ TypeError $ T.concat [
+              "a snapshot cannot freeze `", name,
+              "`: its type contains an enumeration whose content contains mutable state"
+            ]
+      _ -> pure ()
+
 -- | Заморозка типа: var-поля записей становятся val, из рядов стрелок убираются
 --   Var, Read, Rebind, Cell (модель: freeze на типах)
 freezeTyp :: Scope -> Typ -> TypeCheckM (Scope, Typ)
@@ -3892,6 +4015,11 @@ freezeTypExcept excluded scope = \case
     pure (scope'', TRecord props' r')
 
   TEnum n args -> do
+    when (enumIsUnfreezable scope n args) $
+      throwTypeCheckError $ TypeError $ T.concat [
+          "a snapshot cannot freeze the enumeration `", n,
+          "`: its content contains mutable state"
+        ]
     (scope', args') <- foldM freezeArg (scope, []) args
     pure (scope', TEnum n args')
 

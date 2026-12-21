@@ -289,17 +289,25 @@ fSpec = do
         Map.lookup r (rowLacks scope') `shouldBe` Just mutationEffects
       )
 
-    it "freezes record type arguments of an enum" $
-      -- A type argument has no effect row of its own, so a state-bearing
-      -- record can only reach a frozen type through `TAVar`; when the checker
-      -- does see the record, its fields must still become `val`.
-      runWithScope (\scope -> do
+    it "rejects freezing an enum with a mutable record type argument" $
+      expectLeft $ runWithScope (\scope -> do
         let typ = TEnum "Wrap"
               [ TARecord
                   [ TARecordProp Var "n" TAInt
                   , TARecordProp Val "f" (TAFunct TAInt TAInt)
                   ]
-              , TAEnum "Inner" [TARecord [TARecordProp Var "m" (TAArray TAInt)]]
+              ]
+        Infer.freezeTyp scope typ
+      )
+
+    it "leaves an enum with freezable type arguments unchanged" $
+      runWithScope (\scope -> do
+        let typ = TEnum "Wrap"
+              [ TARecord
+                  [ TARecordProp Val "n" TAInt
+                  , TARecordProp Val "f" (TAFunct TAInt TAInt)
+                  ]
+              , TAEnum "Inner" [TARecord [TARecordProp Val "m" (TAArray TAInt)]]
               ]
         (scope', frozen) <- Infer.freezeTyp scope typ
         pure (scope', frozen)

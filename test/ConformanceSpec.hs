@@ -16,6 +16,7 @@ import System.Directory (doesFileExist)
 import Test.Hspec
 
 import Parser (chunk, parseFromTextNamed)
+import Suite (Backend(..), runSourceOnWithArgs)
 
 -- | One frozen rule: an identifier, a short title, and the programs that the
 --   rule accepts and rejects.
@@ -573,6 +574,10 @@ conformanceSpec = describe "conformance rules" $ do
             "SYN " <> T.unpack (ruleId r) <> " must reject this program:\n"
               <> T.unpack src
           Left _ -> pure ()
+      forM_ (ruleAccepted r) $ \src -> do
+        interpreted <- runSourceOnWithArgs ViaInterpreter "conformance.marr" "" [] src
+        compiled <- runSourceOnWithArgs ViaTrollRequired "conformance.marr" "" [] src
+        compiled `shouldBe` interpreted
 
   describe "manifest" $ do
     it "lists every rule once, with the same title" $ do

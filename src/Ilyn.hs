@@ -46,7 +46,7 @@ module Ilyn
   , obj
   ) where
 
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, unless)
 import Control.Monad.State.Strict (State, evalState, execState, get, modify')
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
@@ -318,7 +318,8 @@ readEnvelope path src = case parseInterface path src of
     format <- stringField "format" entries
     unless (format == "ilyn") $ bad "the document is not an `ilyn` interface"
     version <- intField "formatVersion" entries
-    when (version > 2) $ bad "the interface uses a newer `formatVersion`"
+    unless (version == 1 || version == 2) $
+      bad "the interface `formatVersion` is not supported"
     compiler <- stringField "compilerVersion" entries
     pure Envelope
       { envFormat = format

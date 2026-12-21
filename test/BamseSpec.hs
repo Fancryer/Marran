@@ -9,7 +9,7 @@ module BamseSpec (bamseSpec) where
 import Data.Bits (shiftL)
 import qualified Data.ByteString as BS
 import Data.ByteString (ByteString)
-import Data.Word (Word32)
+import Data.Word (Word16, Word32)
 import qualified Data.Text as T
 import Test.Hspec
 
@@ -361,6 +361,45 @@ bamseSpec = do
                 ]
             }
       T.isInfixOf "CALL.delayed" (disassemble arc) `shouldBe` True
+
+    it "marks a field read on CASEFIELD" $ do
+      let arc = sampleArchive
+            { arcInstructions =
+                [ Instruction OpCaseField 2 [0]
+                , Instruction OpReturn 0 []
+                ]
+            , arcSpans =
+                [ SpanEntry 0 1 1 1 8
+                , SpanEntry 0 1 1 1 8
+                ]
+            }
+      T.isInfixOf "CASEFIELD.read" (disassemble arc) `shouldBe` True
+
+  describe "BAMSE instruction flags" $ do
+
+    it "accepts the read flag on CASEFIELD" $ do
+      case setCaseFieldFlag 2 opcodeArchive of
+        Nothing -> expectationFailure "the opcode archive has no CASEFIELD"
+        Just arc -> case renderArchive arc of
+          Left err -> expectationFailure (show err)
+          Right bytes -> parseArchive bytes `shouldBe` Right arc
+
+    it "rejects the delayed flag on CASEFIELD" $ do
+      case setCaseFieldFlag 1 opcodeArchive of
+        Nothing -> expectationFailure "the opcode archive has no CASEFIELD"
+        Just arc -> case renderArchive arc of
+          Left err -> expectationFailure (show err)
+          Right bytes -> expectLeft (parseArchive bytes)
+
+setCaseFieldFlag :: Word16 -> Archive -> Maybe Archive
+setCaseFieldFlag flag arc = do
+  (i, _) <- case [ (i, insn) | (i, insn) <- zip [0 :: Int ..] (arcInstructions arc)
+                              , instrOpcode insn == OpCaseField ] of
+    (x : _) -> Just x
+    [] -> Nothing
+  let insns = arcInstructions arc
+      (before, target : after) = splitAt i insns
+  pure arc { arcInstructions = before <> [target { instrFlags = flag }] <> after }
 
 renderOk :: Archive -> ByteString
 renderOk arc = case renderArchive arc of

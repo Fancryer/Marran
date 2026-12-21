@@ -924,9 +924,21 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
             -- put a fresh one in front, while the interpreter's thunk cell is
             -- exactly what the closure captures.
             let inner = ana { anLocals = Set.insert n ana.anLocals }
-            plan <- case analyzeExpr inner (rhsCtx ctx) e of
+            plan0 <- case analyzeExpr inner (rhsCtx ctx) e of
               Right p -> pure p
               Left _ -> analyzeDeferredExpr inner e
+            -- A lambda that closes over a mutable binding is a thunk in the
+            -- interpreter: `val f = {...}` binds a thunk whose expression is
+            -- the lambda, and a snapshot taken before `f` is forced freezes
+            -- that thunk's environment without counting the mutable capture.
+            -- Building the closure eagerly would make the snapshot copy a
+            -- closure instead and count the capture as an `EvSnapRead`, so
+            -- the right-hand side stays deferred until the first force.
+            plan <- case plan0 of
+              PELambda lam
+                | any (`Set.member` anMut ana) lam.plCaps ->
+                    analyzeDeferredExpr inner e
+              _ -> pure plan0
             (stat, env, used) <- case plan of
               PELambda lam
                 | Set.member n (freePlanExpr plan)
@@ -1546,6 +1558,15 @@ planPattern (IR.MkTPattern _ node) = case node of
   IR.TPCast {} -> Left "a cast pattern"
   IR.TPStarts {} -> Left "a starts pattern"
   IR.TPEnds {} -> Left "an ends pattern"
+
+-- | Does a compiled sub-pattern reach the component it is given?  This is
+--   the checker's `touches` on the source shape: only a wildcard declines
+--   it, and an alias or cast follows the pattern it wraps.
+patternTouches :: PlanPattern -> Bool
+patternTouches = \case
+  PPWild -> False
+  PPAs p _ -> patternTouches p
+  _ -> True
 
 -- | The name a pattern binds, in the order the source writes them.
 patternNames :: PlanPattern -> [Text]
@@ -3383,7 +3404,8 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
                    , OWord (fromIntegral arity)
                    , OLabel failL ]
                    (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
-        foldM (\c (i, p) -> descend c slot OpCaseField i p) c1 (zip [0 ..] ps)
+        foldM (\c (i, p) -> descendF (caseFieldFlag p) c slot OpCaseField i p)
+              c1 (zip [0 ..] ps)
       PPArray ps tailP -> do
         let arity = length ps
             exact = maybe 0 (const 1) tailP
@@ -3406,12 +3428,19 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
       Just i -> pure (emitOp OpStoreLocal [OWord (fromIntegral i)]
                         (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
 
-    descend cg slot op i pat = do
+    descend cg slot op i pat = descendF 0 cg slot op i pat
+
+    descendF flags cg slot op i pat = do
       let (tmp, c1) = freshSlot cg
           c2 = emitOp OpStoreLocal [OWord (fromIntegral tmp)]
-                 (emitOp op [OWord (fromIntegral i)]
+                 (emitOpF flags op [OWord (fromIntegral i)]
                    (emitOp OpLoadLocal [OWord (fromIntegral slot)] c1))
       go c2 tmp pat
+
+    -- Flag bit 1 on @CASEFIELD@ is the field read: a sub-pattern that reaches
+    -- the field counts an @EvRead@ when the enum's field is `var`, and a
+    -- wildcard (including an alias of one) declines the cell.
+    caseFieldFlag p = if patternTouches p then 2 else 0
 
 -- | Load a name from the block being generated: a local slot shadows a
 --   capture of the same name, which is how a parameter or a binding inside a

@@ -23,54 +23,47 @@ import Suite (Backend(..), Failure(..), prepareInterfaces, prepareTyped,
               runSourceOnWithArgs)
 
 -- | Every case is run twice -- once by the interpreter and once by TROLL -- and
---   the two results must agree byte for byte (Q24 a).  The subset the code
---   generator accepts performs no operation before the interpreter would, keeps
---   every postponed call deferred until it is forced, and has no mutation at
---   all, so the only observable difference could be a bug.
---
---   @MARRAN_CHECK_EVENTS@ is the interpreter's event-report hook, which
---   @ExamplesSpec@ turns on for the whole process.  It appends a report to
---   stdout that no compiler-emitted code produces, so both runs here are made
---   without it; the differential guarantee is about the default surface.
+--   the two results must agree byte for byte (Q24 a).  Both the plain run and
+--   the run with the event check enabled are compared: the event report carries
+--   the `var` reads, snapshots and rebindings, so a machine that performs the
+--   same effects in a different order or with a different count is caught here.
+--   The machine run asks for a compiled @main@: equal output cannot mean that
+--   both runs fell back to the interpreter.
 trollSpec :: Spec
 trollSpec = describe "TROLL" $ do
   forM_ programs $ \(name, src) ->
-    it ("agrees with the interpreter on " <> name) $ do
-      (interpreted, compiled) <- withoutEventCheck $ do
+    it ("agrees with the interpreter on " <> name) $
+      agrees $ do
         i <- runSourceOnWithArgs ViaInterpreter ("vm/" <> name <> ".marr") "" [] src
-        c <- runSourceOnWithArgs ViaTroll ("vm/" <> name <> ".marr") "" [] src
+        c <- runSourceOnWithArgs ViaTrollRequired ("vm/" <> name <> ".marr") "" [] src
         pure (i, c)
-      compiled `shouldBe` interpreted
 
   -- Cross-unit calls go through the AB8 boundary: the compiled caller keeps
   -- the interpreter's call-by-need rule, so the order of effects has to match
   -- even when the call sits in a delayed position.
   forM_ modules $ \(name, files) ->
-    it ("agrees across units on " <> name) $ do
-      (interpreted, compiled) <- withoutEventCheck $ do
-        i <- runModules False files
-        c <- runModules True files
+    it ("agrees across units on " <> name) $
+      agrees $ do
+        i <- runModules ViaInterpreter files
+        c <- runModules ViaTrollRequired files
         pure (i, c)
-      compiled `shouldBe` interpreted
 
   it "runs the same program from the tree build wrote" $ do
     let files = lookupModule "delayed-import" modules
-    (interpreted, compiled) <- withoutEventCheck $ do
-      i <- runModules False files
+    agrees $ do
+      i <- runModules ViaInterpreter files
       c <- runBuilt files
       pure (i, c)
-    compiled `shouldBe` interpreted
 
   -- The delayed flag on HANDLE has to survive the archive: the built tree
   -- must install the handler when the cell is forced, not when the unit
   -- loads.
   it "runs a handler from the tree build wrote" $ do
     let files = lookupModule "handler-import" modules
-    (interpreted, compiled) <- withoutEventCheck $ do
-      i <- runModules False files
+    agrees $ do
+      i <- runModules ViaInterpreter files
       c <- runBuilt files
       pure (i, c)
-    compiled `shouldBe` interpreted
 
   -- The entry file is named once and the compiler has to agree with itself
   -- about that name: the graph key, the unit path and the span's file must be
@@ -87,11 +80,10 @@ trollSpec = describe "TROLL" $ do
           , "funct main () : {Output; Error} () ="
           , "  sayn (bomb ())"
           ]
-    (interpreted, compiled) <- withoutEventCheck $ do
+    agrees $ do
       i <- runSourceOnWithArgs ViaInterpreter "./main.marr" "" [] src
-      c <- runSourceOnWithArgs ViaTroll "./main.marr" "" [] src
+      c <- runSourceOnWithArgs ViaTrollRequired "./main.marr" "" [] src
       pure (i, c)
-    compiled `shouldBe` interpreted
 
   it "asks for build when the tree is missing" $ do
     let files = lookupModule "delayed-import" modules
@@ -103,10 +95,29 @@ trollSpec = describe "TROLL" $ do
         message `shouldContain` "run `marran-exe build` first"
       Right _ -> expectationFailure "a run without a tree succeeded"
 
+-- | Compare the two engines with the event check off and with it on.  The
+--   event report depends on the environment variable, and @ExamplesSpec@ turns
+--   it on for the whole process; the bracket makes both states explicit here
+--   whatever order the suite runs in.
+agrees :: IO (Either String String, Either String String) -> Expectation
+agrees pair = do
+  (plainI, plainC) <- withoutEventCheck pair
+  plainC `shouldBe` plainI
+  (eventI, eventC) <- withEventCheck pair
+  eventC `shouldBe` eventI
+
 withoutEventCheck :: IO a -> IO a
 withoutEventCheck action =
   bracket (lookupEnv "MARRAN_CHECK_EVENTS") restore $ \_ ->
     unsetEnv "MARRAN_CHECK_EVENTS" >> action
+  where
+    restore (Just v) = setEnv "MARRAN_CHECK_EVENTS" v
+    restore Nothing = unsetEnv "MARRAN_CHECK_EVENTS"
+
+withEventCheck :: IO a -> IO a
+withEventCheck action =
+  bracket (lookupEnv "MARRAN_CHECK_EVENTS") restore $ \_ ->
+    setEnv "MARRAN_CHECK_EVENTS" "1" >> action
   where
     restore (Just v) = setEnv "MARRAN_CHECK_EVENTS" v
     restore Nothing = unsetEnv "MARRAN_CHECK_EVENTS"
@@ -2003,11 +2014,9 @@ mutualModules =
 --   imported files from the entry file's directory, and the plan is computed
 --   against the same working directory the CLI uses, so relative paths in the
 --   archive match what @build@ writes.
-runModules :: Bool -> [(FilePath, T.Text)] -> IO (Either String String)
-runModules useTroll files = withModules files $ \_ ->
+runModules :: Backend -> [(FilePath, T.Text)] -> IO (Either String String)
+runModules backend files = withModules files $ \_ ->
   runSourceOnWithArgs backend "Main.marr" "" [] (entryOf files)
-  where
-    backend = if useTroll then ViaTroll else ViaInterpreter
 
 -- | The same program, but the TROLL run reads the artifacts @build@ wrote
 --   instead of planning them in memory.

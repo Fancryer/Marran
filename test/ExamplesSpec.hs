@@ -381,77 +381,108 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Right _ -> expectationFailure
           "main receives a Box that owns a cell, so it must declare Cell"
 
-    it "keeps an enum snapshot apart from later writes" $ do
-      -- The snapshot copies the record inside the enum, so the write to `x`
-      -- afterwards is invisible through `w`.
+    it "keeps a snapshot of an enum with freezable fields apart from later writes" $ do
+      -- The snapshot copies the val record inside the enum and the captured
+      -- variable, so the write to `x` afterwards is invisible through `w`.
       r <- runSourceWithInput "enum_isolation.marr" "" $ T.unlines
         [ "enum Wrap[a] | Wrap (val v : a)"
         , ""
         , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
         , "  var x = 7;"
-        , "  imm w = Wrap #{ var n = x };"
+        , "  imm w = Wrap #{ val n = x };"
         , "  x := 99;"
         , "  sayn x;"
         , "  match w to"
         , "    | #Wrap r => sayn r@n"
         ]
       case r of
-        Left err -> expectationFailure $ "a snapshot of an enum must work: " ++ err
-        Right out -> filter (not . isReport) (lines out) `shouldBe` ["99", "7"]
+        Left err -> expectationFailure $
+          "a snapshot of an enum with freezable fields must work: " ++ err
+        Right out -> do
+          filter (not . isReport) (lines out) `shouldBe` ["99", "7"]
+          out `shouldSatisfy` ("EVENTS: licensed" `isInfixOf`)
+          out `shouldSatisfy` (not . ("EVENT-VIOLATION" `isInfixOf`))
 
-    it "refuses a write that reaches a frozen field of an enum" $ do
-      -- The type argument of the enum is a record with a `var` field; the
-      -- frozen type cannot spell that record as a `val` one (a type argument
-      -- has no effect row), so the checker still allows the write.  The
-      -- interpreter refuses it, which keeps the snapshot immutable.
-      r <- runSourceWithInput "enum_frozen_write.marr" "" $ T.unlines
+    it "snapshots a record binding with a var field" $ do
+      r <- runSourceWithInput "record_snapshot.marr" "" $ T.unlines
+        [ "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  val r = #{ var n = 3 };"
+        , "  sayn r@n;"
+        , "  imm s = r;"
+        , "  r@n := 9;"
+        , "  sayn s@n"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a snapshot of a var record must work: " ++ err
+        Right out -> do
+          filter (not . isReport) (lines out) `shouldBe` ["3", "3"]
+          out `shouldSatisfy` ("EVENTS: licensed" `isInfixOf`)
+          out `shouldSatisfy` (not . ("EVENT-VIOLATION" `isInfixOf`))
+
+    it "refuses a snapshot of an enum whose type argument carries a mutable record" $ do
+      -- A mutable record reaches the enum through its type parameter.  The
+      -- declaration cannot rewrite its field type, so the snapshot is refused.
+      r <- runSourceWithInput "enum_mutable_arg.marr" "" $ T.unlines
         [ "enum Wrap[a] | Wrap (val v : a)"
         , ""
         , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
         , "  var x = 7;"
         , "  imm w = Wrap #{ var n = x };"
-        , "  match w to"
-        , "    | #Wrap r => r@n := 5; sayn r@n"
+        , "  sayn x"
         ]
       case r of
-        Left err -> err `shouldSatisfy` ("not `var`" `isInfixOf`)
+        Left err -> err `shouldSatisfy` ("mutable state" `isInfixOf`)
         Right out -> expectationFailure $
-          "a frozen field must not be assignable, but the program printed: "
+          "a snapshot of an enum with mutable content must be refused, but the program printed: "
             ++ take 200 out
 
-    it "copies the arguments of a snapshot of a partially applied native" $ do
-      -- `+ x` is a native waiting for its second argument; the address of `x`
-      -- it already holds is copied by the snapshot, so the later `:=` is not
-      -- visible through `g`.
-      r <- runSourceWithInput "native_partial_snapshot.marr" "" $ T.unlines
-        [ "funct main () : {Output; Var; Read; Rebind} () ="
-        , "  var x = 5;"
-        , "  val f = + x;"
-        , "  imm g = f;"
-        , "  x := 10;"
-        , "  sayn (g 1)"
+    it "refuses a snapshot of an enum whose declared field carries a mutable record" $ do
+      r <- runSourceWithInput "enum_decl_mutable_field.marr" "" $ T.unlines
+        [ "enum Box | MkBox (val r : #{ var n : Int })"
+        , ""
+        , "funct main () : {Output; Var; Cell} () ="
+        , "  imm b = MkBox #{ var n = 0 };"
+        , "  sayn b"
         ]
       case r of
-        Left err -> expectationFailure $ "a snapshot of a partial native must work: " ++ err
-        Right out -> filter (not . isReport) (lines out) `shouldBe` ["6"]
+        Left err -> err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a snapshot of an enum with a mutable field must be refused, but the program printed: "
+            ++ take 200 out
 
-    it "copies the arguments of a snapshot of a partial constructor" $ do
-      r <- runSourceWithInput "ctor_partial_snapshot.marr" "" $ T.unlines
-        [ "enum Box | MkBox (val a : #{ var n : Int }) (val b : Int)"
+    it "refuses a snapshot of an enum containing another unfreezable enum" $ do
+      r <- runSourceWithInput "enum_nested_mutable.marr" "" $ T.unlines
+        [ "enum Inner | MkInner (var n : Int)"
+        , "enum Outer | MkOuter (val i : Inner)"
         , ""
-        , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
-        , "  var r = #{ var n = 0 };"
+        , "funct main () : {Output; Var; Cell} () ="
+        , "  imm o = MkOuter (MkInner 1);"
+        , "  sayn o"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a nested mutable enum must be refused, but the program printed: "
+            ++ take 200 out
+
+    it "copies the arguments of a snapshot of a partially applied constructor" $ do
+      r <- runSourceWithInput "ctor_partial_snapshot.marr" "" $ T.unlines
+        [ "enum Box | MkBox (val a : #{ val n : Int }) (val b : Int)"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  val r = #{ val n = 0 };"
         , "  val f = MkBox r;"
         , "  sayn f;"
         , "  imm g = f;"
-        , "  r@n := 10;"
         , "  match (g 2) to"
         , "    | #MkBox a b => sayn a@n"
         ]
       case r of
         Left err -> expectationFailure $ "a snapshot of a partial constructor must work: " ++ err
-        Right out ->
+        Right out -> do
           filter (not . isReport) (lines out) `shouldBe` ["<partial: MkBox>", "0"]
+          out `shouldSatisfy` ("EVENTS: licensed" `isInfixOf`)
+          out `shouldSatisfy` (not . ("EVENT-VIOLATION" `isInfixOf`))
 
     it "refuses a snapshot of a constructor with a var field" $ do
       -- Freezing rewrites the code it captures, but a constructor is a native:
@@ -485,49 +516,142 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           "a frozen function that builds a var field is not pure, but the program printed: "
             ++ take 200 out
 
-    it "snapshots a value built by a constructor with a var field" $ do
-      -- The constructor cannot be frozen, but the value it builds is ordinary
-      -- data.  The `imm` builds it right away -- its row already charges Cell
-      -- for the call -- and the snapshot is the value, not the thunk that
-      -- would allocate on first use.
+    it "refuses a snapshot of a value built by a constructor with a var field" $ do
+      -- The enum's declaration fixes its field as `var`, so no frozen static
+      -- type can describe the copy.
       r <- runSourceWithInput "imm_enum_value.marr" "" $ T.unlines
         [ "enum Box | MkBox (var n : Int)"
         , ""
-        , "funct get (b Box) : {Read} Int ="
+        , "funct main () : {Output; Var; Read; Cell} () ="
+        , "  imm s = MkBox 2;"
+        , "  sayn s"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a snapshot of a var-field enum must be refused, but the program printed: "
+            ++ take 200 out
+
+    it "refuses a snapshot of a var-field enum reached through a val binding" $ do
+      r <- runSourceWithInput "imm_enum_via_val.marr" "" $ T.unlines
+        [ "enum Box | MkBox (var n : Int)"
+        , ""
+        , "funct main () : {Output; Var; Read; Cell} () ="
+        , "  val b = MkBox 3;"
+        , "  imm s = b;"
+        , "  sayn s"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a snapshot through a val must refuse a var-field enum, but the program printed: "
+            ++ take 200 out
+
+    it "snapshots a value of an enum with val fields" $ do
+      r <- runSourceWithInput "imm_enum_freezable.marr" "" $ T.unlines
+        [ "enum Box | MkBox (val n : Int)"
+        , ""
+        , "funct get (b Box) : Int ="
         , "  match (b) to"
         , "    | #MkBox n => n"
         , ""
-        , "funct main () : {Output; Var; Read; Cell} () ="
+        , "funct main () : {Output} () ="
         , "  imm s = MkBox 2;"
         , "  sayn s;"
         , "  sayn (get s)"
         ]
       case r of
-        Left err -> expectationFailure $ "a snapshot of the value must work: " ++ err
-        Right out ->
+        Left err -> expectationFailure $ "a snapshot of a freezable enum must work: " ++ err
+        Right out -> do
           filter (not . isReport) (lines out) `shouldBe` ["MkBox 2", "2"]
+          out `shouldSatisfy` ("EVENTS: licensed" `isInfixOf`)
+          out `shouldSatisfy` (not . ("EVENT-VIOLATION" `isInfixOf`))
 
-    it "snapshots a value reached through a val binding" $ do
-      -- Here the constructor is hidden in the environment of a thunk, and the
-      -- snapshot reaches it by copying that thunk; the value is still what the
-      -- user asked for, so it is built before the copy is taken.
-      r <- runSourceWithInput "imm_enum_via_val.marr" "" $ T.unlines
-        [ "enum Box | MkBox (var n : Int)"
+    it "refuses a generic snapshot of an enum whose field hides mutable state" $ do
+      -- The polymorphic function only sees its type parameter `a`, so the
+      -- checker cannot see the enumeration.  When the snapshot copies the
+      -- value, its field is a thunk whose record carries a `var`; the copy
+      -- must refuse it as E0020 rather than freeze it into a `val` record.
+      r <- runSourceWithInput "enum_generic_snapshot.marr" "" $ T.unlines
+        [ "enum Wrap[a] | Wrap (val v : a)"
         , ""
-        , "funct get (b Box) : {Read} Int ="
-        , "  match (b) to"
-        , "    | #MkBox n => n"
+        , "funct hide[a] (x a) : {Output; Var; Read; Rebind; Cell} a ="
+        , "  imm y = x;"
+        , "  y"
         , ""
-        , "funct main () : {Output; Var; Read; Cell} () ="
-        , "  val b = MkBox 3;"
-        , "  imm s = b;"
-        , "  sayn s;"
-        , "  sayn (get s)"
+        , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  var x = 1;"
+        , "  sayn (hide (Wrap #{ var n = x }))"
         ]
       case r of
-        Left err -> expectationFailure $ "a snapshot through a val must work: " ++ err
-        Right out ->
-          filter (not . isReport) (lines out) `shouldBe` ["MkBox 3", "3"]
+        Left err -> do
+          err `shouldSatisfy` ("E0020" `isInfixOf`)
+          err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a generic snapshot of a mutable-content enum must be refused, but the program printed: "
+            ++ take 200 out
+
+    it "refuses a generic snapshot of a nullary case of an unfreezable enum" $ do
+      -- The declaration of Box contains a `var` field in another case; the
+      -- enum as a whole cannot be frozen, even when the value is Empty.
+      r <- runSourceWithInput "enum_generic_nullary.marr" "" $ T.unlines
+        [ "enum Box"
+        , "  | Empty"
+        , "  | MkBox (var n : Int)"
+        , ""
+        , "funct hide[a] (x a) : {Output; Var; Read; Rebind; Cell} a ="
+        , "  imm y = x;"
+        , "  y"
+        , ""
+        , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  sayn (hide Empty)"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0020" `isInfixOf`)
+          err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a generic snapshot of a nullary case of an unfreezable enum must be refused, but the program printed: "
+            ++ take 200 out
+
+    it "refuses a generic lazy snapshot that parses an enum with mutable state" $ do
+      r <- runSourceWithInput "enum_generic_parse.marr" "" $ T.unlines
+        [ "enum Box | MkBox (var n : Int)"
+        , ""
+        , "funct grab[a] (s String) : {Error; Var; Cell; Read; Rebind} a ="
+        , "  imm x = parse with [a] s;"
+        , "  x"
+        , ""
+        , "funct main () : {Output; Error; Var; Cell; Read; Rebind} () ="
+        , "  sayn (grab with [Box] 'MkBox 2')"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0020" `isInfixOf`)
+          err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a lazy snapshot that parses a mutable-content enum must be refused, but the program printed: "
+            ++ take 200 out
+
+    it "refuses a frozen closure that parses an enum with mutable state" $ do
+      r <- runSourceWithInput "enum_generic_closure_parse.marr" "" $ T.unlines
+        [ "enum Box | MkBox (var n : Int)"
+        , ""
+        , "funct grabber[a] (s String) : {Error; Var; Cell; Read; Rebind} () -> {Error} a ="
+        , "  imm f = {() = parse with [a] s};"
+        , "  f"
+        , ""
+        , "funct main () : {Output; Error; Var; Cell; Read; Rebind} () ="
+        , "  val f = grabber with [Box] 'MkBox 2';"
+        , "  sayn (f ())"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0020" `isInfixOf`)
+          err `shouldSatisfy` ("mutable state" `isInfixOf`)
+        Right out -> expectationFailure $
+          "a frozen closure that parses a mutable-content enum must be refused, but the program printed: "
+            ++ take 200 out
 
   describe "annotations on expressions" $ do
     it "lets an annotation refine an aggregate the checker could not pin down" $ do
@@ -930,6 +1054,70 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
         Right _ -> expectationFailure
           "f 2 outputs, so a closed empty row must be rejected"
+
+    it "keeps the row of a curried native on its final arrow" $ do
+      -- `/`, `%` and `set_env` are curried.  A partial application is pure
+      -- until the missing argument is supplied, so binding it needs no row.
+      r <- runSourceWithInput "native_partial_pure.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val q = / 10;"
+        , "  val r = % 10;"
+        , "  val setter = set_env 'X';"
+        , "  sayn 'ok'"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "a partial native application has no effect before it is called: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["ok"]
+
+    it "charges the row of a saturated native call" $ do
+      r <- runSourceWithInput "native_saturated_row.marr" "" $ T.unlines
+        [ "funct main () : {} () ="
+        , "  val q = / 10 2;"
+        , "  ()"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Error" `isInfixOf`)
+        Right _ -> expectationFailure
+          "`/` performs Error, so a pure main must be rejected"
+
+    it "charges Env for a saturated set_env call" $ do
+      r <- runSourceWithInput "native_env_row.marr" "" $ T.unlines
+        [ "funct main () : {} () ="
+        , "  set_env 'X' 'Y';"
+        , "  ()"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("Env" `isInfixOf`)
+        Right _ -> expectationFailure
+          "set_env performs Env, so a pure main must be rejected"
+
+    it "places the row of flip and uncurry on their final arrows" $ do
+      let header =
+            [ "funct f (a Int) (b Int) : {Output} Int = sayn a; sayn b; + a b"
+            , ""
+            ]
+      r <- runSourceWithInput "flip_uncurry_row.marr" "" $ T.unlines $ header ++
+        [ "funct main () : {Output} () ="
+        , "  sayn ((flip f 1) 2);"
+        , "  sayn (uncurry f (1, 2))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "flip and uncurry must accept f: " ++ err
+        Right out ->
+          filter (not . isReport) (lines out) `shouldBe` ["2", "1", "3", "1", "2", "3"]
+      pureFlip <- runSourceWithInput "flip_row_reject.marr" "" $ T.unlines $ header ++
+        [ "funct main () : {} Int = (flip f 1) 2" ]
+      case pureFlip of
+        Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
+        Right _ -> expectationFailure
+          "flip of an effectful function performs Output and must be rejected"
+      pureUncurry <- runSourceWithInput "uncurry_row_reject.marr" "" $ T.unlines $ header ++
+        [ "funct main () : {} Int = uncurry f (1, 2)" ]
+      case pureUncurry of
+        Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
+        Right _ -> expectationFailure
+          "uncurry of an effectful function performs Output and must be rejected"
 
   describe "pending rows of let names" $ do
     it "charges the row of the right-hand side at a use of a let name" $ do

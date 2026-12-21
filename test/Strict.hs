@@ -19,6 +19,7 @@ module Strict
   , runSource
   , runSourceWithInput
   , runSourceWithArgs
+  , runSourceOnce
   ) where
 
 import Control.Monad (when)
@@ -85,10 +86,13 @@ digest = T.justifyRight 8 '0' . T.pack . flip showHex ""
   where
     step h c = (h `xor` fromIntegral (ord c)) * 16777619
 
--- | Ask the machine first.  When the entry unit has no compiled @main@, the
---   key has to be on 'uncompiled' and the interpreter runs the program so the
---   assertion still means something.  Any other answer is the machine's and is
---   returned as it is.
+-- | Ask the machine first and compare its answer with the interpreter's.
+--
+--   A test that runs a program is a differential test as well: the same source,
+--   input and arguments go through both engines, and stdout, the failure text
+--   and the event report have to agree byte for byte.  When the entry unit has
+--   no compiled @main@, the key has to be on 'uncompiled' and the interpreter's
+--   answer is the one the assertion sees.
 strictRun ::
      Text
   -> IO (Either Failure String)
@@ -96,19 +100,31 @@ strictRun ::
   -> IO (Either String String)
 strictRun key required interpreted = do
   r <- required
+  i <- interpreted
+  let machine = either (Left . failureText) Right r
+      reference = either (Left . failureText) Right i
+      describe result = case result of
+        Left err -> "error:\n" ++ err
+        Right out -> "output:\n" ++ out
   case r of
     Left f | failureText f == noCompiledMainMessage -> do
       when (not (Set.member key uncompiled)) $
         expectationFailure $ T.unpack $ T.concat
           [ key, " has no compiled main.  Compile the construct, or add the "
           , "key to Strict.uncompiled." ]
-      either (Left . failureText) Right <$> interpreted
+      pure reference
     _ -> do
       when (Set.member key uncompiled) $
         expectationFailure $ T.unpack $ T.concat
           [ key, " is on Strict.uncompiled but the machine compiled it.  "
           , "Remove the entry." ]
-      pure (either (Left . failureText) Right r)
+      when (machine /= reference) $
+        expectationFailure $ T.unpack $ T.concat
+          [ key, " differs between TROLL and the interpreter.\n"
+          , "TROLL:\n", T.pack (describe machine), "\n"
+          , "interpreter:\n", T.pack (describe reference)
+          ]
+      pure machine
 
 runProgram :: FilePath -> IO (Either String String)
 runProgram name = strictRun ("program " <> T.pack name)
@@ -131,3 +147,29 @@ runSourceWithArgs ::
 runSourceWithArgs path input args src = strictRun (sourceKey path src)
   (runSourceDetailedOn ViaTrollRequired path input args src)
   (runSourceDetailedOn ViaInterpreter path input args src)
+
+-- | Run a program only on the machine.
+--
+--   A test that observes a one-shot host resource -- a loopback server that
+--   accepts a single connection, standard error redirected to a file -- cannot
+--   run the program a second time on the interpreter: the second run would
+--   consume the resource again or write a second copy of its observation.
+--   Such a test still asks for a compiled @main@; it only skips the differential
+--   comparison, which the dedicated differential runners do for the same
+--   language constructs.
+runSourceOnce :: FilePath -> String -> T.Text -> IO (Either String String)
+runSourceOnce path input src = do
+  r <- runSourceDetailedOn ViaTrollRequired path input [] src
+  case r of
+    Left f | failureText f == noCompiledMainMessage -> do
+      when (not (Set.member (sourceKey path src) uncompiled)) $
+        expectationFailure $ T.unpack $ T.concat
+          [ sourceKey path src, " has no compiled main.  Compile the construct, or "
+          , "add the key to Strict.uncompiled." ]
+      pure (Left (failureText f))
+    _ -> do
+      when (Set.member (sourceKey path src) uncompiled) $
+        expectationFailure $ T.unpack $ T.concat
+          [ sourceKey path src, " is on Strict.uncompiled but the machine compiled it.  "
+          , "Remove the entry." ]
+      pure (either (Left . failureText) Right r)
