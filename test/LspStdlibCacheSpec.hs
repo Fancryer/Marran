@@ -16,7 +16,7 @@ lspStdlibCacheSpec :: Spec
 lspStdlibCacheSpec = describe "lsp stdlib cache" $ do
   it "writes an embedded source where the editor can open it" $ do
     root <- freshDirectory
-    let file = "packages/std.text/src/bytes.marr"
+    let file = embeddedBytes
         source = "module Bytes\n"
     written <- materializeAt root file source
     written `shouldBe` root </> file
@@ -26,7 +26,7 @@ lspStdlibCacheSpec = describe "lsp stdlib cache" $ do
 
   it "keeps the source current when the compiler changes" $ do
     root <- freshDirectory
-    let file = "packages/std.text/src/bytes.marr"
+    let file = embeddedBytes
     _ <- materializeAt root file "old\n"
     written <- materializeAt root file "new\n"
     TIO.readFile written `shouldReturn` "new\n"
@@ -35,8 +35,8 @@ lspStdlibCacheSpec = describe "lsp stdlib cache" $ do
   it "leaves a file that exists in the project alone" $ do
     root <- freshDirectory
     let project = root </> "project"
-        file = project </> "packages/std.text/src/bytes.marr"
-    createDirectoryIfMissing True (project </> "packages/std.text/src")
+        file = project </> embeddedBytes
+    createDirectoryIfMissing True (project </> "packages" </> "std.text" </> "src")
     TIO.writeFile file "module Bytes\n"
     opened <- openableAt (root </> "cache") (\_ -> Just "cache copy\n") file
     opened `shouldBe` file
@@ -54,7 +54,7 @@ lspStdlibCacheSpec = describe "lsp stdlib cache" $ do
 
   it "opens the cached copy of an embedded path" $ do
     root <- freshDirectory
-    let file = "packages/std.text/src/bytes.marr"
+    let file = embeddedBytes
         source = "module Bytes\n"
     -- Run from an empty directory: inside the compiler checkout the real
     -- source exists at this path, and opening it there is the right answer.
@@ -63,6 +63,10 @@ lspStdlibCacheSpec = describe "lsp stdlib cache" $ do
     opened `shouldBe` root </> "cache" </> file
     TIO.readFile opened `shouldReturn` source
     removePathForcibly root
+
+-- | The embedded source path in the platform spelling.
+embeddedBytes :: FilePath
+embeddedBytes = "packages" </> "std.text" </> "src" </> "bytes.marr"
 
 -- | A directory of its own, removed by the caller.
 freshDirectory :: IO FilePath

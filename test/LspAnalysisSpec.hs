@@ -11,7 +11,7 @@ import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory,
                          removePathForcibly)
-import System.FilePath (takeFileName, (</>))
+import System.FilePath (normalise, takeFileName, (</>))
 import Test.Hspec
 
 import Module (Program(..))
@@ -61,7 +61,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     case definitionAt analysis "main.marr" (positionOf "length b" bytesSource) of
       Nothing -> expectationFailure "no definition"
       Just loc ->
-        locationFile loc `shouldBe` "packages/std.text/src/bytes.marr"
+        locationFile loc `shouldBe` normalise "packages/std.text/src/bytes.marr"
 
   it "hovers a local binder instead of the builtin it shadows" $ do
     analysis <- successfulAnalysis shadowBuiltinSource
