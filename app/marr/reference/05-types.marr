@@ -1,0 +1,14 @@
+module Main
+import @native
+
+//| A generic enumeration, a record alias, an update and `parse`.
+enum Box [T] | Empty | Full (val value T)
+type Point = #{val x Int; val y Int}
+
+funct shift (p Point) (dx Int) : Point = #{p | val x = + p@x dx}
+
+funct main () : {Output; Error} () =
+  val p = #{val x = 1; val y = 2};
+  sayn (shift p 10);
+  sayn (Full 7);
+  sayn (parse with [Int] '42')

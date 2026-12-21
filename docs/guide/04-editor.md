@@ -21,7 +21,7 @@ change still rechecks the whole program after a short delay.
 Install **Mårran Language Support** (`Fancryer.marr`) from the Marketplace, or
 from a terminal:
 
-```sh
+```marr-sh
 code --install-extension Fancryer.marr
 ```
 

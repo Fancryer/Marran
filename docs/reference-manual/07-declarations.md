@@ -1,0 +1,173 @@
+# 7. Declarations
+
+Status: normative for release `0.2.9.9`.
+
+This chapter defines top-level declarations: type aliases, enumerations, effect
+declarations, row aliases and functions.  The module header and export/import
+lists are in [chapter 4](04-names.md); the declaration grammar is in
+[chapter 3](03-grammar.md) §3.2.  A file consists of a module header, imports,
+then declarations; declarations are top-level only.
+
+## 7.1. Module header and declaration order
+
+Every file starts with `module Name` (the `Main` spelling marks a program).  An
+explicit export list, when present, limits the module's public table.  Without
+an export list a source module offers its own declarations and the declarations
+it imported from other source files; native names imported with `import
+@native` are not re-exported unless named in an explicit export list.
+
+All top-level declarations of a module are collected before any body is
+checked.  A function may therefore call a function declared later in the same
+module, construct a later enumeration, or perform a later effect.  Mutual
+recursion among `funct` declarations is allowed.  Type aliases, row aliases and
+their parameters are non-recursive and their cycles are rejected during
+elaboration (`Cyclic type alias`, `Cyclic row alias`).  Enumerations are nominal
+and may be recursive; effect declarations are nominal.
+
+Duplicate top-level functions, duplicate effects and a constructor whose
+spelling collides with another value of the same module are `E0014` during
+checking.  Duplicate type aliases, row aliases and other elaboration-level
+duplicates are rejected during elaboration with an elaborator diagnostic
+(message, no code).  A function and a type may share a spelling because they
+occupy different namespaces ([chapter 4](04-names.md) §4.1).
+
+## 7.2. Type aliases
+
+```marr
+type PairOf [T] = (T, T)
+```
+
+A type alias names a type expression and takes zero or more type parameters in
+`[...]`, whitespace-separated.  It is transparent: using the alias and writing
+its expansion are the same type.  An alias may take parameters and is applied
+with `#[...]`; using it without its required arguments, or with the wrong
+number, is rejected during elaboration.  An alias body may mention types,
+records, arrays, pairs, functions, enumerations and earlier aliases.  Aliases
+cannot be recursive, directly or through another alias.  An alias may be
+exported/imported under `type` and may be renamed with `as`; the rename applies
+to its uses in the receiving module.
+
+## 7.3. Enumerations
+
+```marr
+enum Maybe [T]
+| None
+| Some (val x : T)
+```
+
+An enumeration declares a nominal type with one or more constructors (cases).
+Each case has a name and zero or more parenthesised fields.  Every field has a
+required qualifier `val`, `var` or `imm`, a field name and a type; the colon
+before the type is optional.  At least one case is required.  The declaration
+may take type parameters in `[...]`; a case's field types may mention them and
+the enumeration itself (recursive enumerations are allowed).
+
+Each constructor is a value in the value namespace.  Its type is a function
+from the field types, in declaration order, to the enumeration applied to its
+parameters; each field is polymorphic in the enumeration's type parameters.
+Constructors are curried in the value language (a case with several fields
+takes the fields one at a time under application).  A constructor whose
+declaration has a `var` field allocates a cell when applied; applying it in a
+context that creates storage contributes `Var` and `Cell` as described in
+[chapter 8](08-effects.md).
+
+In an expression a constructor is applied by its plain name, for example
+`Some 5`; in a pattern it is written `#Some x`.  A constructor pattern must
+supply exactly the constructor's field count.  A constructor may be exported,
+imported and renamed like any value; naming an enumeration in an export/import
+list also names its constructors, and `as` on the enumeration renames only the
+type, not the constructors ([chapter 4](04-names.md) §4.1).
+
+## 7.4. Effect declarations
+
+```marr
+effect Math
+  add   : Int -> Int -> Int;
+  scale : Int -> Int -> Int
+end
+```
+
+An effect declaration names an effect and its operations.  It ends with `end`;
+operations are separated by `;` and a trailing `;` is allowed.  An operation is
+`name : op-type`, where `op-type` is a curried function type ending in its
+result type and an optional effect row.  The operation's declared row says what
+performing the operation may itself do; the performed effect is the effect
+being declared and is charged at the call site by the checker.
+
+An effect may take type parameters in `[...]`; those parameters are rigid in
+the operation signatures and are supplied at an operation use with `with ...`
+or by the handler ([chapter 5](05-types.md) §5.7).  An effect declaration with
+zero operations is syntactically accepted, but installing a handler for it is
+rejected (`E0016`): an operation is what a handler intercepts.  An effect name
+is a type-level declaration and its operations are values in the value
+namespace.  The built-in effects are part of the language interface
+([chapter 8](08-effects.md), [chapter 10](10-standard-library.md)).
+
+## 7.5. Row aliases
+
+```marr
+row Console = {Output}
+```
+
+A row alias names an effect row and takes zero or more type parameters in
+`[...]`.  The body is an effect row: a variable, an effect application, a
+braced list or a spread.  A row alias is transparent and expands to its row; it
+is not a new effect.  Row aliases are non-recursive, must be applied to the
+declared number of type parameters, and may be exported/imported under `row`.
+A bare declared effect name in row position is an elaboration error (`E` message
+asking for `{Effect}`); a type alias used as a row is also an elaboration
+error.
+
+## 7.6. Functions
+
+```marr
+funct id [T] (x : T) : T = x
+funct map [A B] {| R} (f A -> `R B) (l List#[A]) : `R List#[B] =
+  match l to | #Nil => Nil | #Cons x xs => Cons (f x) $ map f xs
+```
+
+A function declaration has a name, optional type parameters `[...]`, optional
+effect/row parameters `{E | R}`, one or more parenthesised argument groups and
+a result.  Each argument group is either `()` (the unit parameter) or `(name
+[:] type)`; groups are whitespace-separated, not comma-separated.  The return
+part has an optional effect row and a result type, then `=` and a block.  The
+empty row may be omitted.  The return grammar's ambiguity between a row alias
+and a type name is resolved as described in chapter 3 §3.2: a braced row, a
+backticked row variable, or a row alias followed by a type is a row; a bare name
+followed by `=` is the result type.
+
+Effect and row binders before `|` are effect variables; names after `|` are
+row variables.  Unbound effect and row variables appearing in the signature are
+generalized implicitly in declaration order; ordinary polymorphic calls
+instantiate them implicitly.  A declared function's scheme has its type,
+effect and row parameters in declaration order; an explicitly written parameter
+at a use is supplied with `with`.  The body's result type must fit the
+declared result type by subsumption (an aggregate pending row may be smaller),
+and the body's evaluation row and mention row must be included in the declared
+row.  A body that performs an undeclared effect is `E0005`.
+
+A function is type-directed when its body builds a value from one of its own
+type parameters (for example a call to `parse` with that parameter or a
+constructor of a type applied to that parameter).  A type-directed function
+consumes its type parameters before its ordinary value arguments; an alias or
+`let` of a type-directed value inherits the property.
+
+Function parameters and block bindings are checked in an order consistent with
+[chapter 4](04-names.md) §4.4: a function body opens a scope for parameters and
+then block bindings in order.  Duplicate parameters or a block binding that
+shadows a parameter in the same scope are `E0009`.  A function may call itself
+at its declared scheme regardless of textual order.
+
+## 7.7. Declarations and effect-checking summary
+
+| Declaration | Namespace | Parameters | Recursive? | Checked duplicate |
+|---|---|---|---|---|
+| `type N [...] = T` | type-level | type | no | elaborator duplicate/cycle |
+| `enum N [...] \| C ...` | type-level, constructors value | type | yes (nominal) | `E0014` for colliding constructors |
+| `effect E [...] ... end` | type-level, operations value | type | nominal | `E0014` for duplicate effect |
+| `row R [...] = row` | type-level | type | no | elaborator duplicate/cycle |
+| `funct f [...] {...} ... = block` | value | type, effect, row | yes (mutual) | `E0014` for duplicate function |
+
+The elaborator phase resolves names and expands aliases before the type checker;
+its errors carry a message and no diagnostic code, while the checker's errors
+use the code space of [chapter 11](11-diagnostics.md).

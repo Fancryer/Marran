@@ -1,5 +1,10 @@
 # The standard library
 
+Status: reference for `0.2.9.9`.  The normative interface of every native and
+Mårran module is [chapter 10](reference-manual/10-standard-library.md) of the
+reference manual; its stability table lists the provisional names, and every
+other name is stable with no breaking change planned for `0.3`.
+
 The standard library has two layers.  **Native modules** are compiled into the
 interpreter.  A module is imported by name and gives a program the names listed
 below; an unimported name is not in scope, including the arithmetic and the
@@ -22,7 +27,7 @@ binary carries the library with it.  The modules are grouped into eight
 packages — `std.core`, `std.containers`, `std.text`, `std.regex`, `std.math`,
 `std.system`, `std.test` and `std.net` — and the import spelling is flat either
 way (`import list`, never `import std.containers/list`).  This page documents
-the interface of release `0.2.9.5`.
+the interface of release `0.2.9.9`.
 
 ## Reading a signature
 
@@ -32,23 +37,32 @@ an effect row.
 ```text
 +       : Int -> Int -> Int
 at      : [A] -> Int -> {Error} A
-map     : (A -> {R} B) -> [A] -> {R} [B]
+map     : (A -> `R B) -> [A] -> `R [B]
 ```
 
-`Int`, `Float`, `String`, `Boolean` and `()` are the base types.  `[A]` is an
-array of `A`, `(A, B)` is a pair, and `A -> B` is a function.  A capital letter
-is a metavariable in this reference, not literal source; the same letter in two
-positions is the same type, and the signatures omit their binder lists for
-brevity.  In a program, a type variable with no binder is written with a
-backtick (`` `A ``), and an effect or row variable is backticked in a row.  A
-row in braces is the set of effects the call may perform.
+`Int`, `Float`, `String`, `Boolean`, `Bytes` and `()` are the base types.
+`[A]` is an array of `A`, `(A, B)` is a pair, and a function type is written
+``A -> B`` or, when it carries an effect row, `A -> {Error} B` for a closed
+row or ``A -> `R B`` for a row variable.  The row before the result type is
+the function's latent row.  In the signatures of this chapter a capital letter
+without a backtick is a type metavariable, and the same letter in two positions
+is the same type.  The signatures omit pending rows and binder lists for
+brevity.  In source a declaration lists its type, effect and row binders
+before its parameters, as in `funct map [A B] {| R} ...`; a binder is a plain
+name (`R`, not `` `R ``), an unbound type variable at a use is backticked
+(`` `A ``), and an effect or row variable used in a row is backticked
+(`` `R ``).  A backticked capital such as `` `R `` or `` `E `` in a signature
+below is an effect or row variable.  A row in braces is the set of effects the
+call may perform.  Where a call takes an explicit type argument, as with
+`parse_text with [T] ...`, the prose says so.
 
 An applied type in source is written `Maybe#[A]`, `Map#[K; V]` or
 `List#[A]`: the brackets take the declaration's type arguments in order, and
-a semicolon separates them.  A comma inside the brackets is part of a pair, as
-in `Iter#[A, B]`.  For readability the signatures below write `Maybe[A]` and
-`Map[K; V]`; a program adds the `#`.  The reference writes `R` or `E` for the
-effect row of a callback.
+a semicolon separates them.  A comma inside the brackets is part of a pair
+type: `Iter#[A, B]` is `Iter` applied to the single pair argument `(A, B)`,
+and the shorthand `[K, V]` is the array type `[(K, V)]`.  For readability the
+signatures below write `Maybe[A]` and `Map[K; V]` without the `#`; a program
+adds the `#`.
 
 An operation of an effect is a function whose result row names the effect:
 `sayn : A -> {Output} ()`.  A caller names `Output` in its own row, or handles
@@ -209,11 +223,11 @@ negated connectives.  `nor` and `nand` are not short-circuiting.
 ```text
 id      : A -> A
 const   : A -> B -> A
-flip    : (A -> {R} B -> {R} C) -> B -> A -> {R} C
-compose : (B -> {R} C) -> (A -> {R} B) -> A -> {R} C
-apply   : (A -> {R} B) -> A -> {R} B
-curry   : ((A, B) -> {R} C) -> A -> B -> {R} C
-uncurry : (A -> {R} B -> {R} C) -> (A, B) -> {R} C
+flip    : (A -> B -> `R C) -> B -> A -> `R C
+compose : (B -> `R C) -> (A -> `R B) -> A -> `R C
+apply   : (A -> `R B) -> A -> `R B
+curry   : ((A, B) -> `R C) -> A -> B -> `R C
+uncurry : (A -> B -> `R C) -> (A, B) -> `R C
 ```
 
 `id x` is `x`; `const a b` is `a` and does not force `b`.  `flip f b a` is
@@ -232,12 +246,12 @@ head   : [A] -> {Error} A
 tail   : [A] -> {Error} [A]
 empty  : [A] -> Boolean
 alen   : [A] -> Int
-map    : (A -> {R} B) -> [A] -> {R} [B]
-filter : (A -> {R} Boolean) -> [A] -> {R} [A]
-any    : (A -> {R} Boolean) -> [A] -> {R} Boolean
-all    : (A -> {R} Boolean) -> [A] -> {R} Boolean
-foldl  : (B -> A -> {R} B) -> B -> [A] -> {R} B
-foldr  : (A -> B -> {R} B) -> B -> [A] -> {R} B
+map    : (A -> `R B) -> [A] -> `R [B]
+filter : (A -> `R Boolean) -> [A] -> `R [A]
+any    : (A -> `R Boolean) -> [A] -> `R Boolean
+all    : (A -> `R Boolean) -> [A] -> `R Boolean
+foldl  : (B -> A -> `R B) -> B -> [A] -> `R B
+foldr  : (A -> B -> `R B) -> B -> [A] -> `R B
 concat : [[A]] -> [A]
 zip    : [A] -> [B] -> [(A, B)]
 at     : [A] -> Int -> {Error} A
@@ -423,7 +437,10 @@ random_string  : Int -> {Random} String
 random_seed    : Int -> {Random} ()
 ```
 
-`random_int low high` is inclusive of both bounds.  `random_float` is in
+`random_int low high` is inclusive of both bounds; a reversed range (`low >
+high`) is a program error with code `E0020`, not a catchable `Error`.  The
+`random` source module checks the bounds before calling the native operation,
+so its `random_int` reports a reversed range as `Error`.  `random_float` is in
 `[0, 1]`.  `random_string n` returns `n` printable ASCII characters (codes 32
 to 126); a non-positive length returns `""`.  `random_seed n` resets the
 process generator, so two runs that seed with the same number produce the same
@@ -503,8 +520,9 @@ to a directory is skipped, and the walk never descends into a link, so a link
 cycle cannot hang it.  `delete_file` removes a file, and `list_directory`
 returns its entries in the order the host reports.
 
-The byte operations read and write an array whose elements must be in 0–255; an
-element outside that range is `Error`.  `rename_file` moves a file within the
+The byte operations read and write `Bytes`.  `Bytes.of_array` converts an
+integer array whose elements are all in 0–255, performing `Error` otherwise;
+`Bytes.check` reports an out-of-range element as `Left` instead.  `rename_file` moves a file within the
 host.  `make_directory` fails if the directory already exists;
 `make_directory_all` creates the parents and succeeds if it is already there.
 `remove_directory` removes only an empty directory.  `file_size` is in bytes,
@@ -567,8 +585,8 @@ client arrives and returns its handle and `(host, port)`.  `net_resolve`
 returns numeric addresses.
 
 `net_send_bytes` writes as much as the host accepts and returns the count;
-`net_recv_bytes n` returns at most `n` bytes as an opaque byte string, and an
-empty byte string means the peer closed the connection.  `net_recv_all limit`
+`net_recv_bytes handle n` returns at most `n` bytes as `Bytes`, and an empty
+value means the peer closed the connection.  `net_recv_all limit`
 reads until the peer closes and performs `Error` when the stream is longer
 than `limit`; `net_recv_line limit` returns one line without its terminating
 LF (a CR before the LF is dropped) and performs `Error` when the line is
@@ -605,7 +623,7 @@ is success, and any other code is a failure as far as a shell is concerned.
 ```text
 error  : String -> {Error} A
 assert : Boolean -> String -> {Error} ()
-try    : (() -> {Error | R} A) -> (String -> R A) -> R A
+try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
 ```
 
 `error message` abandons the computation and performs `Error`.  Its result can
@@ -676,7 +694,7 @@ type.  `compare_int` and `compare_float` use the native comparisons;
 case-sensitively and without normalisation, so the result does not depend on
 the locale.  `compare_float` is total: `NaN` compares `EQ` with itself and
 `GT` with every number, in the Java `Double.compare` style, so `NaN` is a
-valid key in `Map[Float]` and `Set[Float]` and sorts after `+Inf`.  The native
+valid key in `Map#[Float]` and `Set#[Float]` and sorts after `+Inf`.  The native
 `feq` and `==` keep the IEEE answers, so equality and ordering deliberately
 disagree on `NaN`.  `chain a b` is `a` unless `a` is `EQ`, in which case it is `b`; it
 orders by several fields in turn.  `reverse` swaps `LT` and `GT` and leaves
@@ -700,19 +718,19 @@ enum Maybe[T]
 is_none : Maybe[A] -> Boolean
 is_some : Maybe[A] -> Boolean
 
-map         : (A -> {R} B) -> Maybe[A] -> {R} Maybe[B]
-map_or      : B -> (A -> {R} B) -> Maybe[A] -> {R} B
-map_or_else : (() -> {R} B) -> (A -> {R} B) -> Maybe[A] -> {R} B
+map         : (A -> `R B) -> Maybe[A] -> `R Maybe[B]
+map_or      : B -> (A -> `R B) -> Maybe[A] -> `R B
+map_or_else : (() -> `R B) -> (A -> `R B) -> Maybe[A] -> `R B
 
-and_then : (A -> {R} Maybe[B]) -> Maybe[A] -> {R} Maybe[B]
-or_else  : (() -> {R} Maybe[A]) -> Maybe[A] -> {R} Maybe[A]
+and_then : (A -> `R Maybe[B]) -> Maybe[A] -> `R Maybe[B]
+or_else  : (() -> `R Maybe[A]) -> Maybe[A] -> `R Maybe[A]
 flatten  : Maybe[Maybe[A]] -> Maybe[A]
-filter   : (A -> {R} Boolean) -> Maybe[A] -> {R} Maybe[A]
+filter   : (A -> `R Boolean) -> Maybe[A] -> `R Maybe[A]
 
 unwrap         : Maybe[A] -> {Error} A
 expect         : String -> Maybe[A] -> {Error} A
 unwrap_or      : A -> Maybe[A] -> A
-unwrap_or_else : (() -> {R} A) -> Maybe[A] -> {R} A
+unwrap_or_else : (() -> `R A) -> Maybe[A] -> `R A
 
 to_array : Maybe[A] -> [A]
 ```
@@ -750,18 +768,18 @@ enum Either[L R]
 is_left  : Either[L; R] -> Boolean
 is_right : Either[L; R] -> Boolean
 
-map          : (R -> {E} C) -> Either[L; R] -> {E} Either[L; C]
-map_left     : (L -> {E} C) -> Either[L; R] -> {E} Either[C; R]
-map_right    : (R -> {E} C) -> Either[L; R] -> {E} Either[L; C]
-map_left_or  : C -> (L -> {E} C) -> Either[L; R] -> {E} C
-map_right_or : C -> (R -> {E} C) -> Either[L; R] -> {E} C
+map          : (R -> `E C) -> Either[L; R] -> `E Either[L; C]
+map_left     : (L -> `E C) -> Either[L; R] -> `E Either[C; R]
+map_right    : (R -> `E C) -> Either[L; R] -> `E Either[L; C]
+map_left_or  : C -> (L -> `E C) -> Either[L; R] -> `E C
+map_right_or : C -> (R -> `E C) -> Either[L; R] -> `E C
 
-and_then : (R -> {E} Either[L; C]) -> Either[L; R] -> {E} Either[L; C]
-or_else  : (L -> {E} Either[C; R]) -> Either[L; R] -> {E} Either[C; R]
+and_then : (R -> `E Either[L; C]) -> Either[L; R] -> `E Either[L; C]
+or_else  : (L -> `E Either[C; R]) -> Either[L; R] -> `E Either[C; R]
 flatten  : Either[L; Either[L; R]] -> Either[L; R]
 
-either : (L -> {E} C) -> (R -> {E} C) -> Either[L; R] -> {E} C
-bimap  : (L -> {E} C) -> (R -> {E} D) -> Either[L; R] -> {E} Either[C; D]
+either : (L -> `E C) -> (R -> `E C) -> Either[L; R] -> `E C
+bimap  : (L -> `E C) -> (R -> `E D) -> Either[L; R] -> `E Either[C; D]
 swap   : Either[L; R] -> Either[R; L]
 
 unwrap_left     : Either[L; R] -> {Error} L
@@ -825,12 +843,12 @@ native signatures and behaviour, and adds:
 ```text
 last       : [A] -> {Error} A
 reverse    : [A] -> [A]
-find       : (A -> {R} Boolean) -> [A] -> {R} Maybe[A]
-find_index : (A -> {R} Boolean) -> [A] -> {R} Maybe[Int]
+find       : (A -> `R Boolean) -> [A] -> `R Maybe[A]
+find_index : (A -> `R Boolean) -> [A] -> `R Maybe[Int]
 index_of   : A -> [A] -> Maybe[Int]
 ```
 
-`last xs` is `at xs (alen xs `-` 1)`, so an empty array performs `Error`.
+`last xs` is ``at xs (alen xs `-` 1)``, so an empty array performs `Error`.
 `reverse` reverses in linear time through the list representation.
 `find` returns the first element that satisfies the predicate and stops
 there; `find_index` returns its index; `index_of x xs` uses structural `==`.
@@ -863,10 +881,10 @@ head   : List[A] -> Maybe[A]
 tail   : List[A] -> Maybe[List[A]]
 length : List[A] -> Int
 
-map    : (A -> {R} B) -> List[A] -> {R} List[B]
-filter : (A -> {R} Boolean) -> List[A] -> {R} List[A]
-foldl  : (B -> A -> {R} B) -> B -> List[A] -> {R} B
-foldr  : (A -> B -> {R} B) -> B -> List[A] -> {R} B
+map    : (A -> `R B) -> List[A] -> `R List[B]
+filter : (A -> `R Boolean) -> List[A] -> `R List[A]
+foldl  : (B -> A -> `R B) -> B -> List[A] -> `R B
+foldr  : (A -> B -> `R B) -> B -> List[A] -> `R B
 
 append  : List[A] -> List[A] -> List[A]
 concat  : List[List[A]] -> List[A]
@@ -876,9 +894,9 @@ take : Int -> List[A] -> List[A]
 drop : Int -> List[A] -> List[A]
 zip  : List[A] -> List[B] -> List[(A, B)]
 
-any  : (A -> {R} Boolean) -> List[A] -> {R} Boolean
-all  : (A -> {R} Boolean) -> List[A] -> {R} Boolean
-find : (A -> {R} Boolean) -> List[A] -> {R} Maybe[A]
+any  : (A -> `R Boolean) -> List[A] -> `R Boolean
+all  : (A -> `R Boolean) -> List[A] -> `R Boolean
+find : (A -> `R Boolean) -> List[A] -> `R Maybe[A]
 elem : A -> List[A] -> Boolean
 
 to_array : List[A] -> [A]
@@ -924,22 +942,22 @@ repeat      : A -> Iter[A]
 iterate     : (A -> A) -> A -> Iter[A]
 cycle       : Iter[A] -> Iter[A]
 
-map          : (A -> {R} B) -> Iter[A] -> {R} Iter[B]
-filter       : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
+map          : (A -> `R B) -> Iter[A] -> `R Iter[B]
+filter       : (A -> `R Boolean) -> Iter[A] -> `R Iter[A]
 take         : Int -> Iter[A] -> Iter[A]
 drop         : Int -> Iter[A] -> Iter[A]
-take_while   : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
-drop_while   : (A -> {R} Boolean) -> Iter[A] -> {R} Iter[A]
+take_while   : (A -> `R Boolean) -> Iter[A] -> `R Iter[A]
+drop_while   : (A -> `R Boolean) -> Iter[A] -> `R Iter[A]
 zip          : Iter[A] -> Iter[B] -> Iter[(A, B)]
 chain        : Iter[A] -> Iter[A] -> Iter[A]
 enumerate    : Iter[A] -> Iter[(Int, A)]
 enumerate_from : Int -> Iter[A] -> Iter[(Int, A)]
 
 to_array : Iter[A] -> [A]
-foldl    : (B -> A -> {R} B) -> B -> Iter[A] -> {R} B
-any      : (A -> {R} Boolean) -> Iter[A] -> {R} Boolean
-all      : (A -> {R} Boolean) -> Iter[A] -> {R} Boolean
-find     : (A -> {R} Boolean) -> Iter[A] -> {R} Maybe[A]
+foldl    : (B -> A -> `R B) -> B -> Iter[A] -> `R B
+any      : (A -> `R Boolean) -> Iter[A] -> `R Boolean
+all      : (A -> `R Boolean) -> Iter[A] -> `R Boolean
+find     : (A -> `R Boolean) -> Iter[A] -> `R Maybe[A]
 ```
 
 `Iter` is a lazy stream: `Yield x rest` carries one element and the rest of
@@ -1003,9 +1021,9 @@ values : Map[K; V] -> [V]
 to_array : Map[K; V] -> [(K, V)]
 of_array : (K -> K -> Ordering) -> [(K, V)] -> Map[K; V]
 
-map    : (K -> V -> {R} W) -> Map[K; V] -> {R} Map[K; W]
-filter : (K -> V -> {R} Boolean) -> Map[K; V] -> {R} Map[K; V]
-fold   : (B -> K -> V -> {R} B) -> B -> Map[K; V] -> {R} B
+map    : (K -> V -> `R W) -> Map[K; V] -> `R Map[K; W]
+filter : (K -> V -> `R Boolean) -> Map[K; V] -> `R Map[K; V]
+fold   : (B -> K -> V -> `R B) -> B -> Map[K; V] -> `R B
 
 union : Map[K; V] -> Map[K; V] -> Map[K; V]
 
@@ -1039,11 +1057,16 @@ values, so two maps with the same entries are not equal.  Use `map::show` and
 (`import map [show as map_show, equal as map_equal]`).
 
 The array is sorted and the native array is a contiguous vector, so
-`lookup` and `member` are O(log n) and `size` and `to_array` are O(1).  `insert`
-and `delete` rebuild a prefix and are O(n); `of_array` sorts once and removes
-adjacent duplicates, so it is O(n log n).  `union`, `map` and `filter` build
-their result through `insert` and are O(n²); `keys`, `values`, `fold`, `show`
-and `equal` are O(n).  The comparator is a function value, so it is never
+`lookup` and `member` are O(log n) comparisons and `size` and `to_array` are
+O(1).  `insert` takes O(log n) comparisons plus O(n) for the array
+concatenation.  `delete` walks the array and rebuilds the surviving suffix with
+a concatenation at each step on the way back, so it is O(n) for a key near the
+front and O(n²) in the worst case (near the end or when the key is absent).
+`of_array` sorts once
+and removes adjacent duplicates, so it is O(n log n).  `union`, `filter` and
+`map` are O(n²) in the worst case: `union` and `filter` insert entries one by
+one, while `map` prepends each mapped pair with an array concatenation before
+reversing the result.  `keys`, `values`, `fold`, `show` and `equal` are O(n).  The comparator is a function value, so it is never
 compared or serialised.  Equality of two maps is array equality and ignores
 the comparator field.
 
@@ -1082,9 +1105,9 @@ intersection : Set[T] -> Set[T] -> Set[T]
 difference   : Set[T] -> Set[T] -> Set[T]
 subset       : Set[T] -> Set[T] -> Boolean
 
-map    : (U -> U -> Ordering) -> (T -> {R} U) -> Set[T] -> {R} Set[U]
-filter : (T -> {R} Boolean) -> Set[T] -> {R} Set[T]
-fold   : (B -> T -> {R} B) -> B -> Set[T] -> {R} B
+map    : (U -> U -> Ordering) -> (T -> `R U) -> Set[T] -> `R Set[U]
+filter : (T -> `R Boolean) -> Set[T] -> `R Set[T]
+fold   : (B -> T -> `R B) -> B -> Set[T] -> `R B
 
 show  : Set[T] -> String
 equal : Set[T] -> Set[T] -> Boolean
@@ -1111,10 +1134,14 @@ compares the arrays and ignores the comparators.  As with `Map`, the native
 values, so use `set::show` and `set::equal` when the native names are in
 scope.
 
-The costs are: O(1) for the constructors, `size` and `to_array`; O(log n) for
-`member`; O(n) for `insert`, `delete`, `fold`, `show` and `equal`; O(n log n)
-for `of_array`, `intersection`, `difference` and `subset`; O(n²) for `union`,
-`map` and `filter`.
+The costs are: O(1) for the constructors, `size` and `to_array`; O(log n)
+comparisons for `member`; O(n) for `fold`, `show` and `equal`; O(n log n)
+comparisons for `of_array`, `intersection`, `difference` and `subset`; O(n³)
+in the worst case for `union`, `map` and `filter`, because each calls `insert`
+once per element and a single `insert` can take O(n²).  `insert` and `delete`
+walk the sorted array and rebuild the rest with a concatenation at each step
+on the way back, so they are O(n) near the front and O(n²) in the worst case
+(near the end or when the value is absent).
 
 ### Text
 
@@ -1320,12 +1347,12 @@ import parse [parse_text parse_int parse_float parse_boolean parse_unit parse_or
 ```
 
 ```text
-parse_text : [T] String -> {Error} T
+parse_text : String -> {Error} T
 parse_int : String -> {Error} Int
 parse_float : String -> {Error} Float
 parse_boolean : String -> {Error} Boolean
 parse_unit : String -> {Error} ()
-parse_or : [T] T -> String -> T
+parse_or : T -> String -> T
 ```
 
 `parse_text` wraps the type-directed native `parse`.  The call writes its
@@ -1517,7 +1544,8 @@ grouping `(...)`, alternation `|`, `*`, `+`, `?`, counted repetition
 They are exactly the corresponding ranges, so they work inside and outside a
 character class.  There are no uppercase complements (`\D`, `\W`, `\S`), no
 flags and no capture groups, backreferences or lookaround.  An unescaped `{`
-starts a counted repetition; a literal brace is written `\{`.  The counts are
+starts a counted repetition after an atom; in atom position it is a syntax
+error, and a literal brace is written `\{`.  The counts are
 decimal and capped at 1000, and an upper count below the lower count is a
 syntax error.  Matching is leftmost-longest and uses a Thompson NFA, so it has
 no catastrophic backtracking.  `matches` answers whether any substring
@@ -1582,11 +1610,11 @@ import sort [sort sort_by insertion_sort_by merge_sort_by timsort_by radix_sort]
 
 ```text
 sort : [Int] -> [Int]
-sort_by : (A -> A -> Ordering) -> [A] -> [A]
+sort_by : (A -> A -> `R Ordering) -> [A] -> `R [A]
 
-insertion_sort_by : (A -> A -> Ordering) -> [A] -> [A]
-merge_sort_by : (A -> A -> Ordering) -> [A] -> [A]
-timsort_by : (A -> A -> Ordering) -> [A] -> [A]
+insertion_sort_by : (A -> A -> `R Ordering) -> [A] -> `R [A]
+merge_sort_by : (A -> A -> `R Ordering) -> [A] -> `R [A]
+timsort_by : (A -> A -> `R Ordering) -> [A] -> `R [A]
 radix_sort : [Int] -> [Int]
 ```
 
@@ -1594,7 +1622,8 @@ All variants are stable: elements that compare `EQ` keep their input order.
 `sort` is `radix_sort` and `sort_by` is `timsort_by`.
 
 `insertion_sort_by` is O(n²) comparisons and O(1) extra space beyond the
-result.  `merge_sort_by` is a top-down merge: O(n log n) comparisons and O(n)
+result.  `merge_sort_by` is a bottom-up merge sort: it starts from singleton
+runs and merges adjacent runs in passes, for O(n log n) comparisons and O(n)
 extra space on lists.  `timsort_by` is the hybrid used by `sort_by`: it sorts
 chunks of 32 with insertion sort, then merges the runs bottom-up; it is
 O(n log n) comparisons in the worst case and keeps the low constant of the
@@ -1604,8 +1633,11 @@ special case.
 `radix_sort` is a stable least-significant-digit radix sort over decimal
 digits.  It partitions negative values, sorts their magnitudes in descending
 order and the non-negative values in ascending order, so the result is
-ascending and equal values keep their order.  It is O(n × digits)
-comparisons-free work, and the digit count grows with the largest magnitude.
+ascending and equal values keep their order.  It performs no comparisons: for
+each decimal digit position it filters the list into ten buckets with ten
+stable passes and concatenates them, so one position costs O(10 · n) and the
+whole sort costs O(10 · digits · n), where the digit count grows with the
+largest magnitude.
 
 The comparison sorts convert the array to a `List` once, because a merge over
 arrays built from `take` and `drop` would copy at every step.  The conversion
@@ -1964,16 +1996,16 @@ type Report = #{
 ```
 
 ```text
-test : [R] String -> (() -> {Error; Output | `R} ()) -> Case[R]
+test : String -> (() -> {Error; Output | `R} ()) -> Case[R]
 
-assert_eq    : [A] A -> A -> {Error} ()
-assert_ne    : [A] A -> A -> {Error} ()
+assert_eq    : A -> A -> {Error} ()
+assert_ne    : A -> A -> {Error} ()
 assert_true  : Boolean -> String -> {Error} ()
 assert_false : Boolean -> String -> {Error} ()
 assert_error : (() -> {Error; Output} A) -> {Error; Output} ()
 
-run      : [R] [Case[R]] -> {Output | `R} Report
-run_main : [R] [Case[R]] -> {Output; System | `R} ()
+run      : [Case[R]] -> {Output | `R} Report
+run_main : [Case[R]] -> {Output; System | `R} ()
 ```
 
 `test name body` builds a case; `body` is unit-returning and may perform
@@ -2102,18 +2134,19 @@ test can bind a free port and tell a client where it is.  `accept` blocks and
 returns the client and its peer address.  `resolve` returns numeric addresses.
 
 `send_bytes` may write fewer bytes than it was given and reports how many it
-wrote; `send_all` loops until the whole array is written and reports `Left` if
-a write makes no progress.  An empty array is already written, so `send_all`
-accepts it without a call.  `send_text` is the whole-text spelling: it encodes
+wrote; `send_all` loops until the whole `Bytes` value is written and reports
+`Left` if a write makes no progress.  Empty `Bytes` is already written, so
+`send_all` accepts it without a call.  `send_text` is the whole-text spelling: it encodes
 the text and sends every byte, and its result is `Either[String; ()]` rather
 than a partial count.  Use `send_bytes` when a partial write is meaningful.
 
-`recv_bytes n` returns at most `n` bytes; `Right []` means the peer closed, and
-`n <= 0` returns `Right []` without blocking.  `recv_all limit` reads until the
-peer closes and is `Left` if the stream is longer than `limit`, not a silent
-truncation.  `recv_line limit` returns the bytes of one line without its
-terminating LF (a CR before the LF is dropped) and is `Left` when the line is
-longer than `limit`; an empty result means the peer closed on a line boundary.
+`recv_bytes n` returns at most `n` bytes; empty `Bytes` means the peer closed,
+and `n <= 0` returns empty `Bytes` without blocking.  `recv_all limit` reads
+until the peer closes and is `Left` if the stream is longer than `limit`, not
+a silent truncation.  `recv_line limit` returns the bytes of one line without
+its terminating LF (a CR before the LF is dropped) and is `Left` when the line
+is longer than `limit`; an empty result means the peer closed on a line
+boundary.
 `recv_text` decodes UTF-8 strictly.  A TCP stream may split a code point
 between reads, so a line protocol should frame bytes with `recv_line` and
 decode the frame, reserving `recv_text` for a complete, small message.
@@ -2200,10 +2233,10 @@ parse_response_with  : Limits -> Bytes -> Either[String; Response]
 show_request  : Request -> Bytes
 show_response : Response -> Bytes
 
-serve_once      : {| R} Listener -> (Request -> `R Response) -> {Net | `R} Either[String; ()]
-serve_once_with : {| R} Limits -> Listener -> (Request -> `R Response) -> {Net | `R} Either[String; ()]
-serve_n         : {| R} Limits -> Int -> Int -> (Request -> `R Response) -> {Net; Error | `R} ()
-serve           : {| R} Int -> (Request -> `R Response) -> {Net; Error | `R} ()
+serve_once      : Listener -> (Request -> `R Response) -> {Net | `R} Either[String; ()]
+serve_once_with : Limits -> Listener -> (Request -> `R Response) -> {Net | `R} Either[String; ()]
+serve_n         : Limits -> Int -> Int -> (Request -> `R Response) -> {Net; Error | `R} ()
+serve           : Int -> (Request -> `R Response) -> {Net; Error | `R} ()
 close           : Listener -> {Net} ()
 ```
 
@@ -2218,8 +2251,8 @@ port is `80` and the default path is `/`.  A bracketed IPv6 host
 (`http://user:pass@host/`) are `Left "credentials in the URL are not
 supported"`, because a request line and a `Host` header would otherwise leak
 them silently.  `https` is `Left "https is not supported in this release"`.
-`show_url` prints the same shape, brackets an IPv6 host and omits the default
-port.
+`show_url` prints the same shape with `http://` (the only scheme `parse_url`
+accepts), brackets an IPv6 host and omits the default port.
 
 `request method url body headers` adds `Host`, `Content-Length` and
 `Connection: close` unless the caller already supplied them, sends the
@@ -2233,8 +2266,9 @@ and read-until-close; any other transfer encoding is `Left`.  It rejects a
 body shorter than `Content-Length` and ignores bytes after it, because the
 client has already read to the close.  `parse_request` reads the body
 according to `Content-Length`; a request with `Transfer-Encoding` is `Left`,
-and a request body without `Content-Length`, or with bytes after the declared
-body, is `Left` rather than silently dropped.
+and a non-empty request body without `Content-Length`, or a body with bytes
+after the declared length, is `Left` rather than silently dropped.  An empty
+body without `Content-Length` is accepted.
 
 `default_limits ()` caps the header block at 64 KiB and the decoded body at
 8 MiB.  `parse_request_with` and `parse_response_with` take a `Limits` value
@@ -2243,11 +2277,12 @@ instead, and a chunked body that exceeds `max_body` is `Left`.
 `show_request` writes a request line, the headers and the body.  `show_response`
 writes exactly one framing header: a caller that set `Transfer-Encoding:
 chunked` gets one chunk and no `Content-Length`, and every other response gets
-exactly one `Content-Length`.  `Connection: close` is always written.
+exactly one `Content-Length`.  `Connection: close` is added unless the
+caller's headers already contain a `Connection` header.
 
 `serve_once listener handler` accepts one connection, reads one request, calls
 the handler, writes the response and closes.  The handler is
-`Request -> {R} Response`, so it may perform any effect the caller names;
+``Request -> `R Response``, so it may perform any effect the caller names;
 `serve_once` carries `Net` and `R`, and `serve_once_with` adds a `Limits`.
 `serve_n limits count port handler` binds `0.0.0.0`, handles `count`
 connections (a non-positive count means "until accepting fails") and always

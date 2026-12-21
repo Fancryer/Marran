@@ -1,0 +1,13 @@
+module Main
+import @native
+
+//| Recursive functions, lexical scope and sequential bindings.
+funct count_down (n Int) : {Output} () =
+  if == n 0 then sayn 'done' else (sayn n; count_down (- n 1))
+
+funct main () : {Output} () =
+  val x = 1;
+  if true then (val x = 100; sayn x) else ();
+  sayn x;
+  sayn (let y = 20 in + y 1);
+  count_down 2

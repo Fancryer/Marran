@@ -1,5 +1,20 @@
 {% extends "base.html" %}
 
 {% block extrahead %}
-  <link rel="icon" href="{{ 'assets/logo/marran-icon.svg' | url }}" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="{{ 'assets/images/favicon.ico' | url }}" sizes="any">
+  <link rel="icon" href="{{ 'assets/images/favicon.svg' | url }}" type="image/svg+xml">
+  <link rel="icon" href="{{ 'assets/images/favicon-32x32.png' | url }}" sizes="32x32" type="image/png">
+  <link rel="icon" href="{{ 'assets/images/favicon-16x16.png' | url }}" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="{{ 'assets/images/apple-touch-icon.png' | url }}">
+{% endblock %}
+
+{% block content %}
+  {% set manual = page and page.file and (page.file.src_uri == "reference-manual.md" or page.file.src_uri.startswith("reference-manual/")) %}
+  {% if manual %}
+    <div class="manual-page">
+      {% include "partials/content.html" %}
+    </div>
+  {% else %}
+    {{ super() }}
+  {% endif %}
 {% endblock %}

@@ -1,0 +1,9 @@
+module Main [funct main]
+import @native
+
+//| A module header, an enumeration, a function and a match.
+enum Answer | Yes | No
+
+funct choose (b Boolean) : Answer = if b then Yes else No
+
+funct main () : {Output} () = match choose true to | #Yes => sayn 'yes' | #No => sayn 'no'

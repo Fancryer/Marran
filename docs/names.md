@@ -20,7 +20,8 @@ operator characters only.  A lone `|` is the pipe token, not a name.
 The following are not names:
 
 - keywords (`funct`, `val`, `match`, `pattern`, ...);
-- reserved tokens (`<-`, `${`, `|->`, `<-|`);
+- reserved tokens with no production (`<-`, `${`);
+- the split-arrow pattern tokens (`|->`, `<-|`);
 - `_`, which is the wildcard;
 - a backticked type variable, which is a reference to a type, effect or row
   variable in scope.

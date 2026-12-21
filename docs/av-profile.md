@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: current for `0.2.8.3`; the configuration and the interfaces are implemented.
+Status: reference for `0.2.9.9`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -91,14 +91,19 @@ includes:
 | Key | Type | Meaning |
 |---|---|---|
 | `inputFile` | string | the source file the command starts from |
+| `modules` | string | the directory whose `*.marr` files are this project's modules |
 | `args` | list of strings | arguments passed to the Mårran program |
 | `log` | map | the logging level as `log.level` |
 | `warnings` | map | opt-in unused-binding warnings as `warnings.unused` |
 
 `inputFile` defaults to `main.marr` when neither the configuration nor the
-command line names one.  `args` defaults to the empty list.  `log` is absent by
+command line names one.  `modules` defaults to `.` and is resolved relative to
+the file that declares it; it is a project-only key, so the user configuration
+may not set it.  `args` defaults to the empty list.  `log` is absent by
 default; its one key, `level`, is `debug`, `info`, `warn` or `error` in any
-case and is rejected otherwise.
+case and is rejected otherwise.  When `log.level` is set, the command line
+exports it as `MARR_LOG_LEVEL` before `run` and `test`, leaving the caller's
+variable alone for every other command and when the key is absent.
 
 `warnings` has one key, `unused`, a map from a warning group to `true` or
 `false`.  The ten groups are `bindings`, `parameters`, `patterns`,
@@ -227,7 +232,7 @@ from module keys and aliases to unit files.
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.8.3"
+  compilerVersion: "0.2.9.9"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -320,8 +325,9 @@ An index entry:
 }
 ```
 
-The index is a cache.  If it is missing or stale, the reader may scan the
-unit files and rebuild it.  It is not the source of truth.
+The index is the list of units a file set contains.  It is not rebuilt from
+unit files by `0.2.9.9`; a missing or stale index is an error for a consumer
+that requires it.
 
 ### 3.4. Hashing and invalidation
 
@@ -340,15 +346,13 @@ The hash is SHA-256 from a vetted library; Mårran does not implement its own
 cryptography.  Hashes are written as lowercase hexadecimal strings with a
 `sha256:` prefix.
 
-The incremental rule:
+`0.2.9.9` does not implement incremental rechecking: every command that writes
+interfaces checks the sources it was given and rewrites them, and no
+`sourceHash` or `publicHash` is consulted to skip a unit.  The hashes and
+`deps` are recorded so a later compiler can decide what to recheck.
 
-1. If a module's `sourceHash` changed, recheck its unit.
-2. If the unit's new `publicHash` equals the old one, stop.
-3. Otherwise recheck the dependent units in topological order.
-4. If `formatVersion` or `compilerVersion` differs, rebuild.
-
-This is why spans are stored but not hashed: moving a line must not invalidate
-every importer.
+Spans are stored but not hashed: moving a line does not change a
+`publicHash`.
 
 ### 3.5. Canonical writer
 
@@ -381,18 +385,20 @@ a span.
 - A configuration error is a user error.  The process exits with code `2`.
   Unknown keys, duplicate keys, wrong types and profile violations are
   reported, not ignored.  Configuration errors use `E0022`.
-- A corrupt or stale unit file is a cache problem.  The compiler discards it
-  and rebuilds.  An explicit inspection command (`dump`, an editor request)
-  may report it.  Interface reading errors use `E0023`.
+- A corrupt or stale interface file is not read by the `0.2.9.9` compiler,
+  which only writes interface files.  A consumer that reads an envelope
+  reports an interface reading error as `E0023`.
 
 ## 5. Versioning
 
 - `formatVersion` is the interface schema version, independent of the language
   version.  Version `1` is the original schema; version `2` adds the `bytes`
   type tag, and the current writer emits `2`.
-- `compilerVersion` is the package version.  A mismatch invalidates the cache.
-- A reader refuses a newer `formatVersion`; it may rebuild a file with an
-  older one.
+- `compilerVersion` is the package version of the compiler that wrote the
+  file.  A consumer treats a different `compilerVersion` as stale; the
+  `0.2.9.9` compiler writes interfaces and does not read them back.
+- The envelope reader accepts `formatVersion` 1 and 2 and rejects any other
+  value with `E0023`; the writer emits 2.
 - The Av grammar version is `0.2`; a construct from `0.3` is not accepted.
 
 ## 6. Examples
@@ -411,7 +417,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.8.3"
+  compilerVersion: "0.2.9.9"
   units: [
     {
       key: "src/Base.marr"
@@ -445,7 +451,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.8.3"
+  compilerVersion: "0.2.9.9"
   index: [
     {
       module: "src/Base.marr"

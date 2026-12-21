@@ -27,7 +27,7 @@ next declaration, not at a semicolon.
 
 ## 2. Run it
 
-```sh
+```marr-sh
 marran-exe run hello.marr
 ```
 
@@ -42,13 +42,13 @@ checked against the program's own lines only.
 
 To type-check without running, and to print the version:
 
-```sh
+```marr-sh
 marran-exe check hello.marr
 marran-exe --version
 ```
 
 `check` is silent when the program is accepted, and `--version` prints
-`marran-exe 0.2.9.8`.
+`marran-exe 0.2.9.9`.
 
 ## 3. What the compiler did
 

@@ -651,7 +651,8 @@ funct show_request (request Request) : Bytes =
 
 //| Serialise a response.  A caller that set `Transfer-Encoding: chunked`
 //|   gets one chunk and no `Content-Length`; every other response gets exactly
-//|   one `Content-Length`.  `Connection: close` is always written.
+//|   one `Content-Length`.  `Connection: close` is added unless the caller
+//|   already supplied a `Connection` header.
 funct show_response (response Response) : Bytes =
   val chunked = (match transfer_encoding response@headers to
     | #Some value => lower (trim value) `==` 'chunked'

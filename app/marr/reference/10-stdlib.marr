@@ -1,0 +1,15 @@
+module Main
+import @native
+import text [length words pad_left]
+import json [Json parse_json show_json]
+import either [Either Left Right]
+
+//| A source module imported by name, with an exhaustive match on `Either`.
+funct rendered (e Either#[String; Json]) : String =
+  match e to | #Left msg => 'error: ' `++` msg | #Right j => show_json j
+
+funct main () : {Output} () =
+  sayn (length 'héllo');
+  sayn (words ' one  two ');
+  sayn (pad_left 6 '.' 'ab');
+  sayn (rendered (parse_json '{"a": [1, true]}'))

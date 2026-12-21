@@ -1,7 +1,7 @@
 # The `ilyn` type schema
 
-Status: current for `0.2.8.3`.  The document envelope, the file layout, the
-canonical writer and the incremental rule live in `docs/av-profile.md` §3.
+Status: reference for `0.2.9.9`.  The document envelope, the file layout, the
+canonical writer live in `docs/av-profile.md` §3.
 This document fixes the payload: how a module's public surface and the types,
 effects and rows it mentions are encoded, canonicalised and hashed.
 
@@ -10,8 +10,8 @@ effects and rows it mentions are encoded, canonicalised and hashed.
 - The schema is structural and semantic.  It is not a dump of the internal
   `Types` constructors; a change to `Typ` must not change the file format.
 - It is versioned by `formatVersion`; version `1` is the original schema, and
-  version `2` adds the `bytes` type tag.  A reader accepts both versions and
-  rejects a newer one.
+  version `2` adds the `bytes` type tag.  A reader accepts versions 1 and 2
+  and rejects any other version.
 - Names are references, not strings with a resolution rule of their own.
   A reference is either `{ module, name }` or `{ native, name }`.
 - Binders are canonical (`a0`, `a1`, ... for types, `e0`, ... for effects,
@@ -369,8 +369,8 @@ The writer is deterministic and platform-independent, as in
   module key is not part of it; the unit key is recorded in `deps` and the
   index.
 - An index entry carries the module key, its names, its unit file and its
-  `publicHash`.  The index is a cache; a stale or missing index may be rebuilt
-  from the unit files.
+  `publicHash`.  `0.2.9.9` does not read interfaces back as a cache and does
+  not rebuild a missing or stale index from the unit files.
 - `deps` stores `{ unit, publicHash }` sorted by unit.  It records the unit
   hashes used to check this unit, including units reached through a re-export,
   and is excluded from the unit's own `publicHash`.
@@ -393,7 +393,7 @@ funct id[T] (x : T) : T = x
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.8.3"
+  compilerVersion: "0.2.9.9"
   units: [
     {
       key: "src/Base.marr"
@@ -485,7 +485,7 @@ The index document is the same envelope with `index` instead of `units`:
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.8.3"
+  compilerVersion: "0.2.9.9"
   index: [
     {
       module: "src/Base.marr"

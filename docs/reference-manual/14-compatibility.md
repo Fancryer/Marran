@@ -1,0 +1,155 @@
+# 14. Compatibility and versioning
+
+Status: normative for release `0.2.9.9`.
+
+This chapter states what a release may change, how deprecations work, the
+difference between a language change and a library change, and the support
+window for the `0.2` line.
+
+## 14.1. Releases and the freeze
+
+The compiler version is a four-number PVP version `0.2.x.y`; the release tag is
+`v0.2.x.y`.  Before `1.0`, patch numbers are milestones within a theme rather
+than strict PVP patch increments; strict PVP patch semantics begin after
+`1.0`.
+
+The language surface is frozen from `0.2.3.2` until `0.3.0`: after `0.2.3.2`,
+releases change errors and semantics, not the surface of the language.  New
+declaration forms, keywords and forms that change what existing forms mean
+are deferred to `0.3.0` or later.  The reserved tokens `pattern`, `demands`,
+`ensures`, `unwinds`, `${` and `<-` stay reserved and have no production in
+the `0.2` line.
+
+A patch release within the `0.2` line does not change syntax, static semantics,
+the meaning of a well-typed program, or the value it evaluates to, except to
+fix a defect.  The `0.2.9.9` reference manual describes the whole language and
+the artifacts of the line; the formal small-step semantics is deferred to
+`0.3.x`.
+
+## 14.2. Language changes and library changes
+
+A **language change** is a change to syntax, typing, effect and row
+semantics, evaluation, diagnostics semantics, or the built-in effects and
+types.  A **library change** is a change to a native module or a `std.*`
+module: adding, removing, renaming or retyping a name, or changing its failure
+behaviour.  The split matters because a library change is a source change in a
+program that uses the name, while a language change can affect every program.
+
+The compiler version, the `ilyn` `formatVersion`, the BAMSE `formatVersion`,
+the BAMSE index `formatVersion` and `builtinVersion`, and the `morko.lock`
+`formatVersion` are independent numbers.  A mismatch in an interface or
+archive version is a stale or unsupported artifact (`E0023` or `E0024`), not a
+language change.  The Av grammar version is `0.2`; a construct from `0.3` is
+not accepted.
+
+## 14.3. Deprecation policy
+
+Before `1.0`, language and library changes land in minor releases, not patch
+releases.
+
+A name or behaviour to be removed is first documented as deprecated and, when
+warnings are enabled, emits a warning for at least one minor release before
+removal.  Deprecation warnings are opt-in in the same way as the unused-name
+warnings of [chapter 12](12-cli.md) §12.5: they print `warning: ...` to
+standard error, carry no diagnostic code, and never change standard output,
+exit codes or the result of a command.  Removing a name without the documented
+deprecation window is not permitted in the `0.2` line.
+
+Deprecation is a statement about a name, not about its meaning: a deprecated
+name keeps its type, effects and behaviour until it is removed.
+
+## 14.4. Support window
+
+`0.2.9.x` receives only bug fixes and security fixes.  The `0.2` line closes
+after `0.2.9.9` and is no longer supported after that release.
+
+`0.3` does not promise source compatibility with `0.2`.  It ships changelog
+entries and migration notes for every breaking change.  In particular, the
+transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
+makes the containers opaque and makes `map::show`/`map::equal` and
+`set::show`/`set::equal` the only interface, with a migration note for code
+that printed or compared a container structurally.
+
+## 14.5. The fixed `0.3.0` plan
+
+The language work after `0.2.9.9` is fixed as follows.
+
+- **`0.3.0` — FFI and the opaque declaration form.**  The C ABI, `libffi`,
+  dynamic loading, an explicit `unsafe` boundary and pointer lifetime rules.
+  The native effect handler as the main extension mechanism.  Opaque types
+  land in the same release, because an FFI handle must be opaque from the
+  first release that exposes one: a declaration hides a representation outside
+  its module, keeps handles out of patterns and `show`, and gives the VM a
+  value it does not walk.  `Map`/`Set` stay transparent here, so FFI does not
+  carry a breaking container change.  The criterion is that a handle crosses
+  the boundary, cannot be forged or matched outside its module, and
+  `release`/`with` define its lifetime.
+- **`0.3.0.x` — the command is `marran`.**  The executable is `marran-exe` in
+  the `0.2` line only because the build tool names a component
+  `<package>-exe` by default; the program itself is `marran`.  The rename
+  lands in the `0.3.0.x` releases, and the changelog says whether the old name
+  still works for a line.
+- **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
+  of FFI on a real task, and the first package with a native artifact that Mörkö
+  distributes.
+- **`0.3.2` — container opacity.**  `Map`/`Set` become opaque and keep the
+  stored comparator; `map::show`/`map::equal` and `set::show`/`set::equal`
+  become the only interface.  The breaking change ships with a migration note.
+- **`0.3.3` — contracts (DbC).**  `demands` (a pure `Bool` checked before the
+  body), `ensures` (a pure `Bool` checked after the body, with the result
+  bound) and `unwinds` (an abortive `Error` handler that returns the
+  function's result), desugared to `assert`/`try` with the existing typing
+  plus a purity check on the contract blocks.  These are runtime checks, not
+  proofs; `old`, `decreases`, `invariant`, `variant` and `modifies` are out of
+  scope.
+- **`0.3.4` — protocols.**  Dictionaries with a package-level orphan rule, one
+  implementation per `(protocol, type head)`, MVP members `funct` and `val`,
+  and only `Show`, `Eq` and `Ord` native.  The call spelling is still open;
+  `Ord` may supply a default dictionary to `Map`/`Set`, but the stored
+  comparator stays.
+- **`0.3.5` — refactorings.**  The language server gains code actions that
+  write code: extract a function, inline a `val`, move a declaration, rename a
+  module with its file and imports, implemented as token splices followed by
+  the canonical layout.
+- **`0.3.x` — TUI and concurrency.**  The `tui` package (ANSI rendering, the
+  `Term` and `Input` effects, raw keys from a native builtin) and
+  `concurrent`/`sync` (tasks, channels, mutexes, structured concurrency).
+- **`0.3.x` — formal semantics, runtime and GC.**  The small-step semantics of
+  the current language in prose, a standalone C runtime with its own heap and
+  GC, and the compact value representation.  Whether TROLL adopts that runtime
+  or stays on the GHC heap is open; the interpreter remains the reference
+  either way.
+- **`0.4.x` — the Lean prover.**  The metatheory of the full language surface
+  after `0.3.x` is mechanized in Lean 4.
+
+The negative-literal decision belongs to `0.3.x` with FFI: a negative numeric
+literal is admitted, but the spelling is not chosen yet; until then `neg n` is
+the only spelling.
+
+## 14.6. Compatibility of artifacts
+
+The interface and archive formats state their supported versions:
+
+- `ilyn` `formatVersion` 1 and 2 are read; 2 is written; any other version is
+  refused (`E0023`).  The compiler writes interfaces but does not read them
+  back as a cache, so a stale interface does not skip checking.
+- BAMSE `formatVersion` 2 is the archive format; any other version is refused
+  (`E0024`).
+- `marr.bamse` index `formatVersion` 1 and `builtinVersion` 1 are the index
+  format; a mismatch is `E0024`.
+- `morko.lock` versions 1 and 2 are read; 2 is written.
+- `compilerVersion` records the compiler that wrote an artifact.  A mismatch
+  makes the artifact stale for a consumer that checks it (BAMSE checks it and
+  reports `E0024`); it is not a compatibility promise across compiler
+  releases.
+
+## 14.7. Conformance
+
+An implementation of this chapter must follow the deprecation window and
+support window stated here, report the version numbers it writes and accepts
+in the formats of [chapter 13](13-artifacts.md), and reject unsupported format
+versions with the specified diagnostic codes.  The `0.3.0` plan is a statement
+of the scheduled work, not a promise that a `0.2.9.9` implementation provides
+it.  A consolidated list of the known limitations and current deprecation
+status of the release is in
+[Known limitations and deprecations](../limitations.md).

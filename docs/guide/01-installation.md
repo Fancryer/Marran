@@ -32,8 +32,8 @@ the asset for your platform from the
 
 Linux x86-64:
 
-```sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.8/marran-exe-linux-x64.gz
+```marr-sh
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.9/marran-exe-linux-x64.gz
 gunzip marran-exe-linux-x64.gz
 chmod +x marran-exe-linux-x64
 mv marran-exe-linux-x64 marran-exe
@@ -43,7 +43,7 @@ mv marran-exe-linux-x64 marran-exe
 The last command prints the compiler version:
 
 ```text
-marran-exe 0.2.9.8
+marran-exe 0.2.9.9
 ```
 
 On macOS the commands are the same with `darwin-arm64` or `darwin-x64` in
@@ -51,7 +51,7 @@ place of `linux-x64`.  The released binaries are not signed or notarized; if
 Gatekeeper refuses to start one, remove the quarantine attribute after you
 have checked the checksum:
 
-```sh
+```marr-sh
 xattr -d com.apple.quarantine marran-exe
 ```
 
@@ -67,15 +67,15 @@ per platform next to the compiler's, unpacked the same way.
 `morko` runs the compiler as a child process, so it finds it on `PATH` as
 `marran` or `marran-exe`:
 
-```sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.8/morko-exe-linux-x64.gz
+```marr-sh
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.9/morko-exe-linux-x64.gz
 gunzip morko-exe-linux-x64.gz
 chmod +x morko-exe-linux-x64
 mv morko-exe-linux-x64 morko
 morko --version
 ```
 
-This prints `morko 0.2.9.8`: the number is the compiler's, because the two are
+This prints `morko 0.2.9.9`: the number is the compiler's, because the two are
 released together.  The manifest lists the second binary in its `morko`
 section, with the same `url`, `sha256` and `size` fields as `assets`.  What the
 package manager does is described in [Packages and `morko`](../morko.md).
@@ -85,8 +85,8 @@ package manager does is described in [Packages and `morko`](../morko.md).
 The manifest contains the SHA-256 of every archive.  The editor extension
 checks it automatically; check it yourself after a manual download:
 
-```sh
-curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.8/server-manifest.json
+```marr-sh
+curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.2.9.9/server-manifest.json
 sha=$(jq -r '.assets["linux-x64"].sha256' server-manifest.json)
 echo "$sha  marran-exe-linux-x64.gz" | sha256sum -c -
 ```
@@ -100,7 +100,7 @@ the version, so a bug report can quote exactly which server was running.
 
 ## 4. Build from source
 
-```sh
+```marr-sh
 git clone https://github.com/Fancryer/Marran.git
 cd Marran
 stack build
@@ -111,13 +111,13 @@ stack exec marran-exe -- --version
 copy inside the project's `.stack-work`.  To install that copy into Stack's
 local binary directory:
 
-```sh
+```marr-sh
 stack install
 ```
 
 Run the test suite before trusting a local build:
 
-```sh
+```marr-sh
 stack test
 ```
 
@@ -128,7 +128,7 @@ the same one the release workflow runs on Linux.
 
 Install **Mårran Language Support** from the Marketplace, or from a terminal:
 
-```sh
+```marr-sh
 code --install-extension Fancryer.marr
 ```
 

@@ -38,7 +38,7 @@ the one a reader should use.
 
 Run the program:
 
-```sh
+```marr-sh
 marran-exe run main.marr
 ```
 

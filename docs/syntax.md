@@ -476,8 +476,14 @@ type arguments and effect arguments:
 
 ```marr
 parse with [Int] s
-loop with [Int] {Loop} 5
+loop with [Int] 5
 ```
+
+In the table's shorthand `e with [T] {E}`, the braced `E` is an effect
+argument (an effect constructor, or a `...row` spread that must describe a
+closed row), not a row variable; row arguments follow `|` inside the same
+braces.  A bare row variable or an open row is rejected in an effect argument,
+and an operation use takes only the type arguments of its effect.
 
 `with` spells its type arguments as a plain `[...]`.  An ordinary application
 uses `#[...]`.

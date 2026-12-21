@@ -1,6 +1,6 @@
 # Packages and `morko`
 
-Status: reference for `0.2.9.8`.  The design decisions behind it are in
+Status: reference for `0.2.9.9`.  The design decisions behind it are in
 `design/morko-0.2.9.1.md`; this page is the user-facing reference, and the
 exact bytes of every file are in
 [Package file formats](morko-formats.md).
@@ -19,7 +19,7 @@ Two programs ship together:
 A package problem and a type error are therefore never the same message, and a
 package operation never hides inside the compiler.
 
-```text
+```cli
 morko check|fetch|build|add|remove|update [name]
       [--locked] [--offline] [--manifest FILE]
       [--color auto|always|never]
@@ -344,7 +344,7 @@ The manifest must carry `description`, `license` and `repository`, and every
 dependency must come from the registry: a published package cannot point at a
 local directory or a repository whose bytes the index cannot check.
 
-```text
+```cli
 morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
 ```

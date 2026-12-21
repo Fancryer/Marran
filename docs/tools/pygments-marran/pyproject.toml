@@ -12,6 +12,9 @@ dependencies = ["pygments>=2.10"]
 [project.entry-points."pygments.lexers"]
 marr = "marran_lexer:MarranLexer"
 marr-ebnf = "marran_ebnf:MarranEbnfLexer"
+av = "marran_av:MarranAvLexer"
+cli = "marran_cli:MarranCliLexer"
+marr-sh = "marran_cli:MarranShLexer"
 
 [tool.setuptools]
-py-modules = ["marran_lexer", "marran_ebnf"]
+py-modules = ["marran_lexer", "marran_ebnf", "marran_av", "marran_cli"]

@@ -1,5 +1,9 @@
 # Diagnostics
 
+Status: reference for `0.2.9.9`.  The normative rules for the diagnostic
+format, code table, runtime errors and warnings are in
+[chapter 11](reference-manual/11-diagnostics.md) of the reference manual.
+
 Every error the front end reports is rendered in the style of Rust's
 diagnostics: a header line with a stable code, the location, the offending
 line with a caret run under the region the error is about, and the chain of
@@ -83,20 +87,25 @@ error: cannot find the module `numders`
   | ^^^^^^^^^^^^^^
   |
   = looked for: scratch/numders.marr, ./numders.marr, app/marr/numders.marr, app/numders.marr
+  = also checked the standard library compiled into this executable
   = did you mean `numbers`?
 ```
 
 The suggestion is computed from the modules that are actually on disk, not
 from the paths that were tried: a path list repeats the spelling that failed.
+The standard-library note is the built-in note above when the whole standard
+library is available; with a `morko.lock` it instead says that the lock pins no
+standard-library package, or names the versions the lock pins.
 
 The cases the loader reports:
 
 | Situation | Message |
 |-----------|---------|
-| a module is not on disk | ``cannot find the module `a` ``, with the list of paths tried |
+| a module is not on disk | ``cannot find the module `a` ``, with the list of paths tried and the standard-library or lock note |
 | a name the export list names is unknown | ``` `f` is not declared or imported here, so it cannot be exported ```, with the names the module does have |
 | a name the import list names is unknown | `` `f` is not offered by the module `a.marr` ``, with the names the source does offer |
-| an import or export list names the wrong kind | ``` `f` is a function in a.marr, not a type ```, with the advice to write the kind it is |
+| an import list names the wrong kind | ``` `f` is a function in a.marr, not a type ```, with the advice to write the kind it is |
+| an export list names the wrong kind | ``` `f` is a function here, not a type ```, with the advice to write the kind it is or drop the kind and rename it with `as` |
 | an import names a native module that is not there | ``there is no native module `Nosuch` ``, with the list of native modules |
 | two imports bring one name | ``two imports bring `f`: a.marr (a function) and b.marr (a function)``, with the advice to rename one |
 | a file that is run is not `module Main` | ``` `Lib` is a library, not a program: a file that is run must say `module Main` ``` |
@@ -158,10 +167,11 @@ row alias' body all take the local spelling.
 A private name is not a special case: a module's table holds only what it
 exports, so an unexported name is not "hidden" from the importer, it was never
 imported. An import that names it is told so at the import line — `` `f` is not
-offered by the module `a.marr` ``, with the note that `f` is declared there but
-not exported — because the export list is what has to change. A use of a name
-that never came through any import says the same thing, and still does not
-suggest the private spelling, because writing it would not help:
+offered by the module `a.marr` ``, with the note `` `f` is declared in
+a.marr but not exported: a module offers the names its export list names `` —
+because the export list is what has to change. A use of a name that never came
+through any import says the same thing, and still does not suggest the private
+spelling, because writing it would not help:
 
 ```
 error[E0007]: `hidden` is not in scope
@@ -199,7 +209,8 @@ The distance is the optimal string alignment distance: insertions, deletions,
 substitutions and transpositions of adjacent characters, where a transposition
 counts as one edit (`lenght` → `length` is one, not two). A candidate is
 offered when its distance is at most `max 1 (length / 3)`, so a typo in a long
-identifier may be further away than one in a short one.
+identifier may be further away than one in a short one. At most three candidates
+are collected, nearest first.
 
 The note is deliberately quiet:
 
@@ -242,12 +253,16 @@ error: unknown type 'Prise'; did you mean `Price`?
 error: Unknown row alias: Mutatoin; did you mean `Mutation`?
 ```
 
-The threshold there is stricter, because a program may legitimately name a type
-that it does not declare (an opaque `TFlat`). A name is reported only when it is
-at least four characters long, exactly one edit from a known name, and that name
-is the unique candidate at that distance; `Prise` next to `Price` is a typo,
-while `Foo` next to `Food` is left alone and stays opaque. A name that is not
-close to anything also stays opaque and fails later at unification.
+An unknown type name uses a stricter rule, because a program may legitimately
+name a type that it does not declare (an opaque `TFlat`). A type suggestion is
+reported only when the name is at least four characters long, exactly one edit
+from a known name, and that name is the unique candidate at that distance;
+`Prise` next to `Price` is a typo, while `Foo` next to `Food` is left alone and
+stays opaque. A type name that is not close to anything also stays opaque and
+fails later at unification. A row alias name does not have that excuse: it uses
+the ordinary suggestion threshold and tie rule above (`Mutatoin` next to
+`Mutation` is offered by the same `max 1 (length / 3)` test and tie
+suppression), and the hint becomes part of the elaboration error.
 
 ## Runtime errors
 
@@ -265,10 +280,13 @@ diagnostic bytes.
 
 Two kinds are expected of a well-typed program:
 
-- `E0020` — the program itself failed. An uncaught `error` or a failed
-  `assert` of the effect `Error`; a zero divisor of `/` or `%` that no handler
-  caught; a zero divisor of the pure `quot` or `rem`; `head` or `tail` of an
-  empty array when its `Error` is uncaught; or a value that needs itself:
+- `E0020` — the program itself failed. An uncaught failure through the effect
+  `Error`: `error`, a failed `assert`, a zero divisor of `/` or `%`, `head` or
+  `tail` of an empty array, an invalid `chr` or failed `parse`, or a `File`,
+  `Net` or `System` failure reported through `Error`; a failure outside any
+  handler: a zero divisor of the pure `quot` or `rem`, a non-finite `Float`
+  passed to `to_int`, `floor`, `ceil`, `round` or `trunc`, or reversed bounds
+  of the native `random_int`; or a value that needs itself:
   `val y = + x 1; x := + y 1` makes the two cells wait for each other,
   because a delayed computation reads a mutable binding as it is when it is
   forced. The model has no rule for such a term — it diverges — so the
@@ -277,7 +295,11 @@ Two kinds are expected of a well-typed program:
 - `E0019` — the program exhausted memory: the Haskell heap or the stack. The
   position is the body of `main`, since the exhaustion is not tied to a node.
 
-Anything else the interpreter reports carries no code and is a gap in the
+The `Input` operations are an expected source of uncoded runtime diagnostics:
+`read_string`, `read_int`, `read_float` and `read_boolean` report end of input
+or an input failure without a code, the three parsing readers report a line that
+does not parse without a code, and `read_all_lines` reports an input failure
+without a code. Any other uncoded runtime diagnostic is a gap in the
 interpreter: a value of the wrong shape reached a primitive, a handler went
 missing, a native signature arrived as a value.
 
@@ -285,7 +307,7 @@ missing, a native signature arrived as a value.
 
 | Code  | Meaning |
 |-------|---------|
-| E0001 | an internal type error; reaching the user means a gap in the checker |
+| E0001 | a checker-only internal type error; reaching the user means a gap in the checker |
 | E0002 | a type-argument error |
 | E0003 | two types cannot be unified |
 | E0004 | two type arguments cannot be unified |
@@ -304,7 +326,7 @@ missing, a native signature arrived as a value.
 | E0017 | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
 | E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row, or a recursive binding without a type annotation) |
 | E0019 | the program exhausted memory (the heap or the stack), reported at the body of `main` |
-| E0020 | the program itself failed: an uncaught `error`/failed `assert` of the effect `Error`, an uncaught zero divisor in `/` or `%`, a zero divisor in `quot`/`rem`, or a value that needs itself |
+| E0020 | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, or a `File`/`Net`/`System` failure), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
 | E0021 | a `match` does not cover every value of its subject's type |
 | E0022 | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, or a value has the wrong type), or the command line names an unknown warning group |
 | E0023 | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |

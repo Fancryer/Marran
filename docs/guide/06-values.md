@@ -43,7 +43,7 @@ The example prints one value of each base type:
 
 Run it:
 
-```sh
+```marr-sh
 marran-exe run literals.marr
 ```
 

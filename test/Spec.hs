@@ -9,6 +9,7 @@ import FreezeSpec (fSpec)
 import ForallSpec (forallSpec)
 import ExamplesSpec (eSpec)
 import GuideSpec (guideSpec)
+import ReferenceManualSpec (referenceManualSpec)
 import SpanSpec (spanSpec)
 import DiagnosticSpec (dSpec)
 import ParserSpec (pSpec)
@@ -73,6 +74,7 @@ main = hspec $ do
   describe "forall" forallSpec
   describe "examples" eSpec
   describe "guide" guideSpec
+  describe "reference manual" referenceManualSpec
   describe "spans" spanSpec
   describe "diagnostics" dSpec
   describe "syntax" pSpec

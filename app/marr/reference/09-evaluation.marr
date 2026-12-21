@@ -1,0 +1,14 @@
+module Main
+import @native
+
+//| A snapshot, a mutable cell and a shared delayed computation.
+funct main () : {Output; Var; Read; Rebind; Cell} () =
+  var n = 1;
+  imm frozen = n;
+  n := 2;
+  sayn frozen;
+  sayn n;
+  var hits = 0;
+  val shared = (hits := + hits 1; 7);
+  sayn (+ shared shared);
+  sayn hits

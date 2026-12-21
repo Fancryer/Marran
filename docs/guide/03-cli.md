@@ -21,7 +21,7 @@ array.  `$` applies a function to everything on its right, so
 Run it with two arguments.  Everything after `--` goes to the program and not
 to the compiler:
 
-```sh
+```marr-sh
 marran-exe run echo_args.marr -- alpha beta
 ```
 
@@ -40,7 +40,7 @@ The standard-input example reads one integer and doubles it:
 `Input` is the effect behind `read_int`.  The program does not open a file;
 it reads the process's standard input, so the usual shell redirection works:
 
-```sh
+```marr-sh
 printf '21\n' | marran-exe run read_int.marr
 ```
 
@@ -58,7 +58,7 @@ A command takes one target.  The `.marr` suffix is optional, and with no
 target the compiler runs the configured `inputFile`, which defaults to
 `main.marr`:
 
-```sh
+```marr-sh
 marran-exe run hello          # the same as hello.marr
 marran-exe run                # inputFile, normally main.marr
 marran-exe check hello.marr   # type-check only
@@ -101,7 +101,7 @@ file named by the `MARR_CONFIG` environment variable, and the command line.
 A layer only states the fields it changes.  `--config FILE` reads a specific
 project file and `--input-file FILE` (or `-i`) overrides the target:
 
-```sh
+```marr-sh
 marran-exe --config ci.marr.av run
 marran-exe -i src/Other.marr check
 ```

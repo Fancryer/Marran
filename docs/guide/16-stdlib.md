@@ -197,7 +197,7 @@ error when its level is enabled.
 
 `test name body` builds a `Case`; `run` executes every case and prints
 `ok name` or `FAIL name: message`, then returns the counts.  A case is
-row-polymorphic (`Case R`), so a test body may perform `File`, `Net`, `Env` or
+row-polymorphic (`Case[R]`), so a test body may perform `File`, `Net`, `Env` or
 `Process` as well as `Error` and `Output`.  The example uses the counts
 instead of `run_main`, which adds the `N passed, M failed` summary and exits
 with 1 when a case failed.  A `tests.marr` file whose `main` calls `run_main`
@@ -245,7 +245,7 @@ compression or HTTP/2 in this release.
 The example parses a URL and a response without touching the network.  A real
 client calls `get url` or `request method url body headers` where `body` is
 `Bytes`; a real server calls `serve port handler` (or `serve_once listener
-handler` for one connection).  The handler is `Request -> {R} Response`, so it
+handler` for one connection).  The handler is ``Request -> `R Response``, so it
 may perform any effect the server's row names.  Both need the `Net` effect, so
 a program that uses them names `Net` in its row.
 
@@ -334,25 +334,29 @@ reports a failed condition through the same effect.
 ## 5. Reading a signature
 
 The reference writes a type as `A -> B`, with an effect row before the result.
-The capital letters are metavariables, not literal source: a type variable
-with no binder is written with a backtick in a program, and an effect or row
-variable is backticked in a row.
+In a signature, a capital letter without a backtick is a type metavariable and
+a backticked variable such as `` `R `` is an effect or row variable; a program
+writes an unbound type variable with a backtick and an effect or row variable
+with a backtick in a row.  Binder lists are omitted from signatures; in source
+they go before the parameters, as in `funct map [A B] {| R} ...`, and binders
+stay plain.
 
 ```text
-map    : (A -> {R} B) -> [A] -> {R} [B]
+map    : (A -> `R B) -> [A] -> `R [B]
 at     : [A] -> Int -> {Error} A
-try    : (() -> {Error | R} A) -> (String -> R A) -> R A
+try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
 ```
 
-The first arrow's row is what calling the function costs.  `map` charges the
-row `R` of the function it applies; `at` always charges `Error`, even when the
+The row before the result type (on the last arrow of the signature) is what
+calling the function costs.  `map` charges the row `R` of the function it
+applies; `at` always charges `Error`, even when the
 index happens to be valid, because the type cannot depend on the value of the
 index.  `try` removes `Error` from the body's row and charges the rest to the
 handler.
 
-The reference also marks the operations that need `with` at the call.  A
-leading `[T]` in a signature, as in `parse_text` and `parse_or`, is that type
-argument; the native `parse` says so in a comment instead.
+The reference marks in prose the operations that need a type argument at the
+call.  `parse_text` and `parse_or` take one, as in `parse_text with [Int] ...`;
+the native `parse` spells it out in a comment instead.
 
 ## 6. Next
 
