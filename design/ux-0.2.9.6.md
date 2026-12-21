@@ -91,7 +91,7 @@ still the one place that decides how to paint.
 | `error` / `warning` | bold, red / yellow |
 | `[E0007]` | dim |
 | `-->` and the path | dim |
-| the line gutter and `\|` | dim |
+| the line gutter and `|` | dim |
 | the caret run | the severity colour |
 | secondary `-` runs | blue |
 | the `= ` prefix of a note | dim |

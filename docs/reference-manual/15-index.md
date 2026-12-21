@@ -46,14 +46,14 @@ Loader, `morko` and elaborator errors carry no code; see
 | `import name [...]` and `as` | [4](04-names.md) §4.3 | [3](03-grammar.md) §3.1 |
 | `import @native` | [4](04-names.md) §4.3, [10](10-standard-library.md) | [3](03-grammar.md) §3.1 |
 | `Module::Name` qualified names | [2](02-lexical.md) §2.2, [4](04-names.md) §4.2 | [3](03-grammar.md) |
-| Line comment `//\|`, block comment `/\| ... \|\` | [2](02-lexical.md) §2.1 | [3](03-grammar.md) §3.1 |
+| Line comment `//|`, block comment `/| ... |\` | [2](02-lexical.md) §2.1 | [3](03-grammar.md) §3.1 |
 | Integer, float, string literals | [2](02-lexical.md) §2.4 | [3](03-grammar.md) §3.4 |
 | Keywords and reserved tokens | [2](02-lexical.md) §2.3 | — |
 | `type Name [params] = type` | [7](07-declarations.md) §7.2 | [3](03-grammar.md) §3.2 |
-| `enum Name [params] \| Case ...` | [7](07-declarations.md) §7.3 | [3](03-grammar.md) §3.2 |
+| `enum Name [params] | Case ...` | [7](07-declarations.md) §7.3 | [3](03-grammar.md) §3.2 |
 | `effect Name ... end` | [7](07-declarations.md) §7.4, [8](08-effects.md) §8.2 | [3](03-grammar.md) §3.2 |
 | `row Name [params] = effect-row` | [7](07-declarations.md) §7.5 | [3](03-grammar.md) §3.2 |
-| `funct name [T] {\| R} (...) : ... = block` | [7](07-declarations.md) §7.6 | [3](03-grammar.md) §3.2 |
+| `funct name [T] {| R} (...) : ... = block` | [7](07-declarations.md) §7.6 | [3](03-grammar.md) §3.2 |
 | Type application `Name#[...]` | [5](05-types.md) §5.3 | [3](03-grammar.md) §3.3 |
 | Function type `A -> B`, `A -> {E} B`, ``A -> `R B`` | [5](05-types.md) §5.4 | [3](03-grammar.md) §3.3 |
 | Pending row `@` on an aggregate | [5](05-types.md) §5.5 | [3](03-grammar.md) §3.3 |
@@ -74,7 +74,7 @@ Loader, `morko` and elaborator errors carry no code; see
 | Patterns: wildcard, variable, literal, constructor, tuple, array, record, `as`, cast, `val`, starts/ends | [6](06-expressions.md) §6.5 | [3](03-grammar.md) §3.5 |
 | `under ... to ... handle ...` and `then` | [8](08-effects.md) §8.3, §8.4 | [3](03-grammar.md) §3.4 |
 | Assignment operator `<-` | [2](02-lexical.md) §2.3 (reserved only) | [3](03-grammar.md) §3.1 |
-| `\|->`, `<-\|` patterns | [2](02-lexical.md) §2.5, [6](06-expressions.md) §6.5 | [3](03-grammar.md) §3.5 |
+| `|->`, `<-|` patterns | [2](02-lexical.md) §2.5, [6](06-expressions.md) §6.5 | [3](03-grammar.md) §3.5 |
 
 ## 15.3. Term index
 

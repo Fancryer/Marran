@@ -192,8 +192,8 @@ The pattern forms are:
 | array `[p ...]`, `[p ...; tail]` | exact prefix, optionally followed by a tail array | prefix and tail binders and rows |
 | `p : T` | values accepted by `p` at type `T` | same binders; unifies `T` |
 | `p as n` | values accepted by `p` | binders of `p` plus `n` for the whole value |
-| `front \|-> rest` | a `String` with a split into prefix `front` and suffix `rest` | binders of both sides; first split that satisfies both |
-| `rest <-\| back` | a `String` with a split into prefix `rest` and suffix `back` | binders of both sides; first split that satisfies both |
+| `front |-> rest` | a `String` with a split into prefix `front` and suffix `rest` | binders of both sides; first split that satisfies both |
+| `rest <-| back` | a `String` with a split into prefix `rest` and suffix `back` | binders of both sides; first split that satisfies both |
 
 A bare name pattern binds the cell without reading it; reading the name later
 pays its pending row.  A constructor pattern requires the constructor to be in

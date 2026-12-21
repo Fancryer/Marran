@@ -28,7 +28,7 @@ marran-exe --version | -V
 | `new NAME` | write a project: `marr.av`, `main.marr` and `.gitignore` |
 | `fmt [--check] PATH...` | rewrite sources in the canonical layout, or report the files that are not |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
-| `dump bamse [--check] [FILE\|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
+| `dump bamse [--check] [FILE|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
 | `completions SHELL` | write a completion script to standard output |
 | `--help`, `-h` | print the usage and exit 0 |
@@ -275,7 +275,7 @@ exits 2; the file format and hashing rules are in
 | `--input-file FILE`, `-i FILE` | set the source file when the command names no target |
 | `--interpreter` | run `run` and `test` with the interpreter instead of TROLL |
 | `--vm-trace` | write every TROLL instruction to standard error |
-| `--color auto\|always\|never` | whether diagnostics on standard error carry colour |
+| `--color auto|always|never` | whether diagnostics on standard error carry colour |
 | `--warn unused.<group>` | enable an unused-warning group; `--warn=unused.<group>` is also accepted |
 | `--no-warn unused.<group>` | disable an unused-warning group; `--no-warn=unused.<group>` is also accepted |
 | `--help`, `-h` | print the usage and exit 0 |

@@ -163,7 +163,7 @@ at its declared scheme regardless of textual order.
 | Declaration | Namespace | Parameters | Recursive? | Checked duplicate |
 |---|---|---|---|---|
 | `type N [...] = T` | type-level | type | no | elaborator duplicate/cycle |
-| `enum N [...] \| C ...` | type-level, constructors value | type | yes (nominal) | `E0014` for colliding constructors |
+| `enum N [...] | C ...` | type-level, constructors value | type | yes (nominal) | `E0014` for colliding constructors |
 | `effect E [...] ... end` | type-level, operations value | type | nominal | `E0014` for duplicate effect |
 | `row R [...] = row` | type-level | type | no | elaborator duplicate/cycle |
 | `funct f [...] {...} ... = block` | value | type, effect, row | yes (mutual) | `E0014` for duplicate function |

@@ -59,7 +59,7 @@ same number the compiler next to it reports.
 | `morko index site --out DIR` | in a registry checkout, renders the human-facing HTML site from `entries/` into `DIR`. |
 | `morko publish` | builds the tarball, uploads it to the author's release and opens the index pull request. |
 | `morko yank <name>@<version>` | opens the index pull request that marks one version yanked. |
-| `morko completions bash\|zsh\|fish\|pwsh` | writes a completion script to standard output. |
+| `morko completions bash|zsh|fish|pwsh` | writes a completion script to standard output. |
 | `morko --version` | prints the version shared with the compiler. |
 
 `morko index` reads a registry repository rather than a project: it needs no
