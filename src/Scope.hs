@@ -449,7 +449,15 @@ addForeignEffect local def scope =
   if hasEff False scope local || Map.member local scope.foreignEffects then
     throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow an `" <> local <> "` effect in the same scope!"
   else
-    pure $ scope {foreignEffects = Map.insert local def scope.foreignEffects}
+    -- The operations are ordinary operation names in their effect row, so
+    -- every lookup that reads `effects` sees them; the foreign declaration is
+    -- kept beside it so the checker can still tell it cannot be handled by a
+    -- Mårran handler and find its release operations.
+    let effDef = EffDef local [] [ (n, f) | (n, _, f) <- foreignEffectOps def ]
+    in pure $ scope {
+        effects = Map.insert local effDef scope.effects,
+        foreignEffects = Map.insert local def scope.foreignEffects
+      }
 
 setCurrentModule :: Text -> Scope -> Scope
 setCurrentModule name scope = scope {currentModule = name}

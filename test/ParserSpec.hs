@@ -269,6 +269,10 @@ pSpec = do
       _ <- parseFailure "foreign 'db' effect E\n  'x' as f : () -> ()\n"
       _ <- parseFailure "foreign db type Db close"
       _ <- parseFailure "foreign 'db' type Db"
+      _ <- parseFailure "foreign 'db' effect E[T] end"
+      _ <- parseFailure "foreign 'db' type Db[T] close"
+      _ <- parseFailure "foreign 'db' effect E\n  'x' f : String -> CInt32\nend"
+      _ <- parseFailure "foreign 'db' effect E\n  x as f : String -> CInt32\nend"
       _ <- parseFailure "opaque type Id Int"
       _ <- parseFailure "using h = open ()"
       pure ()

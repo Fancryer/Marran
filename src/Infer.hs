@@ -115,7 +115,7 @@ import Unify (
 import qualified Eff
 import qualified Scope
 import qualified Types
-import Control.Monad (foldM, when, forM, unless)
+import Control.Monad (foldM, when, forM, forM_, unless)
 import Scope (enterScope)
 import qualified Builtins
 import Utils (uniqPreserveOrder, Pretty (pretty))
@@ -743,6 +743,152 @@ constructors def =
   | c <- enumCases def
   ]
 
+-- | The foreign declarations of a module, checked against the module's full
+--   scope: the boundary allowlist of every operation and the release operation
+--   named by every foreign type.
+validateForeignDecls :: Scope -> [Types.TopLevelStat] -> TypeCheckM ()
+validateForeignDecls scope stats =
+  forM_ stats $ \case
+    Types.SForeignEffectDef sp def ->
+      withDeclFrame ("foreign effect " <> Types.foreignEffectName def) sp $
+        forM_ (Types.foreignEffectOps def) $ \(op, _, f) ->
+          checkForeignOperation scope
+            ("the foreign operation `" <> op <> "` of `"
+              <> Types.foreignEffectName def <> "`") f
+    Types.SForeignTypeDef sp def ->
+      withDeclFrame ("foreign type " <> Types.foreignName def) sp $
+        validateForeignClose scope def
+    _ -> pure ()
+
+-- | Every foreign effect visible from a scope, nearest spelling first.  Imported
+--   effects live in the parent chain, so a release operation may be exported
+--   by another module.
+allForeignEffects :: Scope -> [Types.ForeignEffectDef]
+allForeignEffects = go []
+  where
+    go :: [Text] -> Scope -> [Types.ForeignEffectDef]
+    go seen sc =
+      let entries = [ (n, d) | (n, d) <- Map.toList sc.foreignEffects, n `notElem` seen ]
+      in map snd entries <> maybe [] (go (seen <> map fst entries)) sc.parent
+
+validateForeignClose :: Scope -> Types.ForeignTypeDef -> TypeCheckM ()
+validateForeignClose scope def = do
+  let lib = Types.foreignLibrary def
+      name = Types.foreignName def
+      close = Types.foreignClose def
+      sameLib = [ e | e <- allForeignEffects scope, Types.foreignEffectLibrary e == lib ]
+      closeOps = [ f | e <- sameLib, (op, _, f) <- Types.foreignEffectOps e, op == close ]
+  when (null sameLib) $
+    throwTypeCheckError $ TypeError $ T.concat [
+        "the foreign type `", name, "` names `", close
+      , "` as its release operation, but no foreign effect of library `", lib
+      , "` is in scope"
+      ]
+  when (null closeOps) $
+    throwTypeCheckError $ TypeError $ T.concat [
+        "the release operation `", close, "` of foreign type `", name
+      , "` is not an operation of a foreign effect of library `", lib, "`"
+      ]
+  unless (any (matchesClose lib name) closeOps) $
+    throwTypeCheckError $ TypeError $ T.concat [
+        "the release operation `", close, "` of foreign type `", name
+      , "` must take exactly one parameter of type `", name, "`"
+      ]
+  where
+    matchesClose lib name (Funct i _ _) = case i of
+      TForeign l n -> l == lib && n == name
+      _ -> False
+
+checkForeignOperation :: Scope -> Text -> Funct -> TypeCheckM ()
+checkForeignOperation scope what (Funct i o row) = do
+  case row of
+    RClosed [] -> pure ()
+    _ -> failForeign $ what <> " cannot have an effect row; a foreign call returns a raw value"
+  checkBoundaryArg scope (what <> " argument") Set.empty i
+  checkBoundaryValue scope (what <> " result") Set.empty o
+
+checkBoundaryArg :: Scope -> Text -> Set (Text, Text) -> Typ -> TypeCheckM ()
+checkBoundaryArg scope what seen typ = case typ of
+  TPair l r row -> case row of
+    RClosed [] -> do
+      checkBoundaryArg scope what seen l
+      checkBoundaryArg scope what seen r
+    _ -> failForeign $ what <> " cannot have a pending row"
+  _ -> checkBoundaryValue scope what seen typ
+
+checkBoundaryValue :: Scope -> Text -> Set (Text, Text) -> Typ -> TypeCheckM ()
+checkBoundaryValue scope what seen = \case
+  TCScalar _ -> pure ()
+  TBoolean -> pure ()
+  TString -> pure ()
+  TBytes -> pure ()
+  TForeign _ _ -> pure ()
+  TOpaque m n args ->
+    case Scope.findOpaque True scope m n of
+      Nothing -> failForeign $ what <> " mentions an opaque type `" <> n <> "` that is not in scope"
+      Just def
+        | Set.member (m, n) seen ->
+            failForeign $ what <> " mentions the recursive opaque type `" <> n
+              <> "`, which has no boundary representation"
+        | otherwise ->
+            let repr = instantiateOpaqueRepr (opaqueParams def) args (opaqueRepr def)
+            in checkBoundaryValue scope what (Set.insert (m, n) seen) repr
+  TFunct (Funct a b row) -> case row of
+    RClosed [] -> do
+      checkBoundaryArg scope (what <> " callback argument") seen a
+      checkBoundaryValue scope (what <> " callback result") seen b
+    _ -> failForeign $ what <> " contains a callback whose effect row is not empty; a callback at the foreign boundary must be pure"
+  TInt ->
+    failForeign $ what <> " is `Int`, which cannot cross the foreign boundary; convert it to a C scalar first (for example with `cint32_of_int`)"
+  TFloat ->
+    failForeign $ what <> " is `Float`, which cannot cross the foreign boundary; convert it to a C scalar first (for example with `cdouble_of_float`)"
+  TRecord {} -> failForeign $ what <> " is a record, which cannot cross the foreign boundary"
+  TEnum n _ -> failForeign $ what <> " is the enumeration `" <> n <> "`, which cannot cross the foreign boundary"
+  TArray {} -> failForeign $ what <> " is an array, which cannot cross the foreign boundary"
+  TPair {} -> failForeign $ what <> " is a pair; a pair is allowed only as the operation's tuple argument"
+  TNil -> failForeign $ what <> " is `()`, which cannot cross the foreign boundary"
+  TNothing -> failForeign $ what <> " is `Nothing`, which cannot cross the foreign boundary"
+  TFlat n -> failForeign $ what <> " names the type `" <> n <> "`, which is not a boundary type"
+  TVar v -> failForeign $ what <> " mentions the type variable `" <> tasteDisplay v <> "`, which cannot cross the foreign boundary"
+  TForall {} -> failForeign $ what <> " is polymorphic, which cannot cross the foreign boundary"
+
+failForeign :: Text -> TypeCheckM a
+failForeign = throwTypeCheckError . TypeError
+
+instantiateOpaqueRepr :: [Taste] -> [TypeArg] -> Typ -> Typ
+instantiateOpaqueRepr params args repr
+  | length params /= length args = repr
+  | otherwise = go repr
+  where
+    subst = Map.fromList (zip params args)
+    goArg = \case
+      TAVar v -> Map.findWithDefault (TAVar v) v subst
+      TAArray t -> TAArray (goArg t)
+      TAPair l r -> TAPair (goArg l) (goArg r)
+      TAFunct i o -> TAFunct (goArg i) (goArg o)
+      TARecord ps -> TARecord [TARecordProp m n (goArg t) | TARecordProp m n t <- ps]
+      TAEnum n as -> TAEnum n (map goArg as)
+      TAOpaque m n as -> TAOpaque m n (map goArg as)
+      TAForeign l n -> TAForeign l n
+      a -> a
+    goCons = \case
+      EffCons (ECons n as) -> EffCons (ECons n (map goArg as))
+      e@(EVar _) -> e
+    goRow = \case
+      RClosed cs -> RClosed (map goCons cs)
+      ROpen cs v -> ROpen (map goCons cs) v
+      RVar v -> RVar v
+    go = \case
+      TVar v -> maybe (TVar v) typeArgToTyp (Map.lookup v subst)
+      TArray t r -> TArray (go t) (goRow r)
+      TPair l r fx -> TPair (go l) (go r) (goRow fx)
+      TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) (goRow fxs))
+      TRecord props fx -> TRecord [TRecordProp m n (go t) | TRecordProp m n t <- props] (goRow fx)
+      TEnum n as -> TEnum n (map goArg as)
+      TOpaque m n as -> TOpaque m n (map goArg as)
+      TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
+      t -> t
+
 -- | The scheme a function declaration states.
 functScheme :: Types.FunctDecl -> TypeScheme
 functScheme functDecl =
@@ -877,7 +1023,7 @@ moduleScope args tables path header = do
           KindEffect -> case Map.lookup (imName imp) (inEffects face) of
             Just def -> Scope.addEffect (renameEffect renames local def) s
             Nothing -> case Map.lookup (imName imp) (inForeignEffects face) of
-              Just def -> Scope.addForeignEffect local def s
+              Just def -> Scope.addForeignEffect local (renameForeignEffect renames local def) s
               Nothing -> pure s
           KindType -> case Map.lookup (imName imp) (inOpaques face) of
             Just def -> Scope.addOpaque local def s
@@ -901,6 +1047,13 @@ moduleScope args tables path header = do
         [ (n, Funct (renameTypeName renames i) (renameTypeName renames o)
                     (renameEffRow renames fxs))
         | (n, Funct i o fxs) <- ops
+        ]
+
+    renameForeignEffect renames local (Types.ForeignEffectDef _ lib ops) =
+      Types.ForeignEffectDef local lib
+        [ (n, sym, Funct (renameTypeName renames i) (renameTypeName renames o)
+                        (renameEffRow renames fxs))
+        | (n, sym, Funct i o fxs) <- ops
         ]
 
     renameScheme renames (Scheme ts es rs els rls t) =
@@ -1030,6 +1183,11 @@ inferModule path globalScope (Module header chunk) = do
 
       _ -> pure (sc, sigs)
     ) (programScope, []) chunk
+
+  -- Foreign declarations depend on the whole module's table: a foreign type's
+  -- release operation may belong to a foreign effect declared later or
+  -- imported, and an operation may mention an opaque type declared elsewhere.
+  validateForeignDecls scope1 chunk
 
   -- A function is type-directed when its body builds a value from one of its
   -- own type parameters.  The answer has to be known before any body is
@@ -2411,6 +2569,12 @@ inferHandler scope handler = withNewLevel $
             "`", n, "` is not an effect a handler can handle"
           , ": it marks a mutable binding, it has no operations to intercept"
           ]
+      case Scope.findForeignEffect True scope n of
+        Just _ -> throwTypeCheckError $ HandlerError $ T.concat [
+            "the foreign effect `", n, "` cannot be handled by a Mårran handler"
+          , ": its operations are performed by the runtime's native handler"
+          ]
+        Nothing -> pure ()
       EffDef _ params declaredOps <- case effectDeclaration scope n of
         Nothing -> throwTypeCheckErrorWithNotes
           (HandlerError $ "there is no effect named `" <> n <> "` in scope")

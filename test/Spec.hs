@@ -16,6 +16,7 @@ import ParserSpec (pSpec)
 import SuggestSpec (sSpec)
 import BuiltinSpec (bSpec)
 import ImportSpec (iSpec)
+import ForeignSpec (foreignSpec)
 import QualifiedSpec (qSpec)
 import BenchmarkSpec (benchSpec)
 import ConformanceSpec (conformanceSpec)
@@ -81,6 +82,7 @@ main = hspec $ do
   describe "suggestions" sSpec
   describe "builtins" bSpec
   describe "imports" iSpec
+  describe "foreign" foreignSpec
   describe "qualified names" qSpec
   describe "Av" avSpec
   describe "CLI" cliSpec

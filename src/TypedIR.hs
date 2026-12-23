@@ -756,8 +756,7 @@ instance Pretty TopLevelStat where
       T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
     SForeignTypeDef d ->
       T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
-    SForeignEffectDef d ->
-      T.concat ["foreign '", foreignEffectLibrary d, "' effect ", foreignEffectName d]
+    SForeignEffectDef d -> pretty d
 
 type Chunk = Module TopLevelStat
 

@@ -59,6 +59,10 @@ data TypeAliasDef
   --   name are the nominal identity, so an import that renames it still
   --   elaborates to the same type.
   | TypeOpaqueDef Text Text [Text] Ast.Typ
+  -- | A foreign handle type: logical library, declaration's own name and
+  --   release operation.  The declaration's own name is the nominal identity
+  --   and does not change when an import renames the local spelling.
+  | TypeForeignDef Text Text Text
 
 -- | The parameters a name declares, if it is a type at all.
 typParams :: TypEnv -> String -> Maybe [Text]
@@ -66,6 +70,7 @@ typParams tenv name = case lookup name tenv of
   Just (TypeAliasDef params _) -> Just params
   Just (TypeEnumDef params) -> Just params
   Just (TypeOpaqueDef _ _ params _) -> Just params
+  Just (TypeForeignDef _ _ _) -> Just []
   Nothing -> Nothing
 
 -- | The rows and effects a chunk declares.
@@ -229,6 +234,7 @@ elaborateProgram (Program units sources entry) = do
 -- | One module of a program, elaborated with the declarations it can see.
 elaborateModule :: Map FilePath Ast.Chunk -> FilePath -> Ast.Chunk -> ElabM Types.Chunk
 elaborateModule chunks path (Module header stats) = do
+  checkForeignLibraries stats
   ownRows <- collectRowEnv stats
   ownTyps <- collectTypEnv path stats
   let imported = importedDecls chunks header
@@ -292,6 +298,7 @@ renameAlias renames = \case
   TypeEnumDef params -> TypeEnumDef params
   TypeOpaqueDef m orig params body ->
     TypeOpaqueDef m orig params (renameAstTyp renames body)
+  TypeForeignDef lib orig close -> TypeForeignDef lib orig close
 
 -- | Rewrite the names a file renames inside a row alias.
 renameRow :: [(Text, Text)] -> Ast.EffRow -> Ast.EffRow
@@ -370,8 +377,9 @@ lookupDecl path chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk
           Ast.EnumDef _ _ ts _ -> Just $ ImportedType (name, TypeEnumDef (coerce ts))
           Ast.RowDef _ _ ts row -> Just $ ImportedRow (name, coerce ts, row)
           Ast.EffectDef _ _ ts _ -> Just $ ImportedEffect name (length (coerce ts :: [Text]))
-          Ast.ForeignEffectDef {} -> Nothing
-          Ast.ForeignTypeDef {} -> Nothing
+          Ast.ForeignEffectDef {} -> Just $ ImportedEffect name 0
+          Ast.ForeignTypeDef _ lib n close ->
+            Just $ ImportedType (name, TypeForeignDef lib n close)
           Ast.OpaqueTypeDef _ _ ts body ->
             Just $ ImportedType (name, TypeOpaqueDef (T.pack path) name (coerce ts) body)
           Ast.FunctDef {} -> Nothing
@@ -388,7 +396,9 @@ importedEffects ds = [ (T.unpack n, k) | ImportedEffect n k <- ds ]
 collectRowEnv :: [Ast.TopLevelStat] -> ElabM RowEnv
 collectRowEnv stats = RowEnv <$> foldM addRow [] stats <*> pure effectNames
   where
-    effectNames = [ (T.unpack n, length (coerce ts :: [Text])) | Ast.EffectDef _ n ts _ <- stats ]
+    effectNames =
+      [ (T.unpack n, length (coerce ts :: [Text])) | Ast.EffectDef _ n ts _ <- stats ]
+      <> [ (T.unpack n, 0) | Ast.ForeignEffectDef _ _ n _ <- stats ]
 
     addRow :: [(String, [Text], Ast.EffRow)] -> Ast.TopLevelStat -> ElabM [(String, [Text], Ast.EffRow)]
     addRow acc stat = case stat of
@@ -421,7 +431,40 @@ collectTypEnv path = foldM go []
         when (any ((name ==) . fst) acc) $
           throwError $ ElaborationError $ "Duplicate type definition: " <> n
         pure ((name, TypeOpaqueDef (T.pack path) n (coerce ts) body) : acc)
+      Ast.ForeignTypeDef _ lib n close -> do
+        let name = T.unpack n
+        when (any ((name ==) . fst) acc) $
+          throwError $ ElaborationError $ "Duplicate type definition: " <> n
+        pure ((name, TypeForeignDef lib n close) : acc)
       _ -> pure acc
+
+-- | Report a repeated operation name or C symbol in one foreign block.
+checkDuplicates :: Text -> Text -> [Text] -> ElabM ()
+checkDuplicates what n names = go [] names
+  where
+    go :: [Text] -> [Text] -> ElabM ()
+    go _ [] = pure ()
+    go seen (x : xs)
+      | x `elem` seen =
+          throwError $ ElaborationError $
+            "the foreign effect `" <> n <> "` declares the "
+              <> what <> " `" <> x <> "` twice"
+      | otherwise = go (x : seen) xs
+
+-- | One foreign block declares the operations of one logical library, so two
+--   blocks for the same library in one module are a mistake.
+checkForeignLibraries :: [Ast.TopLevelStat] -> ElabM ()
+checkForeignLibraries stats = go [] stats
+  where
+    go :: [Text] -> [Ast.TopLevelStat] -> ElabM ()
+    go _ [] = pure ()
+    go seen (Ast.ForeignEffectDef _ lib n _ : rest)
+      | lib `elem` seen =
+          throwError $ ElaborationError $
+            "more than one foreign effect block declares library `"
+              <> lib <> "` (`" <> n <> "` repeats it); one block is one library"
+      | otherwise = go (lib : seen) rest
+    go seen (_ : rest) = go seen rest
 
 elaborateTopLevelStat :: FilePath -> RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
 elaborateTopLevelStat path renv tenv stat = do
@@ -443,10 +486,36 @@ elaborateTopLevelStat' path env renv tenv = \case
     let env' = extendTyp ts' env
     Types.SEffDef sp . Types.EffDef n (map snd ts')
       <$> forM ops (\(Ast.EffectOp n' t) -> (n',) <$> elaborateFunct renv tenv env' t)
-  Ast.ForeignEffectDef {} ->
-    elabError "`foreign effect` is not supported yet"
-  Ast.ForeignTypeDef {} ->
-    elabError "`foreign type` is not supported yet"
+  Ast.ForeignEffectDef sp lib n ops -> do
+    when (null ops) $
+      throwError $ ElaborationError $
+        "the foreign effect `" <> n <> "` must declare at least one operation"
+    checkDuplicates "operation" n [ opName | Ast.ForeignOperation _ opName _ <- ops ]
+    checkDuplicates "C symbol" n [ sym | Ast.ForeignOperation sym _ _ <- ops ]
+    ops' <- forM ops $ \(Ast.ForeignOperation sym opName t) -> do
+      f <- elaborateFunct renv tenv env t
+      case f of
+        Types.Funct i o row -> do
+          case row of
+            Types.RClosed [] -> pure ()
+            _ -> throwError $ ElaborationError $ T.concat
+              [ "the foreign operation `", opName, "` of `", n, "` cannot have an effect row; "
+              , "a foreign call returns a raw value and wrappers charge their own effects"
+              ]
+          -- The operation's argument is a single type, or a pair standing for
+          -- a tuple of C arguments.  A result is a single value.
+          pure (opName, sym, Types.Funct i o row)
+    pure $ Types.SForeignEffectDef sp Types.ForeignEffectDef {
+        Types.foreignEffectName = n
+      , Types.foreignEffectLibrary = lib
+      , Types.foreignEffectOps = ops'
+      }
+  Ast.ForeignTypeDef sp lib n close ->
+    pure $ Types.SForeignTypeDef sp Types.ForeignTypeDef {
+        Types.foreignLibrary = lib
+      , Types.foreignName = n
+      , Types.foreignClose = close
+      }
   Ast.OpaqueTypeDef sp n ts body -> do
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
@@ -827,6 +896,7 @@ elaborateType' renv tenv env visiting = \case
                 "Opaque type '%s' expects %d type argument(s), but was used without any"
                 (T.unpack n)
                 (length params)
+        Just (TypeForeignDef lib orig _) -> pure $ Types.TForeign lib orig
         Nothing -> case Suggest.typoNote (builtinTypeNames <> map (T.pack . fst) tenv) n of
           -- A name that is one typo away from a type that exists is almost
           -- certainly that type: silently inventing an opaque `TFlat` would
@@ -914,6 +984,10 @@ expandTypeAlias' renv tenv env visiting n (Ast.TypeApps ts)
             (length ts)
         else
           Types.TOpaque m orig <$> mapM (elaborateTypeArg tenv env) (coerce ts)
+      Just (TypeForeignDef lib orig _) ->
+        if null ts then pure $ Types.TForeign lib orig
+        else elabError $ printf
+          "foreign type '%s' takes no type arguments" (T.unpack n)
       Just (TypeAliasDef params body) ->
         if length params /= length ts then
           elabError $ printf
@@ -967,6 +1041,7 @@ elaborateTypeArg' tenv env visiting = \case
                 "Opaque type '%s' expects %d type argument(s), but was used without any"
                 (T.unpack n)
                 (length params)
+        Just (TypeForeignDef lib orig _) -> pure $ Types.TAForeign lib orig
         Nothing -> pure $ Types.TAFlat n
   Ast.TACScalar c -> pure (Types.TACScalar c)
   Ast.TANil -> pure Types.TANil
@@ -1011,6 +1086,10 @@ expandTypeArgAlias' tenv env visiting n (Ast.TypeApps ts)
               (length ts)
           else
             Types.TAOpaque m orig <$> mapM (elaborateTypeArg' tenv env visiting) (coerce ts)
+        Just (TypeForeignDef lib orig _) ->
+          if null ts then pure $ Types.TAForeign lib orig
+          else elabError $ printf
+            "foreign type '%s' takes no type arguments" (T.unpack n)
         Just (TypeAliasDef params body) ->
           if length params /= length ts then
             elabError $ printf

@@ -291,6 +291,16 @@ data Funct = Funct Typ Typ EffRow deriving (Show, Ord, Eq)
 instance Pretty Funct where
   pretty (Funct i o fxs) = pretty i <> " -> " <> prettyFxs fxs <> pretty o
 
+instance Pretty ForeignEffectDef where
+  pretty def = T.concat [
+      "foreign '", foreignEffectLibrary def, "' effect ", foreignEffectName def,
+      T.concat
+        [ T.concat [" '", sym, "' as ", op, " : ", pretty f]
+        | (op, sym, f) <- foreignEffectOps def
+        ],
+      " end"
+    ]
+
 
 data Scheme a = Scheme {
   _ts :: [Taste],
@@ -962,7 +972,7 @@ instance Pretty TopLevelStat where
     SFunctDef _ f -> pretty f
     SRowDef _ r -> pretty r
     SEffDef _ e -> pretty e
-    SForeignEffectDef _ e -> T.concat ["foreign '", foreignEffectLibrary e, "' effect ", foreignEffectName e, " end"]
+    SForeignEffectDef _ e -> pretty e
     SForeignTypeDef _ d -> T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
     SOpaqueDef _ d -> T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
     SEnumDef _ e -> pretty e
