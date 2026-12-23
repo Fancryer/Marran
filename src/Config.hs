@@ -31,6 +31,7 @@ import qualified Data.ByteString as BS
 import Data.List (nub)
 import qualified Data.Map as Map
 import Data.Maybe (fromMaybe)
+import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -41,6 +42,11 @@ import System.Info (os)
 
 import Av
 import Cli (CliOptions(..), WarningToggle(..))
+import ForeignPolicy
+  ( ForeignLibrary(..)
+  , ForeignPolicy(..)
+  , emptyForeignPolicy
+  )
 import Morko.Registry (registryProblem)
 import ErrorContext
   ( Severity(SevError)
@@ -122,6 +128,7 @@ data Config = Config
   , cfgLogLevel  :: Maybe Text
   , cfgRegistry  :: Maybe Text
   , cfgWarnings  :: WarningSettings
+  , cfgForeign   :: ForeignPolicy
   } deriving (Eq, Show)
 
 -- | One layer.  Every field is optional, so a layer only says what it changes.
@@ -132,6 +139,7 @@ data ConfigPatch = ConfigPatch
   , cpLogLevel  :: Maybe Text
   , cpRegistry  :: Maybe Text
   , cpWarnings  :: WarningPatch
+  , cpForeign   :: Maybe ForeignPolicy
   } deriving (Eq, Show)
 
 defaultConfig :: Config
@@ -142,6 +150,7 @@ defaultConfig = Config
   , cfgLogLevel = Nothing
   , cfgRegistry = Nothing
   , cfgWarnings = allWarningsOff
+  , cfgForeign = emptyForeignPolicy
   }
 
 emptyPatch :: ConfigPatch
@@ -152,6 +161,7 @@ emptyPatch = ConfigPatch
   , cpLogLevel = Nothing
   , cpRegistry = Nothing
   , cpWarnings = emptyWarningPatch
+  , cpForeign = Nothing
   }
 
 mergeWarningPatch :: WarningPatch -> WarningPatch -> WarningPatch
@@ -191,6 +201,7 @@ mergePatch high low = ConfigPatch
   , cpLogLevel = cpLogLevel high <|> cpLogLevel low
   , cpRegistry = cpRegistry high <|> cpRegistry low
   , cpWarnings = mergeWarningPatch (cpWarnings high) (cpWarnings low)
+  , cpForeign = cpForeign high <|> cpForeign low
   }
 
 applyPatch :: Config -> ConfigPatch -> Config
@@ -201,6 +212,7 @@ applyPatch c p = Config
   , cfgLogLevel = cpLogLevel p <|> cfgLogLevel c
   , cfgRegistry = cpRegistry p <|> cfgRegistry c
   , cfgWarnings = applyWarningPatch (cfgWarnings c) (cpWarnings p)
+  , cfgForeign = fromMaybe (cfgForeign c) (cpForeign p)
   }
 
 data ConfigError = ConfigError
@@ -334,6 +346,21 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
                "warnings" -> do
                  wp <- warningsValue value
                  go seen' patch { cpWarnings = wp } rest
+               "foreign" ->
+                 if userLayer
+                   then Left ConfigError
+                     { ceFile = Just path
+                     , ceSource = src
+                     , ceSpan = Just keySp
+                     , ceMessage = "`foreign` belongs in the project configuration"
+                     , ceNotes =
+                         [ "the allowlist and manifest are project-level; the command "
+                             <> "line adds names with `--allow-foreign`"
+                         ]
+                     }
+                   else do
+                     policy <- parseForeignSection path src value
+                     go seen' patch { cpForeign = Just policy } rest
                "registry" -> do
                  address <- stringValue "registry" value
                  if userLayer
@@ -362,7 +389,7 @@ configPatch userLayer path src (Value _ (VMap entries)) = go Map.empty emptyPatc
                  , ceSpan = Just keySp
                  , ceMessage = "unknown configuration key `" <> key <> "`"
                  , ceNotes =
-                     ["expected `inputFile`, `modules`, `args`, `log`, `warnings` or `registry`"]
+                     ["expected `inputFile`, `modules`, `args`, `log`, `warnings`, `foreign` or `registry`"]
                  }
 
     warningsValue value = case valueNode value of
@@ -528,6 +555,176 @@ configPatch _ path src value = Left ConfigError
   , ceNotes = ["found " <> valueKind value]
   }
 
+-- | Parse the @foreign@ configuration section.  The @file@ of every manifest
+--   entry is resolved against the configuration file that wrote it.
+parseForeignSection :: FilePath -> Text -> Value -> Either ConfigError ForeignPolicy
+parseForeignSection path src value = case valueNode value of
+  VMap entries -> go Map.empty Set.empty Map.empty entries
+  _ -> Left (badType "foreign" "a map" value)
+  where
+    go _ allowed libs [] = Right ForeignPolicy
+      { fpAllowed = allowed
+      , fpLibraries = libs
+      }
+    go seen allowed libs (Entry key keySp entryValue : rest) =
+      case Map.lookup key seen of
+        Just firstSp -> Left ConfigError
+          { ceFile = Just path
+          , ceSource = src
+          , ceSpan = Just keySp
+          , ceMessage = "duplicate key `" <> key <> "` in `foreign`"
+          , ceNotes =
+              [ "first defined at line " <> tshow (spanStartLine firstSp)
+                  <> ", column " <> tshow (spanStartColumn firstSp)
+              ]
+          }
+        Nothing -> case key of
+          "allow" -> do
+            names <- parseAllow entryValue
+            go (Map.insert key keySp seen) names libs rest
+          "libs" -> do
+            entries <- parseLibs entryValue
+            go (Map.insert key keySp seen) allowed entries rest
+          _ -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just keySp
+            , ceMessage = "unknown configuration key `" <> key <> "` in `foreign`"
+            , ceNotes = ["expected `allow` or `libs`"]
+            }
+
+    parseAllow entryValue = case valueNode entryValue of
+      VList xs -> goAllow Map.empty Set.empty xs
+      _ -> Left (badType "foreign.allow" "a list of strings" entryValue)
+      where
+        goAllow _ names [] = Right names
+        goAllow seen names (item : rest) = case valueNode item of
+          VString name
+            | T.null name -> Left ConfigError
+                { ceFile = Just path
+                , ceSource = src
+                , ceSpan = Just (valueSpan item)
+                , ceMessage = "`foreign.allow` must not contain an empty library name"
+                , ceNotes = []
+                }
+            | Just firstSp <- Map.lookup name seen -> Left ConfigError
+                { ceFile = Just path
+                , ceSource = src
+                , ceSpan = Just (valueSpan item)
+                , ceMessage = "duplicate library `" <> name <> "` in `foreign.allow`"
+                , ceNotes =
+                    [ "first listed at line " <> tshow (spanStartLine firstSp)
+                        <> ", column " <> tshow (spanStartColumn firstSp)
+                    ]
+                }
+            | otherwise -> goAllow (Map.insert name (valueSpan item) seen)
+                (Set.insert name names) rest
+          _ -> Left (badType "foreign.allow" "a list of strings" item)
+
+    parseLibs entryValue = case valueNode entryValue of
+      VMap entries -> goLibs Map.empty entries
+      _ -> Left (badType "foreign.libs" "a map" entryValue)
+      where
+        goLibs _ [] = Right Map.empty
+        goLibs seen (Entry libName libSp libValue : rest)
+          | T.null libName = Left ConfigError
+              { ceFile = Just path
+              , ceSource = src
+              , ceSpan = Just libSp
+              , ceMessage = "`foreign.libs` must not contain an empty library name"
+              , ceNotes = []
+              }
+          | Just firstSp <- Map.lookup libName seen = Left ConfigError
+              { ceFile = Just path
+              , ceSource = src
+              , ceSpan = Just libSp
+              , ceMessage = "duplicate library `" <> libName <> "` in `foreign.libs`"
+              , ceNotes =
+                  [ "first defined at line " <> tshow (spanStartLine firstSp)
+                      <> ", column " <> tshow (spanStartColumn firstSp)
+                  ]
+              }
+          | otherwise = do
+              library <- parseLibrary libName libValue
+              entries <- goLibs (Map.insert libName libSp seen) rest
+              Right (Map.insert libName library entries)
+
+    parseLibrary libName libValue = case valueNode libValue of
+      VMap entries -> goLibrary Map.empty Nothing Nothing entries
+      _ -> Left (badType ("foreign.libs." <> libName) "a map" libValue)
+      where
+        goLibrary _ file abi [] = case (file, abi) of
+          (Nothing, _) -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just (valueSpan libValue)
+            , ceMessage = "`foreign.libs." <> libName <> "` must name a `file`"
+            , ceNotes = ["expected `file` and `abi`"]
+            }
+          (_, Nothing) -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just (valueSpan libValue)
+            , ceMessage = "`foreign.libs." <> libName <> "` must give an `abi`"
+            , ceNotes = ["expected `file` and `abi`"]
+            }
+          (Just f, Just a) -> Right ForeignLibrary
+            { flFile = resolveRelative path f
+            , flAbi = a
+            }
+        goLibrary seen file abi (Entry key keySp entryValue : rest) =
+          case Map.lookup key seen of
+            Just firstSp -> Left ConfigError
+              { ceFile = Just path
+              , ceSource = src
+              , ceSpan = Just keySp
+              , ceMessage = "duplicate key `" <> key <> "` in `foreign.libs."
+                  <> libName <> "`"
+              , ceNotes =
+                  [ "first defined at line " <> tshow (spanStartLine firstSp)
+                      <> ", column " <> tshow (spanStartColumn firstSp)
+                  ]
+              }
+            Nothing -> case key of
+              "file" -> do
+                f <- parseFile entryValue
+                goLibrary (Map.insert key keySp seen) (Just f) abi rest
+              "abi" -> do
+                a <- parseInt entryValue
+                goLibrary (Map.insert key keySp seen) file (Just a) rest
+              _ -> Left ConfigError
+                { ceFile = Just path
+                , ceSource = src
+                , ceSpan = Just keySp
+                , ceMessage = "unknown configuration key `" <> key
+                    <> "` in `foreign.libs." <> libName <> "`"
+                , ceNotes = ["expected `file` or `abi`"]
+                }
+
+    parseFile entryValue = case valueNode entryValue of
+      VString f
+        | T.null f -> Left ConfigError
+            { ceFile = Just path
+            , ceSource = src
+            , ceSpan = Just (valueSpan entryValue)
+            , ceMessage = "`file` must not be empty"
+            , ceNotes = []
+            }
+        | otherwise -> Right f
+      _ -> Left (badType "file" "a string" entryValue)
+
+    parseInt entryValue = case valueNode entryValue of
+      VInt n -> Right (fromInteger n)
+      _ -> Left (badType "abi" "an integer" entryValue)
+
+    badType name expected entryValue = ConfigError
+      { ceFile = Just path
+      , ceSource = src
+      , ceSpan = Just (valueSpan entryValue)
+      , ceMessage = "`" <> name <> "` must be " <> expected
+      , ceNotes = ["found " <> valueKind entryValue]
+      }
+
 resolveRelative :: FilePath -> Text -> FilePath
 resolveRelative configPath file =
   let raw = T.unpack file
@@ -560,7 +757,11 @@ resolveConfig cli = do
             (mergePatch (fromMaybe emptyPatch e)
               (mergePatch (fromMaybe emptyPatch p)
                 (fromMaybe emptyPatch u)))
-    pure (applyPatch defaultConfig patch)
+    let resolved = applyPatch defaultConfig patch
+        allow = Set.fromList (cliAllowForeign cli)
+        foreign' = (cfgForeign resolved)
+          { fpAllowed = Set.union (fpAllowed (cfgForeign resolved)) allow }
+    pure resolved { cfgForeign = foreign' }
 
 cliPatch :: CliOptions -> Either ConfigError ConfigPatch
 cliPatch cli = do

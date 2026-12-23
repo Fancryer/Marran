@@ -7,6 +7,8 @@ module ForeignSpec (foreignSpec) where
 
 import Control.Monad (forM_)
 import Data.List (isInfixOf)
+import qualified Data.Map as Map
+import qualified Data.Set as Set
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory,
@@ -14,12 +16,29 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTempor
 import System.FilePath (takeDirectory, (</>))
 import Test.Hspec
 
-import Suite (frontendSource, frontendSourceIn, FrontendFailure(..))
+import ForeignPolicy (ForeignLibrary(..), ForeignPolicy(..), ffiAbiVersion)
+import Suite (frontendSourceInPolicy, FrontendFailure(..))
+
+-- | A policy that lets the test modules name their mock libraries.  The static
+--   check never touches the files, so placeholder paths are enough.
+testPolicy :: ForeignPolicy
+testPolicy = ForeignPolicy
+  { fpAllowed = allowed
+  , fpLibraries = Map.fromList
+      [ (name, ForeignLibrary ("lib" <> T.unpack name <> ".so") ffiAbiVersion)
+      | name <- Set.toList allowed
+      ]
+  }
+  where
+    allowed = Set.fromList ["db", "lib", "other", "sqlite"]
 
 -- | Run the front end on one module and keep only the rendered failure.
 checkSource :: T.Text -> IO (Either String ())
-checkSource src = do
-  r <- frontendSource "test.marr" src
+checkSource src = checkSourceWithPolicy testPolicy src
+
+checkSourceWithPolicy :: ForeignPolicy -> T.Text -> IO (Either String ())
+checkSourceWithPolicy policy src = do
+  r <- frontendSourceInPolicy policy [] "test.marr" src
   pure $ either (Left . frontFailureText) (const (Right ())) r
 
 -- | Run the front end on a program whose imports live in temporary files.
@@ -33,7 +52,7 @@ checkFiles files mainSrc = do
     TIO.writeFile full text
   let mainPath = dir </> "Main.marr"
   TIO.writeFile mainPath mainSrc
-  r <- frontendSourceIn [dir] mainPath mainSrc
+  r <- frontendSourceInPolicy testPolicy [dir] mainPath mainSrc
   removePathForcibly dir
   pure $ either (Left . frontFailureText) (const (Right ())) r
 
@@ -366,6 +385,62 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
           , "  'a' as f : Loop -> CInt32"
           , "end"
           ]
+
+  describe "foreign policy" $ do
+    it "rejects a library that is not in the allowlist" $
+      expectError "is denied" $
+        checkSourceWithPolicy
+          (ForeignPolicy (Set.empty) (fpLibraries testPolicy))
+          foreignBase
+
+    it "rejects a library that is missing from the manifest" $
+      expectError "missing from the manifest" $
+        checkSourceWithPolicy
+          (ForeignPolicy (Set.singleton "sqlite") Map.empty)
+          foreignBase
+
+    it "rejects a manifest ABI version that differs from the compiler" $
+      expectError "declares ABI version 2, but this compiler implements FFI ABI version 1" $
+        checkSourceWithPolicy
+          (ForeignPolicy (Set.singleton "sqlite")
+            (Map.fromList
+              [("sqlite", ForeignLibrary "libsqlite3.so" (ffiAbiVersion + 1))]))
+          foreignBase
+
+    it "accepts a library allowed by the command line and present in the manifest" $
+      expectOk $ checkSourceWithPolicy
+        (ForeignPolicy (Set.singleton "sqlite")
+          (Map.fromList
+            [("sqlite", ForeignLibrary "libsqlite3.so" ffiAbiVersion)]))
+        (T.unlines
+          [ foreignBase
+          , ""
+          , "funct run (db Db) : {Sqlite} CInt32 ="
+          , "  exec (db, 'select 1')"
+          ])
+
+    it "checks every library the program declares" $
+      expectError "`other` is denied" $
+        checkSourceWithPolicy
+          (ForeignPolicy (Set.singleton "db")
+            (Map.fromList
+              [ ("db", ForeignLibrary "libdb.so" ffiAbiVersion)
+              , ("other", ForeignLibrary "libother.so" ffiAbiVersion)
+              ]))
+          (T.unlines
+            [ "module Main"
+            , "import @native"
+            , ""
+            , "foreign 'db' effect Db"
+            , "  'db_close' as close : DbHandle -> CInt32"
+            , "end"
+            , "foreign 'db' type DbHandle close"
+            , ""
+            , "foreign 'other' effect Other"
+            , "  'other_close' as close : OtherHandle -> CInt32"
+            , "end"
+            , "foreign 'other' type OtherHandle close"
+            ])
 
   describe "calls" $ do
     it "calls an operation with a tuple value and returns its raw C result" $

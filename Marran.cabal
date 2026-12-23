@@ -98,6 +98,7 @@ library
       Eff
       Elaborator
       ErrorContext
+      ForeignPolicy
       Format
       FormatCli
       Ilyn

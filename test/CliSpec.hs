@@ -4,6 +4,7 @@ module CliSpec (cliSpec) where
 
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
+import qualified Data.Text as T
 import Test.Hspec
 
 import Cli
@@ -11,10 +12,10 @@ import Color (ColorChoice(..))
 import Completions (Shell(..))
 
 plain :: Command -> CliOptions
-plain = \c -> CliOptions Nothing Nothing EngineTroll False ColorAuto c []
+plain = \c -> CliOptions Nothing Nothing EngineTroll False ColorAuto c [] []
 
 withInput :: Maybe FilePath -> Maybe FilePath -> Command -> CliOptions
-withInput config input = \c -> CliOptions config input EngineTroll False ColorAuto c []
+withInput config input = \c -> CliOptions config input EngineTroll False ColorAuto c [] []
 
 cliSpec :: Spec
 cliSpec = describe "CLI options" $ do
@@ -114,13 +115,21 @@ cliSpec = describe "CLI options" $ do
     parseCliOptions ["--interpreter", "run", "file.marr"]
       `shouldBe`
         Right (CliOptions Nothing Nothing EngineInterpreter False ColorAuto
-          (CommandRun (Just "file.marr") []) [])
+          (CommandRun (Just "file.marr") []) [] [])
 
   it "traces a TROLL run with --vm-trace" $
     parseCliOptions ["run", "--vm-trace", "file.marr"]
       `shouldBe`
         Right (CliOptions Nothing Nothing EngineTroll True ColorAuto
-          (CommandRun (Just "file.marr") []) [])
+          (CommandRun (Just "file.marr") []) [] [])
+
+  it "reads repeatable --allow-foreign names" $ do
+    parseCliOptions ["--allow-foreign=sqlite", "--allow-foreign", "db", "check", "file.marr"]
+      `shouldBe` Right
+        ((plain (CommandCheck (Just "file.marr")))
+          { cliAllowForeign = ["sqlite", "db"] })
+    parseCliOptions ["--allow-foreign"] `shouldSatisfy` isLeft
+    parseCliOptions ["--allow-foreign="] `shouldSatisfy` isLeft
 
   it "reads --color in both spellings" $ do
     parseCliOptions ["--color=always", "check", "file.marr"] `shouldBe`

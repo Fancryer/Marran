@@ -5,6 +5,8 @@ module ConfigSpec (configSpec) where
 import Control.Exception (finally)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
+import qualified Data.Map as Map
+import qualified Data.Set as Set
 import qualified Data.Text as T
 import System.Directory
   ( createDirectory
@@ -22,12 +24,13 @@ import Test.Hspec
 import Cli (CliOptions(..), Command(..), Engine(..), WarningToggle(..))
 import Color (ColorChoice(ColorAuto))
 import Config
+import ForeignPolicy (ForeignLibrary(..), ForeignPolicy(..))
 
 plain :: CliOptions
-plain = CliOptions Nothing Nothing EngineTroll False ColorAuto CommandSuite []
+plain = CliOptions Nothing Nothing EngineTroll False ColorAuto CommandSuite [] []
 
 withInput :: Maybe FilePath -> Maybe FilePath -> CliOptions
-withInput config input = CliOptions config input EngineTroll False ColorAuto CommandSuite []
+withInput config input = CliOptions config input EngineTroll False ColorAuto CommandSuite [] []
 
 configSpec :: Spec
 configSpec = describe "configuration" $ do
@@ -378,6 +381,136 @@ configSpec = describe "configuration" $ do
       case r of
         Left e -> expectationFailure ("unexpected error: " <> T.unpack (ceMessage e))
         Right patch -> cpInputFile patch `shouldBe` Just (dir </> "nested" </> "main.marr")
+
+  describe "foreign policy" $ do
+    it "reads the allowlist and resolves manifest files against marr.av" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file $ unlines
+          [ "foreign {"
+          , "  allow [\"sqlite\"]"
+          , "  libs {"
+          , "    sqlite { file \"libsqlite3.so\" abi 1 }"
+          , "  }"
+          , "}"
+          ]
+        r <- parseConfigLayer file
+        fmap cpForeign r `shouldBe` Right (Just ForeignPolicy
+          { fpAllowed = Set.fromList ["sqlite"]
+          , fpLibraries = Map.fromList
+              [("sqlite", ForeignLibrary (dir </> "libsqlite3.so") 1)]
+          })
+
+    it "rejects a duplicate library in the allowlist" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { allow [\"sqlite\" \"sqlite\"] }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "duplicate library `sqlite` in `foreign.allow`"
+          Right _ -> expectationFailure "expected a duplicate-allow error"
+
+    it "rejects a duplicate library in the manifest" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file $ unlines
+          [ "foreign { libs {"
+          , "  sqlite { file \"a.so\" abi 1 }"
+          , "  sqlite { file \"b.so\" abi 1 }"
+          , "} }"
+          ]
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "duplicate library `sqlite` in `foreign.libs`"
+          Right _ -> expectationFailure "expected a duplicate-lib error"
+
+    it "rejects duplicate and unknown keys in the foreign section" $ do
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { allow []\nallow [] }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe` "duplicate key `allow` in `foreign`"
+          Right _ -> expectationFailure "expected a duplicate-key error"
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { nope [] }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "unknown configuration key `nope` in `foreign`"
+          Right _ -> expectationFailure "expected an unknown-key error"
+
+    it "validates the manifest entry types and required keys" $ do
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { allow \"sqlite\" }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "`foreign.allow` must be a list of strings"
+          Right _ -> expectationFailure "expected an allowlist type error"
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { libs { sqlite { abi 1 } } }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "`foreign.libs.sqlite` must name a `file`"
+          Right _ -> expectationFailure "expected a missing-file error"
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { libs { sqlite { file \"a.so\" } } }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "`foreign.libs.sqlite` must give an `abi`"
+          Right _ -> expectationFailure "expected a missing-abi error"
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file
+          "foreign { libs { sqlite { file \"a.so\" abi \"one\" } } }"
+        r <- parseConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe` "`abi` must be an integer"
+          Right _ -> expectationFailure "expected an abi type error"
+
+    it "refuses the foreign section in the user configuration" $
+      withTempDir $ \dir -> do
+        let file = dir </> "marr.av"
+        writeConfig file "foreign { allow [] }"
+        r <- parseUserConfigLayer file
+        case r of
+          Left e -> ceMessage e `shouldBe`
+            "`foreign` belongs in the project configuration"
+          Right _ -> expectationFailure "expected a project-layer error"
+
+    it "adds --allow-foreign names to the project allowlist without a manifest" $
+      withTempDir $ \dir ->
+      withCurrentDirectory dir $
+      withEnv "XDG_CONFIG_HOME" (Just (dir </> "xdg")) $
+      withEnv "MARR_CONFIG" Nothing $ do
+        let projectFile = dir </> "marr.av"
+        writeConfig projectFile $ unlines
+          [ "foreign {"
+          , "  allow [\"sqlite\"]"
+          , "  libs { sqlite { file \"libsqlite3.so\" abi 1 } }"
+          , "}"
+          ]
+        let cli = (withInput (Just projectFile) Nothing)
+              { cliAllowForeign = ["extra"] }
+        r <- resolveConfig cli
+        fmap (fpAllowed . cfgForeign) r `shouldBe`
+          Right (Set.fromList ["sqlite", "extra"])
+        fmap (Map.keys . fpLibraries . cfgForeign) r `shouldBe` Right ["sqlite"]
+        let cli2 = (withInput (Just projectFile) Nothing)
+              { cliAllowForeign = ["only_cli"] }
+        r2 <- resolveConfig cli2
+        fmap (fpAllowed . cfgForeign) r2 `shouldBe`
+          Right (Set.fromList ["sqlite", "only_cli"])
+        fmap (Map.keys . fpLibraries . cfgForeign) r2 `shouldBe` Right ["sqlite"]
 
 registrySpec :: Spec
 registrySpec = describe "registry address" $ do

@@ -501,7 +501,10 @@ These details were settled 2026-12-23 and complete the surface fixed in
   foreign {
     allow ["sqlite"]
     libs {
-      sqlite { file "libsqlite3.so"; abi 1 }
+      sqlite {
+        file "libsqlite3.so"
+        abi 1
+      }
     }
   }
   ```

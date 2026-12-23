@@ -32,9 +32,9 @@ import Module (Program)
 import FormatCli (runFmt)
 import New (newProject, renderNewError)
 import Release (releaseBanner)
-import Suite (Failure(..), Backend(..), checkProgramKeepingInWithProgram, dumpProgramIn,
-              frontendSourceIn, Frontend(..), FrontendFailure(..),
-              plainFailure, programPath, runProgramStreamingKeepingOnInWithProgram, runSuite)
+import Suite (Failure(..), Backend(..), checkProgramKeepingInWithProgramPolicy, dumpProgramInPolicy,
+              frontendSourceInPolicy, Frontend(..), FrontendFailure(..),
+              plainFailure, programPath, runProgramStreamingKeepingOnInWithProgramPolicy, runSuite)
 import qualified Types
 import qualified Warnings
 
@@ -121,7 +121,8 @@ runResolved :: Style -> Backend -> Config -> FilePath -> [String] -> IO ()
 runResolved style backend cfg name args = do
   applyLogLevel cfg
   let programArgs = if null args then map T.unpack (cfgArgs cfg) else args
-  runProgramStreamingKeepingOnInWithProgram [cfgModules cfg] backend name "" programArgs >>= \case
+  runProgramStreamingKeepingOnInWithProgramPolicy (cfgForeign cfg)
+    [cfgModules cfg] backend name "" programArgs >>= \case
     Left failure -> failFailure style failure
     Right (_, elaborated, program, sources) -> do
       renderWarnings style sources (Warnings.warningDiagnostics (cfgWarnings cfg) program)
@@ -139,7 +140,7 @@ applyLogLevel cfg = case cfgLogLevel cfg of
 checkCommand :: Style -> CliOptions -> Maybe FilePath -> IO ()
 checkCommand style cli target = withConfig style cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
-  checkProgramKeepingInWithProgram [cfgModules cfg] name >>= \case
+  checkProgramKeepingInWithProgramPolicy (cfgForeign cfg) [cfgModules cfg] name >>= \case
     Left failure -> failFailure style failure
     Right (program, rawProgram, sources) -> do
       renderWarnings style sources (Warnings.warningDiagnostics (cfgWarnings cfg) rawProgram)
@@ -155,7 +156,7 @@ buildCommand style cli target = withConfig style cli $ \cfg -> do
     Nothing -> failFailure style (plainFailure 2 ("program not found: " ++ name))
     Just path -> do
       src <- TIO.readFile path
-      frontendSourceIn [cfgModules cfg] path src >>= \case
+      frontendSourceInPolicy (cfgForeign cfg) [cfgModules cfg] path src >>= \case
         Left failure -> failFrontendFailure style failure
         Right front -> do
           let program = frontElaborated front
@@ -200,7 +201,7 @@ writeIlynFor style program = do
 dumpCommand :: Style -> CliOptions -> Phase -> OutputFormat -> Maybe FilePath -> IO ()
 dumpCommand style cli phase format target = withConfig style cli $ \cfg -> do
   let name = fromMaybe (cfgInputFile cfg) target
-  dumpProgramIn [cfgModules cfg] phase format name >>= \case
+  dumpProgramInPolicy (cfgForeign cfg) [cfgModules cfg] phase format name >>= \case
     Left failure -> failFailure style failure
     Right out -> putStr out
 

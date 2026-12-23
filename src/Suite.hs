@@ -24,18 +24,22 @@ module Suite (
   , runProgramStreamingKeepingOn
   , runProgramStreamingKeepingOnIn
   , runProgramStreamingKeepingOnInWithProgram
+  , runProgramStreamingKeepingOnInWithProgramPolicy
   , Backend(..)
   , checkProgram
   , checkProgramKeeping
   , checkProgramKeepingIn
   , checkProgramKeepingInWithProgram
+  , checkProgramKeepingInWithProgramPolicy
   , dumpProgram
   , dumpProgramIn
+  , dumpProgramInPolicy
   , runUntilPhase
   , prepareInterfaces
   , prepareTyped
   , frontendSource
   , frontendSourceIn
+  , frontendSourceInPolicy
   , elaborateProgramDiagnostics
   , Frontend(..)
   , FrontendFailure(..)
@@ -73,6 +77,7 @@ import qualified Types
 import qualified TypedIR
 import Cli (Phase(..), OutputFormat(..))
 import Elaborator (elaborateProgram, initialElabState)
+import ForeignPolicy (ForeignPolicy, ForeignError(..), checkForeignProgram)
 import ErrorContext (
     insertSource, emptySourceMap,
     renderDiagnostics, diagnostic, Severity(SevError),
@@ -323,12 +328,41 @@ runProgramStreamingKeepingOnInWithProgram ::
   -> IO (Either Failure
       (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
        [(FilePath, T.Text)]))
-runProgramStreamingKeepingOnInWithProgram dirs backend name input args =
+runProgramStreamingKeepingOnInWithProgram =
+  runProgramStreamingKeepingOnInWithProgramWith Nothing
+
+-- | 'runProgramStreamingKeepingOnInWithProgram' with the project's foreign
+--   allowlist and manifest.
+runProgramStreamingKeepingOnInWithProgramPolicy ::
+     ForeignPolicy
+  -> [FilePath]
+  -> Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> IO (Either Failure
+      (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
+       [(FilePath, T.Text)]))
+runProgramStreamingKeepingOnInWithProgramPolicy policy =
+  runProgramStreamingKeepingOnInWithProgramWith (Just policy)
+
+runProgramStreamingKeepingOnInWithProgramWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> IO (Either Failure
+      (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
+       [(FilePath, T.Text)]))
+runProgramStreamingKeepingOnInWithProgramWith foreignPolicy dirs backend name input args =
   programPath name >>= \case
     Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      runSourceWithCaptureKeepingOnInWithProgram dirs backend False path input args src
+      runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
+        dirs backend False path input args src
 
 -- | Parse, elaborate and type-check without interpreting.  A library is
 --   checkable where it is written: the @module Main@ rule belongs to running
@@ -358,12 +392,33 @@ checkProgramKeepingInWithProgram ::
   -> IO (Either Failure
        (Program Types.TopLevelStat, Program Ast.TopLevelStat,
         [(FilePath, T.Text)]))
-checkProgramKeepingInWithProgram dirs name =
+checkProgramKeepingInWithProgram =
+  checkProgramKeepingInWithProgramWith Nothing
+
+-- | 'checkProgramKeepingInWithProgram' with the project's foreign policy.
+checkProgramKeepingInWithProgramPolicy ::
+     ForeignPolicy
+  -> [FilePath]
+  -> FilePath
+  -> IO (Either Failure
+       (Program Types.TopLevelStat, Program Ast.TopLevelStat,
+        [(FilePath, T.Text)]))
+checkProgramKeepingInWithProgramPolicy policy =
+  checkProgramKeepingInWithProgramWith (Just policy)
+
+checkProgramKeepingInWithProgramWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> FilePath
+  -> IO (Either Failure
+       (Program Types.TopLevelStat, Program Ast.TopLevelStat,
+        [(FilePath, T.Text)]))
+checkProgramKeepingInWithProgramWith foreignPolicy dirs name =
   programPath name >>= \case
     Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      checkSourceKeepingInWithProgram dirs path src
+      checkSourceKeepingInWithProgram foreignPolicy dirs path src
 
 -- | Run one phase and render its result.
 dumpProgram :: Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
@@ -371,12 +426,31 @@ dumpProgram = dumpProgramIn []
 
 -- | 'dumpProgram' with the project's module directories.
 dumpProgramIn :: [FilePath] -> Phase -> OutputFormat -> FilePath -> IO (Either Failure String)
-dumpProgramIn dirs phase format name =
+dumpProgramIn = dumpProgramInWith Nothing
+
+-- | 'dumpProgramIn' with the project's foreign policy.
+dumpProgramInPolicy ::
+     ForeignPolicy
+  -> [FilePath]
+  -> Phase
+  -> OutputFormat
+  -> FilePath
+  -> IO (Either Failure String)
+dumpProgramInPolicy policy = dumpProgramInWith (Just policy)
+
+dumpProgramInWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Phase
+  -> OutputFormat
+  -> FilePath
+  -> IO (Either Failure String)
+dumpProgramInWith foreignPolicy dirs phase format name =
   programPath name >>= \case
     Nothing -> pure (Left (plainFailure 2 ("program not found: " ++ programFileName name)))
     Just path -> do
       src <- TE.decodeUtf8 <$> BS.readFile path
-      runUntilPhaseIn dirs phase format path src
+      runUntilPhaseIn foreignPolicy dirs phase format path src
 
 -- | Interpret a source that is already a whole file.
 --
@@ -453,8 +527,19 @@ runSourceDetailedOnIn ::
   -> [String]
   -> T.Text
   -> IO (Either Failure String)
-runSourceDetailedOnIn dirs backend path input args src =
-  runSourceWithCaptureOnIn dirs backend True path input args src
+runSourceDetailedOnIn = runSourceDetailedOnInWith Nothing
+
+runSourceDetailedOnInWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Backend
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceDetailedOnInWith foreignPolicy dirs backend path input args src =
+  runSourceWithCaptureOnInWith foreignPolicy dirs backend True path input args src
 
 runSourceWithCaptureOn ::
      Backend
@@ -477,7 +562,22 @@ runSourceWithCaptureOnIn ::
   -> T.Text
   -> IO (Either Failure String)
 runSourceWithCaptureOnIn dirs backend capture path input args src =
-  fmap (fmap fst) (runSourceWithCaptureKeepingOnIn dirs backend capture path input args src)
+  runSourceWithCaptureOnInWith Nothing dirs backend capture path input args src
+
+runSourceWithCaptureOnInWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure String)
+runSourceWithCaptureOnInWith foreignPolicy dirs backend capture path input args src =
+  fmap (fmap fst)
+    (runSourceWithCaptureKeepingOnInWith foreignPolicy
+      dirs backend capture path input args src)
 
 -- | 'runSourceWithCaptureOn', keeping the program the front end checked.  The
 --   CLI writes the interfaces from it: emitting them is a reader of the
@@ -497,6 +597,21 @@ runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
     (runSourceWithCaptureKeepingOnInWithProgram
       dirs backend capture path input args src)
 
+runSourceWithCaptureKeepingOnInWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure (String, Program Types.TopLevelStat))
+runSourceWithCaptureKeepingOnInWith foreignPolicy dirs backend capture path input args src =
+  fmap (fmap (\(out, elaborated, _, _) -> (out, elaborated)))
+    (runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
+      dirs backend capture path input args src)
+
 runSourceWithCaptureKeepingOnInWithProgram ::
      [FilePath]
   -> Backend
@@ -508,26 +623,45 @@ runSourceWithCaptureKeepingOnInWithProgram ::
   -> IO (Either Failure
       (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
        [(FilePath, T.Text)]))
-runSourceWithCaptureKeepingOnInWithProgram dirs backend capture path input args src =
+runSourceWithCaptureKeepingOnInWithProgram =
+  runSourceWithCaptureKeepingOnInWithProgramWith Nothing
+
+runSourceWithCaptureKeepingOnInWithProgramWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Backend
+  -> Bool
+  -> FilePath
+  -> String
+  -> [String]
+  -> T.Text
+  -> IO (Either Failure
+      (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
+       [(FilePath, T.Text)]))
+runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
+    dirs backend capture path input args src =
   loadStageIn dirs path src >>= \case
     Left failure -> pure (Left failure)
-    Right (sources, program) -> do
-      let sourcePairs = fileSources path src program
-      elaborateStage sources program >>= \case
+    Right (sources, program) ->
+      case checkForeignLoaded foreignPolicy sources program of
         Left failure -> pure (Left failure)
-        Right elaborated ->
-          inferStage sources elaborated >>= \case
+        Right () -> do
+          let sourcePairs = fileSources path src program
+          elaborateStage sources program >>= \case
             Left failure -> pure (Left failure)
-            Right inferred -> do
-              result <- case backend of
-                ViaInterpreter ->
-                  runNow sources (interpretProgram inferred args)
-                ViaTroll -> troll False sources elaborated inferred
-                ViaTrollTraced -> troll True sources elaborated inferred
-                ViaTrollRequired -> trollRequired sources elaborated inferred
-                ViaTrollBuilt -> trollBuilt False sources elaborated inferred
-                ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
-              pure (fmap (\out -> (out, elaborated, program, sourcePairs)) result)
+            Right elaborated ->
+              inferStage sources elaborated >>= \case
+                Left failure -> pure (Left failure)
+                Right inferred -> do
+                  result <- case backend of
+                    ViaInterpreter ->
+                      runNow sources (interpretProgram inferred args)
+                    ViaTroll -> troll False sources elaborated inferred
+                    ViaTrollTraced -> troll True sources elaborated inferred
+                    ViaTrollRequired -> trollRequired sources elaborated inferred
+                    ViaTrollBuilt -> trollBuilt False sources elaborated inferred
+                    ViaTrollBuiltTraced -> trollBuilt True sources elaborated inferred
+                  pure (fmap (\out -> (out, elaborated, program, sourcePairs)) result)
   where
     troll traced sources elaborated inferred =
       vmArchive path elaborated inferred >>= \case
@@ -706,22 +840,26 @@ firstJustM (action : rest) = action >>= \case
 -- | Check a file without running it.  The file may be a library: the
 --   @module Main@ rule belongs to execution, not to reading a module.
 checkSourceKeepingInWithProgram ::
-     [FilePath]
+     Maybe ForeignPolicy
+  -> [FilePath]
   -> FilePath
   -> T.Text
   -> IO (Either Failure
        (Program Types.TopLevelStat, Program Ast.TopLevelStat,
         [(FilePath, T.Text)]))
-checkSourceKeepingInWithProgram dirs path src =
+checkSourceKeepingInWithProgram foreignPolicy dirs path src =
   loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
-      elaborateStage sources program >>= \case
+      case checkForeignLoaded foreignPolicy sources program of
         Left failure -> pure (Left failure)
-        Right elaborated ->
-          inferStage sources elaborated >>= \case
+        Right () ->
+          elaborateStage sources program >>= \case
             Left failure -> pure (Left failure)
-            Right _ -> pure (Right (elaborated, program, fileSources path src program))
+            Right elaborated ->
+              inferStage sources elaborated >>= \case
+                Left failure -> pure (Left failure)
+                Right _ -> pure (Right (elaborated, program, fileSources path src program))
 
 -- | Parse, elaborate and type-check a source, returning the elaborated
 --   program.  Interface emission needs exactly this stage; it is exported so
@@ -761,32 +899,49 @@ prepareTyped path src =
 --   ('checkSourceKeeping') and drops the rendering, so a phase cannot behave
 --   one way when it is checked and another when it is printed.
 runUntilPhase :: Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
-runUntilPhase = runUntilPhaseIn []
+runUntilPhase = runUntilPhaseIn Nothing []
 
-runUntilPhaseIn :: [FilePath] -> Phase -> OutputFormat -> FilePath -> T.Text -> IO (Either Failure String)
-runUntilPhaseIn dirs phase format path src = case phase of
+runUntilPhaseIn ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> Phase
+  -> OutputFormat
+  -> FilePath
+  -> T.Text
+  -> IO (Either Failure String)
+runUntilPhaseIn foreignPolicy dirs phase format path src = case phase of
   PhaseLex -> pure $ case parseTokensNamed path src of
     Left err -> Left (plainFailure 3 err)
     Right tokens -> Right (renderLex format tokens)
   PhaseParse -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
-    Right (_, program) -> pure (Right (renderValue format program))
+    Right (sources, program) ->
+      case checkForeignLoaded foreignPolicy sources program of
+        Left failure -> pure (Left failure)
+        Right () -> pure (Right (renderValue format program))
   PhaseElaborate -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
-      elaborateStage sources program >>= \case
+      case checkForeignLoaded foreignPolicy sources program of
         Left failure -> pure (Left failure)
-        Right elaborated -> pure (Right (renderValue format elaborated))
+        Right () ->
+          elaborateStage sources program >>= \case
+            Left failure -> pure (Left failure)
+            Right elaborated -> pure (Right (renderValue format elaborated))
   PhaseInfer -> loadStageReadIn dirs path src >>= \case
     Left failure -> pure (Left failure)
     Right (sources, program) ->
-      elaborateStage sources program >>= \case
+      case checkForeignLoaded foreignPolicy sources program of
         Left failure -> pure (Left failure)
-        Right elaborated ->
-          inferStage sources elaborated >>= \case
+        Right () ->
+          elaborateStage sources program >>= \case
             Left failure -> pure (Left failure)
-            Right inferred -> pure (Right (renderValue format inferred))
-  PhaseInterpret -> runSourceDetailedOnIn dirs ViaInterpreter path "" [] src
+            Right elaborated ->
+              inferStage sources elaborated >>= \case
+                Left failure -> pure (Left failure)
+                Right inferred -> pure (Right (renderValue format inferred))
+  PhaseInterpret ->
+    runSourceDetailedOnInWith foreignPolicy dirs ViaInterpreter path "" [] src
 
 -- | Load the file as a program: the path @run@ and @test@ take, which
 --   requires @module Main@.
@@ -825,6 +980,26 @@ sourcesFor path src program =
 --   editor rather than render it.
 fileSources :: FilePath -> T.Text -> Program Ast.TopLevelStat -> [(FilePath, T.Text)]
 fileSources path src program = (path, src) : progSources program
+
+-- | Apply the project's foreign policy after loading and before elaboration.
+--   The caller passes 'Nothing' only where no policy was configured, such as
+--   an editor test walking the front end directly.
+checkForeignLoaded ::
+     Maybe ForeignPolicy
+  -> SourceMap
+  -> Program Ast.TopLevelStat
+  -> Either Failure ()
+checkForeignLoaded Nothing _ _ = Right ()
+checkForeignLoaded (Just policy) sources program =
+  case checkForeignProgram policy program of
+    [] -> Right ()
+    errors -> Left $ failureFromDiagnostics 3 sources
+      [ (diagnostic SevError Nothing (ferMessage e)) {
+          diagLabels = [primaryLabel (ferSpan e) ""]
+        , diagNotes = ferNotes e
+        }
+      | e <- errors
+      ]
 
 -- | The failure of the loader, as a diagnostic.  A parse failure arrives
 --   already rendered, so its code and message are read back from the header the
@@ -873,17 +1048,39 @@ frontendSource = frontendSourceIn []
 
 -- | 'frontendSource' with the project's module directories.
 frontendSourceIn :: [FilePath] -> FilePath -> T.Text -> IO (Either FrontendFailure Frontend)
-frontendSourceIn dirs path src = loadModuleTextIn dirs path src >>= \case
-  Left err -> pure $ Left $ frontLoadFailure path src err
-  Right program ->
-    let sources = sourcesFor path src program
-        sourcePairs = fileSources path src program
-        failWith ds = Left $ FrontendFailure 3 ds (T.unpack (renderDiagnostics sources ds)) sourcePairs
-    in case elaborateProgramDiagnostics program of
-      Left ds -> pure (failWith ds)
-      Right elaborated -> case inferStageDiagnostics elaborated of
-        Left ds -> pure (failWith ds)
-        Right typed -> pure $ Right $ Frontend elaborated typed program sourcePairs
+frontendSourceIn = frontendSourceInWith Nothing
+
+-- | 'frontendSourceIn' with the project's foreign policy.
+frontendSourceInPolicy ::
+     ForeignPolicy
+  -> [FilePath]
+  -> FilePath
+  -> T.Text
+  -> IO (Either FrontendFailure Frontend)
+frontendSourceInPolicy policy = frontendSourceInWith (Just policy)
+
+frontendSourceInWith ::
+     Maybe ForeignPolicy
+  -> [FilePath]
+  -> FilePath
+  -> T.Text
+  -> IO (Either FrontendFailure Frontend)
+frontendSourceInWith foreignPolicy dirs path src =
+  loadModuleTextIn dirs path src >>= \case
+    Left err -> pure $ Left $ frontLoadFailure path src err
+    Right program ->
+      let sources = sourcesFor path src program
+          sourcePairs = fileSources path src program
+          failWith ds = Left $ FrontendFailure 3 ds (T.unpack (renderDiagnostics sources ds)) sourcePairs
+      in case checkForeignLoaded foreignPolicy sources program of
+        Left failure ->
+          let ds = maybe [] snd (failureDiagnostics failure)
+          in pure $ Left $ FrontendFailure 3 ds (failureText failure) sourcePairs
+        Right () -> case elaborateProgramDiagnostics program of
+          Left ds -> pure (failWith ds)
+          Right elaborated -> case inferStageDiagnostics elaborated of
+            Left ds -> pure (failWith ds)
+            Right typed -> pure $ Right $ Frontend elaborated typed program sourcePairs
 
 frontLoadFailure :: FilePath -> T.Text -> LoadError -> FrontendFailure
 frontLoadFailure path src err =

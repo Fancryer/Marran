@@ -37,6 +37,7 @@ import Language.LSP.VFS (virtualFileText)
 import ErrorContext (Diagnostic(..))
 import Config (Config(..), ConfigPatch(..), WarningSettings(..),
                allWarningsOff, applyPatch, parseConfigLayer)
+import ForeignPolicy (ForeignPolicy, emptyForeignPolicy)
 import qualified Config as Cfg
 import qualified Format
 import qualified Lsp.Analysis as A
@@ -46,7 +47,8 @@ import qualified Lsp.StdlibCache as StdlibCache
 import Loader (diskModulesIn, loadModuleTextIn)
 import Release (releaseBanner)
 import Suite (
-    Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSourceIn
+    Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics,
+    frontendSourceInPolicy
   )
 import qualified Warnings
 
@@ -70,6 +72,7 @@ data ServerConfig = ServerConfig
   , serverRoot        :: TVar (Maybe FilePath)
   , serverModules     :: TVar [FilePath]
   , serverWarnings    :: TVar WarningSettings
+  , serverForeign     :: TVar ForeignPolicy
   , serverCache       :: TVar (Map.Map FilePath CachedAnalysis)
   }
 
@@ -103,8 +106,10 @@ runLanguageServer = do
   root <- newTVarIO Nothing
   modules <- newTVarIO []
   warnings <- newTVarIO allWarningsOff
+  foreignPolicy <- newTVarIO emptyForeignPolicy
   cache <- newTVarIO Map.empty
-  runServer (definition (ServerConfig docs jobs generations root modules warnings cache))
+  runServer (definition
+    (ServerConfig docs jobs generations root modules warnings foreignPolicy cache))
 
 definition :: ServerConfig -> ServerDefinition ServerConfig
 definition config = ServerDefinition
@@ -141,28 +146,33 @@ initialize env _request = do
       -- The loader looks for bundled modules and `marr.av` relative to the
       -- process, so the process should stand where the project is.
       setCurrentDirectory dir
-      (modules, warnings) <- projectConfig dir
+      (modules, warnings, foreignPolicy) <- projectConfig dir
       atomically $ do
         writeTVar (serverModules config) modules
         writeTVar (serverWarnings config) warnings
+        writeTVar (serverForeign config) foreignPolicy
   pure (Right env)
 
 -- | The module directories and unused-warning settings from @marr.av@.  A
 --   missing or unreadable configuration means the root and warnings off,
 --   which the loader already searches; a broken configuration is reported by
 --   the command line, not by the editor.
-projectConfig :: FilePath -> IO ([FilePath], WarningSettings)
+projectConfig :: FilePath -> IO ([FilePath], WarningSettings, ForeignPolicy)
 projectConfig dir = do
   let path = dir </> "marr.av"
+      fallback = ([], allWarningsOff, emptyForeignPolicy)
   exists <- doesFileExist path
   if exists
     then parseConfigLayer path >>= \case
-      Right patch -> pure
-        ( maybe [] pure (cpModules patch)
-        , cfgWarnings (applyPatch Cfg.defaultConfig patch)
-        )
-      Left _ -> pure ([], allWarningsOff)
-    else pure ([], allWarningsOff)
+      Right patch ->
+        let cfg = applyPatch Cfg.defaultConfig patch
+        in pure
+          ( maybe [] pure (cpModules patch)
+          , cfgWarnings cfg
+          , cfgForeign cfg
+          )
+      Left _ -> pure fallback
+    else pure fallback
 
 -- ---------------------------------------------------------------------------
 -- Handlers
@@ -273,7 +283,8 @@ checkDocument config uri path generation = do
         Nothing -> do
           dirs <- liftIO (readTVarIO (serverModules config))
           settings <- liftIO (readTVarIO (serverWarnings config))
-          result <- liftIO $ frontendSourceIn dirs path source
+          foreignPolicy <- liftIO (readTVarIO (serverForeign config))
+          result <- liftIO $ frontendSourceInPolicy foreignPolicy dirs path source
           current <- liftIO $ Map.findWithDefault 0 path <$> readTVarIO (serverGenerations config)
           when (current == generation) $ do
             previous <- previousDiagnostics config path

@@ -81,6 +81,7 @@ data CliOptions = CliOptions
   , cliColor     :: ColorChoice
   , cliCommand   :: Command
   , cliWarnings  :: [WarningToggle]
+  , cliAllowForeign :: [T.Text]
   } deriving (Eq, Show)
 
 parseCliOptions :: [String] -> Either String CliOptions
@@ -98,6 +99,7 @@ parseCliOptions args
       , cliColor = ColorAuto
       , cliCommand = CommandSuite
       , cliWarnings = []
+      , cliAllowForeign = []
       }
 
     go opts [] = Right opts
@@ -114,6 +116,10 @@ parseCliOptions args
     go opts ("--interpreter" : rest) =
       go opts { cliEngine = EngineInterpreter } rest
     go opts ("--vm-trace" : rest) = go opts { cliVmTrace = True } rest
+    go opts ("--allow-foreign" : rest) = allowForeign opts rest
+    go opts (arg : rest)
+      | Just value <- stripPrefix "--allow-foreign=" arg =
+          allowForeignValue opts value rest
     go opts ("--warn" : rest) = warn WarnEnable opts rest
     go opts ("--no-warn" : rest) = warn WarnDisable opts rest
     go opts (arg : rest)
@@ -153,6 +159,18 @@ parseCliOptions args
     color opts value rest = case parseColorChoice value of
       Just choice -> go opts { cliColor = choice } rest
       Nothing -> Left ("unknown colour mode `" ++ value ++ "`: expected auto, always or never")
+
+    allowForeign opts rest = case rest of
+      [] -> Left "`--allow-foreign` needs a logical library name"
+      value : rest'
+        | null value || "-" `isPrefixOf` value ->
+            Left "`--allow-foreign` needs a logical library name"
+        | otherwise -> allowForeignValue opts value rest'
+
+    allowForeignValue opts value rest
+      | null value = Left "`--allow-foreign` needs a logical library name"
+      | otherwise =
+          go opts { cliAllowForeign = cliAllowForeign opts <> [T.pack value] } rest
 
     warn toggle opts rest = case rest of
       [] -> Left "`--warn` and `--no-warn` need a warning group: unused.<group>"
@@ -321,6 +339,7 @@ marranCompletion = CompletionSpec {
       , ("--color", "when to paint diagnostics", FixedValues ["auto", "always", "never"])
       , ("--warn", "enable an unused warning group", WordValue "unused.<group>")
       , ("--no-warn", "disable an unused warning group", WordValue "unused.<group>")
+      , ("--allow-foreign", "allow a logical foreign library", WordValue "NAME")
       , ("--format", "how to print a dump", FixedValues ["pretty", "sexp"])
       , ("--check", "check without writing", NoValue)
       , ("--run", "run a program", NoValue)
@@ -341,20 +360,24 @@ usage :: String
 usage = unlines $
   [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
+  , "                  [--allow-foreign NAME]"
   , "                  run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
+  , "                  [--allow-foreign NAME]"
   , "                  --run [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
+  , "                  [--allow-foreign NAME]"
   , "                  test [FILE] [-- PROGRAM_ARGS...]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
-  , "                  [--warn unused.<group>]"
+  , "                  [--warn unused.<group>] [--allow-foreign NAME]"
   , "                  check [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
-  , "                  [--warn unused.<group>]"
+  , "                  [--warn unused.<group>] [--allow-foreign NAME]"
   , "                  build [FILE]"
   , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "                  [--allow-foreign NAME]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
   , "       marran-exe dump bamse [--check] [FILE|DIR]"
   , "       marran-exe lsp"
