@@ -467,3 +467,51 @@ plugins; S-4 rejected.
 The C ABI is the only credible universal hub.  Haskell is the easiest
 same-build interop because the runtime is Haskell, but the stable contract is
 still the C ABI.
+
+## 13. Settled implementation details for `0.3.0`
+
+These details were settled 2026-12-23 and complete the surface fixed in
+`design/release-0.3.0.md` §3.1.
+
+- **C scalar conversions are Error-charged built-ins.**  `Int` and `Float`
+  cross the boundary as handles, so converting to or from C scalars is an
+  explicit call: `cint32_of_int : Int -> {Error} CInt32`,
+  `int_of_cint32 : CInt32 -> Int`, `cdouble_of_float : Float -> {Error}
+  CDouble`, `float_of_cdouble : CDouble -> Float`, with the analogous names
+  for every C scalar type.  A value outside the target C range, and `NaN` for
+  an integer target, raises `Error`.
+- **Foreign operation signatures have a fixed allowlist.**  In `0.3.0` an
+  operation argument or result may be a C scalar, `Boolean`, `String`,
+  `Bytes`, a foreign handle or an opaque alias whose representation is one of
+  these, or a pure callback `A -> B` whose effect row is empty.  `Int`,
+  `Float`, records, enums and effectful callbacks are rejected with a type
+  error.  Pure callbacks cross as libffi closures that live for the duration
+  of the call.
+- **The boundary ABI is struct-by-value for `String` and `Bytes`.**
+  `String` and `Bytes` cross as an anonymous two-field struct
+  `{ const uint8_t *ptr; size_t len; }` passed and returned by value through
+  libffi, with a boundary copy in each direction; a returned buffer is valid
+  only during the call.  `Boolean` is `uint8_t`, each C scalar is its
+  corresponding C type, and a foreign handle is `uint64_t` packing the table
+  index and generation.
+- **The allowlist and manifest live in `marr.av`.**  The section is
+
+  ```av
+  foreign {
+    allow ["sqlite"]
+    libs {
+      sqlite { file "libsqlite3.so"; abi 1 }
+    }
+  }
+  ```
+
+  `file` is relative to `marr.av`, and `abi` is compared with the compiler's
+  static FFI ABI constant.  `--allow-foreign=NAME` adds a logical name to the
+  allowlist but never supplies a `libs` entry: the manifest mapping remains
+  mandatory.  No exported symbol is required from the shared library; any
+  ordinary C library can be loaded.
+- **`close` validation and pure callbacks.**  A `foreign 'lib' type Name
+  close` release operation must be an operation of a `foreign effect` of the
+  same logical library with exactly one parameter of type `Name` and any
+  boundary result type; `using` calls it on every exit, and the finalizer is
+  only a safety net.
