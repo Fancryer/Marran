@@ -493,8 +493,13 @@ These details were settled 2026-12-23 and complete the surface fixed in
   `{ const uint8_t *ptr; size_t len; }` passed and returned by value through
   libffi, with a boundary copy in each direction; a returned buffer is valid
   only during the call.  `Boolean` is `uint8_t`, each C scalar is its
-  corresponding C type, and a foreign handle is `uint64_t` packing the table
-  index and generation.
+  corresponding C type, and a foreign handle crosses as a `uint64_t` raw
+  resource token owned by the C side.  The Mårran handle value carries its
+  library, type, table entry and generation; the table entry stores the raw
+  token and generation, and passing a handle to C sends the stored token.  A
+  token returned by C is matched against a live entry of the same library and
+  type and reuses its identity, or becomes a fresh entry with a fresh
+  generation.  A stale or mismatched handle is rejected before the C call.
 - **The allowlist and manifest live in `marr.av`.**  The section is
 
   ```av
