@@ -557,6 +557,11 @@ plan.
 
 ## After 0.2.9.9
 
+- **0.3.0.x numbering.**  Decided 2026-12-22: `0.3.0.x` is a milestone series
+  inside the `0.3.0` theme, as `0.2.9.x` was inside `0.2.9`; language and
+  library changes may land in its milestones, and strict PVP patch semantics
+  begin after `1.0`.  The open decisions for the series are tracked in
+  `design/release-0.3.0.md`.
 - **0.3.0 — FFI and the opaque declaration form.** The C ABI, `libffi`,
   dynamic loading, an explicit `unsafe` boundary and pointer lifetime rules.
   The native effect handler as the main extension mechanism.  Opaque types land
@@ -570,11 +575,11 @@ plan.
 - **0.3.0.x — the command is `marran`.**  The executable is `marran-exe` in the
   0.2 line only because hpack names a component `<package>-exe` by default;
   the tool does not require it, and D10 already calls the program `marran`.
-  The rename lands in the `0.3.0.x` releases, and the changelog says whether
-  the old name still works for a line.  It moves the executable component and
-  `tools/marran-exe`, every page that spells a command, the release assets and
-  the smoke job, and the VS Code extension, which launches `marran-exe` by
-  default; `morko` already prefers `marran`.  Decided 2026-12-14, in
+  The rename lands in the `0.3.0.x` releases; `marran-exe` is not kept as an
+  alias.  It moves the executable component and `tools/marran-exe`, every page
+  that spells a command, the release assets and the smoke job, and the VS Code
+  extension, which is updated to launch `marran`; `morko` already prefers
+  `marran`.  Decided 2026-12-14; alias decision 2026-12-22, in
   `design/morko-0.2.9.1.md` §8.3.
 - **0.3.1 — graphics on FFI.** The `gfx` package through SDL2, the test of FFI
   on a real task, and the first package with a native artifact that Mörkö has

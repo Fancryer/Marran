@@ -336,7 +336,9 @@ dynamic linker finds.  Simplest, and unacceptable for downloaded code.
 **Decided:** S-1 by default plus S-2 at the declaration, with S-3 for untrusted
 plugins and no user-controlled `dlopen` paths; S-4 is rejected.  The loader
 checks the target triple, the ABI version and the library version, and
-`dump bamse` lists every import.
+`dump bamse` lists every import.  Surface note (2026-12-22): no separate
+`unsafe` keyword is introduced; the `foreign effect` declaration is the
+trust boundary marker.
 
 ## 10. Impact on BAMSE and TROLL
 

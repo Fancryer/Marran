@@ -1,0 +1,384 @@
+# The `0.3.0.x` release series: plan and settled decisions
+
+Status: planning record, 2026-12-22; all decisions settled.  This file records
+the numbering decision for `0.3.0.x` and the decisions that freeze the series.
+Nothing here changes the `0.2.9.9` surface or implements a `0.3` feature.
+
+## 1. Numbering
+
+Decided 2026-12-22: variant A.  `0.3.0.x` is a milestone series inside the
+`0.3.0` theme, as `0.2.9.x` was inside the `0.2.9` theme.  Language and
+library changes may land in its milestones; strict PVP patch semantics begin
+after `1.0`.
+
+## 2. Release split
+
+The split below records the settled scope; the decisions are in §3.
+
+| Release | Theme | Scope |
+|---|---|---|
+| `0.3.0` | FFI and opaque types | The fixed FFI work (C ABI, `libffi`, dynamic loading, declaration-level trust boundary, allowlist/manifest, opaque types, native effect handler, `using`, pure callbacks, synchronous calls), negative literals and `rec` (`design/rec-0.3.md`). |
+| `0.3.0.1` | The command `marran` | Executable component, `tools/marran-exe`, documentation, release assets, smoke job and the VS Code extension; `marran-exe` is not kept as an alias, and all callers use `marran`. |
+| `0.3.0.2` | Imports and packages | `design/morko-0.2.9.1.md` §15 qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker, on-demand loading; §11 `@package` imports, the `ImportDir` slash fix and §13 removal of `#`; migration diagnostics and updates to parser, resolver, formatter, LSP, examples, stdlib and guide. |
+| `0.3.0.3` | Top-level constants and provisional stdlib | Constant form, migration of `Bytes.empty ()`, `Math.pi ()`, `Math.e ()`, `Format.empty ()`, `Path.separator ()`, `Http.default_limits ()` and native `bytes_empty`; the `Random.random_int` check; `net` opaque `Socket`/`Listener` and `format` opaque `Builder`.  `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of `0.3`; larger work (TLS/UDP, HTTP/2, Windows paths) moves beyond `0.3`. |
+| `0.3.0.4` | Stabilization | Optional patch: migration leftovers, removal of old spellings after the warning window, deprecation notes.  The number is unused if the series closes earlier. |
+
+The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
+containers, `0.3.3` contracts, `0.3.4` protocols, `0.3.5` refactorings, then
+`0.3.x` for TUI/concurrency, formal semantics, the C runtime/GC and compact
+values.
+
+## 3. Settled decisions
+
+### 3.1 For `0.3.0`
+
+- [x] **FFI declaration syntax, `unsafe`, `release`/`with`, manifest and
+  allowlist.**  Settled 2026-12-22 (surface spelling; the semantic decisions
+  remain those of `design/ffi-interop.md`, F1–F13, S-1 and S-2).
+  - Decided 2026-12-22: the handle lifetime does not reuse `with`; the new
+    keyword is `using`.
+  - Decided 2026-12-22: the declaration form is a `foreign effect` block with
+    the same layout as `effect`; the logical library name is a string literal
+    before `effect`, and the effect has its own name:
+
+    ```marr
+    foreign 'sqlite_logical_name' effect Sqlite
+      'sqlite3_open'  as open  : String -> Db;
+      'sqlite3_close' as close : Db -> CInt32;
+      'sqlite3_exec'  as exec  : (Db, String) -> CInt32
+    end
+    ```
+
+    Formatting may break the header before `effect`; the two forms are
+    equivalent:
+
+    ```marr
+    foreign 'sqlite_logical_name'
+    effect Sqlite
+      ...
+    end
+    ```
+
+    One block is one library; the source names only the logical library name.
+    A foreign effect has no type parameters, must contain at least one
+    operation and cannot be handled by a user handler.  It is an ordinary
+    declaration for imports and exports.  A missing library, a denied library
+    or an ABI-version mismatch is a static error.  An operation takes a tuple
+    argument and returns one value.  The mapping is
+    `'c_symbol' as op : ...` with a mandatory string literal and a mandatory
+    `as`: the left side is the C symbol to resolve and is not a Mårran
+    binding; the right side is the Mårran operation name introduced into
+    scope.  The string form handles C symbols that collide with Mårran
+    keywords or are not valid identifiers.  The logical library string is a
+    manifest key, not a binding either.
+  - Decided 2026-12-22: no separate `unsafe` keyword is introduced.  The
+    declaration-level trust boundary is `foreign effect` itself; `unsafe`
+    would only consume a keyword and duplicate the marker.
+  - Decided 2026-12-22: foreign operations return raw C values and do not
+    carry an implicit error mapping.  C status codes and `errno` are checked
+    in ordinary Mårran wrappers, which charge `Error` in their own row; a
+    foreign operation has no `{Error}` row of its own.
+  - Decided 2026-12-22: C headers are not part of the runtime model.  The
+    manifest maps the logical library name to the library file and the ABI
+    version; header names are not needed and are at most optional metadata.
+  - Decided 2026-12-22: the handle lifetime construct is
+    `using name = acquire in body`; `using` is a new keyword and `in` is the
+    existing keyword.  Release comes from the handle's `foreign type`
+    declaration and runs on every exit from the body, including `Error`; the
+    finalizer remains a safety net.
+  - Decided 2026-12-22: the allowlist is project-level (`marr.av`) plus the
+    command-line `--allow-foreign=NAME`.  A package in `morko.av` declares the
+    libraries it depends on but cannot grant its own permission.  The allowed
+    name is the logical library name, never a file path; the CLI flag is
+    repeatable, one logical name per occurrence.
+- [x] **Opaque types and the unrestricted operations.**  Settled
+  2026-12-22 (declaration forms; placeholder printing; identity `==` for
+  foreign handles, type error for opaque aliases outside; `parse` rules).
+  - Decided 2026-12-22: `opaque type Name[params] = representation` hides an
+    existing Mårran representation; the right-hand side is mandatory.  There
+    is no separate opaque enum form: `opaque type OColor = Color` wraps an
+    enum or another representation.  The representation is visible inside
+    the defining module and hidden outside it; outside the opaque type is
+    abstract and not interchangeable with its representation.
+  - Decided 2026-12-22: foreign handles use a separate declaration
+    `foreign 'library_logical_name' type Name close` (no `end`): the library
+    is named by its logical string, the type has no Mårran representation,
+    and the declaration carries exactly one mandatory release operation
+    `close`, which must be an operation of a `foreign effect` of the same
+    library with a suitable `(Name) -> ...` signature.
+  - Decided 2026-12-22: outside the defining module, `show`, `say`, `sayn`,
+    `trace`, `esay` and `esayn` print a placeholder and never descend into
+    the representation (for example `<Map>` for an opaque alias; foreign
+    handles use the form of `design/ffi-interop.md` M-1).  Inside the
+    defining module the representation is visible.  The functions keep their
+    unrestricted `A` type until protocols supply `Show`.
+  - Decided 2026-12-22: `==` on a foreign handle compares table entry and
+    generation (M-1 identity).  On an opaque alias outside its defining
+    module `==` is a type error; the module's exported equality function is
+    used instead (protocols later).  Inside the defining module `==` works
+    structurally on the representation.
+  - Decided 2026-12-22: `parse with [T]` on an opaque alias outside the
+    defining module is a static type error; inside the module it may work on
+    the visible representation.  `parse with [ForeignType]` is always a
+    static type error because there is no Mårran representation; a protocol
+    parser may supply one later.
+- [x] **`rec` in `0.3.0`.**  Settled 2026-12-22: `rec` and the
+  annotation-rule change ship in `0.3.0`.
+  - Decided 2026-12-22: `rec` and the annotation-rule change ship in
+    `0.3.0`.
+  - Decided 2026-12-22: the one-release migration diagnostic is
+    `` `f` mentions itself in an annotated binding, which is no longer
+    recursive in 0.3.0; add `rec` `` with a help line `write \`val rec f : T
+    = ...\`` (or the corresponding `let rec` form).
+- [x] **Negative literals.**  Settled 2026-12-22.
+  - Decided 2026-12-22: the spelling is a signed numeric literal (`-1`,
+    `-3.5`, `-0x10`) with no space between the minus and the number; `- 1`
+    remains partial application of `-`.  It ships in `0.3.0` with FFI.
+
+### 3.2 For imports (`0.3.0.2`)
+
+- [x] **Module aliases and re-exports.**  Settled 2026-12-22.
+  - Decided 2026-12-22: module alias spelling is `import m as M` (and
+    `import @p m as M`; package-qualifier details are settled with `p::m::d`).
+    The alias replaces the module qualifier from that import, like an item
+    rename replaces an imported name; `as` inside `[...]` remains an item
+    rename.
+  - Decided 2026-12-22: there are no implicit re-exports.  A module without an
+    export list exports only its own declarations, not imported names.
+    Re-exporting an imported name requires an explicit export list;
+    `import B [_]` sees only B's export table.
+- [x] **Types, effects and enum constructors.**  Settled 2026-12-22.
+  - Decided 2026-12-22: `import m` gives every export qualified (`m::T`,
+    `m::Effect`, `m::op`, `m::Some` and `#m::Some`, `m::Row`).  A selective
+    list `[Maybe]`, `[effect Output]` adds unqualified names (an enum also
+    brings its constructors, an effect its operations, as before); `[_]` adds
+    every export unqualified.  Item renames keep the existing rules: an enum
+    alias renames only the type and an effect alias does not rename its
+    operations.
+- [x] **`import @native [_]`.**  Settled 2026-12-22.
+  - Decided 2026-12-22: the shortcut does not exist; `[_]` applies only to a
+    named module (`import @native Numbers [_]`).
+- [x] **Native prefixes and provisional status.**  Settled 2026-12-22.
+  - Decided 2026-12-22: native prefixes such as `bytes_`, `file_`, `net_`,
+    `process_` and `time_` are removed in the same `0.3.0.2` release.
+    Native modules with renamed operations become provisional in chapter 10
+    for the `0.2.9.9` manual.
+- [x] **`p::m::d`.**  Settled 2026-12-22.
+  - Decided 2026-12-22: a three-segment name requires a package import
+    (`import @p` or `import @p m`); without it `p::m::d` is not resolved.
+    `import @p` provides `p::m::d` for the package's modules with on-demand
+    loading; `import @p m` provides both `m::d` and `p::m::d`.  The parser
+    reads a chain of `::` segments, and the resolver accepts two segments
+    (`m::d`) or three (`p::m::d`); longer chains are an error.
+  - Decided 2026-12-22: a package alias `import @p as T` replaces the package
+    qualifier from that import, giving `T::m::d` and not `p::m::d`.  Both
+    spellings require separate imports if both are wanted.
+  - Decided 2026-12-22: a module alias in a package import replaces the
+    module segment in both spellings: `import @p m as M` gives `M::d` and
+    `p::M::d`, while `m::d` and `p::m::d` are unavailable from that import.
+  - Decided 2026-12-22: package and module aliases may be combined in one
+    import: `import @p as T m as M` gives `M::d` and `T::M::d`.
+- [x] **Removal of `#`.**  Settled 2026-12-22.
+  - Decided 2026-12-22: §13 lands in the same `0.3.0.2` release as §15,
+    with one migration note and syntax-error help for the old `#` spelling.
+
+### 3.3 For constants (`0.3.0.3`)
+
+- [x] **Top-level constant form.**  Settled 2026-12-22 (syntax, kinds and
+  restrictions: purity, absence of `var`, which types and aggregates are
+  allowed).
+  - Decided 2026-12-22: the declaration is `module val name : T = expr`
+    (`module val`, no new keyword), and the import/export kind is `val`.
+  - Decided 2026-12-22: the initializer is any pure expression (empty effect
+    row), evaluated once at module initialization.  `Output`, `Error`, `File`,
+    `Cell` and other effects are rejected; pure function and pure native calls
+    are allowed (so `native_empty ()` can initialize `Bytes.empty`).
+  - Decided 2026-12-22: constants are first-order data only (`Int`, `Float`,
+    `String`, `Boolean`, `()`, `Bytes`, tuples, arrays, records with
+    `val`/`imm` fields, enums of such data); lambda and function values are not
+    constants.
+  - Decided 2026-12-22: constants are monomorphic; `module val` takes no type
+    parameters.
+- [x] **Globals.**  Settled 2026-12-22.
+  - Decided 2026-12-22: each `module val` is an immutable `GLOB` entry with
+    an `initBlock` run once at startup; reads use `LOADGLOBAL`, no
+    `STOREGLOBAL` is emitted, and the symbol table has the `val` export/import
+    kind targeting the `GLOB` index.  `GLOB` becomes the table of top-level
+    cells, some immutable.
+  - Decided 2026-12-22: all constants are initialized before `main` in module
+    dependency order; reading a constant, directly or through a pure function
+    call, initializes it first; a direct or indirect initialization cycle is
+    reported as an initialization diagnostic rather than looping.
+- [x] **Standard-library migration.**  Settled 2026-12-22.
+  - Decided 2026-12-22: the public constants are `math.pi`, `math.e`,
+    `format.empty`, `path.separator`, `http.default_limits` and
+    `bytes.empty`; the private helpers `path.no_parts` and
+    `encoding.alphabet` may become private `module val` as well.  Nullary
+    functions with effects remain functions.
+  - Decided 2026-12-22: native modules can export constants, so
+    `Bytes::empty` is a constant of type `Bytes` with the empty byte value;
+    its import/export kind is `val`.
+  - Decided 2026-12-22: old call spellings such as `math.pi ()` are rejected
+    in `0.3.0.3` with a dedicated diagnostic pointing to the constant without
+    `()`; there is no compatibility window.
+
+### 3.4 For the command `marran` (`0.3.0.1`)
+
+- [x] **`marran-exe` alias.**  Settled 2026-12-22.
+  - Decided 2026-12-22: `marran-exe` is not kept as an accepted alias after
+    the rename to `marran`.  Release assets, the smoke job and the VS Code
+    extension use `marran`; `morko` already prefers `marran`.
+
+### 3.5 For the other themes
+
+- [x] **`0.3.1` graphics.**  Settled 2026-12-22.
+  - Decided 2026-12-22: the package name is `graphics`; `gfx` references are
+    corrected.
+  - Decided 2026-12-22: initial supported targets are `linux-x64` and
+    `win32-x64`; `linux-arm64`, `darwin-x64` and `darwin-arm64` are added
+    later in later package versions.
+  - Decided 2026-12-22: `morko.av` gains a `native` table mapping each logical
+    library to its ABI and per-target artifact entries (`file`, `sha256`);
+    a package with no `native` table is platform-independent and available
+    everywhere.  Old `std.*` and third-party entries need no update.
+  - Decided 2026-12-22: the registry index entry carries the resulting target
+    support, checked against the tarball manifest by `morko index check`.
+    Resolution takes the current target triple as an explicit input (in
+    `0.3.1` the host platform; no cross-compilation yet), filters candidates
+    by target support, reports unsupported targets clearly, and backtracks
+    through dependencies; `morko add` does not keep a dependency that cannot
+    resolve for the target.  A lock resolved on another target is diagnosed
+    by `morko check`/`fetch`.  Native artifacts are distributed inside the
+    package tarball.
+  - Decided 2026-12-22: the package name is `graphics`; `gfx` references are
+    corrected.
+  - Decided 2026-12-22: `morko.av` gains a `native` table mapping each logical
+    library to its ABI and per-target artifact entries (`file`, `sha256`);
+    a package with no `native` table is platform-independent and available
+    everywhere.  Old `std.*` and third-party entries need no update.
+  - Decided 2026-12-22: the registry index entry carries the resulting target
+    support, checked against the tarball manifest by `morko index check`.
+    Resolution takes the current target triple as an explicit input (in
+    `0.3.1` the host platform; no cross-compilation yet), filters candidates
+    by target support, reports unsupported targets clearly, and backtracks
+    through dependencies; `morko add` does not keep a dependency that cannot
+    resolve for the target.  A lock resolved on another target is diagnosed
+    by `morko check`/`fetch`.  Native artifacts are distributed inside the
+    package tarball.
+- [x] **`0.3.3` contracts.**  Settled 2026-12-22.  Collected in
+  `design/contracts.md`.
+  - Decided 2026-12-22: contract clauses stand between the signature and
+    `=`, in the fixed order `demands`, `ensures`, `unwinds`; each is optional
+    and occurs at most once.  `demands` and `ensures` take a pure `Boolean`
+    expression (a block is allowed); the body follows `=`.
+  - Decided 2026-12-22: a colon is mandatory before every contract
+    expression:
+    `demands ['message'] : expr`, `ensures ['message'] [name] : expr`,
+    `unwinds [err] : expr`.  The optional diagnostic string stands immediately
+    after `demands`/`ensures`; `ensures` and `unwinds` may name their bound
+    subject (the result or the error) before the colon.  When the name is
+    omitted, the subject is available as `.`.  Example:
+    ```marr
+    funct ratio (a Int) (b Int) : Int
+      demands 'b must not be zero' : b `!=` 0
+      ensures 'the division must be exact' : (`.` `*` b) `==` a
+      unwinds err : fallback err
+    =
+      a `/` b
+    ```
+    With an explicit result name the clause is
+    `ensures 'message' result : (result `*` b) `==` a`; with an explicit error
+    name it is `unwinds err : expr`.
+  - Decided 2026-12-22: `unwinds` catches only `Error` from a failed
+    `demands` or `ensures`, not `Error` raised by the body; the bound error is
+    the diagnostic `String`, the expression has the function's result type,
+    and the handled contract `Error` leaves the function's effect row while a
+    body `Error` stays in it.
+  - Decided 2026-12-22: `demands` or `ensures` may stand without `unwinds`;
+    `unwinds` without either is a static error.
+  - Decided 2026-12-22: the `unwinds` expression may have effects; its row
+    other than `Error` joins the function's row, an `Error` raised by it is
+    charged to the caller, and it is evaluated only when a check fails.
+  - Decided 2026-12-22: `marr.av` has `contracts` (default `on`);
+    `contracts: off` parses and type-checks clauses but emits no runtime
+    checks or handler, leaving signatures and effect rows unchanged.
+  - Decided 2026-12-22: all contract clauses see the function parameters and
+    the outer scope; `ensures` also sees the result (explicit name or `.`),
+    `unwinds` also sees the error (explicit name or `.`) but not the result.
+    Clause expressions allow ordinary local bindings and nested shadowing;
+    an explicit result/error name may shadow a parameter without a special
+    `E0009` rule.  Type/effect/row parameters and the function's own name are
+    in scope in its clauses as in its body; recursion through a contract is
+    ordinary nontermination.
+  - Decided 2026-12-22: a supplied diagnostic string is the `Error` message
+    verbatim; otherwise the message is `<name>: demands failed` or
+    `<name>: ensures failed` with the declared function name.
+  - Decided 2026-12-22: clauses are checked at full application; partial
+    application runs no check and returns a function type carrying the
+    declaration's effect row.
+  - Decided 2026-12-22: clauses are allowed on every `funct`, private or
+    exported, and run at each call inside the function; lambdas, foreign
+    operations and native primitives have none, while Mårran `funct` stdlib
+    functions may use them.
+- [x] **`0.3.4` protocols.**  Settled 2026-12-22.
+  - Decided 2026-12-22: member calls use the dedicated `#` token:
+    `#show x` and the protocol-qualified `Show#show x`.  Backticked infix
+    names accept the same member forms and path prefixes:
+    ``x `#foo` y``, ``x `Foo#foo` y``, ``x `m::d` y`` and
+    ``x `p::m::d` y``.
+  - Direction 2026-12-22: when protocols land, native `show`, `==` and `!=`
+    are removed and replaced by `Show`/`Eq` members with standard-library
+    implementations for the built-in types.  `===`/`!==` stay native, as
+    decided below.
+  - Decided 2026-12-22: `Show` and `Eq` for records and enums are
+    automatically derived structural instances, usable when the component
+    types have the needed instances.  `Show` for function types is also
+    automatic, printing the function name, `<lambda>` or `<partial: name>`
+    as the native renderer does today.  `Eq` for function types is also
+    automatic and keeps the current native `==` behaviour: it compares the
+    function value by identity (the same function value/cell), not structure;
+    separate lambdas and partial applications are unequal.
+  - Decided 2026-12-22: `Ord` is not automatically derived for records or
+    enums.  The standard library provides implementations for built-in types;
+    enums and named types get an explicit `impl Ord`; records have no `Ord`
+    unless wrapped in a named type.
+  - Decided 2026-12-22: `Eq` has one member `==`, called as `#==` /
+    `Eq#==` (infix ``a `#==` b``).  `!=` is an ordinary standard-library
+    function constrained by `A <: Eq`, defined as `not (#== a b)`, so it keeps
+    its ordinary call spelling ``a `!=` b``.  Default member bodies are
+    deferred to the backlog (`design/protocols.md` §15 item 16); a later
+    default body for `Eq`'s `!=` derived from `==` is the motivating case.
+  - Decided 2026-12-22: `===` and `!==` stay native built-in functions of
+    type `A -> A -> Boolean`, not protocol members; they compare references
+    of one type, which user code cannot express.
+  - Decided 2026-12-22: at `0.3.4` the native structural renderer is removed
+    from `show`, `say`, `sayn`, `esay`, `esayn` and `trace`; they become
+    `Show`-constrained standard-library functions implemented through `#show`.
+    An opaque type without a `Show` instance cannot be printed (type error);
+    `parse with [T]` is unchanged because `Parse` is not in MVP.
+  - Decided 2026-12-22: native `show`, `==` and `!=` are removed in `0.3.4`
+    with no compatibility aliases.  Old `show`/`==` calls get a migration
+    diagnostic pointing to `#show`/`#==` and the `Show`/`Eq` constraint; `!=`
+    is an ordinary constrained function, so an old call without `Eq` gets the
+    ordinary missing-constraint error.  Guide and examples are updated in the
+    same release.
+- [x] **Provisional standard-library modules.**  Settled 2026-12-22.
+  - Decided 2026-12-22: `0.3.0.3` closes the local provisional changes:
+    `net` makes `Socket` and `Listener` opaque; `format` makes `Builder`
+    opaque and migrates `format.empty`; `path` migrates only
+    `path.separator`; `http` migrates only `http.default_limits`; `bytes`/
+    `math` migrate their constants and `Random.random_int` gains its check.
+    After `0.3.0.3`, `net`, `http`, `format`, `path`, `bytes` and `math` are
+    stable for the rest of `0.3`; larger work (TLS/UDP, HTTP/2, Windows
+    paths) moves beyond `0.3`.
+  - Decided 2026-12-22: `regex` keeps its whole rework for `0.3.x`
+    (opaque `Regex` and the new syntax together); `time` moves its IANA
+    time-zone database and historical offsets to `0.3.x`; `process` moves
+    with the concurrency work.  These three remain provisional until their
+    themes.
+- [x] **Unnumbered `0.3.x` work.**  Settled 2026-12-22.
+  - Decided 2026-12-22: TUI/concurrency, formal semantics and the C
+    runtime/GC with compact values stay under `0.3.x` without release numbers
+    for now.  A number (`0.3.6` and onward) is assigned when a theme is ready
+    for its own release; the topics may overlap or span several releases, and
+    a theme may later split into `0.3.x.y` milestones.

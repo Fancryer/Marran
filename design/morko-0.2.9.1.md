@@ -555,10 +555,9 @@ In the `0.3.0.x` releases the command becomes `marran`, the name this section
 and D10 already use for the program.  `morko` is ready for it — it looks for
 `marran` first and falls back to `marran-exe` — and `marran` is already
 reserved as a package name, so no package can take the command's spelling.
-Decided 2026-12-14.  Still open when it lands: whether `marran-exe` remains an
-accepted alias for one line, whether the release assets are renamed with the
-command, and whether the VS Code extension ships in the same release, since it
-launches `marran-exe` by default.
+Decided 2026-12-14.  Decided 2026-12-22: `marran-exe` is not kept as an
+accepted alias; release assets, the smoke job and the VS Code extension use
+`marran` in `0.3.0.1`.
 
 | command | does |
 |---|---|

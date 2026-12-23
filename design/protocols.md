@@ -102,7 +102,7 @@ decisions from open proposals.
 | D1 | A protocol is a **dictionary type**.  A constraint is an implicit dictionary parameter, not a predicate that may be attached to an arbitrary type. | Accepted |
 | D2 | Constraints appear **only on type parameters** of declarations and implementations.  There is no `base <: proto` in arbitrary type positions (`[A <: Show]`, not `[A] <: Show`, not `val x : A <: Show`). | Accepted; follows D1 |
 | D3 | The **orphan rule is Rust-style**: an implementation is legal only if the protocol or the head of the implemented type belongs to the current unit.  Rust's unit is the crate; Mårran's unit is the **package** (today the whole project in `marr.ilyn`, later the Mörkö package).  See §6.2. | Accepted (package-level, 2026-12-03) |
-| D4 | `x.show` is rejected (the dot is a name character, so `x.show` would be one name, and field access is `@`); `Show::show` is rejected (`::` is module qualification).  The call form is either bare `show x`, as in Haskell, or a new spelling that does not collide with either. | Constraint accepted; spelling **open** |
+| D4 | `x.show` is rejected (the dot is a name character, so `x.show` would be one name, and field access is `@`); `Show::show` is rejected (`::` is module qualification).  The call form is either bare `show x`, as in Haskell, or a new spelling that does not collide with either. | Constraint accepted; spelling settled 2026-12-22: `#show x`, `Show#show x`, and backticked infix names `#foo`, `Foo#foo`, `m::d`, `p::m::d` |
 | D5 | MVP members are `funct` and `val`. | Accepted |
 | D6 | `var` and `imm` members are a later extension, not MVP. | Accepted |
 | D7 | An implementation contains exactly the protocol's members.  "Any binding" (inherent implementations) is a separate, later feature. | Accepted direction |
@@ -1338,7 +1338,9 @@ Later, not blocking:
 13. Generic members.
 14. Higher-kinded protocol parameters.
 15. Effect-polymorphic members.
-16. Default member bodies.
+16. Default member bodies.  Backlog after MVP; the first motivating case is a
+    default `!=` body in `Eq` derived from `==` (0.3.4 uses a separate
+    ordinary constrained `!=` function instead).
 17. Deriving for records and enums.
 18. First-class dictionaries and `impl` expressions.
 19. Inherent implementations ("any binding for a type").
