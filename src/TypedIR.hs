@@ -17,6 +17,7 @@ module TypedIR(
   pattern TEAnnot,
   pattern TEMatch,
   pattern TEWith,
+  pattern TECoerce,
   TypeRep(..),
   TypeShape(..),
   TypeRepProp(..),
@@ -66,6 +67,9 @@ import Types (
     TypeScheme,
     EffDef,
     HandlerSig,
+    OpaqueDef(..),
+    ForeignTypeDef(..),
+    ForeignEffectDef(..),
     -- NativeHandlerClause,
     TRecordProp(..),
     Funct(..),
@@ -81,7 +85,6 @@ import qualified Data.Text as T
 import Data.Text (Text)
 import Utils (Pretty (..), TextMap)
 import Data.Map (Map)
-import Data.List (find)
 import Resume (ResumeInfo)
 import Span (Span, noSpan, mergeSpan, mergeSpans)
 import Module (Module(..))
@@ -114,6 +117,8 @@ data TypeShape
   | ShapePair TypeRep TypeRep
   | ShapeRecord [TypeRepProp]
   | ShapeEnum Text [TypeArg]
+  | ShapeOpaque Text Text [TypeArg]
+  | ShapeForeign Text Text
   | ShapeVar Text
   | ShapeUnsupported Text
   deriving (Eq, Ord, Show)
@@ -157,6 +162,9 @@ prettyShape = \case
     ]
   ShapeEnum n args ->
     n <> if null args then "" else "#[" <> T.intercalate "; " (map pretty args) <> "]"
+  ShapeOpaque _ n args ->
+    n <> if null args then "" else "#[" <> T.intercalate "; " (map pretty args) <> "]"
+  ShapeForeign _ n -> n
   ShapeVar v -> "`" <> v
   ShapeUnsupported what -> what
 
@@ -190,8 +198,8 @@ shapeWith env = \case
   TEnum n args -> ShapeEnum n args
   TVar v -> ShapeVar (tasteName v)
   TFlat n -> ShapeUnsupported ("the opaque type `" <> n <> "`")
-  TOpaque _ n _ -> ShapeUnsupported ("the opaque type `" <> n <> "`")
-  TForeign _ n -> ShapeUnsupported ("the foreign type `" <> n <> "`")
+  TOpaque m n args -> ShapeOpaque m n args
+  TForeign l n -> ShapeForeign l n
   TNothing -> ShapeUnsupported "Nothing"
   TFunct _ -> ShapeUnsupported "a function type"
   TForall {} -> ShapeUnsupported "a polymorphic type"
@@ -327,7 +335,16 @@ data Scope = Scope {
   --   them out, with the module that declares them.  Like 'qualifiedHints'
   --   these are not bindings: they are how a use is told that the name exists
   --   but is private, instead of being offered a did-you-mean for another.
-  privateHints :: [(Text, Text)]
+  privateHints :: [(Text, Text)],
+  -- | Opaque declarations in scope, keyed by their nominal identity: the
+  --   defining module path and the declaration's own name.
+  opaques :: Map.Map (Text, Text) OpaqueDef,
+  -- | Foreign-type declarations in scope, keyed by the local spelling.
+  foreigns :: Map.Map Text ForeignTypeDef,
+  -- | Foreign-effect declarations in scope, keyed by the local spelling.
+  foreignEffects :: Map.Map Text ForeignEffectDef,
+  -- | The file path of the module whose declarations are being checked.
+  currentModule :: Text
 } deriving (Show)
 
 data TypedExpr = MkTypedExpr {
@@ -353,7 +370,7 @@ data TypedExprNode =
   | TEParenNode Block
   | TEResumeNode TypedExpr Typ
   | TELetNode LetPattern TypedExpr TypedExpr
-  | TEPropAccessNode TypedExpr Text
+  | TEPropAccessNode TypedExpr Text Typ
   | TEIfElseNode TypedExpr TypedExpr TypedExpr
   -- | @e : T@.  The annotation is transparent at run time: the expression is
   --   evaluated as if it were written alone.
@@ -363,6 +380,9 @@ data TypedExprNode =
   --   For an ordinary polymorphic name the types are erased and the flag is
   --   false; a type-directed native such as @parse@ receives them.
   | TEWithNode TypedExpr [TypeRep] Bool
+  -- | A type boundary that seals opaque values with their defining module
+  --   and unwraps them where the representation is visible.
+  | TECoerceNode TypedExpr Typ TypeRep
   -- | @match e to clauses@: the subject, the type the whole form has, and the
   --   clauses, each with the patterns it accepts, an optional guard and the
   --   block it selects.
@@ -434,9 +454,9 @@ pattern TELet :: LetPattern -> TypedExpr -> TypedExpr -> TypedExpr
 pattern TELet p w b <- MkTypedExpr _ (TELetNode p w b) where
   TELet p w b = MkTypedExpr (mergeSpan (teSpan w) (teSpan b)) (TELetNode p w b)
 
-pattern TEPropAccess :: TypedExpr -> Text -> TypedExpr
-pattern TEPropAccess e n <- MkTypedExpr _ (TEPropAccessNode e n) where
-  TEPropAccess e n = MkTypedExpr (teSpan e) (TEPropAccessNode e n)
+pattern TEPropAccess :: TypedExpr -> Text -> Typ -> TypedExpr
+pattern TEPropAccess e n t <- MkTypedExpr _ (TEPropAccessNode e n t) where
+  TEPropAccess e n t = MkTypedExpr (teSpan e) (TEPropAccessNode e n t)
 
 pattern TEIfElse :: TypedExpr -> TypedExpr -> TypedExpr -> TypedExpr
 pattern TEIfElse p t f <- MkTypedExpr _ (TEIfElseNode p t f) where
@@ -459,9 +479,14 @@ pattern TEWith :: TypedExpr -> [TypeRep] -> Bool -> TypedExpr
 pattern TEWith e reps passed <- MkTypedExpr _ (TEWithNode e reps passed) where
   TEWith e reps passed = MkTypedExpr (teSpan e) (TEWithNode e reps passed)
 
+pattern TECoerce :: TypedExpr -> Typ -> TypeRep -> TypedExpr
+pattern TECoerce e t rep <- MkTypedExpr _ (TECoerceNode e t rep) where
+  TECoerce e t rep = MkTypedExpr (teSpan e) (TECoerceNode e t rep)
+
 {-# COMPLETE TEInt, TEFloat, TEBoolean, TEString, TENil, TEXVar, TEArray
    , TEPair, TEXLambda, TENLambda, TEApply, TERecord, TEHandle, TEParen
-   , TEResume, TELet, TEPropAccess, TEIfElse, TEAnnot, TEMatch, TEWith #-}
+   , TEResume, TELet, TEPropAccess, TEIfElse, TEAnnot, TEMatch, TEWith
+   , TECoerce #-}
 
 -- | Move a typed expression to the given span.
 atTypedSpan :: Span -> TypedExpr -> TypedExpr
@@ -486,10 +511,11 @@ instance Show TypedExpr where
     TEParen (stats, expr) -> "(Paren " <> unwords (map show stats) <> " " <> show expr <> ")"
     TEResume expr t -> "(Resume " <> show expr <> " " <> show t <> ")"
     TELet pat bound body -> "(Let " <> show pat <> " " <> show bound <> " " <> show body <> ")"
-    TEPropAccess expr field -> "(Prop " <> show expr <> " " <> show field <> ")"
+    TEPropAccess expr field t -> "(Prop " <> show expr <> " " <> show field <> " " <> show t <> ")"
     TEIfElse cond thenExpr elseExpr -> "(If " <> show cond <> " " <> show thenExpr <> " " <> show elseExpr <> ")"
     TEAnnot e t -> "(Annot " <> show e <> " " <> show t <> ")"
     TEWith e reps passed -> "(With " <> show e <> " " <> show reps <> " " <> show passed <> ")"
+    TECoerce e t _ -> "(Coerce " <> show e <> " " <> show t <> ")"
     TEMatch e t cs -> "(Match " <> show e <> " " <> show t <> " " <> show (length cs) <> ")"
 
 instance Pretty TypedExpr where
@@ -516,6 +542,7 @@ instance Pretty TypedExpr where
     TEAnnot e t -> pretty e <> " : " <> pretty t
     TEWith e reps _ ->
       pretty e <> " with [" <> T.intercalate "; " (map pretty reps) <> "]"
+    TECoerce e _ _ -> pretty e
     TEMatch e _ cs -> T.concat [
         "match ", pretty e, " to ", T.concat (map ((" " <>) . pretty) cs)
       ]
@@ -711,6 +738,9 @@ data TopLevelStat =
   | SEffDef EffDef
   | SRowDef RowDef
   | SEnumDef EnumDef
+  | SOpaqueDef OpaqueDef
+  | SForeignTypeDef ForeignTypeDef
+  | SForeignEffectDef ForeignEffectDef
   deriving (Show)
 
 instance Pretty TopLevelStat where
@@ -722,6 +752,12 @@ instance Pretty TopLevelStat where
     SEffDef e -> pretty e
     SRowDef r -> pretty r
     SEnumDef e -> pretty e
+    SOpaqueDef d ->
+      T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
+    SForeignTypeDef d ->
+      T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
+    SForeignEffectDef d ->
+      T.concat ["foreign '", foreignEffectLibrary d, "' effect ", foreignEffectName d]
 
 type Chunk = Module TopLevelStat
 
@@ -815,16 +851,11 @@ typeOfTypedExpr = \case
   TEParen block -> typeOfTypedBlock block
   TEResume _ t -> Right t
   TELet _ _ body -> typeOfTypedExpr body
-  TEPropAccess expr field ->
-    typeOfTypedExpr expr >>= \case
-      TRecord props _ ->
-        case find ((field ==) . tName) props of
-          Just (TRecordProp _ _ t) -> Right t
-          Nothing -> Left $ "Field " <> field <> " not found"
-      r -> Left $ "PropAccess on non-record: " <> T.pack (show r)
+  TEPropAccess _ _ t -> Right t
   TEIfElse _ thenExpr _ -> typeOfTypedExpr thenExpr
   TEAnnot _ t -> Right t
   TEWith e _ _ -> typeOfTypedExpr e
+  TECoerce _ t _ -> Right t
   -- The checker stores the type of the whole form in the node: every clause
   -- has that type already, and the clauses may be empty of a common subject.
   TEMatch _ t _ -> Right t

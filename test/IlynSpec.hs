@@ -153,7 +153,7 @@ ilynSpec = describe "ilyn writer" $ do
           doc `shouldSatisfy` T.isInfixOf "kind: \"enum\""
       removePathForcibly dir
 
-    it "writes a Bytes type as the version-2 `bytes` tag" $ do
+    it "writes a Bytes type as the `bytes` tag" $ do
       dir <- freshDirectory
       let source = T.unlines
             [ "module Main [funct size]"
@@ -168,7 +168,7 @@ ilynSpec = describe "ilyn writer" $ do
           emitProgram (EmitOptions defaultCompilerVersion dir False) program
           doc <- TIO.readFile
             (dir </> ".marran" </> "ilyn" </> "Main.ilyn")
-          doc `shouldSatisfy` T.isInfixOf "formatVersion: 2"
+          doc `shouldSatisfy` T.isInfixOf "formatVersion: 3"
           doc `shouldSatisfy` T.isInfixOf "tag: \"bytes\""
       removePathForcibly dir
 
@@ -191,6 +191,35 @@ ilynSpec = describe "ilyn writer" $ do
           twice <- TIO.readFile
             (dir </> ".marran" </> "ilyn" </> "Main.ilyn")
           twice `shouldBe` once
+      removePathForcibly dir
+
+    it "publishes an opaque type without its representation" $ do
+      dir <- freshDirectory
+      let lib = T.unlines
+            [ "module Lib [type Id]"
+            , "import @native"
+            , ""
+            , "opaque type Id = Int"
+            ]
+          mainSrc = T.unlines
+            [ "module Main [funct main]"
+            , "import @native"
+            , "import Lib"
+            , ""
+            , "funct main () : () = ()"
+            ]
+      TIO.writeFile (dir </> "Lib.marr") lib
+      TIO.writeFile (dir </> "Main.marr") mainSrc
+      prepareInterfaces (dir </> "Main.marr") mainSrc >>= \case
+        Left failure -> expectationFailure (failureText failure)
+        Right program -> do
+          emitProgram (EmitOptions defaultCompilerVersion dir False) program
+          doc <- TIO.readFile
+            (dir </> ".marran" </> "ilyn" </> "Lib.ilyn")
+          doc `shouldSatisfy` T.isInfixOf "formatVersion: 3"
+          doc `shouldSatisfy` T.isInfixOf "kind: \"opaque\""
+          doc `shouldSatisfy` T.isInfixOf "name: \"Id\""
+          doc `shouldNotSatisfy` T.isInfixOf "body:"
       removePathForcibly dir
 
     it "bundles the units into marr.ilyn when asked" $ do
@@ -240,10 +269,19 @@ ilynSpec = describe "ilyn writer" $ do
       fmap envFormatVersion (readEnvelope "test.ilyn" (renderDocument doc))
         `shouldBe` Right 2
 
-    it "rejects a newer formatVersion with E0023" $ do
+    it "accepts formatVersion 3" $ do
       let doc = obj
             [ ("format", text "ilyn")
             , ("formatVersion", int 3)
+            , ("compilerVersion", text "0.3.0")
+            ]
+      fmap envFormatVersion (readEnvelope "test.ilyn" (renderDocument doc))
+        `shouldBe` Right 3
+
+    it "rejects a newer formatVersion with E0023" $ do
+      let doc = obj
+            [ ("format", text "ilyn")
+            , ("formatVersion", int 4)
             , ("compilerVersion", text "9.9.9")
             ]
       either ieCode (const "") (readEnvelope "test.ilyn" (renderDocument doc))

@@ -121,7 +121,32 @@ renderer as `sayn`: `Some 5`, `Full 7`, `Add (Lit 2) (Lit 3)`.  `==` compares
 constructors and fields structurally, so two separately built `Some 5` values
 are equal.  `===` compares identity, not structure; chapter 16 has the details.
 
-## 6. Next
+## 6. Opaque types
+
+An `opaque type` declares a nominal type whose representation is visible only
+inside the module that declares it:
+
+```marr
+opaque type Id = Int
+```
+
+Inside the defining module the representation is the same type: `Id` can be
+used wherever `Int` is expected, and `show` and `==` see the `Int`.  Outside
+that module the representation is hidden.  Values of `Id` are created and
+inspected only through functions the module exports, `show`/`sayn` print
+`<Id>` without descending into the value, and `==` and `parse with [Id]` are
+type errors.  A module that wants structural comparison exports an equality
+function instead.
+
+Opaque types take optional type parameters in `[...]` and accept any type as
+their representation: `opaque type Box [T] = [T]`.  Two opaque types with the
+same representation are still distinct outside the module that declares them.
+The native built-in `Bytes` is opaque in the same way.
+
+The exact rules are in [chapter 5](../reference-manual/05-types.md) §5.2 and
+[chapter 7](../reference-manual/07-declarations.md) §7.7.
+
+## 7. Next
 
 Chapter 12, *Arrays and the collection functions*, works through the array
 type and the higher-order functions that consume it.

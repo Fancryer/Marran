@@ -17,6 +17,10 @@ module Scope (
   findEff,
   findHandler,
   findEffOps,
+  findOpaque,
+  hasLocalOpaque,
+  findForeign,
+  findForeignEffect,
   hasBinding,
   hasType,
   hasEff,
@@ -32,7 +36,11 @@ module Scope (
   addType,
   addEnum,
   addEffect,
+  addOpaque,
+  addForeign,
+  addForeignEffect,
   addHandler,
+  setCurrentModule,
   bindingNames,
   typeNames,
   effectNames,
@@ -49,6 +57,9 @@ import Types (
     Typ(..),
     TypeArg(..),
     EffDef(..),
+    OpaqueDef(..),
+    ForeignTypeDef(..),
+    ForeignEffectDef(..),
     Funct(..),
     TypeScheme,
 
@@ -88,6 +99,10 @@ enterScope scope = Scope
   (Just scope)
   []
   []
+  Map.empty
+  Map.empty
+  Map.empty
+  scope.currentModule
 
 leaveScope :: Scope -> Except String Scope
 leaveScope sc = case sc.parent of
@@ -178,6 +193,38 @@ findEffOps uptop sc name =
   case findEff uptop sc name of
     Just (EffDef _ _ ops) -> Just ops
     Nothing -> Nothing
+
+findOpaque :: Bool -> Scope -> Text -> Text -> Maybe OpaqueDef
+findOpaque uptop sc moduleName name =
+  case (Map.lookup (moduleName, name) sc.opaques, uptop, sc.parent) of
+    (s@(Just _), _, _) -> s
+    (Nothing, True, Just p) -> findOpaque True p moduleName name
+    _ -> Nothing
+
+-- | Does the module being checked declare an opaque type?  Inside such a
+--   module the representation is transparent, so a value of a structural type
+--   can still carry an opaque wrapper that has to be removed at a boundary.
+hasLocalOpaque :: Scope -> Bool
+hasLocalOpaque scope = go scope
+  where
+    go :: Scope -> Bool
+    go sc =
+      any ((== sc.currentModule) . fst) (Map.keys sc.opaques)
+        || maybe False go sc.parent
+
+findForeign :: Bool -> Scope -> Text -> Maybe ForeignTypeDef
+findForeign uptop sc name =
+  case (Map.lookup name sc.foreigns, uptop, sc.parent) of
+    (s@(Just _), _, _) -> s
+    (Nothing, True, Just p) -> findForeign True p name
+    _ -> Nothing
+
+findForeignEffect :: Bool -> Scope -> Text -> Maybe ForeignEffectDef
+findForeignEffect uptop sc name =
+  case (Map.lookup name sc.foreignEffects, uptop, sc.parent) of
+    (s@(Just _), _, _) -> s
+    (Nothing, True, Just p) -> findForeignEffect True p name
+    _ -> Nothing
 
 hasBinding :: Bool -> Scope -> Text -> Bool
 hasBinding uptop scope name = Maybe.isJust $ findBinding uptop scope name
@@ -374,6 +421,38 @@ addEffect effDef@(EffDef name _ _) scope =
     throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow an `" <> name <> "` effect in the same scope!"
   else
     pure $ scope {effects = Map.insert name effDef scope.effects}
+
+addOpaque :: Text -> OpaqueDef -> Scope -> TypeCheckM Scope
+addOpaque local def scope =
+  if hasType False scope local then
+    throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow a `" <> local <> "` type in the same scope!"
+  else
+    pure $ scope {
+        types = Map.insert local
+          (TOpaque (opaqueModule def) (opaqueName def) (map TAVar (opaqueParams def)))
+          scope.types,
+        opaques = Map.insert (opaqueModule def, opaqueName def) def scope.opaques
+      }
+
+addForeign :: Text -> ForeignTypeDef -> Scope -> TypeCheckM Scope
+addForeign local def scope =
+  if hasType False scope local then
+    throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow a `" <> local <> "` type in the same scope!"
+  else
+    pure $ scope {
+        types = Map.insert local (TForeign (foreignLibrary def) (foreignName def)) scope.types,
+        foreigns = Map.insert local def scope.foreigns
+      }
+
+addForeignEffect :: Text -> ForeignEffectDef -> Scope -> TypeCheckM Scope
+addForeignEffect local def scope =
+  if hasEff False scope local || Map.member local scope.foreignEffects then
+    throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow an `" <> local <> "` effect in the same scope!"
+  else
+    pure $ scope {foreignEffects = Map.insert local def scope.foreignEffects}
+
+setCurrentModule :: Text -> Scope -> Scope
+setCurrentModule name scope = scope {currentModule = name}
 
 addHandler :: HandlerSig -> Scope -> TypeCheckM Scope
 addHandler sig scope =
@@ -659,6 +738,10 @@ buildNativeScope visible _args = do
         Nothing
         []
         []
+        Map.empty
+        Map.empty
+        Map.empty
+        ""
 
       tSay = TVar boundSay
       tSayn = TVar boundSayn

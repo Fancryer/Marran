@@ -1,6 +1,6 @@
 # The `ilyn` type schema
 
-Status: reference for `0.2.9.9`.  The document envelope, the file layout, the
+Status: reference for `0.3.0`.  The document envelope, the file layout, the
 canonical writer live in `docs/av-profile.md` §3.
 This document fixes the payload: how a module's public surface and the types,
 effects and rows it mentions are encoded, canonicalised and hashed.
@@ -9,9 +9,10 @@ effects and rows it mentions are encoded, canonicalised and hashed.
 
 - The schema is structural and semantic.  It is not a dump of the internal
   `Types` constructors; a change to `Typ` must not change the file format.
-- It is versioned by `formatVersion`; version `1` is the original schema, and
-  version `2` adds the `bytes` type tag.  A reader accepts versions 1 and 2
-  and rejects any other version.
+- It is versioned by `formatVersion`; version `1` is the original schema,
+  version `2` adds the `bytes` type tag, and version `3` adds opaque and
+  foreign types and the opaque, foreign and foreign-effect declarations.  A
+  reader accepts versions 1, 2 and 3 and rejects any other version.
 - Names are references, not strings with a resolution rule of their own.
   A reference is either `{ module, name }` or `{ native, name }`.
 - Binders are canonical (`a0`, `a1`, ... for types, `e0`, ... for effects,
@@ -30,6 +31,7 @@ effects and rows it mentions are encoded, canonicalised and hashed.
 ```text
 ref  := { module: "src/Base.marr", name: "Maybe" }
       | { native: "Int" }
+      | { foreign: { library: "sqlite", name: "db" } }
 
 vars := {
   types:   [binder]
@@ -43,6 +45,9 @@ vars := {
 - A native or opaque built-in uses `native`.  `TFlat` is always a `ref`; it is
   never a bare string, because a bare string would hide which namespace the
   name belongs to.
+- A foreign type uses `foreign` and names its logical library and declared
+  type name.  That pair is its identity, not the module that wrote the
+  declaration.
 - A binder is not a ref.  Its sort is the list it appears in: `types`,
   `effects` or `rows`.
 
@@ -119,6 +124,8 @@ type :=
   | { tag: "record", fields: [field], row: row }
   | { tag: "enum", ref: ref,
       types: [type-arg], effects: [effect], rows: [row] }
+  | { tag: "opaque", ref: ref, types: [type-arg] }
+  | { tag: "foreign", ref: ref }
   | { tag: "var", name: binder }
   | { tag: "forall", vars: vars, lacks: lacks, body: type }
 
@@ -132,11 +139,18 @@ field := { mut: "val" | "var" | "imm", name: "x", type: type }
   need one.  It is `forall`-free.
 - A `type` field, an array element, a pair component and a function argument
   may be a `forall`; only the enum/effect argument groups are `type-arg`.
-- `TEnum` and `TFlat` are nominal.  Their `ref` is compared before anything
-  else.
+- `TEnum`, `TFlat`, `TOpaque` and `TForeign` are nominal.  Their `ref` is
+  compared before anything else.
+- `{ tag: "opaque" }` is a user-declared opaque type: its `ref` names the
+  defining module and declaration, and `types` carries its type parameters.
+  Its representation is never stored in the interface.
+- `{ tag: "foreign" }` is a declared foreign handle type: its `ref` names the
+  logical library and type name.  It has no Mårran representation and no type
+  parameters.
 - `{ tag: "bytes" }` is the opaque built-in `Bytes`; it is a base type, not a
   `ref` to a native or to a user-declared opaque type.  It appears in
   `formatVersion` 2 and later; a version-1 document cannot contain it.
+  Opaque and foreign tags appear in `formatVersion` 3 and later.
 - A record field and an enumeration field always carry their mutability, even
   when it is the default `val`; the reader must not have to guess.
 
@@ -225,6 +239,8 @@ type-def :=
       display: display? }
   | { kind: "enum", name: "Maybe", vars: vars, cases: [case],
       display: display? }
+  | { kind: "opaque", name: "Id", vars: vars, display: display? }
+  | { kind: "foreign", name: "DB", library: "sqlite", close: "close" }
 
 case := { name: "Some", fields: [field] }
 ```
@@ -233,14 +249,14 @@ An alias stores its body, not its expansion; an enumeration is nominal and
 stores its cases.  Both carry their parameters in declaration order.
 
 ```text
-effect-def := {
-  name: "State"
-  vars: vars
-  operations: [operation]
-  display: display?
-}
+effect-def :=
+    { kind: "effect", name: "State", vars: vars, operations: [operation],
+      display: display? }
+  | { kind: "foreign-effect", name: "Sqlite", library: "sqlite",
+      vars: vars, operations: [foreign-operation], display: display? }
 
 operation := { name: "get", type: type }   ; a funct type
+foreign-operation := { name: "open", symbol: "my_open", type: type }
 
 row-def := { name: "Console", vars: vars, body: row, display: display? }
 
@@ -249,6 +265,14 @@ value-def := { name: "id", scheme: scheme, display: display? }
 
 An effect is nominal: its name and parameters identify it, and its operations
 are the only way to use it.  A row alias expands; it is not nominal.
+
+An opaque declaration carries its name and parameters only; its representation
+stays inside the defining module.  A foreign type declaration carries its
+logical library and mandatory release operation name; it has no parameters and
+no representation.  A foreign effect declaration carries its logical library
+and, for every operation, the operation name, the C symbol and the operation
+type; its `vars` groups are empty because foreign effects take no type
+parameters.
 
 A future pattern declaration uses the same `vars`; its type is the dedicated
 `${I; E; R}@rho` former described in `docs/patterns.md`, not a general `Arg`.
@@ -313,6 +337,8 @@ The closure is local and transitive:
 7. `TFlat` is opaque; it has no definition and adds nothing.
 
 `support` is sorted and deduplicated and participates in `publicHash`.
+Opaque and foreign declarations are nominal and have no body to expand, so
+they add nothing beyond themselves to the closure.
 `originPublicHash` is not a support input; it is part of the re-export's
 `published` entry and enters `publicHash` through it.
 
@@ -392,8 +418,8 @@ funct id[T] (x : T) : T = x
 ```av
 {
   format: "ilyn"
-  formatVersion: 2
-  compilerVersion: "0.2.9.9"
+  formatVersion: 3
+  compilerVersion: "0.3.0"
   units: [
     {
       key: "src/Base.marr"
@@ -484,8 +510,8 @@ The index document is the same envelope with `index` instead of `units`:
 ```av
 {
   format: "ilyn"
-  formatVersion: 2
-  compilerVersion: "0.2.9.9"
+  formatVersion: 3
+  compilerVersion: "0.3.0"
   index: [
     {
       module: "src/Base.marr"

@@ -48,9 +48,10 @@ scope; `@native Module` imports one native module.  A path import
 ## 3.2. Declarations
 
 ```marr-ebnf
-declaration ::= type-def | enum-def | effect-def | row-def | funct-def
+declaration ::= type-def | opaque-def | enum-def | effect-def | row-def | funct-def
 
-type-def ::= 'type' name [ type-params ] '=' type
+type-def   ::= 'type' name [ type-params ] '=' type
+opaque-def ::= 'opaque' 'type' name [ type-params ] '=' type
 
 enum-def  ::= 'enum' name [ type-params ] enum-case { enum-case }
 enum-case ::= '|' name { '(' qualifier name [ ':' ] type ')' }
@@ -84,6 +85,9 @@ funct-arg ::= '(' ')'
   A braced row, a backticked row variable or a row alias followed by a type is
   a row and a type; a bare name followed by `=` is the result type.  The empty
   row may be omitted.
+- An opaque type declares a nominal type whose representation is visible only
+  inside the defining module ([chapter 5](05-types.md) §5.2,
+  [chapter 7](07-declarations.md) §7.7).
 
 ## 3.3. Types and effects
 

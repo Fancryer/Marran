@@ -50,6 +50,7 @@ Loader, `morko` and elaborator errors carry no code; see
 | Integer, float, string literals | [2](02-lexical.md) §2.4 | [3](03-grammar.md) §3.4 |
 | Keywords and reserved tokens | [2](02-lexical.md) §2.3 | — |
 | `type Name [params] = type` | [7](07-declarations.md) §7.2 | [3](03-grammar.md) §3.2 |
+| `opaque type Name [params] = type` | [5](05-types.md) §5.2, [7](07-declarations.md) §7.7 | [3](03-grammar.md) §3.2 |
 | `enum Name [params] | Case ...` | [7](07-declarations.md) §7.3 | [3](03-grammar.md) §3.2 |
 | `effect Name ... end` | [7](07-declarations.md) §7.4, [8](08-effects.md) §8.2 | [3](03-grammar.md) §3.2 |
 | `row Name [params] = effect-row` | [7](07-declarations.md) §7.5 | [3](03-grammar.md) §3.2 |

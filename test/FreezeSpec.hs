@@ -69,6 +69,10 @@ emptyScope = Scope
   , parent = Nothing
   , qualifiedHints = []
   , privateHints = []
+  , opaques = Map.empty
+  , foreigns = Map.empty
+  , foreignEffects = Map.empty
+  , currentModule = ""
   }
 
 runWithScope :: (Scope -> TypeCheckM a) -> Either (ErrorStack, TypeCheckError) a

@@ -23,7 +23,7 @@ The primitive and built-in types are:
 | `(A, B)` | pair of `A` and `B` with a pending row |
 | `A -> B` | function from `A` to `B`, with an effect row |
 | `#{val f : T; ...}` | structural record with named fields |
-| `E#[...]` | applied enumeration type |
+| `Name#[...]` | applied enumeration or opaque type |
 | `` `T `` | type variable |
 | `forall ... ==> T` | polymorphic type |
 
@@ -35,7 +35,7 @@ code normally uses `()` and the `Maybe`/`Either` standard types instead.
 
 ## 5.2. Transparency
 
-All user-declared types are transparent:
+Type aliases, records and enumerations are transparent:
 
 - a type alias is an abbreviation; using it and writing its expansion are the
   same type;
@@ -47,9 +47,32 @@ All user-declared types are transparent:
   declaration's constructors and field types are visible to every module that
   imports it.
 
-The only opaque types in `0.2.9.9` are the native built-in types, of which
-`Bytes` is the user-visible opaque buffer type.  A general user-declared opaque
-declaration form is not part of the `0.2` line; it is planned for `0.3.0`.
+An opaque type is nominal, and its representation is visible only inside the
+module that declares it:
+
+- inside the defining module, the opaque name and its representation are the
+  same type; unification, structural `==`, `show`/`say` and `parse with [T]`
+  see the representation;
+- outside the defining module, the opaque type is abstract: it is not
+  interchangeable with its representation, with another opaque type, or with
+  a type variable instantiated to either;
+- outside the defining module, `show`, `say`, `sayn`, `esay`, `esayn` and
+  `trace` print `<Name>` and do not descend into the representation; a nested
+  opaque wrapper prints the first hidden wrapper's placeholder;
+- outside the defining module, `==` and `!=` on a value whose type contains a
+  hidden opaque type are a static type error; the defining module exports an
+  equality function instead.  Inside the defining module `==` works
+  structurally on the representation;
+- outside the defining module, `parse with [T]` on an opaque type is a static
+  type error; inside the defining module it parses the visible representation;
+- an opaque type has no constructors or structural pattern of its own; the
+  representation's constructors and fields are reachable only where the
+  representation is visible.
+
+The native built-in `Bytes` remains opaque and is inspected only through its
+operations.  A declared foreign handle type is also opaque and has no Mårran
+representation at all; [chapter 7](07-declarations.md) defines both declaration
+forms.
 
 ## 5.3. Type applications and arguments
 
@@ -64,9 +87,9 @@ Type arguments are separated by semicolons.  A comma inside one argument builds
 a pair type; an arrow builds a function type; an array is written `[T]`.
 
 A declaration receives the parameters its name declares, in declaration order.
-An enumeration, type alias and row alias declare type parameters in `[...]`; an
-effect declares type parameters in `[...]`; a function declares type parameters
-in `[...]` and effect/row parameters in `{E | R}`.  A constructor is applied
+An enumeration, opaque type, type alias and row alias declare type parameters
+in `[...]`; an effect declares type parameters in `[...]`; a function declares
+type parameters in `[...]` and effect/row parameters in `{E | R}`.  A constructor is applied
 with the enumeration's type parameters, not further arguments.
 
 Type arguments are monotypes.  A `forall` is not accepted as a type argument
@@ -187,9 +210,13 @@ Binders in a declaration signature are introduced explicitly or implicitly:
   ```
 
   If the type-directed native cannot build a value of the requested type, the
-  application is rejected.  A type-directed binding inherits the property from
-  the value it stores; an alias of a type-directed name inherits it too, and a
-  use that has already consumed its type arguments is an ordinary function.
+  application is rejected.  In particular, `parse with [T]` rejects a foreign
+  handle type everywhere, rejects an opaque type outside its defining module,
+  and rejects a recursive opaque type; inside the defining module it parses
+  the visible representation.  A type-directed binding inherits the property
+  from the value it stores; an alias of a type-directed name inherits it too,
+  and a use that has already consumed its type arguments is an ordinary
+  function.
 - `with` on a parameterized effect operation takes exactly the effect's type
   parameters as type arguments and no effect or row arguments:
 
@@ -230,6 +257,8 @@ The type checker is predicative and first-order:
   solution;
 - effect and row arguments are grouped by sort; a type argument cannot be
   passed where an effect is expected;
+- an opaque type expands to its representation only inside its defining
+  module; outside it unifies only with the same opaque type and arguments;
 - effect-row subsumption checks that a body's row does not exceed its declared
   row.  The row matcher is sound but not principal in `0.2.9.9` (see §5.4).
 

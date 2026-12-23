@@ -158,11 +158,38 @@ then block bindings in order.  Duplicate parameters or a block binding that
 shadows a parameter in the same scope are `E0009`.  A function may call itself
 at its declared scheme regardless of textual order.
 
-## 7.7. Declarations and effect-checking summary
+## 7.7. Opaque types
+
+```marr
+opaque type Id = Int
+opaque type Box [T] = [T]
+```
+
+An opaque type declares a nominal type with zero or more type parameters in
+`[...]` and a representation after `=`.  The representation may be any type
+expression the language accepts, including functions, records, enumerations,
+arrays and pairs; an opaque type need not wrap a distinct storage
+representation.  Outside the module that declares it, values of the opaque
+type are abstract: only the module's exported functions can build, inspect or
+compare them (see [chapter 5](05-types.md) §5.2 for the exact rules on
+unification, `==`, `parse with [T]` and placeholder rendering).  Inside the
+defining module the representation is visible as the same type and is used
+freely.  The representation is not exported in the module interface.
+
+An opaque declaration is a type-level declaration and is exported and imported
+under `type`; a rename applies to the type and preserves its defining module.
+It is not an alias: two opaque types with the same representation are distinct,
+and an opaque type is not interchangeable with its representation in another
+module.  Opaque types cannot be recursive through the representation when
+`parse with [T]` is asked to build them; recursive declarations are otherwise
+accepted, and `parse with` rejects them explicitly.
+
+## 7.8. Declarations and effect-checking summary
 
 | Declaration | Namespace | Parameters | Recursive? | Checked duplicate |
 |---|---|---|---|---|
 | `type N [...] = T` | type-level | type | no | elaborator duplicate/cycle |
+| `opaque type N [...] = T` | type-level | type | representation otherwise free | elaborator duplicate |
 | `enum N [...] | C ...` | type-level, constructors value | type | yes (nominal) | `E0014` for colliding constructors |
 | `effect E [...] ... end` | type-level, operations value | type | nominal | `E0014` for duplicate effect |
 | `row R [...] = row` | type-level | type | no | elaborator duplicate/cycle |

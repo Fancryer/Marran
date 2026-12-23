@@ -890,6 +890,216 @@ iSpec = describe "imports" $ do
       ]
     printed r `shouldBe` Right ["42"]
 
+  describe "opaque types" $ do
+    let opaqueModule = T.unlines
+          [ "module A [type Id funct make funct in_show funct same funct parsed]"
+          , "import @native"
+          , ""
+          , "opaque type Id = Int"
+          , ""
+          , "funct make (n Int) : Id = n"
+          , "funct in_show (x Id) : String = show x"
+          , "funct same (a Id) (b Id) : Boolean = == a b"
+          , "funct parsed () : {Error} Id = parse with [Id] '42'"
+          ]
+        consumerModule = T.unlines
+          [ "module B [funct report]"
+          , "import @native"
+          , "import a"
+          , ""
+          , "funct report () : {Output; Error} () ="
+          , "  val x = make 5;"
+          , "  sayn (show x);"
+          , "  sayn (in_show x);"
+          , "  sayn (same x (make 5));"
+          , "  sayn (in_show (parsed ()));"
+          , "  sayn x;"
+          , "  sayn (same (trace 'v' x) x);"
+          , "  sayn (show (parsed ()))"
+          ]
+
+    it "prints a placeholder outside its module and the representation inside" $ do
+      r <- runFiles [ ("a.marr", opaqueModule), ("b.marr", consumerModule) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import b"
+        , ""
+        , "funct main () : {Output; Error} () = report ()"
+        ]
+      printed r `shouldBe` Right
+        ["<Id>", "5", "true", "42", "<Id>", "v: <Id>", "true", "<Id>"]
+
+    it "rejects structural equality on a hidden opaque type outside its module" $ do
+      r <- runFiles [ ("a.marr", opaqueModule) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import a"
+        , ""
+        , "funct main () : {Output} () = sayn (== (make 1) (make 2))"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("`==` cannot compare a value of the opaque type `Id` outside the module that defines it" `isInfixOf`)
+        Right _ -> expectationFailure "hidden opaque equality must be rejected"
+
+    it "rejects equality through a nested opaque alias" $ do
+      let wrapper = T.unlines
+            [ "module B [type B funct makeB funct eqB]"
+            , "import @native"
+            , "import a"
+            , ""
+            , "opaque type B = Id"
+            , "funct makeB (n Int) : B = make n"
+            , "funct eqB (x B) (y B) : Boolean = == x y"
+            ]
+      r <- runFiles [ ("a.marr", opaqueModule), ("b.marr", wrapper) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import b"
+        , ""
+        , "funct main () : {Output} () = sayn (eqB (makeB 1) (makeB 2))"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("`Id` outside the module that defines it" `isInfixOf`)
+        Right _ -> expectationFailure "equality on a nested hidden opaque must be rejected"
+
+    it "rejects `parse with` on an opaque type outside its module" $ do
+      r <- runFiles [ ("a.marr", opaqueModule) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import a"
+        , ""
+        , "funct main () : {Output; Error} () ="
+        , "  sayn (parse with [Id] '5')"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("`parse` cannot build a value of the opaque type `Id` outside the module that defines it" `isInfixOf`)
+        Right _ -> expectationFailure "hidden opaque parse must be rejected"
+
+    it "rejects `parse with` on a recursive opaque type" $ do
+      let recursive = T.unlines
+            [ "module Loop [type Loop funct build]"
+            , "import @native"
+            , ""
+            , "opaque type Loop = Loop"
+            , "funct build () : {Error} Loop = parse with [Loop] '1'"
+            ]
+      r <- runFiles [ ("loop.marr", recursive) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import loop"
+        , ""
+        , "funct main () : {Output} () = ()"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("recursive opaque type `Loop`" `isInfixOf`)
+        Right _ -> expectationFailure "recursive opaque parse must be rejected"
+
+    it "keeps type arguments on parameterised opaque types out of placeholders" $ do
+      let box = T.unlines
+            [ "module Box [type Box funct wrap funct unwrap funct show_inside]"
+            , "import @native"
+            , ""
+            , "opaque type Box [T] = [T]"
+            , "funct wrap [T] (xs [T]) : Box#[T] = xs"
+            , "funct unwrap [T] (b Box#[T]) : [T] = b"
+            , "funct show_inside [T] (b Box#[T]) : String = show b"
+            ]
+          consumer = T.unlines
+            [ "module Use [funct report]"
+            , "import @native"
+            , "import box"
+            , ""
+            , "funct report () : {Output} () ="
+            , "  sayn (show (wrap [1, 2, 3]));"
+            , "  sayn (show_inside (wrap [1, 2, 3]));"
+            , "  sayn (show [wrap [1, 2, 3]]);"
+            , "  sayn (unwrap (wrap [1, 2, 3]))"
+            ]
+      r <- runFiles [ ("box.marr", box), ("use.marr", consumer) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import use"
+        , ""
+        , "funct main () : {Output} () = report ()"
+        ]
+      printed r `shouldBe` Right
+        ["<Box>", "[1, 2, 3]", "[<Box>]", "[1, 2, 3]"]
+
+    it "exposes the opaque representation inside the defining module" $ do
+      let local = T.unlines
+            [ "module Local [type Wrap type Colour funct make funct get funct extend"
+            , "  funct update funct colour funct is_red funct show_wrap funct show_colour"
+            , "  funct report]"
+            , "import @native"
+            , ""
+            , "opaque type Wrap = #{val x Int}"
+            , "enum Raw | Red | Green"
+            , "opaque type Colour = Raw"
+            , ""
+            , "funct make (n Int) : Wrap = #{val x = n}"
+            , "funct get (w Wrap) : Int = w@x"
+            , "funct extend (w Wrap) (n Int) : Wrap = #{w | val x = + w@x n}"
+            , "funct update (w Wrap) (n Int) : Wrap = #{w | val x = n}"
+            , "funct colour () : Colour = Red"
+            , "funct is_red (c Colour) : Boolean = match c to | #Red => true | #Green => false"
+            , "funct show_wrap (w Wrap) : String = show w"
+            , "funct show_colour (c Colour) : String = show c"
+            , "funct report () : {Output} () ="
+            , "  sayn (get (extend (make 5) 3));"
+            , "  sayn (get (update (make 5) 9));"
+            , "  sayn (show_wrap (make 5));"
+            , "  sayn (is_red (colour ()));"
+            , "  sayn (show_colour (colour ()));"
+            , "  sayn (show (colour ()));"
+            , "  ()"
+            ]
+          use = T.unlines
+            [ "module UseLocal [funct report_out]"
+            , "import @native"
+            , "import local"
+            , ""
+            , "funct report_out () : {Output} () ="
+            , "  sayn (show (colour ()))"
+            ]
+      r <- runFiles [ ("local.marr", local), ("use.marr", use) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import local"
+        , "import use"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  report ();"
+        , "  report_out ()"
+        ]
+      printed r `shouldBe` Right
+        ["8", "9", "#{val x = 5}", "true", "Red", "Red", "<Colour>"]
+
+    it "freezes a snapshot of a local opaque representation" $ do
+      let bad = T.unlines
+            [ "module Bad [type Id funct make funct bad]"
+            , "import @native"
+            , ""
+            , "opaque type Id = #{var x Int}"
+            , "funct make (n Int) : {Cell} Id = #{var x = n}"
+            , "funct bad (v Id) : {Var; Read; Rebind} Id ="
+            , "  imm c = v; c@x := 4; c"
+            ]
+      r <- runFiles [ ("bad.marr", bad) ] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import bad"
+        , ""
+        , "funct main () : {Output} () = ()"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy`
+          ("cannot assign to `c@x`" `isInfixOf`)
+        Right _ -> expectationFailure "a snapshot of a local opaque must stay frozen"
+
 -- | A module that declares one spelling twice: a function and a type under
 --   `cell`, which is legal because a use tells the two apart by position.
 cellModule :: T.Text

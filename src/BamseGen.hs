@@ -1216,6 +1216,9 @@ analyzeExprNow ana ctx = \case
   IR.TEString s -> pure (PEConst (GString s))
   IR.TENil -> pure (PEConst GNil)
   IR.TEAnnot e _ -> analyzeExpr ana ctx e
+  -- An opaque boundary seals or strips a run-time tag; the machine carries no
+  -- such tag, so a function that needs it stays interpreted.
+  IR.TECoerce {} -> Left "an opaque type boundary"
   e@(IR.TEWith (IR.TEXVar n typ) reps True)
     -- A type argument that is one of the callee's hidden parameters is already
     -- a cell holding the representation: the caller passes that cell as the
@@ -1334,7 +1337,7 @@ analyzeExprNow ana ctx = \case
   -- on the field's cell.  The receiver is planned strictly even in a delayed
   -- position: the machine forces it where the read stands, and a deferred
   -- computation there would run before the interpreter would run it.
-  IR.TEPropAccess recv field -> do
+  IR.TEPropAccess recv field _ -> do
     typ <- IR.typeOfTypedExpr recv
     case typ of
       Types.TRecord props _ ->

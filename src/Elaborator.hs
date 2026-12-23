@@ -51,13 +51,21 @@ data FlatRow = FlatRow [Types.EffCons] (Maybe Taste)
 --   Both are looked up in the same environment, because a program writes the
 --   two the same way: `Box[Int]` and `Maybe[Int]` are both a name applied to
 --   arguments, and only the declaration says which one it is.
-data TypeAliasDef = TypeAliasDef [Text] Ast.Typ | TypeEnumDef [Text]
+data TypeAliasDef
+  = TypeAliasDef [Text] Ast.Typ
+  | TypeEnumDef [Text]
+  -- | An opaque alias: the module that defines it, the declaration's own
+  --   name, its parameters and its representation.  The defining module and
+  --   name are the nominal identity, so an import that renames it still
+  --   elaborates to the same type.
+  | TypeOpaqueDef Text Text [Text] Ast.Typ
 
 -- | The parameters a name declares, if it is a type at all.
 typParams :: TypEnv -> String -> Maybe [Text]
 typParams tenv name = case lookup name tenv of
   Just (TypeAliasDef params _) -> Just params
   Just (TypeEnumDef params) -> Just params
+  Just (TypeOpaqueDef _ _ params _) -> Just params
   Nothing -> Nothing
 
 -- | The rows and effects a chunk declares.
@@ -201,10 +209,7 @@ extendEff  = extendMap effBounds
 extendRow  = extendMap rowBounds
 
 elaborate :: Ast.Chunk -> ElabM Types.Chunk
-elaborate (Module header stats) = do
-  rowEnv <- collectRowEnv stats
-  typEnv <- collectTypEnv stats
-  Module header <$> mapM (elaborateTopLevelStat rowEnv typEnv) stats
+elaborate = elaborateModule Map.empty ""
 
 -- | Elaborate a whole program.
 --
@@ -223,9 +228,9 @@ elaborateProgram (Program units sources entry) = do
 
 -- | One module of a program, elaborated with the declarations it can see.
 elaborateModule :: Map FilePath Ast.Chunk -> FilePath -> Ast.Chunk -> ElabM Types.Chunk
-elaborateModule chunks _ (Module header stats) = do
+elaborateModule chunks path (Module header stats) = do
   ownRows <- collectRowEnv stats
-  ownTyps <- collectTypEnv stats
+  ownTyps <- collectTypEnv path stats
   let imported = importedDecls chunks header
       -- The module's own declarations come first: an alias of the same name
       -- wins over an imported one, exactly as a value declaration does.
@@ -234,7 +239,7 @@ elaborateModule chunks _ (Module header stats) = do
         , declaredEffects = declaredEffects ownRows <> importedEffects imported
         }
       typEnv = ownTyps <> importedTyps imported
-  Module header <$> mapM (elaborateTopLevelStat rowEnv typEnv) stats
+  Module header <$> mapM (elaborateTopLevelStat path rowEnv typEnv) stats
 
 -- | A declaration of another module, as the tables of a module name it.
 data ImportedDecl =
@@ -261,7 +266,7 @@ importedDecls chunks header =
         FromModule p -> Just p
         FromNative _ -> Nothing]
   , Just chunk <- [Map.lookup path chunks]
-  , Just decl <- [lookupDecl chunk (imName imp) (imKind imp)]
+  , Just decl <- [lookupDecl path chunk (imName imp) (imKind imp)]
   ]
   where
     -- A declaration's body is written in the vocabulary of the module that
@@ -285,6 +290,8 @@ renameAlias :: [(Text, Text)] -> TypeAliasDef -> TypeAliasDef
 renameAlias renames = \case
   TypeAliasDef params body -> TypeAliasDef params (renameAstTyp renames body)
   TypeEnumDef params -> TypeEnumDef params
+  TypeOpaqueDef m orig params body ->
+    TypeOpaqueDef m orig params (renameAstTyp renames body)
 
 -- | Rewrite the names a file renames inside a row alias.
 renameRow :: [(Text, Text)] -> Ast.EffRow -> Ast.EffRow
@@ -352,8 +359,8 @@ renameAstRow renames = \case
       Ast.ECons (fromMaybe n (lookup n renames)) (renameAstApps renames <$> apps)
 
 
-lookupDecl :: Ast.Chunk -> Text -> DeclKind -> Maybe ImportedDecl
-lookupDecl chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk)
+lookupDecl :: FilePath -> Ast.Chunk -> Text -> DeclKind -> Maybe ImportedDecl
+lookupDecl path chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk)
   where
     one stat
       | Ast.topLevelName stat /= name = Nothing
@@ -365,7 +372,8 @@ lookupDecl chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk)
           Ast.EffectDef _ _ ts _ -> Just $ ImportedEffect name (length (coerce ts :: [Text]))
           Ast.ForeignEffectDef {} -> Nothing
           Ast.ForeignTypeDef {} -> Nothing
-          Ast.OpaqueTypeDef {} -> Nothing
+          Ast.OpaqueTypeDef _ _ ts body ->
+            Just $ ImportedType (name, TypeOpaqueDef (T.pack path) name (coerce ts) body)
           Ast.FunctDef {} -> Nothing
 
 importedTyps :: [ImportedDecl] -> TypEnv
@@ -393,8 +401,8 @@ collectRowEnv stats = RowEnv <$> foldM addRow [] stats <*> pure effectNames
 
     fst3 (x, _, _) = x
 
-collectTypEnv :: [Ast.TopLevelStat] -> ElabM TypEnv
-collectTypEnv = foldM go []
+collectTypEnv :: FilePath -> [Ast.TopLevelStat] -> ElabM TypEnv
+collectTypEnv path = foldM go []
   where
     go :: TypEnv -> Ast.TopLevelStat -> ElabM TypEnv
     go acc stat = case stat of
@@ -408,15 +416,20 @@ collectTypEnv = foldM go []
         when (any ((name ==) . fst) acc) $
           throwError $ ElaborationError $ "Duplicate type definition: " <> n
         pure ((name, TypeEnumDef (coerce ts)) : acc)
+      Ast.OpaqueTypeDef _ n ts body -> do
+        let name = T.unpack n
+        when (any ((name ==) . fst) acc) $
+          throwError $ ElaborationError $ "Duplicate type definition: " <> n
+        pure ((name, TypeOpaqueDef (T.pack path) n (coerce ts) body) : acc)
       _ -> pure acc
 
-elaborateTopLevelStat :: RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
-elaborateTopLevelStat renv tenv stat = do
+elaborateTopLevelStat :: FilePath -> RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
+elaborateTopLevelStat path renv tenv stat = do
   resetImplicitVars
-  elaborateTopLevelStat' emptyEnv renv tenv stat
+  elaborateTopLevelStat' path emptyEnv renv tenv stat
 
-elaborateTopLevelStat' :: ElabEnv -> RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
-elaborateTopLevelStat' env renv tenv = \case
+elaborateTopLevelStat' :: FilePath -> ElabEnv -> RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
+elaborateTopLevelStat' path env renv tenv = \case
   Ast.TypeDef sp n ts t -> do
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
@@ -434,8 +447,16 @@ elaborateTopLevelStat' env renv tenv = \case
     elabError "`foreign effect` is not supported yet"
   Ast.ForeignTypeDef {} ->
     elabError "`foreign type` is not supported yet"
-  Ast.OpaqueTypeDef {} ->
-    elabError "`opaque type` is not supported yet"
+  Ast.OpaqueTypeDef sp n ts body -> do
+    ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
+    let env' = extendTyp ts' env
+    repr <- elaborateType' renv tenv env' [] body
+    pure $ Types.SOpaqueDef sp Types.OpaqueDef {
+        Types.opaqueModule = T.pack path
+      , Types.opaqueName = n
+      , Types.opaqueParams = map snd ts'
+      , Types.opaqueRepr = repr
+      }
   Ast.RowDef sp n ts fxs -> do
     -- The parameters are rigid variables of the body, so a use `Pair#[Int]`
     -- substitutes into the body the elaborator recorded, exactly as a type
@@ -799,6 +820,13 @@ elaborateType' renv tenv env visiting = \case
                 "Enum '%s' expects %d type argument(s), but was used without any"
                 (T.unpack n)
                 (length params)
+        Just (TypeOpaqueDef m orig params _)
+          | null params -> pure $ Types.TOpaque m orig []
+          | otherwise ->
+              elabError $ printf
+                "Opaque type '%s' expects %d type argument(s), but was used without any"
+                (T.unpack n)
+                (length params)
         Nothing -> case Suggest.typoNote (builtinTypeNames <> map (T.pack . fst) tenv) n of
           -- A name that is one typo away from a type that exists is almost
           -- certainly that type: silently inventing an opaque `TFlat` would
@@ -877,6 +905,15 @@ expandTypeAlias' renv tenv env visiting n (Ast.TypeApps ts)
         else
           mapM (elaborateTypeArg tenv env) (coerce ts) >>= \args ->
             pure $ Types.TEnum n args
+      Just (TypeOpaqueDef m orig params _) ->
+        if length params /= length ts then
+          elabError $ printf
+            "Wrong number of type arguments for opaque type '%s': expected %d, got %d"
+            (T.unpack n)
+            (length params)
+            (length ts)
+        else
+          Types.TOpaque m orig <$> mapM (elaborateTypeArg tenv env) (coerce ts)
       Just (TypeAliasDef params body) ->
         if length params /= length ts then
           elabError $ printf
@@ -923,6 +960,13 @@ elaborateTypeArg' tenv env visiting = \case
                 "Enum '%s' expects %d type argument(s), but was used without any"
                 (T.unpack n)
                 (length params)
+        Just (TypeOpaqueDef m orig params _)
+          | null params -> pure $ Types.TAOpaque m orig []
+          | otherwise ->
+              elabError $ printf
+                "Opaque type '%s' expects %d type argument(s), but was used without any"
+                (T.unpack n)
+                (length params)
         Nothing -> pure $ Types.TAFlat n
   Ast.TACScalar c -> pure (Types.TACScalar c)
   Ast.TANil -> pure Types.TANil
@@ -958,6 +1002,15 @@ expandTypeArgAlias' tenv env visiting n (Ast.TypeApps ts)
               (length ts)
           else
             Types.TAEnum n <$> mapM (elaborateTypeArg' tenv env visiting) (coerce ts)
+        Just (TypeOpaqueDef m orig params _) ->
+          if length params /= length ts then
+            elabError $ printf
+              "Wrong number of type arguments for opaque type '%s': expected %d, got %d"
+              (T.unpack n)
+              (length params)
+              (length ts)
+          else
+            Types.TAOpaque m orig <$> mapM (elaborateTypeArg' tenv env visiting) (coerce ts)
         Just (TypeAliasDef params body) ->
           if length params /= length ts then
             elabError $ printf

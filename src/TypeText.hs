@@ -79,6 +79,8 @@ encodeTypeRepText own enums (TypeRep shape _) =
         <$> mapM prop props
         <*> pure (RClosed [])
       ShapeEnum n args -> pure (TEnum n args)
+      ShapeOpaque m n args -> pure (TOpaque m n args)
+      ShapeForeign l n -> pure (TForeign l n)
       ShapeVar v -> Left ("the type argument is the unresolved variable `" <> v <> "`")
       ShapeUnsupported what -> Left ("the type argument is " <> what)
     prop (TypeRepProp m n t) = TRecordProp m n <$> typOfShape (trShape t)
@@ -153,6 +155,13 @@ decodeTyp seed v = do
     "enum" -> TEnum
       <$> (field "ref" m >>= refName)
       <*> (field "types" m >>= listOf "a type argument" (decodeTypeArg seed))
+    "opaque" -> do
+      (modName, name) <- field "ref" m >>= refModuleName
+      args <- field "types" m >>= listOf "a type argument" (decodeTypeArg seed)
+      pure (TOpaque modName name args)
+    "foreign" -> do
+      (library, name) <- field "ref" m >>= refForeign
+      pure (TForeign library name)
     "var" -> do
       name <- textField "name" m
       case Map.lookup name seed of
@@ -223,6 +232,17 @@ decodeTypeArg seed v = decodeTyp seed v >>= \case
 
 refName :: Av.Value -> Reader Text
 refName v = asMap "a reference" v >>= textField "name"
+
+refModuleName :: Av.Value -> Reader (Text, Text)
+refModuleName v = do
+  m <- asMap "a reference" v
+  (,) <$> textField "module" m <*> textField "name" m
+
+refForeign :: Av.Value -> Reader (Text, Text)
+refForeign v = do
+  m <- asMap "a reference" v
+  f <- field "foreign" m >>= asMap "a foreign reference"
+  (,) <$> textField "library" f <*> textField "name" f
 
 listOf :: Text -> (Av.Value -> Reader a) -> Av.Value -> Reader [a]
 listOf what k v = case Av.valueNode v of

@@ -17,7 +17,7 @@ import Unify
 import TypedIR (Scope(..))
 import ErrorContext (ErrorStack)
 import Utils (Pretty(pretty))
-import Scope (globalScope)
+import Scope (globalScope, addOpaque, setCurrentModule)
 import Test.QuickCheck (property, (==>))
 import Test.Hspec.QuickCheck (prop)
 import qualified Data.Map as Map
@@ -212,6 +212,41 @@ uSpec = do
         (\sc -> subsumesType sc TInt TBoolean)
         shouldBeLeft
   
+  describe "Opaque types" $ do
+    let idDef = OpaqueDef "a.marr" "Id" [] TInt
+        boxDef = OpaqueDef "a.marr" "Box" [bound 1] (TArray (TVar (bound 1)) nilRow)
+        addId sc = addOpaque "Id" idDef sc
+
+    it "expands a local opaque type to its representation" $
+      runWithScope
+        (\sc -> do
+          sc1 <- addId sc
+          unifyTypes (setCurrentModule "a.marr" sc1) (TOpaque "a.marr" "Id" []) TInt)
+        shouldBeRight
+
+    it "keeps an opaque type abstract outside its module" $
+      runWithScope
+        (\sc -> do
+          sc1 <- addId sc
+          unifyTypes (setCurrentModule "b.marr" sc1) (TOpaque "a.marr" "Id" []) TInt)
+        shouldBeLeft
+
+    it "expands a parameterised local opaque type" $
+      runWithScope
+        (\sc -> do
+          sc1 <- addOpaque "Box" boxDef sc
+          unifyTypes (setCurrentModule "a.marr" sc1)
+            (TOpaque "a.marr" "Box" [TAInt]) (TArray TInt nilRow))
+        shouldBeRight
+
+    it "keeps a parameterised opaque type abstract outside its module" $
+      runWithScope
+        (\sc -> do
+          sc1 <- addOpaque "Box" boxDef sc
+          unifyTypes (setCurrentModule "b.marr" sc1)
+            (TOpaque "a.marr" "Box" [TAInt]) (TArray TInt nilRow))
+        shouldBeLeft
+
   describe "Forall substitution" $ do
     it "does not substitute a type variable bound by TForall" $
       runWithScope

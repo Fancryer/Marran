@@ -54,7 +54,7 @@ import Interpreter
   , forceValue, forceIntArg, freezeArgument, freezeCapture, freshHandlerId, getEnv
   , makeEffectClosure, withFreshFreezeMemo, recordFields
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
-  , atSpan, currentSpan, vArrayValue, whnfAddr, writeCell
+  , atSpan, currentSpan, vArrayValue, whnfShape, writeCell
   , inFrozenIf, checkFrozenEnum, registerEnumDefs
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
@@ -479,7 +479,7 @@ execSlow rt pc fr stack rest = do
       -- (S-Expr).  Dropping the value unforced would lose the effect of a
       -- delayed call that the statement was written for, and the two engines
       -- would print different things.
-      _ <- whnfAddr a
+      _ <- whnfShape a
       advance fr stack'
 
     OpDup -> case stack of
@@ -797,7 +797,7 @@ execSlow rt pc fr stack rest = do
                     -- see the operations this handler was providing.
                     setCurrentEnv outer
                     addr <- runBlockWith rt handlerFrozen thenBlk [value] cs
-                    addr' <- whnfAddr addr
+                    addr' <- whnfShape addr
                     finish addr'
                   runClause arity blk resumes args k = do
                     unless (length args == arity) $
@@ -814,7 +814,7 @@ execSlow rt pc fr stack rest = do
                       else pure (Nothing, [])
                     setCurrentEnv opsEnv
                     addr <- runBlockWith rt handlerFrozen blk (args <> extra) cs
-                    addr' <- whnfAddr addr
+                    addr' <- whnfShape addr
                     -- A clause returns into the environment of the operation
                     -- call site, as `makeClause` does before it finishes.
                     setCurrentEnv env
@@ -846,7 +846,7 @@ execSlow rt pc fr stack rest = do
               -- environment the handler was installed in.
               setCurrentEnv opsEnv
               bodyAddr <- runBlockWith rt handlerFrozen bodyBlk [] cs
-              bodyAddr' <- whnfAddr bodyAddr
+              bodyAddr' <- whnfShape bodyAddr
               _ <- finishWithThen bodyAddr'
               pure bodyAddr'
       result <- if delayed
@@ -929,7 +929,7 @@ execSlow rt pc fr stack rest = do
     OpFieldGet -> do
       let index = fromIntegral (op 0)
       (receiver, stack') <- popValueAt rt fr stack
-      v <- whnfAddr receiver >>= readCell
+      v <- whnfShape receiver >>= readCell
       case v of
         VRecord eid -> do
           fields <- recordFields eid
@@ -985,7 +985,7 @@ execSlow rt pc fr stack rest = do
           -- the receiver itself rather than a copy of the spine.
           arg <- argFor target
           cell <- deferCall rt True callee [arg]
-          _ <- whnfAddr cell
+          _ <- whnfShape cell
           advance fr stack4
         else do
           levels <- walkPath lhs base target path
@@ -1017,7 +1017,7 @@ execSlow rt pc fr stack rest = do
     -- wildcard that inspects nothing.
     OpForce -> do
       (a, stack') <- popValueAt rt fr stack
-      a' <- whnfAddr a
+      a' <- whnfShape a
       advance fr (IValue a' : stack')
 
     -- The pattern id of the clause whose tests follow.  The checker proves a
@@ -1031,7 +1031,7 @@ execSlow rt pc fr stack rest = do
     -- TESTCONST compares a literal by the constant's own kind.
     OpCase -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       name <- caseNameAt rt (op 0)
       case v of
         VEnum n fs
@@ -1040,7 +1040,7 @@ execSlow rt pc fr stack rest = do
 
     OpTestConst -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       wanted <- constantOf rt (op 0)
       fits <- literalFits rt wanted v
       if fits then advance fr stack' else advanceTo (op 1) fr stack'
@@ -1050,7 +1050,7 @@ execSlow rt pc fr stack rest = do
     -- handed on unforced, as FIELDGET does for a record.
     OpCaseField -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       case v of
         VEnum _ fs -> case drop (fromIntegral (op 0)) fs of
           ((m, a) : _) -> do
@@ -1065,7 +1065,7 @@ execSlow rt pc fr stack rest = do
 
     OpPairGet -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       case v of
         VPair l r ->
           advance fr (IValue (if op 0 == 0 then l else r) : stack')
@@ -1077,7 +1077,7 @@ execSlow rt pc fr stack rest = do
     -- of an array is immutable, so the slice shares the cells.
     OpArrayTest -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       let n = fromIntegral (op 0)
           hasTail = op 1 /= 0
       case v of
@@ -1088,7 +1088,7 @@ execSlow rt pc fr stack rest = do
 
     OpArrayField -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       case v of
         VArray xs -> case xs V.!? fromIntegral (op 0) of
           Just a -> advance fr (IValue a : stack')
@@ -1097,7 +1097,7 @@ execSlow rt pc fr stack rest = do
 
     OpArrayRest -> do
       (subject, stack') <- popValueAt rt fr stack
-      v <- whnfAddr subject >>= readCell
+      v <- whnfShape subject >>= readCell
       case v of
         VArray xs -> do
           a <- alloc (VArray (V.drop (fromIntegral (op 0)) xs))
@@ -1254,7 +1254,7 @@ retire _ _ result (Just RetHost) = pure (ExecHost result)
 retire rt (caller : rest) result (Just (RetFrame pc)) =
   execAt rt pc caller (IValue result : frStack caller) rest
 retire _ [] _ (Just (RetFrame _)) = vmError "RETURN found no caller frame"
-retire _ [] result Nothing = ExecTop <$> (whnfAddr result >>= readCell)
+retire _ [] result Nothing = ExecTop <$> (whnfShape result >>= readCell)
 retire _ (_ : _) _ Nothing = vmError "RETURN found a frame with no return target"
 
 -- ---------------------------------------------------------------------------
@@ -1608,7 +1608,7 @@ walkPath lhs base = go
     go recv path = case path of
       [] -> vmError "internal error: an empty assignment path"
       (field : rest) -> do
-        recv' <- whnfAddr recv
+        recv' <- whnfShape recv
         v <- readCell recv'
         case v of
           VRecord eid -> do
@@ -1758,7 +1758,7 @@ readMutable cell = readCell cell >>= \case
 --   not a box in that case, and a box that a `let` pattern keeps is never
 --   written either.
 discardStore :: Address -> Interp ()
-discardStore a = () <$ whnfAddr a
+discardStore a = () <$ whnfShape a
 
 -- | The pin a rebinding right-hand side reads: a copy of the binding's box so
 --   that the right-hand side still names the cell the binding had before the

@@ -47,15 +47,27 @@ instead of an undefined result.  See [chapter 8](reference-manual/08-effects.md)
 
 ### Transparency of user types
 
-All non-native types are transparent in `0.2.9.9`: aliases, enumerations and
-records expose their representation, and `Map`/`Set` are transparent records
-with the stored comparator.  `map::show`/`map::equal` and
+Type aliases, enumerations and records are transparent, and `Map`/`Set` remain
+transparent records with the stored comparator.  `map::show`/`map::equal` and
 `set::show`/`set::equal` are available, but structural `show` and `==` still
-observe the representation.  Opaque declarations land in `0.3.0` and the
-container migration in `0.3.2`; code that depends on the transparent shape of
-a container breaks at `0.3.2`.  See
+observe the representation.  Opaque declarations are available in `0.3.0`;
+the container migration to opaque types is `0.3.2`, and code that depends on
+the transparent shape of a container breaks at `0.3.2`.  See
 [chapter 5](reference-manual/05-types.md) §5.2 and
 [chapter 14](reference-manual/14-compatibility.md) §14.4.
+
+### Polymorphic equality can still observe opaque values
+
+Direct `==` and `!=` on a value whose type contains a hidden opaque type are
+rejected statically outside the defining module.  A polymorphic function that
+compares a type variable, such as
+`funct eq [T] (a T) (b T) : Boolean = == a b`, is checked against the rigid
+variable `T` and can still be instantiated with a hidden opaque type; equality
+then compares the representation.  This is a known limitation of `0.3.0`: the
+checker has no equality constraint before the `Eq` protocol in `0.3.4`.
+Programs must not use generic structural equality on opaque values outside the
+module that defines them; the defining module exports an equality function
+instead.  Until then only the direct and nested visible uses are rejected.
 
 ### Future surface reserved but not implemented
 

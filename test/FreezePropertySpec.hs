@@ -266,6 +266,10 @@ emptyScope = Scope
   , parent = Nothing
   , qualifiedHints = []
   , privateHints = []
+  , opaques = Map.empty
+  , foreigns = Map.empty
+  , foreignEffects = Map.empty
+  , currentModule = ""
   }
 
 runWithScope :: (Scope -> TypeCheckM a) -> Either (ErrorStack, TypeCheckError) a
@@ -405,10 +409,11 @@ hasVarOrRebind = \case
   TEParen block -> blockHasVar block
   TEResume e _ -> hasVarOrRebind e
   TELet _ bound body -> hasVarOrRebind bound || hasVarOrRebind body
-  TEPropAccess e _ -> hasVarOrRebind e
+  TEPropAccess e _ _ -> hasVarOrRebind e
   TEIfElse p t f -> any hasVarOrRebind [p, t, f]
   TEAnnot e _ -> hasVarOrRebind e
   TEWith e _ _ -> hasVarOrRebind e
+  TECoerce e _ _ -> hasVarOrRebind e
   _ -> False
 
 propHasVar :: TERecordProp -> Bool
@@ -608,7 +613,7 @@ genExpr depth
       , TEResume <$> genExpr (depth - 1) <*> pure TInt
       , TELet (LPATom ALPUnderscore)
           <$> genExpr (depth - 1) <*> genExpr (depth - 1)
-      , TEPropAccess <$> genExpr (depth - 1) <*> elements ["x", "y"]
+      , TEPropAccess <$> genExpr (depth - 1) <*> elements ["x", "y"] <*> pure TInt
       , TEIfElse
           <$> genExpr (depth - 1)
           <*> genExpr (depth - 1)

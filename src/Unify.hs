@@ -21,6 +21,8 @@ module Unify (
   applyTypeSubst,
   applyTypeArgSubst,
   applyEffRowSubst,
+  expandLocalOpaque,
+  resolveOpaqueType,
   applyEffConsSubst,
   unifyTypes,
   unifyArgType,
@@ -68,6 +70,7 @@ import Types (
     Funct(..),
     Mutability(..),
     TypeArg(..),
+    OpaqueDef(..),
     typeArgToTyp,
     typToTypeArg,
     TARecordProp(TARecordProp), ECons (..), tasteDisplay
@@ -84,11 +87,12 @@ import Control.Monad.State.Lazy (runState)
 import Control.Monad.Error.Class (throwError)
 import Record (taName, taMut, taTypeArg)
 import Data.Bifunctor (bimap)
+import Data.Maybe (fromMaybe, isJust)
 import Text.Printf (printf)
 import qualified Data.Text as T
 import Data.Text (Text)
 import Control.Lens (makeLenses, use, Field1 (_1), Field2 (_2), Field3 (_3), (-=), (+=), (.=), (%=))
-import TypedIR (Scope(..))
+import TypedIR (Scope(..), substTypeArgsInTyp)
 import Utils (Pretty(..))
 import ErrorContext (ErrorStack, ErrorFrame (..))
 import Data.Set (Set)
@@ -528,28 +532,40 @@ unifyArgType scope actual expected = do
 --   relaxation is recursive, because a component may itself be an aggregate
 --   with its own annotation: @[[Int]@{Read}]@ accepts @[[1]]@.
 subsumesType :: Scope -> Typ -> Typ -> TypeCheckM Scope
-subsumesType scope actual declared = do
-  a <- applyTypeSubst scope actual
-  d <- applyTypeSubst scope declared
-  case (a, d) of
-    -- `Nothing` is the bottom type: a value of it (the empty array literal) is
-    -- a value of every type.  The converse does not hold, so this case is not
-    -- symmetric -- see 'unifyTypes'.
-    (TNothing, _) -> pure scope
-    (TArray ta ra, TArray td rd) -> do
-      s <- subsumesType scope ta td
-      subsumesEffRow s ra rd
-    (TPair la ra fa, TPair ld rd fd) -> do
-      s1 <- subsumesType scope la ld
-      s2 <- subsumesType s1 ra rd
-      subsumesEffRow s2 fa fd
-    (TRecord pa fa, TRecord pd fd) -> do
-      s <- subsumesRecords scope pa pd
-      subsumesEffRow s fa fd
-    (TEnum n1 a1, TEnum n2 a2)
-      | n1 == n2 && length a1 == length a2 ->
-          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
-    _ -> unifyTypes scope actual declared
+subsumesType scope actual declared = go (64 :: Int) scope actual declared
+  where
+    go fuel sc actual0 declared0 = do
+      a <- applyTypeSubst sc actual0
+      d <- applyTypeSubst sc declared0
+      let eligible = not (isMetaTyp a || isMetaTyp d
+                          || a == TNothing || d == TNothing
+                          || sameOpaqueName a d)
+          expand x = case opaqueViewTyp sc x of
+            Just x' | x' /= x -> Just x'
+            _ -> Nothing
+          ea = if eligible then expand a else Nothing
+          eb = if eligible then expand d else Nothing
+      if fuel > 0 && (isJust ea || isJust eb)
+        then go (fuel - 1) sc (fromMaybe a ea) (fromMaybe d eb)
+        else case (a, d) of
+          -- `Nothing` is the bottom type: a value of it (the empty array literal) is
+          -- a value of every type.  The converse does not hold, so this case is not
+          -- symmetric -- see 'unifyTypes'.
+          (TNothing, _) -> pure sc
+          (TArray ta ra, TArray td rd) -> do
+            s <- subsumesType sc ta td
+            subsumesEffRow s ra rd
+          (TPair la ra fa, TPair ld rd fd) -> do
+            s1 <- subsumesType sc la ld
+            s2 <- subsumesType s1 ra rd
+            subsumesEffRow s2 fa fd
+          (TRecord pa fa, TRecord pd fd) -> do
+            s <- subsumesRecords sc pa pd
+            subsumesEffRow s fa fd
+          (TEnum n1 a1, TEnum n2 a2)
+            | n1 == n2 && length a1 == length a2 ->
+                foldM (\sc' (x, y) -> unifyTypeArgs sc' x y) sc (zip a1 a2)
+          _ -> unifyTypes sc actual0 declared0
 
 -- | The least type that both values have, used where two expressions must
 --   agree without either being the declared side: the components of an array
@@ -567,32 +583,45 @@ subsumesType scope actual declared = do
 --   empty component next to it to read too.  Anything else is an ordinary
 --   unification: two unrelated rigid types have no join.
 joinTypes :: Scope -> Typ -> Typ -> TypeCheckM (Typ, Scope)
-joinTypes scope t1 t2 = do
-  t1' <- applyTypeSubst scope t1
-  t2' <- applyTypeSubst scope t2
-  case (t1', t2') of
-    (TNothing, t) -> pure (t, scope)
-    (t, TNothing) -> pure (t, scope)
-    (TArray a1 r1, TArray a2 r2) -> do
-      (el, s) <- joinTypes scope a1 a2
-      (r, s') <- joinRows s r1 r2
-      pure (TArray el r, s')
-    (TPair l1 r1 f1, TPair l2 r2 f2) -> do
-      (l, s1) <- joinTypes scope l1 l2
-      (r, s2) <- joinTypes s1 r1 r2
-      (f, s3) <- joinRows s2 f1 f2
-      pure (TPair l r f, s3)
-    (TRecord p1 f1, TRecord p2 f2) ->
-      case joinRecords p1 p2 of
-        Just zipped -> do
-          (ps, s) <- foldM joinField ([], scope) zipped
-          (f, s') <- joinRows s f1 f2
-          pure (TRecord ps f, s')
-        Nothing -> unifyThen scope t1' t2'
-    (TEnum n1 a1, TEnum n2 a2)
-      | n1 == n2 && length a1 == length a2 -> do
-          (as, s) <- foldM joinArg ([], scope) (zip a1 a2)
-          pure (TEnum n1 as, s)
+joinTypes scope t1 t2 = go (64 :: Int) scope t1 t2
+  where
+    go fuel sc t10 t20 = do
+      t1' <- applyTypeSubst sc t10
+      t2' <- applyTypeSubst sc t20
+      let eligible = not (isMetaTyp t1' || isMetaTyp t2'
+                          || t1' == TNothing || t2' == TNothing
+                          || sameOpaqueName t1' t2')
+          expand x = case opaqueViewTyp sc x of
+            Just x' | x' /= x -> Just x'
+            _ -> Nothing
+          e1 = if eligible then expand t1' else Nothing
+          e2 = if eligible then expand t2' else Nothing
+      if fuel > 0 && (isJust e1 || isJust e2)
+        then go (fuel - 1) sc (fromMaybe t1' e1) (fromMaybe t2' e2)
+        else case (t1', t2') of
+          (TNothing, t) -> pure (t, sc)
+          (t, TNothing) -> pure (t, sc)
+          (TArray a1 r1, TArray a2 r2) -> do
+            (el, s) <- joinTypes sc a1 a2
+            (r, s') <- joinRows s r1 r2
+            pure (TArray el r, s')
+          (TPair l1 r1 f1, TPair l2 r2 f2) -> do
+            (l, s1) <- joinTypes sc l1 l2
+            (r, s2) <- joinTypes s1 r1 r2
+            (f, s3) <- joinRows s2 f1 f2
+            pure (TPair l r f, s3)
+          (TRecord p1 f1, TRecord p2 f2) ->
+            case joinRecords p1 p2 of
+              Just zipped -> do
+                (ps, s) <- foldM joinField ([], sc) zipped
+                (f, s') <- joinRows s f1 f2
+                pure (TRecord ps f, s')
+              Nothing -> unifyThen sc t1' t2'
+          (TEnum n1 a1, TEnum n2 a2)
+            | n1 == n2 && length a1 == length a2 -> do
+                (as, s) <- foldM joinArg ([], sc) (zip a1 a2)
+                pure (TEnum n1 as, s)
+          _ -> unifyThen sc t1' t2'
       where
         joinArg (acc, s) (x, y) = do
           -- A type argument has no join of its own: it is joined as the type
@@ -604,8 +633,6 @@ joinTypes scope t1 t2 = do
             Just a -> pure (acc <> [a], s')
             Nothing -> unifyThen s (typeArgToTyp x) (typeArgToTyp y) >>= \_ ->
               throwTypeCheckError $ TypeArgUnificationError x y
-    _ -> unifyThen scope t1' t2'
-  where
     joinField :: ([TRecordProp], Scope) -> (TRecordProp, TRecordProp) -> TypeCheckM ([TRecordProp], Scope)
     joinField (acc, s) (a, b) = do
       (t, s') <- joinTypes s (tTyp a) (tTyp b)
@@ -666,58 +693,132 @@ subsumesRecords scope props1 props2 = do
         && all (\(p1, p2) -> tName p1 == tName p2 && tMut p1 == tMut p2) zipped
 
 unifyTypes :: Scope -> Typ -> Typ -> TypeCheckM Scope
-unifyTypes scope t1 t2 = do
-  t1' <- applyTypeSubst scope t1
-  t2' <- applyTypeSubst scope t2
-  case (t1', t2') of
-    -- `Nothing` is the bottom type, and this rule is deliberately one-sided:
-    -- on the left it means "a value of the empty type, which also has type
-    -- `T`", so `var xs = []; xs := [1]` widens the element type.  On the right
-    -- it must not fire, or `f 1` would pass where the parameter is declared
-    -- `Nothing`; 'subsumesType' and 'joinTypes' are what make the other
-    -- positions order-independent.
-    (TNothing, _); (TInt, TInt); (TFloat, TFloat);
-      (TBoolean, TBoolean); (TString, TString); (TBytes, TBytes);
-      (TNil, TNil) ->
-      pure scope
-    (TVar x, TVar y) | x == y -> pure scope
-    (TVar x@Meta{}, t) -> do
-      t' <- applyTypeSubst scope t
-      if typeOccursInType x t' then
-        throwTypeCheckError $ TypeUnificationError t1' t'
-      else
-        bindMetaType scope x t'
-    -- A meta on either side is solvable, so this comes before the failure
-    -- case: `unifyTypes s (TVar bound) (TVar meta)` must bind the meta, not
-    -- reject a rigid variable that merely happens to be on the left.  The
-    -- swap is guarded by `Meta`: swapping two rigid variables would match
-    -- this branch again and loop.
-    (_, TVar Meta{}) -> unifyTypes scope t2' t1'
-    (TVar _, _) -> throwTypeCheckError $ TypeUnificationError t1' t2'
-    (TFlat x, TFlat y) | x == y -> pure scope
-    (TCScalar x, TCScalar y) | x == y -> pure scope
-    (TForeign l1 n1, TForeign l2 n2) | l1 == l2 && n1 == n2 -> pure scope
-    (TArray l1 r1, TArray l2 r2) -> do
-      scope' <- unifyTypes scope l1 l2
-      unifyEffRows scope' r1 r2
-    (TPair l1 r1 f1, TPair l2 r2 f2) -> do
-      scope' <- unifyTypes scope l1 l2
-      scope'' <- unifyTypes scope' r1 r2
-      unifyEffRows scope'' f1 f2
-    (TFunct (Funct i1 o1 e1), TFunct (Funct i2 o2 e2)) -> do
-      scope' <- unifyTypes scope i2 i1
-      scope'' <- unifyTypes scope' o1 o2
-      unifyEffRows scope'' e1 e2
-    (TRecord props1 f1, TRecord props2 f2) -> do
-      scope' <- unifyRecords scope props1 props2
-      unifyEffRows scope' f1 f2
-    (TEnum n1 a1, TEnum n2 a2)
-      | n1 == n2 && length a1 == length a2 ->
-          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
-    (TOpaque m1 n1 a1, TOpaque m2 n2 a2)
-      | m1 == m2 && n1 == n2 && length a1 == length a2 ->
-          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
-    _ -> throwTypeCheckError $ TypeUnificationError t1' t2'
+unifyTypes scope t1 t2 = go (64 :: Int) scope t1 t2
+  where
+    -- Inside the defining module an opaque alias is transparent, so a use
+    -- stands for its representation.  Two uses of the same opaque type still
+    -- match nominally first, and a metavariable on either side is solved
+    -- before expansion so inference keeps the alias when it can.  Fuel stops
+    -- a cyclic alias declaration from spinning forever.
+    go fuel sc a b = do
+      t1' <- applyTypeSubst sc a
+      t2' <- applyTypeSubst sc b
+      let eligible = not (isMetaTyp t1' || isMetaTyp t2'
+                          || t1' == TNothing || t2' == TNothing
+                          || sameOpaqueName t1' t2')
+          expand x = case opaqueViewTyp sc x of
+            Just x' | x' /= x -> Just x'
+            _ -> Nothing
+          ea = if eligible then expand t1' else Nothing
+          eb = if eligible then expand t2' else Nothing
+      if fuel > 0 && (isJust ea || isJust eb)
+        then go (fuel - 1) sc (fromMaybe t1' ea) (fromMaybe t2' eb)
+        else case (t1', t2') of
+          -- `Nothing` is the bottom type, and this rule is deliberately one-sided:
+          -- on the left it means "a value of the empty type, which also has type
+          -- `T`", so `var xs = []; xs := [1]` widens the element type.  On the right
+          -- it must not fire, or `f 1` would pass where the parameter is declared
+          -- `Nothing`; 'subsumesType' and 'joinTypes' are what make the other
+          -- positions order-independent.
+          (TNothing, _); (TInt, TInt); (TFloat, TFloat);
+            (TBoolean, TBoolean); (TString, TString); (TBytes, TBytes);
+            (TNil, TNil) ->
+            pure sc
+          (TVar x, TVar y) | x == y -> pure sc
+          (TVar x@Meta{}, t) -> do
+            t' <- applyTypeSubst sc t
+            if typeOccursInType x t' then
+              throwTypeCheckError $ TypeUnificationError t1' t'
+            else
+              bindMetaType sc x t'
+          -- A meta on either side is solvable, so this comes before the failure
+          -- case: `unifyTypes s (TVar bound) (TVar meta)` must bind the meta, not
+          -- reject a rigid variable that merely happens to be on the left.  The
+          -- swap is guarded by `Meta`: swapping two rigid variables would match
+          -- this branch again and loop.
+          (_, TVar Meta{}) -> go fuel sc t2' t1'
+          (TVar _, _) -> throwTypeCheckError $ TypeUnificationError t1' t2'
+          (TFlat x, TFlat y) | x == y -> pure sc
+          (TCScalar x, TCScalar y) | x == y -> pure sc
+          (TForeign l1 n1, TForeign l2 n2) | l1 == l2 && n1 == n2 -> pure sc
+          (TArray l1 r1, TArray l2 r2) -> do
+            scope' <- unifyTypes sc l1 l2
+            unifyEffRows scope' r1 r2
+          (TPair l1 r1 f1, TPair l2 r2 f2) -> do
+            scope' <- unifyTypes sc l1 l2
+            scope'' <- unifyTypes scope' r1 r2
+            unifyEffRows scope'' f1 f2
+          (TFunct (Funct i1 o1 e1), TFunct (Funct i2 o2 e2)) -> do
+            scope' <- unifyTypes sc i2 i1
+            scope'' <- unifyTypes scope' o1 o2
+            unifyEffRows scope'' e1 e2
+          (TRecord props1 f1, TRecord props2 f2) -> do
+            scope' <- unifyRecords sc props1 props2
+            unifyEffRows scope' f1 f2
+          (TEnum n1 a1, TEnum n2 a2)
+            | n1 == n2 && length a1 == length a2 ->
+                foldM (\sc' (x, y) -> unifyTypeArgs sc' x y) sc (zip a1 a2)
+          (TOpaque m1 n1 a1, TOpaque m2 n2 a2)
+            | m1 == m2 && n1 == n2 && length a1 == length a2 ->
+                foldM (\sc' (x, y) -> unifyTypeArgs sc' x y) sc (zip a1 a2)
+          _ -> throwTypeCheckError $ TypeUnificationError t1' t2'
+
+isMetaTyp :: Typ -> Bool
+isMetaTyp (TVar Meta{}) = True
+isMetaTyp _ = False
+
+sameOpaqueName :: Typ -> Typ -> Bool
+sameOpaqueName (TOpaque m1 n1 _) (TOpaque m2 n2 _) = m1 == m2 && n1 == n2
+sameOpaqueName _ _ = False
+
+lookupOpaqueScope :: Scope -> (Text, Text) -> Maybe OpaqueDef
+lookupOpaqueScope sc key =
+  case Map.lookup key sc.opaques of
+    Just def -> Just def
+    Nothing -> sc.parent >>= \p -> lookupOpaqueScope p key
+
+-- | The representation of an opaque alias when the current module is the one
+--   that declares it.
+opaqueViewTyp :: Scope -> Typ -> Maybe Typ
+opaqueViewTyp sc = \case
+  TOpaque m n args
+    | m == currentModule sc
+    , Just def <- lookupOpaqueScope sc (m, n)
+    , length (opaqueParams def) == length args ->
+        Just (substTypeArgsInTyp (zip (opaqueParams def) args) (opaqueRepr def))
+  _ -> Nothing
+
+opaqueViewArg :: Scope -> TypeArg -> Maybe TypeArg
+opaqueViewArg sc = \case
+  t@(TAOpaque m n args)
+    | m == currentModule sc
+    , Just def <- lookupOpaqueScope sc (m, n)
+    , length (opaqueParams def) == length args
+    , let expanded = substTypeArgsInTyp (zip (opaqueParams def) args) (opaqueRepr def)
+    , Just t' <- typToTypeArg expanded
+    , t' /= t ->
+        Just t'
+  _ -> Nothing
+
+-- | Expand a type declared opaque in the current module to its representation.
+--
+--   Used where the checker inspects the shape of a type: inside the defining
+--   module the representation is visible, outside it stays abstract.  The
+--   fuel bound keeps a recursive opaque declaration from looping; a type that
+--   cannot be expanded in the fuel is returned unchanged.
+expandLocalOpaque :: Scope -> Typ -> Typ
+expandLocalOpaque scope = go (64 :: Int)
+  where
+    go 0 t = t
+    go n t = case opaqueViewTyp scope t of
+      Just t' | t' /= t -> go (n - 1) t'
+      _ -> t
+
+-- | Resolve substitutions and expand a local opaque alias.
+resolveOpaqueType :: Scope -> Typ -> TypeCheckM Typ
+resolveOpaqueType scope typ = do
+  t <- applyTypeSubst scope typ
+  pure (expandLocalOpaque scope t)
 
 unifyRecords :: Scope -> [TRecordProp] -> [TRecordProp] -> TypeCheckM Scope
 unifyRecords scope props1 props2 = if length props1 /= length props2 then
@@ -1013,47 +1114,63 @@ unifyTypeArgLists scope l1 l2 =
     foldM (\scope' (t1, t2) -> unifyTypeArgs scope' t1 t2) scope (zip l1 l2)
 
 unifyTypeArgs :: Scope -> TypeArg -> TypeArg -> TypeCheckM Scope
-unifyTypeArgs scope t1 t2 = do
-  t1' <- applyTypeArgSubst scope t1
-  t2' <- applyTypeArgSubst scope t2
-  case (t1', t2') of
-    (TANothing, _) -> pure scope
-    (TAVar x, TAVar y) | x == y -> pure scope
+unifyTypeArgs scope t1 t2 = go (64 :: Int) scope t1 t2
+  where
+    go fuel sc a0 b0 = do
+      a <- applyTypeArgSubst sc a0
+      b <- applyTypeArgSubst sc b0
+      let eligible = not (isMetaArg a || isMetaArg b
+                          || a == TANothing || b == TANothing
+                          || sameOpaqueArg a b)
+          expand x = opaqueViewArg sc x >>= \x' -> if x' /= x then Just x' else Nothing
+          ea = if eligible then expand a else Nothing
+          eb = if eligible then expand b else Nothing
+      if fuel > 0 && (isJust ea || isJust eb)
+        then go (fuel - 1) sc (fromMaybe a ea) (fromMaybe b eb)
+        else case (a, b) of
+          (TANothing, _) -> pure sc
+          (TAVar x, TAVar y) | x == y -> pure sc
+          (TAVar x@Meta{}, t) -> do
+            t' <- applyTypeArgSubst sc t
+            if typeOccursInTypeArg x t' then
+              throwTypeCheckError $ TypeArgUnificationError a t'
+            else
+              bindMetaTypeArg sc x t'
+          -- Mirrors 'unifyTypes': a meta is solvable on either side.
+          (_, TAVar Meta{}) -> go fuel sc b a
+          (TAVar _, _) -> throwTypeCheckError $ TypeArgUnificationError a b
+          (TAInt, TAInt) -> pure sc
+          (TAFloat, TAFloat) -> pure sc
+          (TABoolean, TABoolean) -> pure sc
+          (TAString, TAString) -> pure sc
+          (TABytes, TABytes) -> pure sc
+          (TANil, TANil) -> pure sc
+          (TACScalar x, TACScalar y) | x == y -> pure sc
+          (TAForeign l1 n1, TAForeign l2 n2) | l1 == l2 && n1 == n2 -> pure sc
+          (TAFlat x, TAFlat y) | x == y -> pure sc
+          (TAArray l1, TAArray l2) -> unifyTypeArgs sc l1 l2
+          (TAPair l1 r1, TAPair l2 r2) -> do
+            scope' <- unifyTypeArgs sc l1 l2
+            unifyTypeArgs scope' r1 r2
+          (TAFunct i1 o1, TAFunct i2 o2) -> do
+            scope' <- unifyTypeArgs sc i2 i1
+            unifyTypeArgs scope' o1 o2
+          (TARecord props1, TARecord props2) -> unifyRecordArgs sc props1 props2
+          (TAEnum n1 a1, TAEnum n2 a2)
+            | n1 == n2 && length a1 == length a2 ->
+                foldM (\s (x, y) -> unifyTypeArgs s x y) sc (zip a1 a2)
+          (TAOpaque m1 n1 a1, TAOpaque m2 n2 a2)
+            | m1 == m2 && n1 == n2 && length a1 == length a2 ->
+                foldM (\s (x, y) -> unifyTypeArgs s x y) sc (zip a1 a2)
+          _ -> throwTypeCheckError $ TypeArgUnificationError a b
 
-    (TAVar x@Meta{}, t) -> do
-      t' <- applyTypeArgSubst scope t
-      if typeOccursInTypeArg x t' then
-        throwTypeCheckError $ TypeArgUnificationError t1' t'
-      else
-        bindMetaTypeArg scope x t'
+isMetaArg :: TypeArg -> Bool
+isMetaArg (TAVar Meta{}) = True
+isMetaArg _ = False
 
-    -- Mirrors 'unifyTypes': a meta is solvable on either side.
-    (_, TAVar Meta{}) -> unifyTypeArgs scope t2' t1'
-    (TAVar _, _) -> throwTypeCheckError $ TypeArgUnificationError t1' t2'
-    (TAInt, TAInt) -> pure scope
-    (TAFloat, TAFloat) -> pure scope
-    (TABoolean, TABoolean) -> pure scope
-    (TAString, TAString) -> pure scope
-    (TABytes, TABytes) -> pure scope
-    (TANil, TANil) -> pure scope
-    (TACScalar x, TACScalar y) | x == y -> pure scope
-    (TAForeign l1 n1, TAForeign l2 n2) | l1 == l2 && n1 == n2 -> pure scope
-    (TAFlat x, TAFlat y) | x == y -> pure scope
-    (TAArray l1, TAArray l2) -> unifyTypeArgs scope l1 l2
-    (TAPair l1 r1, TAPair l2 r2) -> do
-      scope' <- unifyTypeArgs scope l1 l2
-      unifyTypeArgs scope' r1 r2
-    (TAFunct i1 o1, TAFunct i2 o2) -> do
-      scope' <- unifyTypeArgs scope i2 i1
-      unifyTypeArgs scope' o1 o2
-    (TARecord props1, TARecord props2) -> unifyRecordArgs scope props1 props2
-    (TAEnum n1 a1, TAEnum n2 a2)
-      | n1 == n2 && length a1 == length a2 ->
-          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
-    (TAOpaque m1 n1 a1, TAOpaque m2 n2 a2)
-      | m1 == m2 && n1 == n2 && length a1 == length a2 ->
-          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
-    _ -> throwTypeCheckError $ TypeArgUnificationError t1' t2'
+sameOpaqueArg :: TypeArg -> TypeArg -> Bool
+sameOpaqueArg (TAOpaque m1 n1 _) (TAOpaque m2 n2 _) = m1 == m2 && n1 == n2
+sameOpaqueArg _ _ = False
 
 unifyRecordArgs :: Scope -> [TARecordProp] -> [TARecordProp] -> TypeCheckM Scope
 unifyRecordArgs scope props1 props2 = if length props1 /= length props2 then

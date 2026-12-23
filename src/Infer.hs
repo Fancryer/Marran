@@ -78,7 +78,9 @@ import Types(
     FunctDecl(..),
     tfunc, ECons (..), countArgs, monoScheme, EffDef(..),
     TARecordProp(TARecordProp),
-    typeArgToTyp
+    OpaqueDef(..),
+    typeArgToTyp,
+    typToTypeArg
   )
 import qualified Data.Map as Map
 import qualified Data.Set as Set
@@ -92,6 +94,8 @@ import Unify (
     joinTypes,
     subsumesType,
     applyTypeSubst,
+    expandLocalOpaque,
+    resolveOpaqueType,
     freshMetaTypeM,
     freshMetaTypeArgM,
     freshMetaM,
@@ -141,6 +145,7 @@ import TypedIR (
     pattern TEAnnot,
     pattern TEMatch,
     pattern TEWith,
+    pattern TECoerce,
     TypeRep(..),
     TypeShape(..),
     TypeRepProp(..),
@@ -257,10 +262,14 @@ substituteNode scope = \case
     bound' <- substituteTypedExpr scope bound
     body' <- substituteTypedExpr scope body
     pure $ TELet pat bound' body'
-  TEPropAccess e f -> TEPropAccess <$> substituteTypedExpr scope e <*> pure f
+  TEPropAccess e f t -> TEPropAccess <$> substituteTypedExpr scope e <*> pure f <*> pure t
   TEIfElse p t f -> TEIfElse <$> substituteTypedExpr scope p <*> substituteTypedExpr scope t <*> substituteTypedExpr scope f
   TEAnnot e t -> TEAnnot <$> substituteTypedExpr scope e <*> applyTypeSubst scope t
   TEWith e reps passed -> TEWith <$> substituteTypedExpr scope e <*> pure reps <*> pure passed
+  TECoerce e t rep -> do
+    e' <- substituteTypedExpr scope e
+    t' <- applyTypeSubst scope t
+    pure (TECoerce e' t' rep)
   TEMatch e t cs -> do
     e' <- substituteTypedExpr scope e
     t' <- applyTypeSubst scope t
@@ -465,6 +474,65 @@ typeOfTypedExprIn scope e = substituteTypedExpr scope e >>= typeOfTypedExprUnsaf
 typeOfTypedBlockIn :: Scope -> TypedIR.Block -> TypeCheckM Typ
 typeOfTypedBlockIn scope b = substituteBlock scope b >>= typeOfTypedBlockUnsafe
 
+-- | Does a type contain an opaque or foreign component that needs a runtime
+--   tag at this boundary?  Enums are inspected through their declaration with
+--   their type arguments substituted, and the visited set stops recursive
+--   enums from being expanded forever.
+typNeedsCoercion :: Scope -> Set.Set Text -> Typ -> Bool
+typNeedsCoercion scope = go
+  where
+    go seen = \case
+      TOpaque {} -> True
+      TForeign {} -> True
+      TArray t _ -> go seen t
+      TPair l r _ -> go seen l || go seen r
+      TRecord props _ -> any (\(TRecordProp _ _ t) -> go seen t) props
+      TEnum n args
+        | Set.member n seen -> any (goArg seen) args
+        | otherwise -> case Scope.findEnum True scope n of
+            Nothing -> any (goArg seen) args
+            Just def ->
+              let seen' = Set.insert n seen
+                  sub = zip (enumParams def) args
+                  fields = [ substTypeArgs sub ft | c <- enumCases def, (_, _, ft) <- enumCaseFields c ]
+              in any (goArg seen) args || any (go seen') fields
+      TForall _ _ _ _ _ body -> go seen body
+      TFunct _ -> False
+      _ -> False
+    goArg seen = go seen . typeArgToTyp
+
+-- | A type boundary where a runtime wrapper can be sealed or removed.  A
+--   variable and a polymorphic type have no shape to normalize against; the
+--   empty-array bottom likewise has no value of its own.
+concreteCoercionTarget :: Typ -> Bool
+concreteCoercionTarget = \case
+  TVar _ -> False
+  TForall {} -> False
+  TNothing -> False
+  _ -> True
+
+-- | Insert a coercion at a boundary whose source or target type mentions an
+--   opaque or foreign type.  Inside a module that declares an opaque type the
+--   representation is transparent, so an `Id` value used as `Int` has to lose
+--   its wrapper before it leaves; the source type still mentions the opaque
+--   type there, and the target shape strips it.
+coerceExprTo :: Scope -> Typ -> TypedExpr -> TypeCheckM TypedExpr
+coerceExprTo scope target expr = do
+  typ <- applyTypeSubst scope target
+  src <- typeOfTypedExprIn scope expr
+  let targetMentions = typNeedsCoercion scope Set.empty typ
+      sourceMentions = typNeedsCoercion scope Set.empty src
+  if not (concreteCoercionTarget typ && (targetMentions || sourceMentions))
+    then pure expr
+    else emit scope typ expr
+
+emit :: Scope -> Typ -> TypedExpr -> TypeCheckM TypedExpr
+emit scope typ expr = case expr of
+  TECoerce _ t _ | t == typ -> pure expr
+  _ -> do
+    let rep = typeRepOfTyp (Scope.findEnum True scope) typ
+    pure $ atTypedSpan (teSpan expr) (TECoerce expr typ rep)
+
 typeOfTypedExprUnsafe :: TypedExpr -> TypeCheckM Typ
 typeOfTypedExprUnsafe e = do
   case typeOfTypedExpr e of
@@ -493,8 +561,8 @@ withDeclFrame name sp = withErrorStack (EFIr $ IrFrame name sp)
 --   program takes, where a module sees only what it imported.
 inferChunk :: [Text] -> Types.Chunk -> TypeCheckM TypedIR.Chunk
 inferChunk args chunk = do
-  base <- Scope.globalScope args
-  fst <$> inferModule base chunk
+  base <- Scope.setCurrentModule "" <$> Scope.globalScope args
+  fst <$> inferModule "" base chunk
 
 -- | Check a whole program, one module at a time.
 --
@@ -519,8 +587,8 @@ inferProgram args (Program units sources entry) = do
       let declared = Map.fromList [ (p, declaredInterface m) | (p, m) <- mods ]
           tables = Map.union declared known
       checked <- forM mods $ \(p, m) -> do
-        base <- moduleScope args tables (modHeader m)
-        (chunk', face) <- inferModule base m
+        base <- moduleScope args tables p (modHeader m)
+        (chunk', face) <- inferModule p base m
         pure ((p, chunk'), (p, face))
       pure (Map.union (Map.fromList (map snd checked)) known
            , acc <> [Unit paths (map fst checked)])
@@ -536,6 +604,9 @@ data Interface = Interface {
     --   body, so it is read off the declarations while a cycle is still
     --   unresolved and off the checked bindings afterwards.
   , inTypeDirected :: Set.Set Text
+  , inOpaques :: Map.Map Text Types.OpaqueDef
+  , inForeigns :: Map.Map Text Types.ForeignTypeDef
+  , inForeignEffects :: Map.Map Text Types.ForeignEffectDef
   }
 
 -- | The type parameters a body feeds to a type-directed call.
@@ -654,6 +725,10 @@ declaredInterface (Module header stats) =
         | Types.SFunctDef _ d <- stats
         , not (Set.null (usedRuntimeTypes (const True) d.fBlock))
         ]
+    , inOpaques = Map.fromList [ (Types.opaqueName d, d) | Types.SOpaqueDef _ d <- stats ]
+    , inForeigns = Map.fromList [ (Types.foreignName d, d) | Types.SForeignTypeDef _ d <- stats ]
+    , inForeignEffects = Map.fromList
+        [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d <- stats ]
     }
 
 -- | The constructors of an enumeration, as the schemes of ordinary functions.
@@ -708,9 +783,10 @@ declaredTastes names vars =
 moduleScope ::
      [Text]
   -> Map.Map FilePath Interface
+  -> FilePath
   -> ModuleHeader
   -> TypeCheckM Scope
-moduleScope args tables header = do
+moduleScope args tables path header = do
   let resolved = tableEntries (mhResolved header)
       natives = [ imName imp | (_, imp) <- resolved, FromNative _ <- [imOrigin imp] ]
       -- An import may rename a type-level declaration: the enumeration of
@@ -725,7 +801,8 @@ moduleScope args tables header = do
         , imKind imp /= KindFunct
         , local /= imName imp
         ]
-  base <- Scope.nativeScope (`elem` natives) args
+  base0 <- Scope.nativeScope (`elem` natives) args
+  let base = Scope.setCurrentModule (T.pack path) base0
   scoped <- foldM (addImport renames base) base resolved
   -- A qualified spelling is a binding of its own, next to the name the import
   -- brought it under.  Copying the binding rather than rebuilding it keeps a
@@ -751,8 +828,8 @@ moduleScope args tables header = do
       [ inName face <> "::" <> imName imp
       | (local, imp) <- tableEntries (mhResolved header')
       , local /= imName imp
-      , FromModule path <- [imOrigin imp]
-      , Just face <- [Map.lookup path faces]
+      , FromModule modPath <- [imOrigin imp]
+      , Just face <- [Map.lookup modPath faces]
       , not (T.null (inName face))
       ]
 
@@ -762,8 +839,8 @@ moduleScope args tables header = do
     privateHintNames faces header' =
       [ (declared, inName face)
       | (_, imp) <- tableEntries (mhResolved header')
-      , FromModule path <- [imOrigin imp]
-      , Just face <- [Map.lookup path faces]
+      , FromModule modPath <- [imOrigin imp]
+      , Just face <- [Map.lookup modPath faces]
       , declared <- Map.keys (inValues face)
       , declared `notElem` Map.keys (mhResolved header')
       ]
@@ -779,7 +856,7 @@ moduleScope args tables header = do
                 Scope.addBindingWithTypeDirected local (renameScheme renames scheme) expr mut td row sc
               Nothing -> pure sc
         | otherwise -> pure sc
-      FromModule path -> case Map.lookup path tables of
+      FromModule modPath -> case Map.lookup modPath tables of
         Nothing -> pure sc
         Just face -> addFrom face sc
       where
@@ -799,7 +876,14 @@ moduleScope args tables header = do
             Nothing -> pure s
           KindEffect -> case Map.lookup (imName imp) (inEffects face) of
             Just def -> Scope.addEffect (renameEffect renames local def) s
-            Nothing -> pure s
+            Nothing -> case Map.lookup (imName imp) (inForeignEffects face) of
+              Just def -> Scope.addForeignEffect local def s
+              Nothing -> pure s
+          KindType -> case Map.lookup (imName imp) (inOpaques face) of
+            Just def -> Scope.addOpaque local def s
+            Nothing -> case Map.lookup (imName imp) (inForeigns face) of
+              Just def -> Scope.addForeign local def s
+              Nothing -> pure s
           -- A type or row alias lives in the elaborator, not in the checker.
           _ -> pure s
 
@@ -876,14 +960,14 @@ renameEffRow renames = go
 
 -- | Check one module against the scope it starts from, and report what it
 --   offers.
-inferModule :: Scope -> Types.Chunk -> TypeCheckM (TypedIR.Chunk, Interface)
-inferModule globalScope (Module header chunk) = do
+inferModule :: FilePath -> Scope -> Types.Chunk -> TypeCheckM (TypedIR.Chunk, Interface)
+inferModule path globalScope (Module header chunk) = do
   -- The builtins live in the outer scope, so a program declaration shadows
   -- one: `funct apply ...` in a program is the program's `apply`, and the
   -- library's is still reachable from a scope that does not rebind it.  It is
   -- also why a user name only has to be added to the program's scope, not
   -- merged with the builtin table.
-  let programScope = enterScope globalScope
+  let programScope = enterScope (Scope.setCurrentModule (T.pack path) globalScope)
   -- Первый проход: регистрируем только эффекты и функции (с предварительными схемами)
   (scope1, funSigs) <- foldM (\(sc, sigs) stat -> case stat of
       Types.SEnumDef sp enumDef -> withDeclFrame ("enum " <> enumName enumDef) sp $ do
@@ -908,6 +992,19 @@ inferModule globalScope (Module header chunk) = do
           throwTypeCheckError $ DuplicateDefinition $ "the effect `" <> effName effDef <> "` is defined twice"
         sc' <- Scope.addEffect effDef sc
         pure (sc', sigs)
+
+      Types.SOpaqueDef sp def -> withDeclFrame ("opaque type " <> Types.opaqueName def) sp $ do
+        sc' <- Scope.addOpaque (Types.opaqueName def) def sc
+        pure (sc', sigs)
+
+      Types.SForeignTypeDef sp def -> withDeclFrame ("foreign type " <> Types.foreignName def) sp $ do
+        sc' <- Scope.addForeign (Types.foreignName def) def sc
+        pure (sc', sigs)
+
+      Types.SForeignEffectDef sp def ->
+        withDeclFrame ("foreign effect " <> Types.foreignEffectName def) sp $ do
+          sc' <- Scope.addForeignEffect (Types.foreignEffectName def) def sc
+          pure (sc', sigs)
 
       Types.SFunctDef sp functDecl -> withDeclFrame ("funct " <> functDecl.fName) sp $ do
         let (retFxs, retTyp) = functDecl.fRet
@@ -993,6 +1090,13 @@ inferModule globalScope (Module header chunk) = do
       finalRetTyp <-
         applyTypeSubst scopeUnified' retTyp
 
+      -- The function body result is a type boundary: inside a module that
+      -- defines an opaque type the body may have a transparent representation
+      -- where the signature names the opaque type or the other way round.
+      let (blockStats, blockResult) = typedBlock
+      blockResult' <- coerceExprTo scopeUnified' finalRetTyp blockResult
+      let typedBlock' = (blockStats, blockResult')
+
       finalRetFxs <-
         traverse (applyEffRowSubst scopeUnified') retFxs
 
@@ -1033,7 +1137,7 @@ inferModule globalScope (Module header chunk) = do
               functDecl.fEvars
               finalArgs
               (finalRetFxs, finalRetTyp)
-              typedBlock
+              typedBlock'
               (if Set.member functDecl.fName tdNames
                 then map tasteName tvars
                 else [])
@@ -1045,9 +1149,9 @@ inferModule globalScope (Module header chunk) = do
   otherStats <- forM chunk $ \case
     Types.STypeDef _ name params typ -> pure $ Just $ TypedIR.STypeDef name params typ
     Types.SEffDef _ effDef -> pure $ Just $ TypedIR.SEffDef effDef
-    Types.SForeignEffectDef _ _ -> pure Nothing
-    Types.SForeignTypeDef _ _ -> pure Nothing
-    Types.SOpaqueDef _ _ -> pure Nothing
+    Types.SForeignEffectDef _ d -> pure $ Just $ TypedIR.SForeignEffectDef d
+    Types.SForeignTypeDef _ d -> pure $ Just $ TypedIR.SForeignTypeDef d
+    Types.SOpaqueDef _ d -> pure $ Just $ TypedIR.SOpaqueDef d
     Types.SRowDef _ rowDef -> pure $ Just $ TypedIR.SRowDef rowDef
     Types.SEnumDef _ enumDef -> pure $ Just $ TypedIR.SEnumDef enumDef
     Types.SFunctDef _ _ -> pure Nothing
@@ -1070,6 +1174,10 @@ inferModule globalScope (Module header chunk) = do
         , inEffects = Map.fromList
             [ (effName d, d) | Types.SEffDef _ d <- chunk ]
         , inTypeDirected = Set.intersection tdNames (Set.fromList funNames)
+        , inOpaques = Map.fromList [ (Types.opaqueName d, d) | Types.SOpaqueDef _ d <- chunk ]
+        , inForeigns = Map.fromList [ (Types.foreignName d, d) | Types.SForeignTypeDef _ d <- chunk ]
+        , inForeignEffects = Map.fromList
+            [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d <- chunk ]
         }
 
   pure (Module header $ catMaybes (otherStats <> map Just typedFuns), face)
@@ -1201,16 +1309,21 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     pending <- freshMetaRowM
     scopeRows <- subsumesEffRow finalScope finalFxs pending
     finalScope' <- subsumesEffRow scopeRows men pending
+    typedEntries' <- mapM (coerceExprTo finalScope' elemType) typedEntries
     wrapInferResultWithCell $
-      InferResult (TEArray elemType pending typedEntries) finalFxs finalScope'
+      InferResult (TEArray elemType pending typedEntries') finalFxs finalScope'
   Pair l r -> do
     InferResult l' lRow scope' <- inferExpr scope l
+    lTyp <- typeOfTypedExprIn scope' l'
+    l'' <- coerceExprTo scope' lTyp l'
     InferResult r' rRow scope'' <- inferExpr scope' r
-    men <- mentionRow scope'' (Set.union (fvTyped l') (fvTyped r'))
+    rTyp <- typeOfTypedExprIn scope'' r'
+    r'' <- coerceExprTo scope'' rTyp r'
+    men <- mentionRow scope'' (Set.union (fvTyped l'') (fvTyped r''))
     pending <- applyEffRowSubst scope'' =<< freshMetaRowM
     scopeRows <- subsumesEffRow scope'' (Eff.unionEffRows lRow rRow) pending
     scope''' <- subsumesEffRow scopeRows men pending
-    let pair = TEPair pending l' r'
+    let pair = TEPair pending l'' r''
     pure $
       InferResult
         pair
@@ -1263,9 +1376,11 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
             InferResult argExpr argFxs argScope <- inferExpr scope' resumeExpr
             argT <- typeOfTypedExprUnsafe argExpr
             scope'' <- unifyTypes argScope argT expectedI
+            expectedI' <- applyTypeSubst scope'' expectedI
+            argExpr' <- coerceExprTo scope'' expectedI' argExpr
             wrapInferResultWithCell $
               InferResult
-                (TEResume argExpr expectedO)
+                (TEResume argExpr' expectedO)
                 (Eff.unionEffRows argFxs expectedFxs)
                 scope''
           _ -> throwTypeCheckError $ EffectError "Invalid resume binding: not a function"
@@ -1325,11 +1440,12 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
         scope3'' = foldl (\sc n -> Scope.setTypeDirected n True sc)
           scope3'
           (Set.toList tdNames)
+    whtT' <- coerceExprTo scope3'' lpT whtT
     -- 5. Типизируем тело с уже доступными bindings.
     InferResult whrT whrFxs scope4 <- inferExpr scope3'' whr
     wrapInferResultWithCell $
       InferResult
-        (TypedIR.TELet lp whtT whrT)
+        (TypedIR.TELet lp whtT' whrT)
         (Eff.unionEffRows whtFxs whrFxs)
         (Scope.keepSubst scope4 scope1)
   PropAccess e n -> do
@@ -1349,20 +1465,21 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
             (RecordError $ "this record has no field `" <> n <> "`")
             (maybe [] pure (suggestionNote (map (\(TERecordProp _ n' _ _) -> n') props) n))
       _ -> do
-        recT <- typeOfTypedExprUnsafe t
+        recT0 <- typeOfTypedExprUnsafe t
+        recT <- resolveOpaqueType scope' recT0
         case recT of
           TRecord rprops pending -> do
             pending' <- applyEffRowSubst scope' pending
             case find ((n ==) . tName) rprops of
               Just rp ->
                 wrapInferResultWithCell $
-                  InferResult (TEPropAccess t n) (withPending pending' (Eff.unionEffRows fxs (readIf (tMut rp)))) scope'
+                  InferResult (TEPropAccess t n (tTyp rp)) (withPending pending' (Eff.unionEffRows fxs (readIf (tMut rp)))) scope'
               Nothing -> throwTypeCheckErrorWithNotes
                 (RecordError $ "this record has no field `" <> n <> "`")
                 (maybe [] pure (suggestionNote (map tName rprops) n))
           _ ->
             throwTypeCheckError $ RecordError $ T.pack
-            $ printf "cannot read the field `%s` of a value of type `%s`; only records have fields" n $ pretty recT
+            $ printf "cannot read the field `%s` of a value of type `%s`; only records have fields" n $ pretty recT0
   IfElse p t f -> do
     InferResult typP pFxs pScope <- inferExpr scope p
     typP' <- typeOfTypedExprIn pScope typP
@@ -1374,9 +1491,11 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- The two branches must have a common type, and `Nothing` (the type of an
     -- empty array) is bottom: `if c then [] else xs` is as well typed as
     -- `if c then xs else []`.
-    (_, iScope) <- joinTypes fScope typT' typF'
+    (joined, iScope) <- joinTypes fScope typT' typF'
+    typT'' <- coerceExprTo iScope joined typT
+    typF'' <- coerceExprTo iScope joined typF
     wrapInferResultWithCell $ InferResult
-      (TEIfElse typP typT typF)
+      (TEIfElse typP typT'' typF'')
       (Eff.unionEffRows pFxs $ Eff.unionEffRows tFxs fFxs)
       iScope
   Annot e t -> do
@@ -1389,7 +1508,8 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- the refinement rather than the type inference would have guessed.
     scope2 <- subsumesType scope1 actual t
     declared <- applyTypeSubst scope2 t
-    pure $ InferResult (TEAnnot eT declared) eFxs scope2
+    eT' <- coerceExprTo scope2 declared eT
+    pure $ InferResult (TEAnnot eT' declared) eFxs scope2
   Match subject clauses -> do
     InferResult subjectT subjectFxs scope1 <- inferExpr scope subject
     subjectTyp <- typeOfTypedExprIn scope1 subjectT
@@ -1402,7 +1522,7 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
       inferClauses scope1 subjectTyp [] Eff.empty Nothing clauses
     -- A value with no clause to take it is a mistake the checker can prove, so
     -- it is reported here rather than as a stuck interpreter later.
-    subjectResolved <- applyTypeSubst scope' subjectTyp
+    subjectResolved <- resolveOpaqueType scope' subjectTyp
     let rows = [ps | TMatchClause ps g _ <- clauses', isNothing g]
         missing = matchMissing scope' subjectResolved rows
     unless (null missing) $
@@ -1428,8 +1548,16 @@ inferClauses
   -> Maybe Typ
   -> [MatchClause]
   -> TypeCheckM ([TMatchClause], EffRow, Typ, Scope)
-inferClauses scope _ acc rowAcc typAcc [] =
-  pure (acc, rowAcc, fromMaybe TNothing typAcc, scope)
+inferClauses scope _ acc rowAcc typAcc [] = do
+  let final = fromMaybe TNothing typAcc
+      coerceBody (sts, e) = do
+        e' <- coerceExprTo scope final e
+        pure (sts, e')
+      coerceClause (TMatchClause ps g body) = do
+        body' <- coerceBody body
+        pure (TMatchClause ps g body')
+  clauses' <- mapM coerceClause acc
+  pure (clauses', rowAcc, final, scope)
 inferClauses scope subject acc rowAcc typAcc (MatchClause ps guard body : rest) = do
   -- A clause opens a scope of its own: the names its patterns bind are visible
   -- to its guard and its block, and they shadow an outer name of the same
@@ -1516,7 +1644,7 @@ checkClausePatterns scope subject ps = do
 --   costs to compute.
 inferPattern :: Scope -> Typ -> Pattern -> TypeCheckM (TPattern, [(Text, Typ)], EffRow, Scope)
 inferPattern scope subject (MkPattern sp node) = do
-  subject' <- applyTypeSubst scope subject
+  subject' <- resolveOpaqueType scope subject
   go scope subject' node
   where
     finish sc node' bs row = pure (MkTPattern sp node', bs, row, sc)
@@ -1558,9 +1686,22 @@ inferPattern scope subject (MkPattern sp node) = do
         -- comparison is an ordinary field access from a name the program
         -- already has.
         InferResult eT eFxs sc1 <- inferExpr sc0 e
-        let eT' = foldl
-              (\typed field -> atTypedSpan (teSpan typed) (TEPropAccess typed field))
-              eT path
+        let buildPath sc cur [] = pure (sc, cur)
+            buildPath sc cur (field : rest) = do
+              curT <- typeOfTypedExprIn sc cur
+              curT' <- resolveOpaqueType sc curT
+              case curT' of
+                TRecord props _ -> case find ((field ==) . tName) props of
+                  Just (TRecordProp _ _ ft) -> do
+                    let next = atTypedSpan (teSpan cur) (TEPropAccess cur field ft)
+                    buildPath sc next rest
+                  Nothing -> throwTypeCheckErrorWithNotes
+                    (RecordError $ "this record has no field `" <> field <> "`")
+                    (maybe [] pure (suggestionNote (map tName props) field))
+                _ -> throwTypeCheckError $ RecordError $ T.pack
+                  $ printf "cannot read the field `%s` of a value of type `%s`; only records have fields"
+                      field (pretty curT)
+        (_, eT') <- buildPath sc1 eT path
         eTyp <- typeOfTypedExprIn sc1 eT'
         sc2 <- unifyTypes sc1 t eTyp
         -- Comparing two values of a type that holds cells reads those cells.
@@ -1694,11 +1835,18 @@ substTypeArgs su = go
 --   set stops a recursive enum (`enum Nat | Succ (val n : Nat)`) from asking
 --   about itself forever: a cycle without a `var` field holds no cell.
 typeHoldsCell :: Scope -> Typ -> TypeCheckM Bool
-typeHoldsCell scope = go Set.empty
+typeHoldsCell scope = go Set.empty Set.empty
   where
-    go seen = \case
+    go seenO seenE = \case
+      t@(TOpaque m n _)
+        | m == currentModule scope
+        , not (Set.member (m, n) seenO)
+        , let expanded = expandLocalOpaque scope t
+        , expanded /= t ->
+            go (Set.insert (m, n) seenO) seenE expanded
+        | otherwise -> pure False
       TEnum n args
-        | Set.member n seen -> pure False
+        | Set.member n seenE -> pure False
         | otherwise -> case Scope.findEnum True scope n of
             Nothing -> pure False
             Just def -> do
@@ -1711,11 +1859,11 @@ typeHoldsCell scope = go Set.empty
                     any (any (\(m, _, _) -> m == Var) . enumCaseFields) (enumCases def)
               if hasVarField
                 then pure True
-                else or <$> mapM (go (Set.insert n seen)) fieldTypes
+                else or <$> mapM (go seenO (Set.insert n seenE)) fieldTypes
       TRecord props _ -> or <$> mapM (\(TRecordProp m _ t) ->
-          if m == Var then pure True else go seen t) props
-      TArray t _ -> go seen t
-      TPair l r _ -> (||) <$> go seen l <*> go seen r
+          if m == Var then pure True else go seenO seenE t) props
+      TArray t _ -> go seenO seenE t
+      TPair l r _ -> (||) <$> go seenO seenE l <*> go seenO seenE r
       _ -> pure False
 
 -- | The alternatives a @match@ still needs, one note per line.
@@ -1892,6 +2040,7 @@ addLambdaTypeParams expr scheme =
       TEXLambda lam -> lam.lTvars
       TEParen ([], inner) -> lambdaTvars inner
       TEAnnot inner _ -> lambdaTvars inner
+      TECoerce inner _ _ -> lambdaTvars inner
       _ -> []
 
 -- | The same question about an already-typed expression.
@@ -1901,6 +2050,7 @@ typedValueIsTypeDirected scope = \case
   TEXVar v _ -> maybe False isTypeDirectedBinding (Scope.findBindingWithRow True scope v)
   TEParen ([], inner) -> typedValueIsTypeDirected scope inner
   TEAnnot inner _ -> typedValueIsTypeDirected scope inner
+  TECoerce inner _ _ -> typedValueIsTypeDirected scope inner
   _ -> False
 
 -- | Does this expression denote a value that consumes type arguments?
@@ -1922,6 +2072,67 @@ valueIsTypeDirected scope = \case
   Paren ([], inner) -> valueIsTypeDirected scope inner
   Annot inner _ -> valueIsTypeDirected scope inner
   _ -> False
+
+-- | Resolve the type arguments of a type-directed binding to the types its
+--   run-time representation describes.  Inside an opaque type's defining
+--   module the representation is visible and is used directly; outside it is
+--   hidden, so a type-directed native cannot build a value of it.  A foreign
+--   handle has no Mårran representation anywhere and is always rejected.
+resolveTypeDirectedTyp :: Scope -> Text -> Typ -> Either Text Typ
+resolveTypeDirectedTyp scope who = go Set.empty
+  where
+    go seen = \case
+      TOpaque m n args
+        | m /= currentModule scope ->
+            Left $ "`" <> who <> "` cannot build a value of the opaque type `" <> n
+              <> "` outside the module that defines it"
+        | Set.member (m, n) seen ->
+            Left $ "`" <> who <> "` cannot build a value of the recursive opaque type `"
+              <> n <> "`"
+        | otherwise -> case Scope.findOpaque True scope m n of
+            Nothing -> Left $ "`" <> who <> "` cannot build a value of the opaque type `"
+              <> n <> "`"
+            Just def ->
+              let repr = substTypeArgs (zip (opaqueParams def) args) (opaqueRepr def)
+              in go (Set.insert (m, n) seen) repr
+      TForeign _ n ->
+        Left $ "`" <> who <> "` cannot build a value of the foreign type `" <> n
+          <> "`; a foreign handle has no Mårran representation"
+      TArray t r -> TArray <$> go seen t <*> pure r
+      TPair l r fx -> TPair <$> go seen l <*> go seen r <*> pure fx
+      TRecord props r ->
+        TRecord <$> traverse (\p -> do t' <- go seen (tTyp p); pure p {tTyp = t'}) props <*> pure r
+      TEnum n args -> TEnum n <$> mapM (goArg seen) args
+      TFunct (Funct i o fxs) -> TFunct <$> (Funct <$> go seen i <*> go seen o <*> pure fxs)
+      TForall ts es rs els rls body ->
+        TForall ts es rs els rls <$> go seen body
+      t -> Right t
+
+    goArg seen = \case
+      TAVar v -> Right (TAVar v)
+      TAInt -> Right TAInt
+      TAFloat -> Right TAFloat
+      TABoolean -> Right TABoolean
+      TAString -> Right TAString
+      TABytes -> Right TABytes
+      TANil -> Right TANil
+      TANothing -> Right TANothing
+      TACScalar c -> Right (TACScalar c)
+      TAFlat n -> Right (TAFlat n)
+      TAArray t -> TAArray <$> goArg seen t
+      TAPair l r -> TAPair <$> goArg seen l <*> goArg seen r
+      TAFunct i o -> TAFunct <$> goArg seen i <*> goArg seen o
+      TARecord props -> TARecord <$> traverse (\(TARecordProp m n t) -> TARecordProp m n <$> goArg seen t) props
+      TAEnum n args -> TAEnum n <$> mapM (goArg seen) args
+      TAOpaque m n args -> do
+        t <- go seen (TOpaque m n args)
+        case typToTypeArg t of
+          Just ta -> Right ta
+          Nothing -> Left $ "`" <> who <> "` cannot build a value of the opaque type `" <> n
+            <> "` outside the module that defines it"
+      TAForeign _ n ->
+        Left $ "`" <> who <> "` cannot build a value of the foreign type `" <> n
+          <> "`; a foreign handle has no Mårran representation"
 
 -- | The first part of a type that a type-directed native cannot build.
 --   Enums are not expanded: their fields are known per constructor, and a
@@ -1957,7 +2168,8 @@ inferWithTypeDirected scope v b@(ValueBinding scheme _ _ _ _) ts es rs = do
         ]
     (tvars, args) | length tvars == length args -> do
       let tys = map typeArgToTyp args
-          reps = map (typeRepOfTyp (Scope.findEnum True scope)) tys
+      resolved <- mapM (either (throwTypeCheckError . ApplicationError) pure . resolveTypeDirectedTyp scope v) tys
+      let reps = map (typeRepOfTyp (Scope.findEnum True scope)) resolved
       when (isNativeTypeDirectedBinding b) $
         case reps of
           [rep] -> case firstUnsupported rep of
@@ -2099,12 +2311,17 @@ inferRecord scope Nothing props = withNewLevel $ do
     (\(accProps, accFxs, sc) (ERecordProp mut name typOpt expr) -> do
       InferResult exprT exprFxs sc' <- inferExpr sc expr
       exprT' <- typeOfTypedExprUnsafe exprT
-      (propT, sc'') <- case typOpt of
+      (propT, exprT'', sc'') <- case typOpt of
         -- A field annotation may be an aggregate with its own pending row,
         -- which is an upper bound like every other annotation of an aggregate.
-        Just annot -> (annot, ) <$> subsumesType sc' exprT' annot
-        Nothing -> pure (exprT', sc')
-      pure (accProps <> [TERecordProp mut name propT exprT], Eff.unionEffRows accFxs exprFxs, sc'')
+        Just annot -> do
+          scAnn <- subsumesType sc' exprT' annot
+          e' <- coerceExprTo scAnn annot exprT
+          pure (annot, e', scAnn)
+        Nothing -> do
+          e' <- coerceExprTo sc' exprT' exprT
+          pure (exprT', e', sc')
+      pure (accProps <> [TERecordProp mut name propT exprT''], Eff.unionEffRows accFxs exprFxs, sc'')
     ) ([], Eff.empty, scope) props
   -- T-Rec: the annotation bounds the component rows and their mentions; a
   -- `var` field additionally makes the construction create a cell.
@@ -2116,7 +2333,8 @@ inferRecord scope Nothing props = withNewLevel $ do
 
 inferRecord scope (Just anchor) props = withNewLevel $ do
   InferResult anchorExpr anchorFxs scope1 <- inferExpr scope anchor
-  anchorTyp <- typeOfTypedExprUnsafe anchorExpr
+  anchorTyp0 <- typeOfTypedExprUnsafe anchorExpr
+  anchorTyp <- resolveOpaqueType scope1 anchorTyp0
   case anchorTyp of
     TRecord baseProps basePending -> do
       -- Накапливаем TERecordProp в отдельном аккумуляторе
@@ -2124,9 +2342,14 @@ inferRecord scope (Just anchor) props = withNewLevel $ do
         (\(accProps, accFxs, sc) (ERecordProp mut name typOpt expr) -> do
           InferResult exprExpr exprFxs sc' <- inferExpr sc expr
           exprTyp <- typeOfTypedExprUnsafe exprExpr
-          (propT, sc'') <- case typOpt of
-            Just annot -> (annot,) <$> subsumesType sc' exprTyp annot
-            Nothing -> pure (exprTyp, sc')
+          (propT, exprExpr', sc'') <- case typOpt of
+            Just annot -> do
+              scAnn <- subsumesType sc' exprTyp annot
+              e' <- coerceExprTo scAnn annot exprExpr
+              pure (annot, e', scAnn)
+            Nothing -> do
+              e' <- coerceExprTo sc' exprTyp exprExpr
+              pure (exprTyp, e', sc')
           -- Проверяем мутабельность и существование поля в скоупе
           case find ((name ==) . tName) baseProps of
             Just (TRecordProp baseMut _ _) ->
@@ -2137,13 +2360,13 @@ inferRecord scope (Just anchor) props = withNewLevel $ do
                 -- Удаляем старое TERecordProp с таким же именем, если есть
                 let accProps' = filter (\(TERecordProp _ n _ _) -> n /= name) accProps
                 pure (
-                    accProps' <> [TERecordProp mut name propT exprExpr],
+                    accProps' <> [TERecordProp mut name propT exprExpr'],
                     Eff.unionEffRows accFxs exprFxs,
                     sc''
                   )
             Nothing ->
               -- Новое поле
-              pure (accProps <> [TERecordProp mut name propT exprExpr], Eff.unionEffRows accFxs exprFxs, sc'')
+              pure (accProps <> [TERecordProp mut name propT exprExpr'], Eff.unionEffRows accFxs exprFxs, sc'')
         ) ([], anchorFxs, scope1) props
       -- `#{ base | ... }` is an update, not an extension: the result has every
       -- field of the base, and the listed ones replace the base's.  An
@@ -2151,7 +2374,7 @@ inferRecord scope (Just anchor) props = withNewLevel $ do
       -- value, since a `val` field never changes), so its typed expression is
       -- the field access on the base.
       let inherited =
-            [ TERecordProp m n t (TEPropAccess anchorExpr n)
+            [ TERecordProp m n t (TEPropAccess anchorExpr n t)
             | TRecordProp m n t <- baseProps
             , not (any (\(ERecordProp _ n' _ _) -> n' == n) props)
             ]
@@ -2539,6 +2762,22 @@ inferApply scope callee0 arg0 = do
     (Eff.empty, scope3)
     (argFxs : lateFxs : calleeFxs : rows)
 
+  -- An opaque alias outside its defining module has no structural equality:
+  -- comparing it with `==` or `!=` would inspect the hidden representation.
+  -- Inside the module the representation is visible and ordinary equality is
+  -- allowed; a foreign handle is compared by identity, so it is not checked.
+  case comparisonBuiltin scope calleeT of
+    Just op -> do
+      resolvedInputs <- mapM (applyTypeSubst scope4) inputs
+      case firstHiddenOpaque scope4 resolvedInputs of
+        Just name -> throwTypeCheckError $ TypeError $ T.concat [
+            "`", op, "` cannot compare a value of the opaque type `", name,
+            "` outside the module that defines it; use an equality function ",
+            "exported by that module instead"
+          ]
+        Nothing -> pure ()
+    Nothing -> pure ()
+
   -- A lambda can be read before a later argument fixes its parameter type:
   -- `compose {x = * x 2} {x = + x 1} 2` gives the first lambda an arrow whose
   -- input is still a variable.  Substitute once more with the scope the whole
@@ -2584,6 +2823,63 @@ inferApply scope callee0 arg0 = do
       pure (sc'', setAt i t slots, fxs')
 
     setAt i x xs = [ if j == i then Just x else y | (j, y) <- zip [0 ..] xs ]
+
+-- | The name of a builtin structural comparison the callee denotes, when it
+--   is still the native binding rather than a user declaration that shadows
+--   it.
+comparisonBuiltin :: Scope -> TypedExpr -> Maybe Text
+comparisonBuiltin scope = go
+  where
+    go = \case
+      TEXVar v _ -> case Scope.findBindingWithRow True scope v of
+        Just (ValueBinding _ (NLambda (NativeLambdaSign n _ _ _)) _ _ _)
+          | n == "==" || n == "!=" -> Just n
+        _ -> Nothing
+      TEParen _ -> Nothing
+      TEAnnot inner _ -> go inner
+      TECoerce inner _ _ -> go inner
+      _ -> Nothing
+
+-- | The first opaque type a value of this type would inspect on comparison,
+--   when it is defined in another module.  Nested occurrences count: `==` on
+--   an array or record of opaque values still reaches the representation.
+firstHiddenOpaque :: Scope -> [Typ] -> Maybe Text
+firstHiddenOpaque scope = listToMaybe . concatMap (check Set.empty Set.empty)
+  where
+    check seenO seenE = \case
+      TOpaque m n args
+        | m /= currentModule scope -> [n]
+        | Set.member (m, n, args) seenO ->
+            concatMap (check seenO seenE . typeArgToTyp) args
+        | otherwise ->
+            let seenO' = Set.insert (m, n, args) seenO
+                inner = case Scope.findOpaque True scope m n of
+                  Nothing -> []
+                  Just def ->
+                    let sub = zip (opaqueParams def) args
+                        repr = substTypeArgs sub (opaqueRepr def)
+                    in check seenO' seenE repr
+            in concatMap (check seenO' seenE . typeArgToTyp) args <> inner
+      TArray t _ -> check seenO seenE t
+      TPair l r _ -> check seenO seenE l <> check seenO seenE r
+      TFunct (Funct i o _) -> check seenO seenE i <> check seenO seenE o
+      TRecord props _ -> concatMap (check seenO seenE . tTyp) props
+      TEnum n args
+        | Set.member (n, args) seenE ->
+            concatMap (check seenO seenE . typeArgToTyp) args
+        | otherwise ->
+            let seenE' = Set.insert (n, args) seenE
+                fields = case Scope.findEnum True scope n of
+                  Nothing -> []
+                  Just def ->
+                    let sub = zip (enumParams def) args
+                    in [ substTypeArgs sub ft
+                       | c <- enumCases def, (_, _, ft) <- enumCaseFields c ]
+            in concatMap (check seenO seenE' . typeArgToTyp) args
+               <> concatMap (check seenO seenE') fields
+      TForall _ _ _ _ _ body -> check seenO seenE body
+      TForeign _ _ -> []
+      _ -> []
 
 -- | `f a b` as the callee and its arguments, in order.
 applicationSpine :: Expr -> [Expr] -> (Expr, [Expr])
@@ -2645,7 +2941,9 @@ checkExpr scope expected expr = do
       -- T-App: the argument's row must be included in the parameter's latent
       -- row, not equal to it.
       sc' <- unifyArgType sc t' expected
-      pure (InferResult t fxs sc')
+      expectedResolved <- applyTypeSubst sc' expectedT
+      t'' <- coerceExprTo sc' expectedResolved t
+      pure (InferResult t'' fxs sc')
 
 -- | A bare lambda read against the arrow it must have.
 checkLambdaAgainst :: Scope -> Types.Lambda -> Typ -> Typ -> EffRow -> InferM TypedExpr
@@ -2697,6 +2995,8 @@ inferLambda scope lam = withNewLevel $ do
 
   argT'' <- applyTypeSubst scope5 argT'
   retT'' <- applyTypeSubst scope5 retT'
+  let (bodyStats, bodyExpr) = blockT
+  bodyExpr' <- coerceExprTo scope5 retT'' bodyExpr
 
   -- A lambda that builds a value from one of its own type parameters consumes
   -- those parameters before its value argument.  The test is syntactic and
@@ -2716,7 +3016,7 @@ inferLambda scope lam = withNewLevel $ do
       argT''
       retT''
       fxs''
-      blockT
+      (bodyStats, bodyExpr')
       typeDirected)
     Eff.empty
     -- модель: лямбда открывает область, выход из неё сохраняет только подстановки
@@ -2978,6 +3278,8 @@ inferStatNode scope stat =
     scope4' <- case recMeta of
       Just placeholder -> unifyTypes scope4 placeholder expectedTyp
       Nothing -> pure scope4
+    expectedResolved <- applyTypeSubst scope4' expectedTyp
+    exprForBinding' <- coerceExprTo scope4' expectedResolved exprForBinding
 
     -- 5. Generalize (only for val/imm)
     finalScheme0 <-
@@ -2990,7 +3292,7 @@ inferStatNode scope stat =
     -- binding stores: every use has to instantiate them, and `with [T]` on
     -- such a use must find them in the scheme.
     let finalScheme =
-          if m /= Var then addLambdaTypeParams exprForBinding finalScheme0
+          if m /= Var then addLambdaTypeParams exprForBinding' finalScheme0
           else finalScheme0
 
     -- 6. Add binding to Scope
@@ -2999,7 +3301,7 @@ inferStatNode scope stat =
       finalScheme
       (XVar n)
       m
-      (typedValueIsTypeDirected scope4' exprForBinding)
+      (typedValueIsTypeDirected scope4' exprForBinding')
       bindingRow
       scope4'
 
@@ -3008,7 +3310,7 @@ inferStatNode scope stat =
 
     pure $
       InferResult
-        (TypedIR.Bind isRec m n exprForBinding)
+        (TypedIR.Bind isRec m n exprForBinding')
         finalFxs
         scope5
   Types.Assign n path e -> do
@@ -3046,7 +3348,9 @@ inferStatNode scope stat =
           (Eff.unionEffRows eFxs walkedFxs)
           (Eff.closedOfFlat "Rebind")
     scopeU <- unifyTypes scopeRow fieldT eT'
-    pure $ InferResult (TypedIR.Rebind n path eT) finalFxs scopeU
+    fieldT' <- applyTypeSubst scopeU fieldT
+    eT'' <- coerceExprTo scopeU fieldT' eT
+    pure $ InferResult (TypedIR.Rebind n path eT'') finalFxs scopeU
 
 -- | Walk the fields of a path assignment and return the slot that is written:
 --   its type, its mutability and the row the walk costs.
@@ -3071,7 +3375,7 @@ walkAssignmentPath scope typ names fxs = case names of
 --   pending row and the field itself.
 fieldSlot :: Scope -> Typ -> Text -> TypeCheckM (Scope, EffRow, TRecordProp)
 fieldSlot scope typ field = do
-  typ' <- applyTypeSubst scope typ
+  typ' <- resolveOpaqueType scope typ
   case typ' of
     TRecord props pending -> do
       pending' <- applyEffRowSubst scope pending
@@ -3255,23 +3559,30 @@ collectRvarsFromEffRow except fx =
 --   У стрелки учитывается только её собственный ряд, а не тип результата: функция,
 --   которая создаёт состояние (make), само состояние не держит.
 bearsState :: Scope -> Typ -> Maybe Bool
-bearsState scope = go Set.empty
+bearsState scope = go Set.empty Set.empty
   where
-    go seen = \case
-      TArray t r -> combine [go seen t, Just (effRowBearsState r)]
-      TPair l r fx -> combine [go seen l, go seen r, Just (effRowBearsState fx)]
+    go seenO seenE = \case
+      t@(TOpaque m n _)
+        | m == currentModule scope
+        , not (Set.member (m, n) seenO)
+        , let expanded = expandLocalOpaque scope t
+        , expanded /= t ->
+            go (Set.insert (m, n) seenO) seenE expanded
+        | otherwise -> Just False
+      TArray t r -> combine [go seenO seenE t, Just (effRowBearsState r)]
+      TPair l r fx -> combine [go seenO seenE l, go seenO seenE r, Just (effRowBearsState fx)]
       TFunct (Funct _ _ row) -> Just (effRowBearsState row)
       TRecord props fx
         | any ((== Var) . tMut) props -> Just True
         | otherwise ->
-            combine (map (go seen . tTyp) props <> [Just (effRowBearsState fx)])
+            combine (map (go seenO seenE . tTyp) props <> [Just (effRowBearsState fx)])
       -- An enumeration's fields come from its declaration with the type
       -- arguments substituted.  A `var` field always carries state, and a
       -- field whose type carries state makes the enumeration carry it too.
       -- Recursion terminates by not expanding an enumeration already seen: a
       -- cycle with no `var` field anywhere holds no cell.
       TEnum n args
-        | Set.member n seen -> Just False
+        | Set.member n seenE -> Just False
         | otherwise -> case Scope.findEnum True scope n of
             Nothing -> Just True
             Just def ->
@@ -3283,7 +3594,7 @@ bearsState scope = go Set.empty
                     ]
               in if any (\(m, _) -> m == Var) fields
                    then Just True
-                   else combine (map (go (Set.insert n seen) . snd) fields)
+                   else combine (map (go seenO (Set.insert n seenE) . snd) fields)
       -- An inference variable may still be instantiated with a type that
       -- carries state, so the answer is not known yet.  A rigid variable
       -- (bound by a signature, or a skolem) cannot: nothing can make it a
@@ -3340,9 +3651,10 @@ isFrozenExpr = \case
   TEParen b -> isFrozenBlock b
   TEResume e _ -> isFrozenExpr e
   TELet _ bound body -> isFrozenExpr bound && isFrozenExpr body
-  TEPropAccess e _ -> isFrozenExpr e
+  TEPropAccess e _ _ -> isFrozenExpr e
   TEIfElse p t f -> isFrozenExpr p && isFrozenExpr t && isFrozenExpr f
   TEAnnot e _ -> isFrozenExpr e
+  TECoerce e _ _ -> isFrozenExpr e
   TEWith e _ _ -> isFrozenExpr e
   TEMatch e _ cs ->
     isFrozenExpr e && all clauseFrozen cs
@@ -3714,9 +4026,10 @@ fvTyped = \case
             then Set.difference boundFV names
             else boundFV
     in Set.union boundFV' (Set.difference (fvTyped body) names)
-  TEPropAccess e _ -> fvTyped e
+  TEPropAccess e _ _ -> fvTyped e
   TEIfElse p t f -> Set.unions [fvTyped p, fvTyped t, fvTyped f]
   TEAnnot e _ -> fvTyped e
+  TECoerce e _ _ -> fvTyped e
   TEWith e _ _ -> fvTyped e
   TEMatch e _ cs ->
     Set.unions $ fvTyped e : map clauseVars cs
@@ -3785,9 +4098,16 @@ fvTypedBlock (stats, expr) = go Set.empty stats
 --   parameter, whose row is the arrow's latent row, but the capture rule of a
 --   block result must stay conservative.
 canHoldStateIn :: Scope -> Typ -> TypeCheckM Bool
-canHoldStateIn scope = go Set.empty
+canHoldStateIn scope = go Set.empty Set.empty
   where
-    go seen = \case
+    go seenO seenE = \case
+      t@(TOpaque m n _)
+        | m == currentModule scope
+        , not (Set.member (m, n) seenO)
+        , let expanded = expandLocalOpaque scope t
+        , expanded /= t ->
+            go (Set.insert (m, n) seenO) seenE expanded
+        | otherwise -> pure True
       TInt -> pure False
       TFloat -> pure False
       TBoolean -> pure False
@@ -3797,12 +4117,12 @@ canHoldStateIn scope = go Set.empty
       TForeign _ _ -> pure False
       TNil -> pure False
       TNothing -> pure False
-      TArray t r -> (|| effRowBearsState r) <$> go seen t
+      TArray t r -> (|| effRowBearsState r) <$> go seenO seenE t
       TPair l r fx ->
         (\ls rs -> ls || rs || effRowBearsState fx)
-          <$> go seen l <*> go seen r
+          <$> go seenO seenE l <*> go seenO seenE r
       TRecord props r -> do
-        fields <- or <$> mapM (go seen . tTyp) props
+        fields <- or <$> mapM (go seenO seenE . tTyp) props
         pure $ any (\p -> tMut p == Var) props
           || fields
           || effRowBearsState r
@@ -3813,7 +4133,7 @@ canHoldStateIn scope = go Set.empty
       -- Recursion terminates by not asking about an enum already being
       -- expanded: a cycle that has no `var` field anywhere holds no cell.
       TEnum n args
-        | Set.member n seen -> pure False
+        | Set.member n seenE -> pure False
         | otherwise -> case Scope.findEnum True scope n of
             Nothing -> pure True
             Just def ->
@@ -3828,7 +4148,7 @@ canHoldStateIn scope = go Set.empty
               in
               if hasVarField
                 then pure True
-                else or <$> mapM (go (Set.insert n seen)) fieldTypes
+                else or <$> mapM (go seenO (Set.insert n seenE)) fieldTypes
       TFunct (Funct _ _ row) -> pure (effRowBearsState row)
       TVar _ -> pure True
       _ -> pure True
@@ -3859,8 +4179,9 @@ createsCell = \case
   TEResume e _ -> createsCell e
   TELet _ wht whr -> any createsCell [wht, whr]
   TEIfElse p t f -> any createsCell [p, t, f]
-  TEPropAccess e _ -> createsCell e
+  TEPropAccess e _ _ -> createsCell e
   TEAnnot e _ -> createsCell e
+  TECoerce e _ _ -> createsCell e
   TEWith e _ _ -> createsCell e
   TEMatch e _ cs ->
     createsCell e || any (\(TMatchClause ps _ b) ->
@@ -3902,12 +4223,13 @@ freeze = \case
   TEParen b -> TEParen $ freezeBlock b
   TEResume e t -> TEResume (freeze e) t
   TELet lp wht whr -> TELet lp (freeze wht) (freeze whr)
-  TEPropAccess t x -> TEPropAccess (freeze t) x
+  TEPropAccess t x ty -> TEPropAccess (freeze t) x ty
   TEIfElse p t f -> TEIfElse (freeze p) (freeze t) (freeze f)
   -- The annotation is a check at its source site, not part of the value: the
   -- frozen binding records the frozen type its scheme has, and the type stored
   -- in the node would describe the state the snapshot no longer carries.
   TEAnnot e _ -> freeze e
+  TECoerce e t rep -> TECoerce (freeze e) t rep
   TEWith e reps passed -> TEWith (freeze e) reps passed
   TEMatch e t cs -> TEMatch (freeze e) t (map freezeClause cs)
   e -> e
@@ -3935,12 +4257,19 @@ freeze = \case
 --   variable all count as mutable state: the enumeration declaration fixes
 --   the field type, so a snapshot cannot rewrite it to a frozen one.
 enumContentHasMutableState :: Scope -> Set.Set Text -> Typ -> Bool
-enumContentHasMutableState scope = go
+enumContentHasMutableState scope initialSeen = go Set.empty initialSeen
   where
-    go seen = \case
+    go seenO seenE = \case
+      t@(TOpaque m n _)
+        | m == currentModule scope
+        , not (Set.member (m, n) seenO)
+        , let expanded = expandLocalOpaque scope t
+        , expanded /= t ->
+            go (Set.insert (m, n) seenO) seenE expanded
+        | otherwise -> False
       TEnum n args
-        | any (typeArgHasMutableState seen) args -> True
-        | Set.member n seen -> False
+        | any (typeArgHasMutableState seenO seenE) args -> True
+        | Set.member n seenE -> False
         | otherwise -> case Scope.findEnum True scope n of
             Nothing -> False
             Just def ->
@@ -3950,29 +4279,29 @@ enumContentHasMutableState scope = go
                     | c <- enumCases def
                     , (m, _, ft) <- enumCaseFields c
                     ]
-              in any (\(m, t) -> m == Var || go (Set.insert n seen) t) fields
+              in any (\(m, t) -> m == Var || go seenO (Set.insert n seenE) t) fields
       TRecord props _ ->
-        any (\(TRecordProp m _ t) -> m == Var || go seen t) props
-      TArray t _ -> go seen t
-      TPair l r _ -> go seen l || go seen r
+        any (\(TRecordProp m _ t) -> m == Var || go seenO seenE t) props
+      TArray t _ -> go seenO seenE t
+      TPair l r _ -> go seenO seenE l || go seenO seenE r
       TCScalar _ -> False
       TForeign _ _ -> False
       TFunct (Funct i o fxs) ->
-        go seen i || go seen o || rowHasMutableState fxs
-      TForall _ _ _ _ _ t -> go seen t
-      TVar v -> resolveTypeVar seen v
+        go seenO seenE i || go seenO seenE o || rowHasMutableState fxs
+      TForall _ _ _ _ _ t -> go seenO seenE t
+      TVar v -> resolveTypeVar seenO seenE v
       _ -> False
 
-    typeArgHasMutableState seen = \case
-      TAVar v -> resolveTypeVar seen v
-      ta -> go seen (typeArgToTyp ta)
+    typeArgHasMutableState seenO seenE = \case
+      TAVar v -> resolveTypeVar seenO seenE v
+      ta -> go seenO seenE (typeArgToTyp ta)
 
-    resolveTypeVar seen v = case Map.lookup v (typeSubst scope) of
-      Just t -> go seen t
+    resolveTypeVar seenO seenE v = case Map.lookup v (typeSubst scope) of
+      Just t -> go seenO seenE t
       Nothing -> case Map.lookup v (typeArgSubst scope) of
-        Just (TAVar w) | w /= v -> resolveTypeVar seen w
+        Just (TAVar w) | w /= v -> resolveTypeVar seenO seenE w
         Just (TAVar _) -> unresolvedVar v
-        Just ta -> typeArgHasMutableState seen ta
+        Just ta -> typeArgHasMutableState seenO seenE ta
         Nothing -> unresolvedVar v
 
     unresolvedVar = \case
@@ -3997,21 +4326,28 @@ enumIsUnfreezable scope n args =
 --   arrays and functions are freezable; only an enumeration inside them makes
 --   the type unrepresentable after freezing.
 typeContainsUnfreezableEnum :: Scope -> Typ -> Bool
-typeContainsUnfreezableEnum scope = go
+typeContainsUnfreezableEnum scope = go Set.empty
   where
-    go = \case
+    go seenO = \case
+      t@(TOpaque m n _)
+        | m == currentModule scope
+        , not (Set.member (m, n) seenO)
+        , let expanded = expandLocalOpaque scope t
+        , expanded /= t ->
+            go (Set.insert (m, n) seenO) expanded
+        | otherwise -> False
       TEnum n args -> enumIsUnfreezable scope n args
-      TRecord props _ -> any (go . tTyp) props
-      TArray t _ -> go t
-      TPair l r _ -> go l || go r
-      TFunct (Funct i o _) -> go i || go o
-      TForall _ _ _ _ _ t -> go t
+      TRecord props _ -> any (go seenO . tTyp) props
+      TArray t _ -> go seenO t
+      TPair l r _ -> go seenO l || go seenO r
+      TFunct (Funct i o _) -> go seenO i || go seenO o
+      TForall _ _ _ _ _ t -> go seenO t
       TVar v -> case Map.lookup v (typeSubst scope) of
-        Just t -> go t
+        Just t -> go seenO t
         Nothing -> case Map.lookup v (typeArgSubst scope) of
-          Just (TAVar w) | w /= v -> go (TVar w)
+          Just (TAVar w) | w /= v -> go seenO (TVar w)
           Just (TAVar _) -> False
-          Just ta -> go (typeArgToTyp ta)
+          Just ta -> go seenO (typeArgToTyp ta)
           Nothing -> False
       _ -> False
 
@@ -4048,69 +4384,85 @@ freezeTyp = freezeTypExcept Set.empty
 --   owns (quantified tails, rows created inside the expression) are still
 --   constrained.
 freezeTypExcept :: Set Taste -> Scope -> Typ -> TypeCheckM (Scope, Typ)
-freezeTypExcept excluded scope = \case
-  TArray t r -> do
-    (scope', t') <- freezeTypExcept excluded scope t
-    (scope'', r') <- freezeRowMutInExcept excluded scope' r
-    pure (scope'', TArray t' r')
-
-  TPair l r fx -> do
-    (scope', l') <- freezeTypExcept excluded scope l
-    (scope'', r') <- freezeTypExcept excluded scope' r
-    (scope''', fx') <- freezeRowMutInExcept excluded scope'' fx
-    pure (scope''', TPair l' r' fx')
-
-  TFunct (Funct i o fxs) -> do
-    (scope', i') <- freezeTypExcept excluded scope i
-    (scope'', o') <- freezeTypExcept excluded scope' o
-    (scope''', fxs') <- freezeRowMutInExcept excluded scope'' fxs
-    pure (scope''', TFunct (Funct i' o' fxs'))
-
-  TRecord props r -> do
-    (scope', props') <- foldM freezeProp (scope, []) props
-    (scope'', r') <- freezeRowMutInExcept excluded scope' r
-    pure (scope'', TRecord props' r')
-
-  TEnum n args -> do
-    when (enumIsUnfreezable scope n args) $
-      throwTypeCheckError $ TypeError $ T.concat [
-          "a snapshot cannot freeze the enumeration `", n,
-          "`: its content contains mutable state"
-        ]
-    (scope', args') <- foldM freezeArg (scope, []) args
-    pure (scope', TEnum n args')
-
-  TForall ts es rs els rls t -> do
-    let scope' = scope {
-      effLacks = foldr Map.delete scope.effLacks es,
-      rowLacks = foldr Map.delete scope.rowLacks rs
-    }
-    (scope'', t') <- freezeTypExcept excluded scope' t
-    let quantifiedEs = Set.fromList es
-        quantifiedRs = Set.fromList rs
-        els' = Map.unionWith Set.union els $
-          Map.restrictKeys scope''.effLacks quantifiedEs
-        rls' = Map.unionWith Set.union rls $
-          Map.restrictKeys scope''.rowLacks quantifiedRs
-        -- Constraints on variables that this forall does not bind belong to
-        -- the surrounding scope.  Dropping them would leave a tail in the
-        -- frozen body free to be instantiated with `Read` later, so they are
-        -- kept; the constraints on the quantified variables have already
-        -- moved into 'els'' and 'rls''.
-        scopeOut = scope'' {
-          effLacks = Map.withoutKeys scope''.effLacks quantifiedEs,
-          rowLacks = Map.withoutKeys scope''.rowLacks quantifiedRs
-        }
-    pure (scopeOut, TForall ts es rs els' rls' t')
-
-  t -> pure (scope, t)
+freezeTypExcept excluded scope0 = go Set.empty scope0
   where
-    freezeProp (sc, acc) p = do
-      (sc', typ') <- freezeTypExcept excluded sc (tTyp p)
+    go seenO scope = \case
+      TArray t r -> do
+        (scope', t') <- go seenO scope t
+        (scope'', r') <- freezeRowMutInExcept excluded scope' r
+        pure (scope'', TArray t' r')
+
+      TPair l r fx -> do
+        (scope', l') <- go seenO scope l
+        (scope'', r') <- go seenO scope' r
+        (scope''', fx') <- freezeRowMutInExcept excluded scope'' fx
+        pure (scope''', TPair l' r' fx')
+
+      TFunct (Funct i o fxs) -> do
+        (scope', i') <- go seenO scope i
+        (scope'', o') <- go seenO scope' o
+        (scope''', fxs') <- freezeRowMutInExcept excluded scope'' fxs
+        pure (scope''', TFunct (Funct i' o' fxs'))
+
+      TRecord props r -> do
+        (scope', props') <- foldM (freezeProp seenO) (scope, []) props
+        (scope'', r') <- freezeRowMutInExcept excluded scope' r
+        pure (scope'', TRecord props' r')
+
+      TEnum n args -> do
+        when (enumIsUnfreezable scope n args) $
+          throwTypeCheckError $ TypeError $ T.concat [
+              "a snapshot cannot freeze the enumeration `", n,
+              "`: its content contains mutable state"
+            ]
+        (scope', args') <- foldM (freezeArg seenO) (scope, []) args
+        pure (scope', TEnum n args')
+
+      -- Inside the defining module the representation is the same type, so a
+      -- snapshot freezes it.  Outside, only the type arguments belong to this
+      -- module and can be frozen.
+      TOpaque m n args
+        | m == currentModule scope
+        , not (Set.member (m, n) seenO)
+        , let original = TOpaque m n args
+        , let expanded = expandLocalOpaque scope original
+        , expanded /= original ->
+            go (Set.insert (m, n) seenO) scope expanded
+        | otherwise -> do
+            (scope', args') <- foldM (freezeArg seenO) (scope, []) args
+            pure (scope', TOpaque m n args')
+
+      TForall ts es rs els rls t -> do
+        let scope' = scope {
+          effLacks = foldr Map.delete scope.effLacks es,
+          rowLacks = foldr Map.delete scope.rowLacks rs
+        }
+        (scope'', t') <- go seenO scope' t
+        let quantifiedEs = Set.fromList es
+            quantifiedRs = Set.fromList rs
+            els' = Map.unionWith Set.union els $
+              Map.restrictKeys scope''.effLacks quantifiedEs
+            rls' = Map.unionWith Set.union rls $
+              Map.restrictKeys scope''.rowLacks quantifiedRs
+            -- Constraints on variables that this forall does not bind belong to
+            -- the surrounding scope.  Dropping them would leave a tail in the
+            -- frozen body free to be instantiated with `Read` later, so they are
+            -- kept; the constraints on the quantified variables have already
+            -- moved into 'els'' and 'rls''.
+            scopeOut = scope'' {
+              effLacks = Map.withoutKeys scope''.effLacks quantifiedEs,
+              rowLacks = Map.withoutKeys scope''.rowLacks quantifiedRs
+            }
+        pure (scopeOut, TForall ts es rs els' rls' t')
+
+      t -> pure (scope, t)
+
+    freezeProp seenO (sc, acc) p = do
+      (sc', typ') <- go seenO sc (tTyp p)
       pure (sc', acc <> [p {tMut = freezeMutability (tMut p), tTyp = typ'}])
 
-    freezeArg (sc, acc) t = do
-      (sc', t') <- freezeTypeArgExcept excluded sc t
+    freezeArg seenO (sc, acc) t = do
+      (sc', t') <- freezeTypeArgExceptWith seenO excluded sc t
       pure (sc', acc <> [t'])
 
 -- | Freeze a type argument.
@@ -4119,8 +4471,8 @@ freezeTypExcept excluded scope = \case
 --   only through its argument.  Freezing the argument is what makes the
 --   snapshot of an enum value immutable: without it the checker would still
 --   see a `var` field and let the program assign to it.
-freezeTypeArgExcept :: Set Taste -> Scope -> TypeArg -> TypeCheckM (Scope, TypeArg)
-freezeTypeArgExcept _excluded = go
+freezeTypeArgExceptWith :: Set (Text, Text) -> Set Taste -> Scope -> TypeArg -> TypeCheckM (Scope, TypeArg)
+freezeTypeArgExceptWith _seenO _excluded = go
   where
     go scope = \case
       TAArray t -> do

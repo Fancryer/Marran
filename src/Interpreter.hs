@@ -22,6 +22,7 @@ module Interpreter
   , BlockClosure(..)
   , useUtf8Streams, runTop, programMainSpan, reportProgramEvents
   , alloc, applyValue, readCell, writeCell, forceValue, whnfAddr, rtError
+  , whnfShape, stripOpaques, coerceAddress
   -- | Read one argument of an integer native.  The fused integer instructions
   --   of the machine use it, so their forcing order and failure message are
   --   the interpreter's, not a second copy that could drift.
@@ -98,7 +99,7 @@ import qualified Data.Text as T
 import Data.Scientific (Scientific, fromFloatDigits, normalize, scientific, toRealFloat)
 import Control.Monad.Cont (ContT(..), callCC)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
-import Span (Span, noSpan)
+import Span (Span, noSpan, spanFile)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), Unit(..), Program(..), tableEntries, DeclKind(..), QualifiedAlias(..), qualifiedAliases)
 import Utils (TextMap, Pretty (..))
 import Data.Foldable (find)
@@ -113,6 +114,7 @@ import TypedIR (
     pattern TEAnnot,
     pattern TEMatch,
     pattern TEWith,
+    pattern TECoerce,
     TypeRep(..), TypeShape(..), TypeRepProp(..),
     enumCaseReps, substTypeArgsInTyp, typeOfTypedExpr,
     TPattern(..), TPatternNode(..), TMatchClause(..),
@@ -351,6 +353,10 @@ data Value
   --   of the declared type; the constructor makes the type distinct from
   --   `Int` and `Float` even where the payload is an integer or a double.
   | VCScalar CScalar CScalarValue
+  -- | An opaque value: the defining module, the declaration name and the
+  --   hidden representation.  It is transparent to evaluation and sealed only
+  --   for rendering outside the defining module.
+  | VOpaque Text Text Address
   | VNil
   | VArray (V.Vector Address)
   | VPair Address Address
@@ -456,6 +462,7 @@ instance Show Value where
     VString s -> concat ["(VString '", show s, "')"]
     VBytes b -> concat ["(VBytes ", show b, ")"]
     VCScalar c v -> concat ["(VCScalar ", show c, " ", show v, ")"]
+    VOpaque m n a -> concat ["(VOpaque ", T.unpack m, " ", T.unpack n, " ", show a, ")"]
     VNil -> "VNil"
     VArray as -> concat ["(VArray [", unwords $ map show (V.toList as), "])"]
     VPair l r -> concat ["(VPair ", show l, " ", show r, ")"]
@@ -488,6 +495,7 @@ instance Pretty Value where
     VString s -> s
     VBytes b -> prettyBytes b
     VCScalar c v -> pretty c <> " " <> pretty v
+    VOpaque _ n _ -> "<" <> n <> ">"
     VNil -> "()"
     VPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
     VArray vals -> "[" <> T.intercalate ", " (map pretty $ V.toList vals) <> "]"
@@ -520,6 +528,11 @@ instance Stringify Value where
     VCScalar _ v -> pure $ case v of
       CScalarInteger i -> T.pack (show i)
       CScalarFloating d -> floatText (floatFromDouble d)
+    VOpaque m n inner -> do
+      sp <- currentSpan
+      if spanFile sp == m
+        then forceDisplayValue inner >>= stringify
+        else pure ("<" <> n <> ">")
     VNil -> pure "()"
     VPair l r -> do
       l' <- stringify l
@@ -1224,12 +1237,12 @@ globalOps = [
     (Eff.elabel "Output", [
       ("say", Op 1 $ \case
         [addrArg] -> \_ -> do
-          liftIO . putStr . T.unpack =<< stringify =<< forceValue addrArg
+          liftIO . putStr . T.unpack =<< stringify =<< forceDisplayValue addrArg
           alloc VNil
         args -> \_ -> arityError "say" 1 args),
       ("sayn", Op 1 $ \case
         [addrArg] -> \_ -> do
-          liftIO . putStrLn . T.unpack =<< stringify =<< forceValue addrArg
+          liftIO . putStrLn . T.unpack =<< stringify =<< forceDisplayValue addrArg
           alloc VNil
         args -> \_ -> arityError "sayn" 1 args),
       ("trace", Op 2 $ \case
@@ -1241,20 +1254,20 @@ globalOps = [
           label <- forceValue labelArg >>= \case
             VString s -> pure s
             other -> stringify other
-          v <- forceValue valArg
+          v <- forceDisplayValue valArg
           shown <- stringify v
           liftIO $ putStrLn $ T.unpack $ T.concat [label, ": ", shown]
           pure valArg
         args -> \_ -> arityError "trace" 2 args),
       ("esay", Op 1 $ \case
         [addrArg] -> \_ -> do
-          text <- stringify =<< forceValue addrArg
+          text <- stringify =<< forceDisplayValue addrArg
           liftIO $ TIO.hPutStr SIO.stderr text
           alloc VNil
         args -> \_ -> arityError "esay" 1 args),
       ("esayn", Op 1 $ \case
         [addrArg] -> \_ -> do
-          text <- stringify =<< forceValue addrArg
+          text <- stringify =<< forceDisplayValue addrArg
           liftIO $ TIO.hPutStrLn SIO.stderr text
           alloc VNil
         args -> \_ -> arityError "esayn" 1 args)
@@ -1881,6 +1894,7 @@ describe = \case
   VString _ -> "a String"
   VBytes _ -> "a byte string"
   VCScalar c _ -> T.concat ["a ", pretty c, " value"]
+  VOpaque _ n _ -> T.concat ["a value of the opaque type `", n, "`"]
   VNil -> "the unit value"
   VArray _ -> "an array"
   VPair _ _ -> "a pair"
@@ -2343,7 +2357,7 @@ buildInitialEnv _cmdArgs = do
   -- have.
   let applyTo :: Text -> Address -> Address -> Interp Address
       applyTo what fAddr argAddr = do
-        fAddr' <- whnf fAddr
+        fAddr' <- whnfShape fAddr
         v <- readCell fAddr'
         case v of
           VTypeApp target reps -> do
@@ -2379,7 +2393,7 @@ buildInitialEnv _cmdArgs = do
     [f, a, b] -> pairOf a b >>= applyTo "curry" f
     args -> arityError "curry" 3 args
   uncurryAddr <- native2 "uncurry" $ \f p -> do
-    p' <- whnf p
+    p' <- whnfShape p
     v <- readCell p'
     case v of
       VPair l r -> applyTo "uncurry" f l >>= \g -> applyTo "uncurry" g r
@@ -2594,13 +2608,13 @@ buildInitialEnv _cmdArgs = do
     pure [(toName, toAddr), (fromName, fromAddr)]
 
   fstAddr <- native1 "fst" $ \p -> do
-    p' <- whnf p
+    p' <- whnfShape p
     v <- readCell p'
     case v of
       VPair l _ -> pure l
       other -> rtError $ "`fst` expected a pair, but got " <> describe other
   sndAddr <- native1 "snd" $ \p -> do
-    p' <- whnf p
+    p' <- whnfShape p
     v <- readCell p'
     case v of
       VPair _ r -> pure r
@@ -2635,12 +2649,12 @@ buildInitialEnv _cmdArgs = do
     same <- equalValues Set.empty a b
     alloc $ VBoolean (not same)
   refEqAddr <- native2 "===" $ \a b -> do
-    a' <- whnf a
-    b' <- whnf b
+    a' <- whnfShape a
+    b' <- whnfShape b
     alloc $ VBoolean (addrId a' == addrId b')
   refNeqAddr <- native2 "!==" $ \a b -> do
-    a' <- whnf a
-    b' <- whnf b
+    a' <- whnfShape a
+    b' <- whnfShape b
     alloc $ VBoolean (addrId a' /= addrId b')
 
   -- `try body on_error` runs `body` with a handler for `Error` installed: a
@@ -3361,6 +3375,11 @@ resolveTypeRep rep = case trShape rep of
     resolved <- mapM resolveTypeArg args
     pure (TypeRep (ShapeEnum n (map fst resolved))
       (Map.unions (trEnums rep : map snd resolved)))
+  ShapeOpaque m n args -> do
+    resolved <- mapM resolveTypeArg args
+    pure (TypeRep (ShapeOpaque m n (map fst resolved))
+      (Map.unions (trEnums rep : map snd resolved)))
+  ShapeForeign {} -> pure rep
   _ -> pure rep
   where
     resolveTypeArg :: TypeArg -> Interp (TypeArg, Map Text IR.EnumDef)
@@ -3397,6 +3416,10 @@ resolveTypeRep rep = case trShape rep of
       TAEnum n ts -> do
         ts' <- mapM resolveTypeArg ts
         pure (TAEnum n (map fst ts'), Map.unions (map snd ts'))
+      TAOpaque m n ts -> do
+        ts' <- mapM resolveTypeArg ts
+        pure (TAOpaque m n (map fst ts'), Map.unions (map snd ts'))
+      TAForeign l n -> pure (TAForeign l n, Map.empty)
       other -> pure (other, Map.empty)
 
     typeArgOfRep = \case
@@ -3412,6 +3435,8 @@ resolveTypeRep rep = case trShape rep of
         [TARecordProp (trpMut p) (trpName p) (typeArgOfRep (trpTyp p)) | p <- ps]
       TypeRep (ShapeEnum n ts) _ -> TAEnum n ts
       TypeRep (ShapeCScalar c) _ -> TACScalar c
+      TypeRep (ShapeOpaque m n args) _ -> TAOpaque m n args
+      TypeRep (ShapeForeign l n) _ -> TAForeign l n
       TypeRep (ShapeUnsupported what) _ -> TAFlat what
       TypeRep (ShapeVar v) _ -> TAFlat v
 
@@ -3420,7 +3445,7 @@ resolveTypeRep rep = case trShape rep of
 --   closure dispatch of 'TEApply' would otherwise reject.
 applyValue :: Address -> Address -> Interp Address
 applyValue fAddr argAddr = do
-  fAddr' <- whnf fAddr
+  fAddr' <- whnfShape fAddr
   v <- readCell fAddr'
   case v of
     VTypeApp target reps -> do
@@ -3516,7 +3541,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
     TENLambda _ -> rtError "internal error: a native signature reached the interpreter as a value"
     TEApply f x -> do
       traceEval $ "evalExpr [TEApply] | f: " <> T.unpack (pretty f) <> ", x: " <> T.unpack (pretty x)
-      fAddr <- force =<< evalExpr f pure
+      fAddr <- whnfShape =<< force =<< evalExpr f pure
       xAddr <- delayArg x
       v <- readCell fAddr
       case v of
@@ -3568,8 +3593,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
         fieldCache = Nothing
       }
       cont =<< alloc (VRecord eid)
-    TEPropAccess r x -> do
-      rAddr <- whnf =<< evalExpr r pure
+    TEPropAccess r x _ -> do
+      rAddr <- whnfShape =<< evalExpr r pure
       v <- readCell rAddr
       case v of
         VRecord eid -> do
@@ -3715,6 +3740,10 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
                     runClauses rest
       runClauses clauses
     TEAnnot e _ -> evalExpr e cont
+    TECoerce e _ rep -> do
+      target <- evalExpr e pure
+      coerced <- coerceAddress rep target
+      cont coerced
     TEWith e reps passed -> do
       traceEval $ "evalExpr [TEWith] | types: " <> T.unpack (T.intercalate ", " (map pretty reps))
       a <- evalExpr e pure
@@ -3741,11 +3770,14 @@ evalExprTail :: TypedExpr -> Interp Address
 evalExprTail expr = atSpan (teSpan expr) $ case expr of
   TEApply f x -> do
     traceEval $ "evalExprTail [TEApply] | f: " <> T.unpack (pretty f) <> ", x: " <> T.unpack (pretty x)
-    fAddr <- force =<< evalExpr f pure
+    fAddr <- whnfShape =<< force =<< evalExpr f pure
     xAddr <- delayArg x
     frozenNow <- gets sFrozen
     alloc (VTailCall frozenNow (teSpan expr) fAddr xAddr)
   TEAnnot e _ -> evalExprTail e
+  TECoerce e _ rep -> do
+    target <- evalExpr e pure
+    coerceAddress rep target
   TEWith e reps passed ->
     if passed
       then do
@@ -4004,6 +4036,137 @@ chaseValue addr = ContT $ \k -> do
           _ -> pure (addrId a == addrId target)
   go chainMemoBudget [] addr
 
+-- | Follow thunks and peel opaque wrappers to the cell that holds the value's
+--   representation.  An opaque wrapper is transparent to every operation; only
+--   rendering outside the defining module looks at the tag.
+shapeAddr :: Address -> Interp Address
+shapeAddr a = do
+  a' <- chaseValue a
+  readCell a' >>= \case
+    VOpaque _ _ inner -> shapeAddr inner
+    _ -> pure a'
+
+-- | Like 'whnf', but peel any opaque wrapper around the result.  The
+--   identity of the caller's cell is preserved when the value is not
+--   opaque, so @===@ still sees @b === b@ after one side has been forced.
+whnfShape :: Address -> Interp Address
+whnfShape addr = withForcing addr $ do
+  a' <- chaseValue addr
+  readCell a' >>= \case
+    VOpaque _ _ inner -> shapeAddr inner
+    _ -> pure addr
+
+stripOpaques :: Address -> Interp Address
+stripOpaques = whnfShape
+
+-- | Follow direct opaque wrappers without forcing a thunk.  A structural
+--   coercion removes a wrapper that is already visible immediately and leaves
+--   an unresolved thunk to a deferred coercion cell below.
+peelOpaqueDirect :: Address -> Interp Address
+peelOpaqueDirect a = do
+  v <- readCell a
+  case v of
+    VOpaque _ _ inner -> peelOpaqueDirect inner
+    _ -> pure a
+
+-- | A deferred coercion runs the coercion once the source has reached weak
+--   head normal form.  It keeps laziness at a boundary, and its snapshot copy
+--   freezes the source the same way a delayed call does.
+deferCoerce :: IR.TypeRep -> Address -> Interp Address
+deferCoerce rep src = do
+  sp <- currentSpan
+  frozenNow <- gets sFrozen
+  let runWith frozen s = inFrozenIf frozen $ do
+        r <- whnf s
+        coerceAddress rep r
+      copy sp' = do
+        src' <- freezeArgument src
+        pure (Defer (runWith True src') (copy sp') sp')
+  alloc (VDefer (Defer (runWith frozenNow src) (copy sp) sp))
+
+-- | Apply the static type boundary carried by a @TECoerce@ node.  Opaque
+--   seals allocate a wrapper around the value without forcing it; structural
+--   coercions strip wrappers transparently and rebuild an aggregate only when
+--   one of its components actually changed.
+coerceAddress :: IR.TypeRep -> Address -> Interp Address
+coerceAddress rep addr = case IR.trShape rep of
+  IR.ShapeVar _ -> pure addr
+  IR.ShapeOpaque m n _ -> coerceOpaque m n addr
+  IR.ShapeForeign _ _ -> structural rep addr (\a _ -> pure a)
+  IR.ShapeInt -> structural rep addr (\a _ -> pure a)
+  IR.ShapeFloat -> structural rep addr (\a _ -> pure a)
+  IR.ShapeBoolean -> structural rep addr (\a _ -> pure a)
+  IR.ShapeString -> structural rep addr (\a _ -> pure a)
+  IR.ShapeBytes -> structural rep addr (\a _ -> pure a)
+  IR.ShapeCScalar _ -> structural rep addr (\a _ -> pure a)
+  IR.ShapeNil -> structural rep addr (\a _ -> pure a)
+  IR.ShapeUnsupported _ -> structural rep addr (\a _ -> pure a)
+  IR.ShapeArray elemRep -> structural rep addr $ \a v -> case v of
+    VArray as -> do
+      as' <- V.mapM (coerceAddress elemRep) as
+      if as' == as then pure a else alloc (VArray as')
+    _ -> pure a
+  IR.ShapePair lRep rRep -> structural rep addr $ \a v -> case v of
+    VPair l r -> do
+      l' <- coerceAddress lRep l
+      r' <- coerceAddress rRep r
+      if l' == l && r' == r then pure a else alloc (VPair l' r')
+    _ -> pure a
+  IR.ShapeRecord props -> structural rep addr $ \a v -> case v of
+    VRecord eid -> do
+      env <- getEnv eid
+      let planFor name = case find ((== name) . IR.trpName) props of
+            Just p -> Just (IR.trpTyp p)
+            Nothing -> Nothing
+      bs <- forM (Map.toList env.bindings) $ \(name, (m, fa)) ->
+        case planFor name of
+          Just fieldRep -> do
+            fa' <- coerceAddress fieldRep fa
+            pure (name, (m, fa'))
+          Nothing -> pure (name, (m, fa))
+      if bs == Map.toList env.bindings
+        then pure a
+        else do
+          eid' <- newEnv Env {
+              bindings = Map.fromList bs
+            , parent = env.parent
+            , fieldCache = Nothing
+            }
+          alloc (VRecord eid')
+    _ -> pure a
+  IR.ShapeEnum _ _ -> structural rep addr $ \a v -> case v of
+    VEnum name fs ->
+      case lookup name [(c, reps) | (c, reps) <- IR.enumCaseReps rep] of
+        Just fieldReps | length fieldReps == length fs -> do
+          fs' <- zipWithM
+            (\(m, fa) (_, fieldRep) -> do
+                fa' <- coerceAddress fieldRep fa
+                pure (m, fa'))
+            fs fieldReps
+          if map snd fs' == map snd fs
+            then pure a
+            else alloc (VEnum name fs')
+        _ -> pure a
+    _ -> pure a
+  where
+    structural r a k = do
+      a' <- peelOpaqueDirect a
+      v <- readCell a'
+      case v of
+        VThunk {} -> deferCoerce r a'
+        VImmThunk {} -> deferCoerce r a'
+        VTailCall {} -> deferCoerce r a'
+        VDefer {} -> deferCoerce r a'
+        VOpaque {} -> deferCoerce r a'
+        _ -> k a' v
+
+coerceOpaque :: Text -> Text -> Address -> Interp Address
+coerceOpaque m n addr = do
+  v <- readCell addr
+  case v of
+    VOpaque m' n' _ | m' == m && n' == n -> pure addr
+    _ -> alloc (VOpaque m n addr)
+
 -- | Bring a cell to weak head normal form without touching its components.
 --
 --   A native operation reads the shape it was given: `alen` needs the length
@@ -4012,7 +4175,7 @@ chaseValue addr = ContT $ \k -> do
 --   an array walk the whole array, which turned `array_concat` in a loop into
 --   quadratic work in element evaluations, not in pointer copies.
 forceShallow :: Address -> Interp Value
-forceShallow addr = withForcing addr $ readCell =<< chaseValue addr
+forceShallow addr = withForcing addr $ readCell =<< shapeAddr addr
 
 -- | Force one argument of an integer native and read its value.  The message
 --   on a wrong shape is the one every integer native reports, and the
@@ -4030,41 +4193,37 @@ forceIntArg what addr = forceShallow addr >>= \case
 --   deep on purpose: an argument to a native is read through 'whnf', which is
 --   shallow, so only printing has to descend.
 forceValue :: Address -> Interp Value
-forceValue addr = withForcing addr $ do
-  v0 <- readCell addr
-  case v0 of
-    VThunk _ _ -> forceChased
-    VImmThunk _ _ -> forceChased
-    VTailCall _ _ _ _ -> forceChased
-    VIndirect _ -> forceChased
-    VDefer _ -> forceChased
-    -- A cell may already hold an aggregate whose components are still thunks:
-    -- `alen` and `at` read an array without forcing what it contains, and a
-    -- record field read leaves its siblings alone.  The contract above is
-    -- about the value, not about how it was reached, so the walk descends in
-    -- this case too.  Scalar cells return as they are: they have nothing
-    -- underneath, and this is the hot path.
-    VArray _ -> deepen
-    VPair _ _ -> deepen
-    VRecord _ -> deepen
-    VEnum _ _ -> deepen
-    _ -> do
-      traceEval $ "forceValue | No need to force " <> T.unpack (pretty addr)
-      pure v0
+forceValue addr = withForcing addr $ go addr
   where
-    deepen = do
+    go a = do
+      a' <- chaseValue a
+      v0 <- readCell a'
+      case v0 of
+        -- The representation of an opaque value is what operations see.
+        VOpaque _ _ inner -> go inner
+        VArray _ -> deepen a'
+        VPair _ _ -> deepen a'
+        VRecord _ -> deepen a'
+        VEnum _ _ -> deepen a'
+        _ -> pure v0
+    deepen a = do
       traceEval $ "forceValue | Deep-forcing " <> T.unpack (pretty addr)
-      forceDeep addr
-      readCell addr
-    -- Forcing a thunk may run a tail-call loop, so the actual read happens
-    -- after the chase has settled on a value.  'chaseValue' writes the value
-    -- back into the cell that was named, and the components are forced too:
-    -- a value that is shown or compared must not keep an unevaluated element.
-    forceChased = do
-      traceEval $ "forceValue | Forcing " <> T.unpack (pretty addr)
-      resultAddr <- chaseValue addr
-      forceDeep resultAddr
-      readCell resultAddr
+      forceDeep a
+      readCell a
+
+-- | Like 'forceValue' but keeps an outermost opaque wrapper, so printing can
+--   decide between the placeholder and the representation.
+forceDisplayValue :: Address -> Interp Value
+forceDisplayValue addr = withForcing addr $ do
+  a <- chaseValue addr
+  v <- readCell a
+  case v of
+    VOpaque {} -> pure v
+    VArray _ -> forceDeep a >> readCell a
+    VPair _ _ -> forceDeep a >> readCell a
+    VRecord _ -> forceDeep a >> readCell a
+    VEnum _ _ -> forceDeep a >> readCell a
+    _ -> pure v
 
 callEffect :: ECons -> Text -> [Address] -> Interp Address
 callEffect eff opName args = do
@@ -4543,6 +4702,7 @@ valueHasMutableState defs = go
       | otherwise = do
           let seen' = IS.insert (addrId a) seen
           readCell a >>= \case
+            VOpaque _ _ inner -> go seen' inner
             VEnum n fs ->
               let decl = case find (any ((== n) . enumCaseName) . enumCases)
                               (Map.elems defs) of
@@ -4615,6 +4775,11 @@ freezeCell a = do
               pure a'
         VThunk expr env -> freezeThunk expr env
         VImmThunk expr env -> freezeThunk expr env
+        VOpaque m n inner -> do
+          a' <- placeholder
+          inner' <- freezeCell inner
+          setCell a' (VOpaque m n inner')
+          pure a'
         VVarBox target -> do
           a' <- placeholder
           target' <- freezeCell target
@@ -4851,7 +5016,7 @@ rebindPath name names t = do
     walk recAddr path = case path of
       [] -> rtError $ "internal error: an empty assignment path at `" <> lhs <> "`"
       (field : rest) -> do
-        recAddr' <- whnf recAddr
+        recAddr' <- whnfShape recAddr
         v <- readCell recAddr'
         case v of
           VRecord eid -> do
@@ -4983,6 +5148,8 @@ typeRepVars rep = case trShape rep of
   ShapePair a b -> Set.union (typeRepVars a) (typeRepVars b)
   ShapeRecord props -> Set.unions (map (typeRepVars . trpTyp) props)
   ShapeEnum _ args -> Set.unions (map typeArgVars args)
+  ShapeOpaque _ _ args -> Set.unions (map typeArgVars args)
+  ShapeForeign _ _ -> Set.empty
   _ -> Set.empty
   where
     typeArgVars = \case
@@ -4992,6 +5159,8 @@ typeRepVars rep = case trShape rep of
       TAFunct a b -> Set.union (typeArgVars a) (typeArgVars b)
       TARecord ps -> Set.unions [typeArgVars t | TARecordProp _ _ t <- ps]
       TAEnum _ ts -> Set.unions (map typeArgVars ts)
+      TAOpaque _ _ ts -> Set.unions (map typeArgVars ts)
+      TAForeign _ _ -> Set.empty
       _ -> Set.empty
 
 freeVars :: TypedExpr -> Set Text
@@ -5022,9 +5191,10 @@ freeVars = \case
           LPRec _ -> Set.difference boundFV0 patVars
           _ -> boundFV0
     in Set.union boundFV (Set.difference bodyFV patVars)
-  TEPropAccess e _ -> freeVars e
+  TEPropAccess e _ _ -> freeVars e
   TEIfElse p t f -> Set.unions [freeVars p, freeVars t, freeVars f]
   TEAnnot e _ -> freeVars e
+  TECoerce e _ _ -> freeVars e
   TEMatch e _ cs ->
     Set.unions $ freeVars e : map clauseVars cs
   -- The type variables a `with` names are values of the environment at run
@@ -5404,7 +5574,7 @@ matchTPattern (MkTPattern _ node) addr = go node
       -- @[a b]@ is exactly two elements, @[a; rest]@ is a head and a tail and
       -- @[a b; rest]@ is at least two; the parser records which was written.
       TPArray ps tailP -> do
-        v <- readCell =<< whnf addr
+        v <- readCell =<< whnfShape addr
         case v of
           -- The payload of an array is immutable, so the remainder of
           -- @[x; rest]@ shares the buffer with the subject instead of copying
@@ -5432,7 +5602,7 @@ matchTPattern (MkTPattern _ node) addr = go node
                         pure $ (bs <>) <$> tailB
           _ -> pure Nothing
       TPTuple [l, r] -> do
-        v <- readCell =<< whnf addr
+        v <- readCell =<< whnfShape addr
         case v of
           VPair addrL addrR -> do
             lb <- matchTPattern l addrL
@@ -5441,7 +5611,7 @@ matchTPattern (MkTPattern _ node) addr = go node
           _ -> pure Nothing
       TPTuple _ -> pure Nothing
       TPCon n ps -> do
-        v <- readCell =<< whnf addr
+        v <- readCell =<< whnfShape addr
         case v of
           VEnum n' fs
             | n == n' && length ps == length fs ->
@@ -5461,7 +5631,7 @@ matchTPattern (MkTPattern _ node) addr = go node
       -- remainder.  The split is the first one that satisfies both patterns,
       -- which for a literal prefix is the only one there is.
       TPStarts l r -> do
-        v <- readCell =<< whnf addr
+        v <- readCell =<< whnfShape addr
         case v of
           VString s -> firstMatch
             [ do
@@ -5476,7 +5646,7 @@ matchTPattern (MkTPattern _ node) addr = go node
       -- @rest <-| back@: the value ends with @back@ and @rest@ is what comes
       -- before it.
       TPEnds l r -> do
-        v <- readCell =<< whnf addr
+        v <- readCell =<< whnfShape addr
         case v of
           VString s -> firstMatch
             [ do
@@ -5552,11 +5722,13 @@ equalValues seen a b
         _ -> pure False
 
 matchPattern :: LetPattern -> Address -> Interp [(Text, Mutability, Address)]
-matchPattern pat addr = do
-  v <- readCell addr
-  case pat of
-    LPATom (ALPUnderscore; ALPNil) -> pure []
-    LPATom (ALPPair l r) -> case v of
+matchPattern pat addr = case pat of
+  LPATom (ALPUnderscore; ALPNil) -> pure []
+  LPParam (LambdaParam n _) -> pure [(n, Val, addr)]
+  LPRec (LambdaParam n _) -> pure [(n, Val, addr)]
+  LPATom (ALPPair l r) -> do
+    v <- readCell =<< whnfShape addr
+    case v of
       VPair addrL addrR -> do
         -- A component is a cell of its own and may still be a thunk.  It is
         -- forced only when the nested pattern has to inspect it, so
@@ -5565,7 +5737,9 @@ matchPattern pat addr = do
         bindR <- matchPattern r =<< valueIfNeeded r addrR
         pure (bindL <> bindR)
       _ -> rtError $ "this pattern expects a pair, but the value is " <> describe v
-    LPATom (ALPRecord props) -> case v of
+  LPATom (ALPRecord props) -> do
+    v <- readCell =<< whnfShape addr
+    case v of
       VRecord eid -> do
         env <- getEnv eid
         foldM (\acc (LetPatternRecordProp m (LambdaParam n _) mPat) -> do
@@ -5580,8 +5754,6 @@ matchPattern pat addr = do
               Nothing -> rtError $ "this pattern names the field `" <> n <> "`, which the record does not have"
           ) [] props
       _ -> rtError $ "this pattern expects a record, but the value is " <> describe v
-    LPParam (LambdaParam n _) -> pure [(n, Val, addr)]
-    LPRec (LambdaParam n _) -> pure [(n, Val, addr)]
 
 -- | Force a cell only if the pattern about to match it destructures.
 valueIfNeeded :: LetPattern -> Address -> Interp Address

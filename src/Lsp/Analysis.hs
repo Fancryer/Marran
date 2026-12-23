@@ -161,7 +161,7 @@ fieldShapesOf program = Map.fromList
   ]
   where
     shapesOf (TypedIR.MkTypedExpr _ node) = case node of
-      TypedIR.TEPropAccessNode base field ->
+      TypedIR.TEPropAccessNode base field _ ->
         [ ((TypedIR.teSpan base, field), shape)
         | Just shape <- [recordShape base]
         ]
@@ -805,10 +805,11 @@ typedExpr expr@(TypedIR.MkTypedExpr _ node) = expr : case node of
   TypedIR.TEParenNode block -> typedBlock block
   TypedIR.TEResumeNode x _ -> typedExpr x
   TypedIR.TELetNode _ a b -> typedExpr a <> typedExpr b
-  TypedIR.TEPropAccessNode x _ -> typedExpr x
+  TypedIR.TEPropAccessNode x _ _ -> typedExpr x
   TypedIR.TEIfElseNode c t f -> typedExpr c <> typedExpr t <> typedExpr f
   TypedIR.TEAnnotNode x _ -> typedExpr x
   TypedIR.TEWithNode x _ _ -> typedExpr x
+  TypedIR.TECoerceNode x _ _ -> typedExpr x
   TypedIR.TEMatchNode subject _ clauses ->
     typedExpr subject
       <> concatMap (\(TypedIR.TMatchClause _ guardExpr block) ->
@@ -850,10 +851,11 @@ typedBlocks (Module _ stats) = concatMap top stats
       TypedIR.TEParenNode block -> blockAndNested block
       TypedIR.TEResumeNode x _ -> exprBlocks x
       TypedIR.TELetNode _ a b -> exprBlocks a <> exprBlocks b
-      TypedIR.TEPropAccessNode x _ -> exprBlocks x
+      TypedIR.TEPropAccessNode x _ _ -> exprBlocks x
       TypedIR.TEIfElseNode c t f -> exprBlocks c <> exprBlocks t <> exprBlocks f
       TypedIR.TEAnnotNode x _ -> exprBlocks x
       TypedIR.TEWithNode x _ _ -> exprBlocks x
+      TypedIR.TECoerceNode x _ _ -> exprBlocks x
       TypedIR.TEMatchNode subject _ clauses ->
         exprBlocks subject
           <> concatMap (\(TypedIR.TMatchClause _ guardExpr block) ->

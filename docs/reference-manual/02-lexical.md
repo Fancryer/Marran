@@ -60,11 +60,11 @@ The following words are keywords and cannot be used as names:
 
 ```text
 as        demands   effect    else      end       enum
-ensures   false     forall    funct     handle    if
-imm       import    in        let       match     module
-pattern   rec       resume    row       then      to
-true      type      under     unwinds   val       var
-with
+ensures   false     forall    foreign   funct     handle
+if        imm       import    in        let       match
+module    opaque    pattern   rec       resume    row
+then      to        true      type      under     unwinds
+using     val       var       with
 ```
 
 The Unicode spellings are aliases:

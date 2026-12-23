@@ -319,7 +319,7 @@ readEnvelope path src = case parseInterface path src of
     format <- stringField "format" entries
     unless (format == "ilyn") $ bad "the document is not an `ilyn` interface"
     version <- intField "formatVersion" entries
-    unless (version == 1 || version == 2) $
+    unless (version >= 1 && version <= 3) $
       bad "the interface `formatVersion` is not supported"
     compiler <- stringField "compilerVersion" entries
     pure Envelope
@@ -498,6 +498,12 @@ moduleRef r p name =
       , ("name", text name)
       ]
 
+-- | The reference of a foreign type.  Its identity is the logical library and
+--   the declared type name, not the module that wrote the declaration.
+foreignRef :: Text -> Text -> Value
+foreignRef library name =
+  obj [ ("foreign", obj [ ("library", text library), ("name", text name) ]) ]
+
 -- | The canonical text of one type, as a @TYPE@ entry carries it.
 --
 --   The encoder gives an enumeration's reference the module that declares it,
@@ -568,6 +574,8 @@ enumNamesOf = \case
         concatMap (enumNamesOf . Types.typeArgToTyp) as
       consNames (EVar _) = []
   TForall _ _ _ _ _ body -> enumNamesOf body
+  TOpaque _ _ args -> concatMap (enumNamesOf . Types.typeArgToTyp) args
+  TForeign _ _ -> []
   _ -> []
   where
     argNames = \case
@@ -577,6 +585,7 @@ enumNamesOf = \case
       TAFunct a b -> argNames a <> argNames b
       TARecord props ->
         concatMap (\(Types.TARecordProp _ _ a) -> argNames a) props
+      TAOpaque _ _ as -> concatMap argNames as
       _ -> []
 
 encTyp :: Resolver -> Typ -> State Binders Value
@@ -632,10 +641,18 @@ encTyp r = \case
       , ("effects", list [])
       , ("rows", list [])
       ]
-  TOpaque _ n _ ->
-    error ("ilyn: opaque type `" <> T.unpack n <> "` has no encoding yet")
-  TForeign _ n ->
-    error ("ilyn: foreign type `" <> T.unpack n <> "` has no encoding yet")
+  TOpaque m n args -> do
+    args' <- mapM (encTypeArg r) args
+    pure $ obj
+      [ ("tag", text "opaque")
+      , ("ref", moduleRef r (T.unpack m) n)
+      , ("types", list args')
+      ]
+  TForeign l n ->
+    pure $ obj
+      [ ("tag", text "foreign")
+      , ("ref", foreignRef l n)
+      ]
   TVar t -> do
     name <- binderOf SortType t
     pure $ obj [("tag", text "var"), ("name", text name)]
@@ -714,10 +731,18 @@ encTypeArg r = \case
       , ("effects", list [])
       , ("rows", list [])
       ]
-  TAOpaque _ n _ ->
-    error ("ilyn: opaque type `" <> T.unpack n <> "` has no encoding yet")
-  TAForeign _ n ->
-    error ("ilyn: foreign type `" <> T.unpack n <> "` has no encoding yet")
+  TAOpaque m n args -> do
+    args' <- mapM (encTypeArg r) args
+    pure $ obj
+      [ ("tag", text "opaque")
+      , ("ref", moduleRef r (T.unpack m) n)
+      , ("types", list args')
+      ]
+  TAForeign l n ->
+    pure $ obj
+      [ ("tag", text "foreign")
+      , ("ref", foreignRef l n)
+      ]
   TAVar t -> do
     name <- binderOf SortType t
     pure $ obj [("tag", text "var"), ("name", text name)]
@@ -867,6 +892,19 @@ encEnum r (EnumDef name params cases) = do
     caseName (EnumCase n _) = n
     fieldName (_, n, _) = n
 
+-- | An opaque declaration publishes its name and parameters, never its
+--   representation: an importer sees the nominal type only.
+encOpaque :: Resolver -> Types.OpaqueDef -> State Binders (Value, Maybe Value)
+encOpaque _r def = do
+  ps <- mapM (addParamByName SortType) (map Types.tasteName (Types.opaqueParams def))
+  env <- get
+  pure ( obj
+      [ ("kind", text "opaque")
+      , ("name", text (Types.opaqueName def))
+      , ("vars", varsValue ps [] [])
+      ]
+    , displayValue env )
+
 encEffectDef :: Resolver -> EffDef -> State Binders (Value, Maybe Value)
 encEffectDef r (EffDef name params ops) = do
   ps <- mapM (addParam SortType) params
@@ -877,6 +915,28 @@ encEffectDef r (EffDef name params ops) = do
   pure ( obj
       [ ("name", text name)
       , ("vars", varsValue ps [] [])
+      , ("operations", list ops')
+      ]
+    , displayValue env )
+
+-- | A declared foreign effect carries its logical library and the C symbol of
+--   every operation along with the operation signatures.
+encForeignEffectDef :: Resolver -> Types.ForeignEffectDef -> State Binders (Value, Maybe Value)
+encForeignEffectDef r def = do
+  ops' <- forM (sortBy (comparing (\(op, _, _) -> op)) (Types.foreignEffectOps def)) $
+    \(opName, symbol, funct) -> do
+      t' <- encTyp r (TFunct funct)
+      pure $ obj
+        [ ("name", text opName)
+        , ("symbol", text symbol)
+        , ("type", t')
+        ]
+  env <- get
+  pure ( obj
+      [ ("kind", text "foreign-effect")
+      , ("name", text (Types.foreignEffectName def))
+      , ("library", text (Types.foreignEffectLibrary def))
+      , ("vars", varsValue [] [] [])
       , ("operations", list ops')
       ]
     , displayValue env )
@@ -1027,7 +1087,7 @@ emitProgramAt root0 opts program = do
 
     unitDoc u = obj
       [ ("format", text "ilyn")
-      , ("formatVersion", int 2)
+      , ("formatVersion", int 3)
       , ("compilerVersion", text (emitCompilerVersion opts))
       , ("units", list [unitValue u])
       ]
@@ -1035,14 +1095,14 @@ emitProgramAt root0 opts program = do
     indexDoc us = if emitBundle opts
       then obj
         [ ("format", text "ilyn")
-        , ("formatVersion", int 2)
+        , ("formatVersion", int 3)
         , ("compilerVersion", text (emitCompilerVersion opts))
         , ("index", list (indexEntries us))
         , ("units", list (map unitValue us))
         ]
       else obj
         [ ("format", text "ilyn")
-        , ("formatVersion", int 2)
+        , ("formatVersion", int 3)
         , ("compilerVersion", text (emitCompilerVersion opts))
         , ("index", list (indexEntries us))
         ]
@@ -1244,12 +1304,25 @@ encTypeDecl r = \case
   Types.SEnumDef _ enumDef -> evalState (do
     (v, display) <- encEnum r enumDef
     pure (declWithDisplay v display)) emptyBinders
+  Types.SOpaqueDef _ def -> evalState (do
+    (v, display) <- encOpaque r def
+    pure (declWithDisplay v display)) emptyBinders
+  Types.SForeignTypeDef _ def ->
+    obj
+      [ ("kind", text "foreign")
+      , ("name", text (Types.foreignName def))
+      , ("library", text (Types.foreignLibrary def))
+      , ("close", text (Types.foreignClose def))
+      ]
   _ -> obj []
 
 encEffectDecl :: Resolver -> Types.TopLevelStat -> Value
 encEffectDecl r = \case
   Types.SEffDef _ def -> evalState (do
     (v, display) <- encEffectDef r def
+    pure (declWithDisplay v display)) emptyBinders
+  Types.SForeignEffectDef _ def -> evalState (do
+    (v, display) <- encForeignEffectDef r def
     pure (declWithDisplay v display)) emptyBinders
   _ -> obj []
 
@@ -1264,11 +1337,14 @@ isPublicDecl :: (Text -> DeclKind -> Bool) -> Types.TopLevelStat -> Bool
 isPublicDecl public = \case
   Types.STypeDef _ n _ _ -> public n KindType
   Types.SEnumDef _ d -> public (enumNameOf d) KindEnum
+  Types.SOpaqueDef _ d -> public (Types.opaqueName d) KindType
+  Types.SForeignTypeDef _ d -> public (Types.foreignName d) KindType
   _ -> False
 
 isPublicEff :: (Text -> DeclKind -> Bool) -> Types.TopLevelStat -> Bool
 isPublicEff public = \case
   Types.SEffDef _ d -> public (effNameOf d) KindEffect
+  Types.SForeignEffectDef _ d -> public (Types.foreignEffectName d) KindEffect
   _ -> False
 
 isPublicRow :: (Text -> DeclKind -> Bool) -> Types.TopLevelStat -> Bool
@@ -1490,10 +1566,19 @@ encSpans public decls =
         | public (Types.fName d) KindFunct -> spanValue "funct" (Types.fName d) sp
       Types.STypeDef sp n _ _
         | public n KindType -> spanValue "type" n sp
+      Types.SOpaqueDef sp d
+        | public (Types.opaqueName d) KindType ->
+            spanValue "type" (Types.opaqueName d) sp
+      Types.SForeignTypeDef sp d
+        | public (Types.foreignName d) KindType ->
+            spanValue "type" (Types.foreignName d) sp
       Types.SEnumDef sp d
         | public (enumNameOf d) KindEnum -> spanValue "enum" (enumNameOf d) sp
       Types.SEffDef sp d
         | public (effNameOf d) KindEffect -> spanValue "effect" (effNameOf d) sp
+      Types.SForeignEffectDef sp d
+        | public (Types.foreignEffectName d) KindEffect ->
+            spanValue "effect" (Types.foreignEffectName d) sp
       Types.SRowDef sp d
         | public (rowNameOf d) KindRow -> spanValue "row" (rowNameOf d) sp
       _ -> []
