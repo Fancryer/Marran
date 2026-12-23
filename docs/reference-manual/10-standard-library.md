@@ -161,13 +161,24 @@ The module also provides the native floating-point functions and
 `compare_float_total`; the `math` module re-exports the functions.
 
 ```marr
-sqrt cbrt : Float -> Float
-pow       : Float -> Float -> Float
-exp log log2 log10 : Float -> Float
-sin cos tan : Float -> Float
-asin acos atan : Float -> Float
-atan2     : Float -> Float -> Float
-floor ceil round trunc : Float -> Int
+sqrt                : Float -> Float
+cbrt                : Float -> Float
+pow                 : Float -> Float -> Float
+exp                 : Float -> Float
+log                 : Float -> Float
+log2                : Float -> Float
+log10               : Float -> Float
+sin                 : Float -> Float
+cos                 : Float -> Float
+tan                 : Float -> Float
+asin                : Float -> Float
+acos                : Float -> Float
+atan                : Float -> Float
+atan2               : Float -> Float -> Float
+floor               : Float -> Int
+ceil                : Float -> Int
+round               : Float -> Int
+trunc               : Float -> Int
 compare_float_total : Float -> Float -> Int
 ```
 
@@ -1590,21 +1601,32 @@ import math [
 ```
 
 ```marr
-pi : () -> Float
-e : () -> Float
+pi    : () -> Float
+e     : () -> Float
 
-sqrt cbrt : Float -> Float
-pow : Float -> Float -> Float
-exp log log2 log10 : Float -> Float
+sqrt  : Float -> Float
+cbrt  : Float -> Float
+pow   : Float -> Float -> Float
+exp   : Float -> Float
+log   : Float -> Float
+log2  : Float -> Float
+log10 : Float -> Float
 
-sin cos tan : Float -> Float
-asin acos atan : Float -> Float
+sin   : Float -> Float
+cos   : Float -> Float
+tan   : Float -> Float
+asin  : Float -> Float
+acos  : Float -> Float
+atan  : Float -> Float
 atan2 : Float -> Float -> Float
 
-floor ceil round trunc : Float -> Int
+floor : Float -> Int
+ceil  : Float -> Int
+round : Float -> Int
+trunc : Float -> Int
 
 clamp : Float -> Float -> Float -> Float
-sign : Float -> Ordering
+sign  : Float -> Ordering
 ```
 
 The trigonometric functions use radians; `atan2 y x` is the two-argument

@@ -341,7 +341,7 @@ with a backtick in a row.  Binder lists are omitted from signatures; in source
 they go before the parameters, as in `funct map [A B] {| R} ...`, and binders
 stay plain.
 
-```text
+```marr
 map    : (A -> `R B) -> [A] -> `R [B]
 at     : [A] -> Int -> {Error} A
 try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A

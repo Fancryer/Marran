@@ -34,7 +34,7 @@ the interface of release `0.2.9.9`.
 A signature is written as a curried type.  The last arrow's result may carry
 an effect row.
 
-```text
+```marr
 +       : Int -> Int -> Int
 at      : [A] -> Int -> {Error} A
 map     : (A -> `R B) -> [A] -> `R [B]
@@ -73,7 +73,7 @@ of `Error`, which turns an uncaught failure into a diagnostic.
 
 Integer arithmetic:
 
-```text
+```marr
 pred  : Int -> Int
 +     : Int -> Int -> Int
 -     : Int -> Int -> Int
@@ -103,7 +103,7 @@ and a zero divisor there is the diagnostic `E0020`, not a catchable effect.
 
 Float arithmetic:
 
-```text
+```marr
 +.    : Float -> Float -> Float
 -.    : Float -> Float -> Float
 *.    : Float -> Float -> Float
@@ -138,20 +138,31 @@ is `-3`.  There is no implicit conversion: use `to_int` or `to_float`.
 The module also provides the native floating-point functions and
 `compare_float_total`; the `math` module re-exports the functions.
 
-```text
-sqrt cbrt : Float -> Float
-pow       : Float -> Float -> Float
-exp log log2 log10 : Float -> Float
-sin cos tan : Float -> Float
-asin acos atan : Float -> Float
-atan2     : Float -> Float -> Float
-floor ceil round trunc : Float -> Int
+```marr
+sqrt                : Float -> Float
+cbrt                : Float -> Float
+pow                 : Float -> Float -> Float
+exp                 : Float -> Float
+log                 : Float -> Float
+log2                : Float -> Float
+log10               : Float -> Float
+sin                 : Float -> Float
+cos                 : Float -> Float
+tan                 : Float -> Float
+asin                : Float -> Float
+acos                : Float -> Float
+atan                : Float -> Float
+atan2               : Float -> Float -> Float
+floor               : Float -> Int
+ceil                : Float -> Int
+round               : Float -> Int
+trunc               : Float -> Int
 compare_float_total : Float -> Float -> Int
 ```
 
 ## Strings
 
-```text
+```marr
 ++       : String -> String -> String
 slen     : String -> Int
 is_empty : String -> Boolean
@@ -203,7 +214,7 @@ primitive.
 
 ## Booleans
 
-```text
+```marr
 not  : Boolean -> Boolean
 ||   : Boolean -> Boolean -> Boolean
 &&   : Boolean -> Boolean -> Boolean
@@ -220,7 +231,7 @@ negated connectives.  `nor` and `nand` are not short-circuiting.
 
 ## Functions
 
-```text
+```marr
 id      : A -> A
 const   : A -> B -> A
 flip    : (A -> B -> `R C) -> B -> A -> `R C
@@ -241,7 +252,7 @@ pure function stays pure.
 
 ## Arrays
 
-```text
+```marr
 head   : [A] -> {Error} A
 tail   : [A] -> {Error} [A]
 empty  : [A] -> Boolean
@@ -292,7 +303,7 @@ and `take`/`drop`/`head`/`tail` are slices; `map`, `filter`, `concat`, `zip`,
 
 ## Pairs
 
-```text
+```marr
 fst : (A, B) -> A
 snd : (A, B) -> B
 ```
@@ -302,7 +313,7 @@ or `let` destructures it; `fst` and `snd` are the function forms.
 
 ## Conversions and comparisons
 
-```text
+```marr
 show  : A -> String
 parse : String -> {Error} A          //| requires `with [A]`
 ==    : A -> A -> Boolean
@@ -354,7 +365,7 @@ identity is really what the program means.
 
 ## Memory
 
-```text
+```marr
 force : A -> A
 whnf  : A -> A
 ```
@@ -369,7 +380,7 @@ control when a computation happens.
 
 These are operations of the effect `Output`:
 
-```text
+```marr
 say      : A -> {Output} ()
 sayn     : A -> {Output} ()
 trace    : String -> A -> {Output} A
@@ -393,7 +404,7 @@ A program that prints names `Output` in its row.  `main` is no exception.
 
 These are operations of the effect `Input`:
 
-```text
+```marr
 read_string    : () -> {Input} String
 read_int       : () -> {Input} Int
 read_float     : () -> {Input} Float
@@ -429,7 +440,7 @@ native scope and `io` would see it twice.
 
 These are operations of the effect `Random`:
 
-```text
+```marr
 random_int     : Int -> Int -> {Random} Int
 random_float   : () -> {Random} Float
 random_boolean : () -> {Random} Boolean
@@ -450,7 +461,7 @@ sequence.  Without a seed the values are not reproducible across runs.
 
 These are operations of the effect `Time`:
 
-```text
+```marr
 time_ms                  : () -> {Time} Int
 time_monotonic_ms        : () -> {Time} Int
 time_unix_ms             : () -> {Time} Int
@@ -469,7 +480,7 @@ for `n` microseconds.
 
 These are operations of the effect `Env`:
 
-```text
+```marr
 get_env   : String -> {Env} String
 set_env   : String -> String -> {Env} ()
 env_has   : String -> {Env} Boolean
@@ -487,7 +498,7 @@ and `env_names ()` returns the names the host reports in no specified order.
 
 These are operations of the effect `File`:
 
-```text
+```marr
 read_file        : String -> {File; Error} String
 write_file       : String -> String -> {File; Error} ()
 append_file      : String -> String -> {File; Error} ()
@@ -536,7 +547,7 @@ itself stay in the row even when the operation succeeds.
 
 These are operations of the effect `Process`:
 
-```text
+```marr
 process_run    : String -> [String] -> {Process; Error} (Int, (String, String))
 process_run_in : String -> [String] -> String -> {Process; Error} (Int, (String, String))
 process_run_with_stdin : String -> [String] -> String -> {Process; Error} (Int, (String, String))
@@ -561,7 +572,7 @@ and captures its whole output, so it is not a streaming or interactive API.
 
 These are operations of the effect `Net`:
 
-```text
+```marr
 net_connect   : String -> Int -> {Net; Error} Int
 net_listen    : String -> Int -> {Net; Error} Int
 net_accept    : Int -> {Net; Error} (Int, (String, Int))
@@ -598,7 +609,7 @@ Every call except the two closes can perform `Error`; `net` turns that into
 
 These are operations of the effect `System`:
 
-```text
+```marr
 args     : () -> {System} [String]
 hostname : () -> {System} String
 system   : String -> {System} Int
@@ -620,7 +631,7 @@ is success, and any other code is a failure as far as a shell is concerned.
 
 ## Error
 
-```text
+```marr
 error  : String -> {Error} A
 assert : Boolean -> String -> {Error} ()
 try    : (() -> {Error | `R} A) -> (String -> `R A) -> `R A
@@ -675,7 +686,7 @@ choosing one.
 import ordering [Ordering compare_int compare_float compare_string]
 ```
 
-```text
+```marr
 compare_int    : Int -> Int -> Ordering
 compare_float  : Float -> Float -> Ordering
 compare_string : String -> String -> Ordering
@@ -714,7 +725,7 @@ enum Maybe[T]
 | Some (val value T)
 ```
 
-```text
+```marr
 is_none : Maybe[A] -> Boolean
 is_some : Maybe[A] -> Boolean
 
@@ -764,7 +775,7 @@ enum Either[L R]
 | Right (val value R)
 ```
 
-```text
+```marr
 is_left  : Either[L; R] -> Boolean
 is_right : Either[L; R] -> Boolean
 
@@ -840,7 +851,7 @@ import array [last reverse find find_index index_of]
 `concat`, `zip`, `at`, `take`, `drop`, `prepend` and `append` with their
 native signatures and behaviour, and adds:
 
-```text
+```marr
 last       : [A] -> {Error} A
 reverse    : [A] -> [A]
 find       : (A -> `R Boolean) -> [A] -> `R Maybe[A]
@@ -872,7 +883,7 @@ enum List[T]
 | Cons (val x T) (val l List#[T])
 ```
 
-```text
+```marr
 is_empty  : List[A] -> Boolean
 cons      : A -> List[A] -> List[A]
 singleton : A -> List[A]
@@ -936,7 +947,7 @@ enum Iter[T]
 | Yield (val item T) (val rest Iter#[T])
 ```
 
-```text
+```marr
 of_array    : [A] -> Iter[A]
 repeat      : A -> Iter[A]
 iterate     : (A -> A) -> A -> Iter[A]
@@ -1005,7 +1016,7 @@ structural `show` or `==`,
 so the module exports `show` and `equal`; `show` prints the sorted array of
 pairs, and `equal` compares the arrays and ignores the comparator functions.
 
-```text
+```marr
 empty     : (K -> K -> Ordering) -> Map[K; V]
 singleton : (K -> K -> Ordering) -> K -> V -> Map[K; V]
 
@@ -1088,7 +1099,7 @@ type Set[T] = #{
 plus the comparator.  The same transparency and the same `show`/`equal`
 functions apply.
 
-```text
+```marr
 empty     : (T -> T -> Ordering) -> Set[T]
 singleton : (T -> T -> Ordering) -> T -> Set[T]
 
@@ -1157,7 +1168,7 @@ import text [
 ]
 ```
 
-```text
+```marr
 length : String -> Int
 is_empty : String -> Boolean
 
@@ -1232,7 +1243,7 @@ import bytes [
 ]
 ```
 
-```text
+```marr
 empty : () -> Bytes
 length : Bytes -> Int
 
@@ -1260,7 +1271,7 @@ packs a checked `[Int]`; an element outside 0–255 performs `Error`.
 side cannot affect the other.  `show` prints the canonical form with lowercase,
 two-digit hex literals:
 
-```text
+```marr
 show (of_array [0, 10, 255])   //| [0x00, 0x0a, 0xff]
 show (of_array [])             //| []
 ```
@@ -1306,7 +1317,7 @@ import encoding [
 ]
 ```
 
-```text
+```marr
 encode_utf8 : String -> Bytes
 decode_utf8 : Bytes -> Either[String; String]
 
@@ -1346,7 +1357,7 @@ in an inner loop.
 import parse [parse_text parse_int parse_float parse_boolean parse_unit parse_or]
 ```
 
-```text
+```marr
 parse_text : String -> {Error} T
 parse_int : String -> {Error} Int
 parse_float : String -> {Error} Float
@@ -1386,7 +1397,7 @@ import format [
 type Builder = [String]
 ```
 
-```text
+```marr
 empty : () -> Builder
 text : String -> Builder
 int : Int -> Builder
@@ -1446,7 +1457,7 @@ enum Json
 | JObject (val value [(String, Json)])
 ```
 
-```text
+```marr
 parse_json : String -> Either[String; Json]
 show_json : Json -> String
 
@@ -1488,7 +1499,7 @@ the inverse of `parse_json` for the values the parser produces.
 import csv [parse_csv show_csv]
 ```
 
-```text
+```marr
 parse_csv : String -> Either[String; [[String]]]
 show_csv : [[String]] -> String
 ```
@@ -1519,7 +1530,7 @@ type Regex = #{
 }
 ```
 
-```text
+```marr
 compile : String -> Either[String; Regex]
 
 matches : Regex -> String -> Boolean
@@ -1567,22 +1578,33 @@ import math [
 ]
 ```
 
-```text
-pi : () -> Float
-e : () -> Float
+```marr
+pi    : () -> Float
+e     : () -> Float
 
-sqrt cbrt : Float -> Float
-pow : Float -> Float -> Float
-exp log log2 log10 : Float -> Float
+sqrt  : Float -> Float
+cbrt  : Float -> Float
+pow   : Float -> Float -> Float
+exp   : Float -> Float
+log   : Float -> Float
+log2  : Float -> Float
+log10 : Float -> Float
 
-sin cos tan : Float -> Float
-asin acos atan : Float -> Float
+sin   : Float -> Float
+cos   : Float -> Float
+tan   : Float -> Float
+asin  : Float -> Float
+acos  : Float -> Float
+atan  : Float -> Float
 atan2 : Float -> Float -> Float
 
-floor ceil round trunc : Float -> Int
+floor : Float -> Int
+ceil  : Float -> Int
+round : Float -> Int
+trunc : Float -> Int
 
 clamp : Float -> Float -> Float -> Float
-sign : Float -> Ordering
+sign  : Float -> Ordering
 ```
 
 The trigonometric functions use radians; `atan2 y x` is the two-argument
@@ -1608,7 +1630,7 @@ sorts after every number.
 import sort [sort sort_by insertion_sort_by merge_sort_by timsort_by radix_sort]
 ```
 
-```text
+```marr
 sort : [Int] -> [Int]
 sort_by : (A -> A -> `R Ordering) -> [A] -> `R [A]
 
@@ -1652,7 +1674,7 @@ import random [
 ]
 ```
 
-```text
+```marr
 random_int : Int -> Int -> {Random; Error} Int
 random_float : () -> {Random} Float
 random_boolean : () -> {Random} Boolean
@@ -1688,7 +1710,7 @@ import io [read_int read_float read_boolean]
 import io [esay esayn]
 ```
 
-```text
+```marr
 read_line     : () -> {Input} String
 read_line_opt : () -> {Input} Maybe[String]
 read_lines    : () -> {Input} [String]
@@ -1721,7 +1743,7 @@ import file [make_directory make_directory_all remove_directory]
 import file [size modified_ms]
 ```
 
-```text
+```marr
 read_text    : String -> {File} Either[String; String]
 write_text   : String -> String -> {File} Either[String; ()]
 append_text  : String -> String -> {File} Either[String; ()]
@@ -1777,7 +1799,7 @@ import path [
 ]
 ```
 
-```text
+```marr
 separator   : () -> String
 join        : String -> String -> String
 join_all    : [String] -> String
@@ -1825,7 +1847,7 @@ type Parsed = #{
 }
 ```
 
-```text
+```marr
 parse      : Spec -> [String] -> Either[String; Parsed]
 has_flag   : String -> Parsed -> Boolean
 option     : String -> Parsed -> Maybe[String]
@@ -1846,7 +1868,7 @@ with a single `-` are `Left`.  A later occurrence of an option wins, and
 import env [get get_or set unset has names]
 ```
 
-```text
+```marr
 get    : String -> {Env} Maybe[String]
 get_or : String -> String -> {Env} String
 set    : String -> String -> {Env} ()
@@ -1885,7 +1907,7 @@ type ResultBytes = #{
 }
 ```
 
-```text
+```marr
 run            : String -> [String] -> {Process} Either[String; Result]
 run_in         : String -> String -> [String] -> {Process} Either[String; Result]
 run_with_stdin : String -> [String] -> String -> {Process} Either[String; Result]
@@ -1941,7 +1963,7 @@ type DateTime = #{
 }
 ```
 
-```text
+```marr
 cpu_ms    : () -> {Time} Int
 monotonic_ms : () -> {Time} Int
 unix_ms   : () -> {Time} Int
@@ -1995,7 +2017,7 @@ type Report = #{
 }
 ```
 
-```text
+```marr
 test : String -> (() -> {Error; Output | `R} ()) -> Case[R]
 
 assert_eq    : A -> A -> {Error} ()
@@ -2064,7 +2086,7 @@ enum Level
 type Logger = #{ val level Level }
 ```
 
-```text
+```marr
 level_from_string : String -> Maybe[Level]
 default : () -> {Env} Logger
 enabled : Logger -> Level -> Boolean
@@ -2108,7 +2130,7 @@ type Listener = #{ val raw Int }
 type Address  = #{ val host String; val port Int }
 ```
 
-```text
+```marr
 connect      : String -> Int -> {Net} Either[String; Socket]
 listen       : String -> Int -> {Net} Either[String; Listener]
 accept       : Listener -> {Net} Either[String; (Socket, Address)]
@@ -2206,7 +2228,7 @@ type Limits = #{
 }
 ```
 
-```text
+```marr
 default_limits : () -> Limits
 
 parse_url : String -> Either[String; Url]
