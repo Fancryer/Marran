@@ -324,7 +324,7 @@ missing, a native signature arrived as a value.
 | E0015 | a record error (an unknown field, a non-record base, a field whose mutability changes) |
 | E0016 | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, or an effect declared with no operations) |
 | E0017 | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
-| E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row, or a recursive binding without a type annotation) |
+| E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, or the one-release migration diagnostic for an annotated self-mention without `rec` |
 | E0019 | the program exhausted memory (the heap or the stack), reported at the body of `main` |
 | E0020 | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, or a `File`/`Net`/`System` failure), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
 | E0021 | a `match` does not cover every value of its subject's type |

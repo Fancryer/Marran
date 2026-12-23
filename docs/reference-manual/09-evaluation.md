@@ -87,11 +87,12 @@ corresponding expressions are evaluated or forced:
   clause share that scope.  Exhaustiveness is statically proved, so reaching
   the end of the clauses is an interpreter failure in a well-typed program.
 - `let p = e in b` evaluates `e` where the `let` stands.  If `p` is a single
-  unannotated name, the binding aliases `e`'s cell without forcing it; if `p`
-  is a single name with a type annotation, the binding is recursive (the
-  delayed cell sees its own name).  Any other pattern is forced to WHNF to
-  inspect its shape before its names are bound; `p` itself is evaluated in the
-  enclosing scope.  The body `b` then runs in the new scope.
+  name and (for `let rec`) the right-hand side does not mention it, the binding
+  aliases `e`'s cell without forcing it.  A `let rec x = e` whose right-hand
+  side mentions `x` binds a delayed cell closed over a scope that already
+  contains `x`.  Any other pattern is forced to WHNF to inspect its shape
+  before its names are bound; `e` itself is evaluated in the enclosing scope.
+  The body `b` then runs in the new scope.
 - A `under Effect to body handle ...` handler evaluates its `then` clause
   closure, installs the handler, evaluates `body` to a block result and then
   forces that result to WHNF while the handler is still installed.  It removes
@@ -109,8 +110,10 @@ statement is one of:
 
 A `val` or `var` binding allocates a delayed cell closed over the environment
 before the binding; declaring a `var` logs a `Create` event.  A recursive
-`val` with a type annotation closes its cell over a scope that already contains
-the name.  A `var` is never recursive.  `imm` takes a snapshot (§9.6).
+`val rec` whose right-hand side mentions the name closes its cell over a scope
+that already contains the name; a `val rec` without that occurrence closes over
+the outer environment like an ordinary `val`.  A `var` is never recursive, and
+`var rec` and `imm rec` are rejected statically.  `imm` takes a snapshot (§9.6).
 
 An **expression statement** `e;` evaluates `e` and then forces it to WHNF; this
 is what makes effects in a discarded expression, an `if` branch or a
@@ -163,11 +166,11 @@ the assignment is refused at run time rather than mutating the snapshot.
 
 Recursion through a function is ordinary: the function's closure closes over
 its own name, and applying it creates a new environment for the call while the
-closure environment is unchanged.  A recursive `val` with a type annotation is
-evaluated lazily through its cell; forcing it may call itself.
+closure environment is unchanged.  A recursive `val rec` with a self-mention
+is evaluated lazily through its cell; forcing it may call itself.
 
 A delayed value that needs itself never obtains a value.  Examples include
-`val x : Int = + x 1` and the two-cell cycle
+`val rec x : Int = + x 1` and the two-cell cycle
 
 ```marr
 val y = + x 1;

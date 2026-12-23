@@ -97,6 +97,15 @@ pSpec = do
       lexemes "a <-| b" `shouldBe` Right [TName "a", TEndsArrow, TName "b"]
       lexemes "a <- b" `shouldBe` Right [TName "a", TRevArrow, TName "b"]
 
+    it "reads `rec` as a keyword and signed numeric literals" $ do
+      lexemes "rec" `shouldBe` Right [TKW KWRec]
+      lexemes "val rec f = -1" `shouldBe` Right
+        [TKW KWVal, TKW KWRec, TName "f", TAssign, TInt (-1)]
+      lexemes "let rec x = -3.5 in x" `shouldBe` Right
+        [TKW KWLet, TKW KWRec, TName "x", TAssign, TFloat (-3.5), TKW KWIn, TName "x"]
+      lexemes "-0x10" `shouldBe` Right [THexInt (-16)]
+      lexemes "- 1" `shouldBe` Right [TName "-", TInt 1]
+
     it "reserves the future keywords and `${`" $ do
       -- The freeze announces these spellings now; a program may no longer use
       -- them as names.  The lexer, not a warning in the parser, enforces it.

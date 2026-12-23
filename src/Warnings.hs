@@ -471,8 +471,12 @@ effectsBlock g sums c locals (Ast.Block stats result) =
     step (acc, scope) st = case Ast.bsNode st of
       Ast.BExpNode e ->
         (acc <> effectsExp g sums c scope e, scope)
-      Ast.BBindDefNode (Ast.BindDef _ (Ast.LambdaParam name _) rhs) ->
-        let acc' = acc <> effectsExp g sums c scope rhs
+      Ast.BBindDefNode (Ast.BindDef isRec _ (Ast.LambdaParam name _) rhs) ->
+        let rhsScope =
+              if isRec then
+                if name == "_" then scope else Set.insert name scope
+              else scope
+            acc' = acc <> effectsExp g sums c rhsScope rhs
             scope' = if name == "_" then scope else Set.insert name scope
         in (acc', scope')
       Ast.BAssignNode (Ast.Assign _ _ rhs) ->
@@ -489,8 +493,10 @@ effectsExp g sums c locals (Ast.Exp _ node) = case node of
   Ast.NLiteral lit -> effectsLiteral g sums c locals lit
   Ast.NPair l r -> effectsExp g sums c locals l <> effectsExp g sums c locals r
   Ast.NLet pat value body ->
-    effectsExp g sums c locals value
-      <> effectsExp g sums c (locals <> Set.fromList (letPatternNames pat)) body
+    let names = Set.fromList (letPatternNames pat)
+        valueScope = if isRecursiveLetPattern pat then locals <> names else locals
+    in effectsExp g sums c valueScope value
+      <> effectsExp g sums c (locals <> names) body
   Ast.NBacktick op l r ->
     (if Set.member op locals then Set.singleton EffectAny else callName op)
       <> effectsExp g sums c locals l <> effectsExp g sums c locals r
@@ -607,7 +613,7 @@ effectsLiteral g sums c locals = \case
     maybe Set.empty (effectsExp g sums c locals) base
       <> Set.unions
         [ effectsExp g sums c locals e
-        | Ast.BindDef _ _ e <- binds
+        | Ast.BindDef _ _ _ e <- binds
         ]
 
 callEffects :: Global -> FileCtx -> Map (FilePath, Text) (Set EffectKey)
@@ -673,6 +679,7 @@ callEffects g c sums spelling
 letPatternNames :: Ast.LetPattern -> [Text]
 letPatternNames = \case
   Ast.LPParam (Ast.LambdaParam name _) -> [name]
+  Ast.LPRec (Ast.LambdaParam name _) -> [name]
   Ast.LPATom atom -> atomNames atom
   where
     atomNames = \case
@@ -686,6 +693,11 @@ letPatternNames = \case
             Just sub -> atomNames sub
         | Ast.AtomLetPatternRecordProp _ (Ast.LambdaParam name _) nested <- props
         ]
+
+isRecursiveLetPattern :: Ast.LetPattern -> Bool
+isRecursiveLetPattern = \case
+  Ast.LPRec _ -> True
+  _ -> False
 
 patNames :: Ast.Pattern -> [Text]
 patNames pat = case Ast.patNode pat of
@@ -1466,8 +1478,11 @@ walkExp (Ast.Exp sp node) = case node of
   Ast.NPair left right -> walkExp left >> walkExp right
   Ast.NLet pat value body -> do
     bindings <- walkLetPattern GBindings sp pat
-    walkExp value
-    withValueBindings bindings (walkExp body)
+    if isRecursiveLetPattern pat
+      then withValueBindings bindings (walkExp value >> walkExp body)
+      else do
+        walkExp value
+        withValueBindings bindings (walkExp body)
   Ast.NBacktick op left right -> do
     walkExp left
     _ <- claimAndUse UseValue op sp (Just True)
@@ -1497,6 +1512,10 @@ walkExp (Ast.Exp sp node) = case node of
 walkLetPattern :: WarningGroup -> Span -> Ast.LetPattern -> Walk [(Text, Maybe Int)]
 walkLetPattern group region = \case
   Ast.LPParam (Ast.LambdaParam name typ) -> do
+    mid <- declareBinder group name region
+    forM_ typ (walkTyp region)
+    pure [(name, mid)]
+  Ast.LPRec (Ast.LambdaParam name typ) -> do
     mid <- declareBinder group name region
     forM_ typ (walkTyp region)
     pure [(name, mid)]
@@ -1530,7 +1549,7 @@ walkLiteral sp = \case
   Ast.LLambda lambda -> walkLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base walkExp
-    forM_ binds $ \(Ast.BindDef _ (Ast.LambdaParam field typ) rhs) -> do
+    forM_ binds $ \(Ast.BindDef _ _ (Ast.LambdaParam field typ) rhs) -> do
       mt <- takeTokenWithinNT sp field Nothing
       case base of
         Nothing -> forM_ (ntSpan <$> mt) (declareField field)
@@ -1561,11 +1580,16 @@ walkBlock (Ast.Block stats result) = withValueScope $ do
 walkStat :: Ast.BlockStat -> Walk ()
 walkStat (Ast.BlockStat sp node) = case node of
   Ast.BExpNode e -> walkExp e
-  Ast.BBindDefNode (Ast.BindDef _ (Ast.LambdaParam name typ) rhs) -> do
+  Ast.BBindDefNode (Ast.BindDef isRec _ (Ast.LambdaParam name typ) rhs) -> do
     mid <- declareBinder GBindings name sp
     forM_ typ (walkTyp sp)
-    walkExp rhs
-    bindCurrentValue name mid
+    if isRec
+      then do
+        bindCurrentValue name mid
+        walkExp rhs
+      else do
+        walkExp rhs
+        bindCurrentValue name mid
   Ast.BAssignNode (Ast.Assign name path rhs) -> do
     _ <- claimAndUse UseValue name sp Nothing
     forM_ path $ \field -> do

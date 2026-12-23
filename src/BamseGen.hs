@@ -844,7 +844,7 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
     -- to carry the environment it accumulated through the statements.
     go ana [] acc = PlanBlock (reverse acc) <$> analyzeExpr ana ctx final
     go ana (st : rest) acc = case st of
-      IR.Bind Types.Var n e -> do
+      IR.Bind _ Types.Var n e -> do
         -- A mutable binding.  Its right-hand side is a thunk over the
         -- environment *before* the binding -- the interpreter's `var` is not
         -- recursive -- so it is planned with the outer environment and the
@@ -863,7 +863,7 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
                         -- a deferred computation like any other.
                         , anDeferred = Set.insert n ana.anDeferred }
         go inner rest (PlanVarBind n plan : acc)
-      IR.Bind Types.Imm n e -> do
+      IR.Bind _ Types.Imm n e -> do
         -- The interpreter copies the values the right-hand side closes over:
         -- 'bindImm' snapshots the free cells of its thunk, unless the
         -- right-hand side applies a constructor with a `var` field, whose
@@ -900,7 +900,7 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
       -- The remaining binding is a `val`: the interpreter gives it a thunk of
       -- its own, and the compiled binding puts a `FRESH` cell in front of the
       -- right-hand side's cell to match.
-      IR.Bind Types.Val n e -> do
+      IR.Bind isRec Types.Val n e -> do
             -- A binding's right-hand side is a thunk in the interpreter.  It
             -- stays 'Delayed' in a forced or delayed block: creating the cell
             -- has no effect, and the call inside it is not performed until
@@ -916,14 +916,20 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
             -- it, so the machine builds the same thunk and runs it on the
             -- first force.
             --
-            -- A @val@ whose right-hand side names it is the recursive form:
-            -- the checker only accepts one with a type annotation.  The name
-            -- is visible to the right-hand side, and the plan says whether it
-            -- is used.  A recursive lambda captures the cell the binding will
-            -- occupy, so the machine creates that cell itself and must not
-            -- put a fresh one in front, while the interpreter's thunk cell is
-            -- exactly what the closure captures.
-            let inner = ana { anLocals = Set.insert n ana.anLocals }
+            -- A @val rec@ whose right-hand side names itself is the recursive
+            -- form.  The flag and the free occurrence select it together: an
+            -- ordinary `val x = + x 1` with an outer `x` reads the outer
+            -- binding, while `val rec x = ...` without a self-mention is an
+            -- ordinary `val`.  A recursive lambda captures the cell the
+            -- binding will occupy, so the machine creates that cell itself
+            -- and must not put a fresh one in front, while the interpreter's
+            -- thunk cell is exactly what the closure captures.
+            let selfRec = isRec && Set.member n (freeVars e)
+                inner = if selfRec
+                  then ana { anLocals = Set.insert n ana.anLocals
+                           , anMut = Set.delete n ana.anMut
+                           , anFixed = Set.delete n ana.anFixed }
+                  else ana
             plan0 <- case analyzeExpr inner (rhsCtx ctx) e of
               Right p -> pure p
               Left _ -> analyzeDeferredExpr inner e
@@ -936,16 +942,16 @@ analyzeBlock ana0 ctx (stats, final) = go ana0 stats []
             -- the right-hand side stays deferred until the first force.
             plan <- case plan0 of
               PELambda lam
-                | any (`Set.member` anMut ana) lam.plCaps ->
+                | any (`Set.member` anMut inner) lam.plCaps ->
                     analyzeDeferredExpr inner e
               _ -> pure plan0
             (stat, env, used) <- case plan of
               PELambda lam
-                | Set.member n (freePlanExpr plan)
+                | selfRec
                 , Just idx <- elemIndex n (plCaps lam) ->
                     pure (PlanLetBind n (PESelfLambda lam idx), inner,
                           PESelfLambda lam idx)
-              _ | Set.member n (freePlanExpr plan) -> do
+              _ | selfRec -> do
                     -- A non-function right-hand side that names itself is a
                     -- thunk in the interpreter, and its own cell is what it
                     -- reads.  The block runs on the first force, so its body
@@ -1356,32 +1362,54 @@ analyzeExprNow ana ctx = \case
 --   'analyzeExprNow' refuses it, so 'analyzeExpr' wraps the whole form in a
 --   block that runs on the first force.
 --
---   A single name with a type annotation is the recursive form.  The machine
---   can tie that knot only when the right-hand side is a lambda that names the
---   binding: the block captures the cell the machine creates for it.  Any
---   other recursive right-hand side stays with the interpreter.
+--   A `let rec` whose name occurs free in the right-hand side is recursive.
+--   A lambda becomes a self closure that captures the cell the machine creates
+--   for it; any other right-hand side becomes a deferred self cell.  A `let
+--   rec` without that occurrence is an ordinary alias, exactly like a plain
+--   `let`.
 analyzeLet ::
      Ana -> Forcedness -> Types.LetPattern -> IR.TypedExpr -> IR.TypedExpr
   -> Either Text PlanExpr
 analyzeLet ana ctx pat bound body = case pat of
-  Types.LPParam (Types.LambdaParam n (Just _)) -> do
-    let inner = ana { anLocals = Set.insert n ana.anLocals
-                    , anMut = Set.delete n (anMut ana)
-                    , anFixed = Set.delete n (anFixed ana) }
-    boundPlan <- analyzeExpr inner Forced bound
-    case boundPlan of
-      PELambda lam
-        | Just idx <- elemIndex n (plCaps lam) -> do
+  -- A recursive `let` whose name occurs free in the right-hand side ties a
+  -- knot: a lambda becomes a self closure, and any other right-hand side a
+  -- deferred self cell.  The interpreter makes this form a thunk over a
+  -- scope that already contains the name.
+  Types.LPRec (Types.LambdaParam n _)
+    | Set.member n (freeVars bound) -> do
+        let inner = ana { anLocals = Set.insert n ana.anLocals
+                        , anMut = Set.delete n (anMut ana)
+                        , anFixed = Set.delete n (anFixed ana) }
+        boundPlan <- analyzeExpr inner Forced bound
+        case boundPlan of
+          PELambda lam
+            | Just idx <- elemIndex n (plCaps lam) -> do
+                bodyPlan <- analyzeExpr inner ctx body
+                pure (PELet (PLPName Types.Val n) (PESelfLambda lam idx) bodyPlan
+                        (mayDefer inner bodyPlan))
+          _ -> do
+            bodyBlock <- analyzeBlock inner Forced ([], bound)
+            let caps = Set.toList
+                  (Set.intersection (freePlanBlock bodyBlock)
+                     (anLocals inner))
+                lam = PlanLambda
+                  { plKey = (anModKey ana, "")
+                  , plArgs = []
+                  , plBody = bodyBlock
+                  , plCaps = caps
+                  }
+                idx = maybe 0 id (elemIndex n caps)
+                self = PESelfCell (IR.teSpan bound) lam idx
             bodyPlan <- analyzeExpr inner ctx body
-            pure (PELet (PLPName Types.Val n) (PESelfLambda lam idx) bodyPlan
+            pure (PELet (PLPName Types.Val n) self bodyPlan
                     (mayDefer inner bodyPlan))
-      -- The interpreter makes this form a thunk even when the right-hand side
-      -- never names the binding, so the binding is a cell of its own.  The
-      -- compiled `let` binds the right-hand side's cell directly, which would
-      -- make `===` answer differently; the form therefore stays with the
-      -- interpreter unless it is the recursive lambda the machine can tie.
-      _ -> Left "an annotated let that does not bind itself"
-  Types.LPParam (Types.LambdaParam n Nothing) -> do
+  -- A `let rec` that does not mention itself, and every plain `let`, binds
+  -- the cell the right-hand side left: an alias.  An annotation is only a
+  -- type and no longer changes that.
+  Types.LPRec (Types.LambdaParam n _) -> do
+    boundPlan <- analyzeExpr ana Forced bound
+    pureLet ana (PLPName Types.Val n) boundPlan
+  Types.LPParam (Types.LambdaParam n _) -> do
     boundPlan <- analyzeExpr ana Forced bound
     pureLet ana (PLPName Types.Val n) boundPlan
   Types.LPATom atom -> do
@@ -1446,6 +1474,7 @@ planField fields (Types.LetPatternRecordProp m (Types.LambdaParam n _) nested) =
 planAtomLet :: Types.Typ -> Types.LetPattern -> Either Text PlanLetPattern
 planAtomLet typ = \case
   Types.LPParam (Types.LambdaParam n _) -> pure (PLPName Types.Val n)
+  Types.LPRec (Types.LambdaParam n _) -> pure (PLPName Types.Val n)
   Types.LPATom atom -> planLetPattern typ atom
 
 -- | Plan a record literal.  The type of the literal is interned as the

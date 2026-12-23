@@ -45,13 +45,6 @@ the statically visible cases; the remaining cases keep the run-time refusal
 instead of an undefined result.  See [chapter 8](reference-manual/08-effects.md)
 §8.4.
 
-### Negative numeric literals
-
-A negative numeric literal such as `-1` is not part of the `0.2.9.9` surface:
-`-1` is the partial application of the binary `-` to `1`.  Write `neg n` or
-`0 - n`.  The spelling of negative literals is deferred to `0.3.x` with FFI.
-See [chapter 14](reference-manual/14-compatibility.md) §14.5.
-
 ### Transparency of user types
 
 All non-native types are transparent in `0.2.9.9`: aliases, enumerations and

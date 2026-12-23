@@ -9,8 +9,8 @@ chapters.
 
 | Type | Values | Literal |
 |---|---|---|
-| `Int` | whole numbers, without a bound | `5`, `1_000`, `0xCAFEBABE` |
-| `Float` | decimal floating-point numbers | `5.324`, `3512e-7` |
+| `Int` | whole numbers, without a bound | `5`, `1_000`, `0xCAFEBABE`, `-1`, `-0x10` |
+| `Float` | decimal floating-point numbers | `5.324`, `3512e-7`, `-3.5` |
 | `String` | text | `'hello'`, `'tab:\there'` |
 | `Boolean` | truth values | `true`, `false` |
 | `()` | the single unit value | `()` |
@@ -18,8 +18,11 @@ chapters.
 
 An `Int` is arbitrary precision.  It is not a machine word: the compiler does
 not wrap at 64 bits, and `* 999999999999999 999999999999999` prints
-`999999999998000000000000001` exactly.  The `-` in a negative number is the
-ordinary `neg` or `-` operation, not part of the literal.
+`999999999998000000000000001` exactly.  A negative literal spells the sign as
+part of the literal: `-1`, `-3.5` and `-0x10` have no space after the minus.  A
+minus
+followed by a space, as in `- 1`, is the ordinary `-` operation partially
+applied to `1`.
 
 A `Float` is a decimal floating-point number.  Finite values are exact
 decimals, not binary IEEE 754: `+. 0.1 0.2` prints `0.3`, not

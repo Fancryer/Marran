@@ -83,7 +83,11 @@ The language work after `0.2.9.9` is fixed as follows.
   value it does not walk.  `Map`/`Set` stay transparent here, so FFI does not
   carry a breaking container change.  The criterion is that a handle crosses
   the boundary, cannot be forged or matched outside its module, and
-  `release`/`with` define its lifetime.
+  `release`/`with` define its lifetime.  `val rec`/`let rec` replace the
+  `0.2` rule where a type annotation marked a binding recursive, with a
+  one-release migration diagnostic for an annotated self-mention without
+  `rec`; negative numeric literals (`-1`, `-3.5`, `-0x10`) are signed literals
+  while `- 1` remains partial application.
 - **`0.3.0.x` — the command is `marran`.**  The executable is `marran-exe` in
   the `0.2` line only because the build tool names a component
   `<package>-exe` by default; the program itself is `marran`.  The rename
@@ -122,9 +126,9 @@ The language work after `0.2.9.9` is fixed as follows.
 - **`0.4.x` — the Lean prover.**  The metatheory of the full language surface
   after `0.3.x` is mechanized in Lean 4.
 
-The negative-literal decision belongs to `0.3.x` with FFI: a negative numeric
-literal is admitted, but the spelling is not chosen yet; until then `neg n` is
-the only spelling.
+Negative numeric literals are signed literals: `-1`, `-3.5` and `-0x10` have
+the sign in the token and no space after the minus; `- 1` is the ordinary `-`
+operator partially applied.
 
 ## 14.6. Compatibility of artifacts
 

@@ -98,7 +98,7 @@ spanCheck what sp
   | otherwise = []
 
 walkBindDef :: BindDef -> [Bad]
-walkBindDef (BindDef _ _ e) = walkExp e
+walkBindDef (BindDef _ _ _ e) = walkExp e
 
 walkExp :: Exp -> [Bad]
 walkExp (Exp sp n) = spanCheck (tag n <> " expression") sp <> walkChildren n

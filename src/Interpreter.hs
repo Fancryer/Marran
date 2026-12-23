@@ -3563,18 +3563,21 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
           clos tAddr
         _ -> rtError "`resume` is not a continuation here; it may only be used inside a handler clause"
     TELet pat bound body -> case pat of
-      -- An annotated single name is recursive: the thunk closes over the scope
-      -- that already contains the name, so forcing it can call itself.
-      LPParam (LambdaParam name (Just _)) -> do
-        outer <- currentEnv
-        letEnv <- newEnv Env {bindings = Map.empty, parent = Just outer, fieldCache = Nothing}
-        setCurrentEnv letEnv
-        thunk <- alloc (VThunk bound letEnv)
-        void $ modifyEnv letEnv $ \env ->
-          env {bindings = Map.insert name (Val, thunk) env.bindings}
-        result <- evalExpr body pure
-        setCurrentEnv outer
-        cont result
+      -- A recursive `let` whose name occurs free in the right-hand side gets
+      -- a thunk over an environment that already contains the name, so
+      -- forcing it can call itself.  `let rec x = e` without that occurrence
+      -- is an ordinary alias, handled by the pattern path below.
+      LPRec (LambdaParam name _)
+        | Set.member name (freeVars bound) -> do
+            outer <- currentEnv
+            letEnv <- newEnv Env {bindings = Map.empty, parent = Just outer, fieldCache = Nothing}
+            setCurrentEnv letEnv
+            thunk <- alloc (VThunk bound letEnv)
+            void $ modifyEnv letEnv $ \env ->
+              env {bindings = Map.insert name (Val, thunk) env.bindings}
+            result <- evalExpr body pure
+            setCurrentEnv outer
+            cont result
       _ -> do
         -- A destructuring pattern inspects the *value* of the right-hand side, so
         -- it has to be forced first: `let (a, b) = p` must work when `p` is a
@@ -4227,23 +4230,26 @@ whnfAddr = whnf
 
 evalStat :: IR.Stat -> Interp ()
 evalStat stat = atSpan (IR.tStatSpan stat) $ case stat of
-  IR.Bind m n t -> do
+  IR.Bind isRec m n t -> do
     eid <- currentEnv
     case m of
       Imm -> void $ bindImm n t
-      Val -> do
-        -- A `val` may be recursive: the thunk has to see its own cell, so the
-        -- environment is created first, the thunk closes over it, and the
-        -- binding is written into the environment afterwards.  The checker
-        -- only lets a right-hand side read the name when the binding carries a
-        -- type annotation.
-        recEnv <- newEnv Env {bindings = Map.empty, parent = Just eid, fieldCache = Nothing}
-        setCurrentEnv recEnv
-        thunk <- alloc (VThunk t recEnv)
-        void $ modifyEnv recEnv $ \env ->
-          env {bindings = Map.insert n (Val, thunk) env.bindings}
+      Val
+        | isRec && Set.member n (freeVars t) -> do
+            -- A recursive `val` whose right-hand side names itself: the
+            -- thunk has to see its own cell, so the environment is created
+            -- first, the thunk closes over it, and the binding is written
+            -- into the environment afterwards.  A `val rec` that does not
+            -- mention itself is an ordinary `val` and takes the plain path.
+            recEnv <- newEnv Env {bindings = Map.empty, parent = Just eid, fieldCache = Nothing}
+            setCurrentEnv recEnv
+            thunk <- alloc (VThunk t recEnv)
+            void $ modifyEnv recEnv $ \env ->
+              env {bindings = Map.insert n (Val, thunk) env.bindings}
       _ -> do
-        -- thunk замкнут на окружение ДО привязки: `var` не рекурсивен
+        -- An ordinary `val` closes its thunk over the outer environment, so a
+        -- mention of the same spelling in the right-hand side reads the outer
+        -- binding.  `var` is not recursive either.
         a <- alloc $ VThunk t eid
         when (m == Var) $ logEvent EvCreate
         void $ extendEnv n m a
@@ -4940,10 +4946,12 @@ freeVars = \case
   -- the name and refuse to freeze the continuation.
   TEResume e _ -> Set.insert "resume" (freeVars e)
   TELet pat bound body ->
-    let boundFV = freeVars bound
+    let boundFV0 = freeVars bound
         bodyFV = freeVars body
-        -- удаляем имена, связанные в паттерне
         patVars = letPatternVars pat
+        boundFV = case pat of
+          LPRec _ -> Set.difference boundFV0 patVars
+          _ -> boundFV0
     in Set.union boundFV (Set.difference bodyFV patVars)
   TEPropAccess e _ -> freeVars e
   TEIfElse p t f -> Set.unions [freeVars p, freeVars t, freeVars f]
@@ -4983,7 +4991,9 @@ freeVarsBlock (stats, expr) = go Set.empty stats
       let (fvS, bound') = statFree bound s
       in Set.union fvS (go bound' ss)
     statFree bound = \case
-      IR.Bind _ n e -> (Set.difference (freeVars e) bound, Set.insert n bound)
+      IR.Bind isRec _ n e ->
+        let rhsBound = if isRec then Set.insert n bound else bound
+        in (Set.difference (freeVars e) rhsBound, Set.insert n bound)
       IR.Rebind n _ e -> (Set.difference (Set.insert n (freeVars e)) bound, bound)
       IR.Expr e -> (Set.difference (freeVars e) bound, bound)
 
@@ -5001,6 +5011,7 @@ letPatternVars :: LetPattern -> Set.Set Text
 letPatternVars = \case
   LPATom alp -> atomLetPatternVars alp
   LPParam (LambdaParam n _) -> Set.singleton n
+  LPRec (LambdaParam n _) -> Set.singleton n
 
 atomLetPatternVars :: AtomLetPattern -> Set.Set Text
 atomLetPatternVars = \case
@@ -5016,6 +5027,7 @@ atomLetPatternVars = \case
 needsValue :: LetPattern -> Bool
 needsValue = \case
   LPParam _ -> False
+  LPRec _ -> False
   LPATom a -> case a of
     ALPPair {} -> True
     ALPRecord {} -> True
@@ -5499,6 +5511,7 @@ matchPattern pat addr = do
           ) [] props
       _ -> rtError $ "this pattern expects a record, but the value is " <> describe v
     LPParam (LambdaParam n _) -> pure [(n, Val, addr)]
+    LPRec (LambdaParam n _) -> pure [(n, Val, addr)]
 
 -- | Force a cell only if the pattern about to match it destructures.
 valueIfNeeded :: LetPattern -> Address -> Interp Address

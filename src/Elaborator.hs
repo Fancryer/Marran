@@ -480,8 +480,8 @@ elaborateStatNode renv tenv env = \case
   Ast.BExpNode e -> Types.Expr <$> elaborateExpr renv tenv env e
   Ast.BAssignNode (Ast.Assign n path e) ->
     Types.Assign n path <$> elaborateExpr renv tenv env e
-  Ast.BBindDefNode (Ast.BindDef c (Ast.LambdaParam n t) e) ->
-    Types.Bind (elaborateMutability c) n <$> for t (elaborateType' renv tenv env []) <*> elaborateExpr renv tenv env e
+  Ast.BBindDefNode (Ast.BindDef isRec c (Ast.LambdaParam n t) e) ->
+    Types.Bind isRec (elaborateMutability c) n <$> for t (elaborateType' renv tenv env []) <*> elaborateExpr renv tenv env e
 
 elaborateApply :: RowEnv -> TypEnv -> ElabEnv -> Bool -> Ast.Exp -> Ast.Exp -> ElabM Types.Expr
 elaborateApply renv tenv env wrapInParens f e = do
@@ -516,8 +516,10 @@ elaborateNode renv tenv env = \case
       Types.Record e' <$> mapM go props
       where
         go :: Ast.BindDef -> ElabM Types.ERecordProp
-        go (Ast.BindDef c (Ast.LambdaParam n t) e') =
-          Types.ERecordProp (elaborateMutability c) n <$> mapM (elaborateType' renv tenv env []) t <*> elaborateExpr renv tenv env e'
+        go (Ast.BindDef isRec c (Ast.LambdaParam n t) e')
+          | isRec = elabError "`rec` is not allowed on a record field"
+          | otherwise =
+              Types.ERecordProp (elaborateMutability c) n <$> mapM (elaborateType' renv tenv env []) t <*> elaborateExpr renv tenv env e'
   Ast.EPair l r -> Types.Pair <$> elaborateExpr renv tenv env l <*> elaborateExpr renv tenv env r
   Ast.ELet lp wht whr ->
     Types.Let <$> elaborateLetPattern renv tenv env lp <*> elaborateExpr renv tenv env wht <*> elaborateExpr renv tenv env whr
@@ -643,6 +645,7 @@ elaborateLetPattern renv tenv env = \case
   Ast.LPATom (Ast.ALPParen lp) -> elaborateLetPattern renv tenv env lp
   Ast.LPATom alp -> Types.LPATom <$> elaborateAtomLetPattern renv tenv env alp
   Ast.LPParam lp -> Types.LPParam <$> elaborateLambdaParam renv tenv env lp
+  Ast.LPRec lp -> Types.LPRec <$> elaborateLambdaParam renv tenv env lp
 
 stripParenLetPattern :: Ast.LetPattern -> Ast.LetPattern
 stripParenLetPattern = \case
@@ -659,6 +662,7 @@ elaborateAtomLetPattern renv tenv env = \case
     case stripParenLetPattern lp of
       Ast.LPATom alp -> elaborateAtomLetPattern renv tenv env alp
       Ast.LPParam _ -> elabError "Parenthesized lambda parameter is not an atomic let pattern"
+      Ast.LPRec _ -> elabError "Parenthesized lambda parameter is not an atomic let pattern"
   Ast.ALPRecord props ->
     Types.ALPRecord <$> mapM (elaborateLetPatternRecordProp renv tenv env) props
 

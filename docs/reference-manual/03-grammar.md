@@ -192,7 +192,8 @@ rejected in an effect argument.
 
 ```marr-ebnf
 if-expr    ::= 'if' expr 'then' expr 'else' expr
-let-expr   ::= 'let' let-pattern '=' expr 'in' expr
+let-expr   ::= 'let' 'rec' lambda-param '=' expr 'in' expr
+             | 'let' let-pattern '=' expr 'in' expr
 match-expr ::= 'match' block 'to' match-clause { match-clause }
 under-expr ::= 'under' effect-constructor 'to' block 'handle'
                ( handler-clause { handler-clause } [ '|' 'then' name '=>' block ]
@@ -298,7 +299,7 @@ clause, an alias after all alternatives belongs to the clause:
 block      ::= { block-stat ';' } expr
 block-stat ::= bind-def | assignment | expr
 
-bind-def ::= qualifier lambda-param '=' expr
+bind-def ::= qualifier [ 'rec' ] lambda-param '=' expr
 qualifier ::= 'val' | 'var' | 'imm'
 lambda-param ::= name [ [ ':' ] type ]
 
@@ -319,13 +320,17 @@ expression without a trailing `;`.  The final expression is the value of the
 block.
 
 `val`, `var` and `imm` are required qualifiers in a block binding.  A type
-annotation is optional and its colon is optional.  Assignment targets a plain
-name and an optional field path; the left side is not an arbitrary expression
-and is not qualified.
+annotation is optional and its colon is optional.  `rec` stands immediately
+before the bound name and is accepted only with `val`; `var rec` and `imm rec`
+are rejected, and a record field does not take `rec`.  Assignment targets a
+plain name and an optional field path; the left side is not an arbitrary
+expression and is not qualified.
 
 A `let` pattern is a strict subset of a match pattern: names, `_`, `()`,
 parentheses, comma pairs and record patterns.  It does not accept literals,
-constructor patterns or `val` patterns in `0.2.9.9`.
+constructor patterns or `val` patterns in `0.2.9.9`.  `rec` is accepted only
+before a single name (`let rec x = e in b`), not before a destructuring or
+record pattern.
 
 ## 3.7. Accepted surface rules
 

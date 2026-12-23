@@ -77,8 +77,9 @@ The following words are reserved and cannot be used as names:
 as        effect    else      end       enum
 false     forall    funct     handle    if
 imm       import    in        let       match
-module    pattern   resume    row       then
-to        true      type      under     unwinds
+module    pattern   rec       resume    row
+then      to        true      type      under
+unwinds
 val       var       with
 demands   ensures
 ```
@@ -114,23 +115,26 @@ write a space: `$ { ... }`.
 ### 1.5 Literals
 
 ```marr-ebnf
-integer   ::= decimal | hexadecimal
+integer   ::= [ sign ] ( decimal | hexadecimal )
 decimal   ::= digit { digit | '_' }
 hexadecimal ::= '0' ('x' | 'X') hex-digit { hex-digit | '_' }
 
-float     ::= decimal '.' decimal [ exponent ]
-            | decimal exponent
-            | '0' ('x' | 'X') hex-float 'p' [ sign ] decimal
+float     ::= [ sign ] ( decimal '.' decimal [ exponent ]
+                      | decimal exponent
+                      | '0' ('x' | 'X') hex-float 'p' [ sign ] decimal
+                      )
 exponent  ::= ('e' | 'E') [ sign ] decimal
+sign      ::= '-'
 
 string    ::= "'" { string-char } "'"
 string-char ::= '\n' | '\t' | '\r' | '\\' | "\'"
               | any character except "'"
 ```
 
-Integers and floats are unsigned.  `-` is an ordinary operator name, not part
-of a literal.  A decimal exponent needs no decimal point: `1e3`, `1.0e3` and
-`1E-3` are floats.
+Integers and floats may carry a leading `-`: `-1`, `-3.5` and `-0x10` are
+signed literals.  No space may follow the sign; `- 1` is the ordinary operator
+`-` applied to `1`.  A decimal exponent needs no decimal point: `1e3`, `1.0e3`
+and `1E-3` are floats.
 
 Strings use single quotes.  The escapes are `\n`, `\t`, `\r`, `\\` and `\'`.
 A backslash before any other character stays two characters.
@@ -492,7 +496,8 @@ uses `#[...]`.
 
 ```marr-ebnf
 if-expr    ::= 'if' expr 'then' expr 'else' expr
-let-expr   ::= 'let' let-pattern '=' expr 'in' expr
+let-expr   ::= 'let' 'rec' lambda-param '=' expr 'in' expr
+             | 'let' let-pattern '=' expr 'in' expr
 match-expr ::= 'match' block 'to' match-clause { match-clause }
 under-expr ::= 'under' effect-constructor 'to' block 'handle'
                ( handler-clause { handler-clause } [ '|' 'then' name '=>' block ]
@@ -551,7 +556,8 @@ block entry is written in parentheses:
 ```
 
 A record literal starts with `#{`.  The optional part before `|` is the base
-record; every field is a `val`, `var` or `imm` binding:
+record; every field is a `val`, `var` or `imm` binding (a field does not
+take `rec`):
 
 ```marr
 #{base | val a = 1; var b : Int = 2}
@@ -674,14 +680,17 @@ x + y
 ### 7.2 Bindings
 
 ```marr-ebnf
-bind-def ::= qualifier lambda-param '=' expr
+bind-def ::= qualifier [ 'rec' ] lambda-param '=' expr
 qualifier ::= 'val' | 'var' | 'imm'
 lambda-param ::= name [ [ ':' ] type ]
 ```
 
 `val` is an immutable binding, `var` is mutable, and `imm` takes a snapshot.
 The qualifier is required in a block.  The type annotation is optional, and
-the colon before it is optional.
+the colon before it is optional.  `rec` stands immediately before the bound
+name and makes the name visible in its own right-hand side; it is accepted
+only with `val` (`var rec` and `imm rec` are rejected), and a record field does
+not take it.  A type annotation does not mark recursion.
 
 ### 7.3 Assignment
 
@@ -707,8 +716,9 @@ let-record-field ::= qualifier lambda-param [ '=' let-atom ]
 
 A `let` pattern is a subset of a match pattern: names, `_`, `()`, parentheses,
 comma pairs and record patterns.  It does not accept literals, constructor
-patterns or `val` patterns.  The freeze documents the asymmetry; unifying the
-two grammars is deferred.
+patterns or `val` patterns.  `rec` is accepted only before a single name
+(`let rec x = e in b`), not before a destructuring or record pattern.  The
+freeze documents the asymmetry; unifying the two grammars is deferred.
 
 ## 8. Current quirks accepted by the freeze
 

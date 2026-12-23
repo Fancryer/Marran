@@ -582,16 +582,16 @@ data Stat = MkStat {
 
 -- | The shape of a typed statement, without its position.
 data StatNode =
-    BindNode Mutability Text TypedExpr
+    BindNode Bool Mutability Text TypedExpr
   -- | @x := e@ or @r@a@b := e@: the leading name, the fields walked from it,
   --   and the right-hand side.
   | RebindNode Text [Text] TypedExpr
   | ExprNode TypedExpr
   deriving (Show)
 
-pattern Bind :: Mutability -> Text -> TypedExpr -> Stat
-pattern Bind m n e <- MkStat _ (BindNode m n e) where
-  Bind m n e = MkStat (teSpan e) (BindNode m n e)
+pattern Bind :: Bool -> Mutability -> Text -> TypedExpr -> Stat
+pattern Bind rec m n e <- MkStat _ (BindNode rec m n e) where
+  Bind rec m n e = MkStat (teSpan e) (BindNode rec m n e)
 
 pattern Rebind :: Text -> [Text] -> TypedExpr -> Stat
 pattern Rebind n path e <- MkStat _ (RebindNode n path e) where
@@ -615,7 +615,7 @@ instance Pretty Stat where
 
 instance Pretty StatNode where
   pretty = \case
-    BindNode m n e -> T.concat [pretty m, " ", n, " = ", pretty e]
+    BindNode rec m n e -> T.concat [pretty m, if rec then " rec" else "", " ", n, " = ", pretty e]
     RebindNode n path e -> T.concat [n, T.concat (map (T.append "@") path), " := ", pretty e]
     ExprNode e -> pretty e
 

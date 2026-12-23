@@ -23,20 +23,26 @@ The name is immutable.  `x := 2` on a `val` is `E0008`, and so is the same
 assignment to an `imm` binding.  Chapter 9 introduces `var` for the cases that
 really need mutation.
 
-A `val` may refer to the name being defined when it carries a type annotation.
-The annotation is what distinguishes a recursive definition from a reference to
-an outer binding of the same spelling:
+A `val` may refer to the name being defined when it is marked `rec`.  The
+marker stands immediately before the name; the type annotation is only a type
+and does not make a binding recursive:
 
 ```marr
-val fact : Int -> Int =
+val rec fact : Int -> Int =
   {(n Int) = if == n 0 then 1 else * n (fact (- n 1))};
 sayn (fact 5);   //| 120
 ```
 
-Without the annotation a mention of the name in its own right-hand side is
-rejected; the checker will not guess whether recursion or the outer binding was
-meant.  Only `val` is recursive.  `var` would have to read a cell before it has
-a value, and `imm` would have to snapshot a value that does not exist yet.
+`rec` also works without an annotation: the name is inferred at a fresh
+metavariable and the binding is generalised like an ordinary `val`, which
+gives monomorphic recursion.  Without `rec`, a mention of the name in its own
+right-hand side means an outer binding of that spelling, or is an unknown name
+when there is none.  For one release, an annotated binding that mentions its
+own name without `rec` reports a migration diagnostic asking for `rec`.
+
+Only `val` and `let` may be recursive.  `var rec` would have to read a cell
+before it has a value, and `imm rec` would have to snapshot a value that does
+not exist yet; both are rejected.
 
 ## 2. Scope
 
@@ -70,18 +76,21 @@ sayn x;                       //| 1
 record pattern.  It does not accept literals or constructor patterns; those
 belong to `match`, which chapter 11 covers.
 
-A single name with a type annotation is recursive, exactly as a `val` is:
+A single name may be marked `rec`, exactly as a `val` is:
 
 ```marr
-sayn (let fact : Int -> Int =
+sayn (let rec fact : Int -> Int =
         {(n Int) = if == n 0 then 1 else * n (fact (- n 1))} in
       fact 5);   //| 120
 ```
 
-Without the annotation a mention of that name in the right-hand side is
-rejected rather than read as an outer binding.  A destructuring pattern is
-never recursive; a use of a name it binds refers to an outer binding of that
-spelling.
+`let rec x = e` where `e` does not mention `x` is an ordinary `let x = e`: the
+binding aliases the cell of `e`.  Without `rec`, a mention of that name in the
+right-hand side reads an outer binding of that spelling, or is an unknown name
+when there is none.  For one release, an annotated single-name `let` that
+mentions itself without `rec` reports the same migration diagnostic as a
+`val`.  A destructuring pattern is never recursive; a use of a name it binds
+refers to an outer binding of that spelling.
 
 ## 3. Blocks and their value
 

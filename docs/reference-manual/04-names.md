@@ -209,16 +209,22 @@ with an optional type annotation (`val x : T = e` or `val x T = e`).
 - **`val`** introduces an immutable binding.  Its right-hand side is a delayed
   computation (call-by-need; see [chapter 9](09-evaluation.md)); each use reads
   the shared cell, which is forced at most once.  A `val` cannot be assigned:
-  assignment to a `val` is `E0008`.  A `val` without a type annotation whose
-  right-hand side mentions its own name is rejected (`E0018`), because it is
-  ambiguous whether recursion or an outer binding was meant.  A `val` carrying
-  a type annotation is recursive: the name is visible in its own right-hand
-  side at the annotated type.
+  assignment to a `val` is `E0008`.  A `val rec name = e` binding is recursive:
+  the name is visible in `e` at a fresh metavariable, which is unified with the
+  inferred type (or the annotation when present); the binding is then
+  generalised like an ordinary `val`.  `rec` stands immediately before the
+  bound name, and a type annotation is only a type, not a recursion marker.
+  Without `rec`, a mention of the bound spelling in the right-hand side refers
+  to an outer binding of that spelling, or is `E0007` when there is none; for
+  one release an annotated binding that mentions its own name without `rec`
+  reports a migration diagnostic (`E0018`) asking for `rec`.  `val rec x = e`
+  where `e` does not mention `x` is an ordinary `val`.
 - **`var`** introduces a mutable binding (a cell).  Reading it contributes
   `Read`, declaring it contributes `Var`, assigning to it contributes `Rebind`,
   and letting a state-bearing value escape contributes `Cell`; the exact
   effect rules are in [chapter 8](08-effects.md).  A `var` is not recursive and
-  cannot be assigned to an `imm` either.
+  cannot be assigned to an `imm` either; `var rec` and `imm rec` are rejected
+  (`E0018`).
 - **`imm`** takes a snapshot of the value (or closure and its captured graph)
   at the declaration point.  The snapshot is immutable and cannot be assigned
   (`E0008`).  It freezes mutable state in the copied graph and preserves
@@ -228,16 +234,22 @@ with an optional type annotation (`val x : T = e` or `val x T = e`).
 
 Bindings in a block are sequential: a binding's right-hand side is checked in
 the scope that precedes the binding, and the binding becomes visible in the
-rest of the block.  A `let` expression opens its own scope for its body, and
+rest of the block.  `rec` is the exception: the bound name is visible in its
+own right-hand side.  A `let` expression opens its own scope for its body, and
 its right-hand side is checked in the enclosing scope, so `let x = x in ...`
 reads the outer `x`.
 
-A `let` pattern that is a single name with a type annotation is recursive: the
-name is visible in its right-hand side at the annotated type.  A single name
-without an annotation is not recursive; a self-mention is rejected with
-`E0018`.  A destructuring `let` pattern is never recursive; a use of a name it
-binds refers to an outer binding of that spelling, and the pattern names are
-bound only after the right-hand side is checked.
+A `let` pattern that is a single name may carry `rec`: in
+`let rec x = e in b` the name is visible in `e`; if `x` does not occur free in
+`e`, the binding is the ordinary alias of `e`'s cell, exactly as
+`let x = e in b`.  Without `rec`, the right-hand side is checked in the
+enclosing scope, so a mention of the bound spelling reads an outer binding or
+is `E0007`; for one release an annotated single-name `let` that mentions its
+own name without `rec` reports the migration diagnostic (`E0018`).  A
+destructuring `let` pattern is never recursive, and `rec` is accepted only on a
+single-name pattern; a use of a name a destructuring pattern binds refers to an
+outer binding of that spelling, and the pattern names are bound only after the
+right-hand side is checked.
 
 A parameter, pattern binder or `let` binder is an ordinary binding (`val` by
 mutation discipline).  Assignment targets a plain name with an optional field

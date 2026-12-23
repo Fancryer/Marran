@@ -888,47 +888,122 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Right _ -> expectationFailure
           "a `let` binding must not be visible after its body"
 
-    it "lets a `val` with a type annotation see its own name" $ do
+    it "lets a `val rec` name see itself" $ do
       r <- runSourceWithInput "recursive_val.marr" "" $ T.unlines
         [ "funct main () : {Output} () ="
-        , "  val fact : Int -> Int ="
+        , "  val rec fact : Int -> Int ="
         , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) };"
         , "  sayn (fact 5)"
         ]
       case r of
         Left err -> expectationFailure $
-          "an annotated `val` must be recursive: " ++ err
+          "a `val rec` must be recursive: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["120"]
 
-    it "lets an annotated `let` name see itself" $ do
+    it "lets a `let rec` name see itself" $ do
       r <- runSourceWithInput "recursive_let.marr" "" $ T.unlines
         [ "funct main () : {Output} () ="
-        , "  let fact : Int -> Int ="
+        , "  let rec fact : Int -> Int ="
         , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) } in"
         , "    sayn (fact 6)"
         ]
       case r of
         Left err -> expectationFailure $
-          "an annotated `let` must be recursive: " ++ err
+          "a `let rec` must be recursive: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["720"]
 
-    it "rejects a recursive `val` without a type annotation" $ do
+    it "allows a recursive `val rec` without a type annotation" $ do
       r <- runSourceWithInput "recursive_val_untyped.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val rec fact ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) };"
+        , "  sayn (fact 5)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "a recursive `val rec` without an annotation must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["120"]
+
+    it "allows a recursive `let rec` without a type annotation" $ do
+      r <- runSourceWithInput "recursive_let_untyped.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  let rec fact ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) } in"
+        , "    sayn (fact 6)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "a recursive `let rec` without an annotation must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["720"]
+
+    it "rejects a self-mention in an unannotated `val` without `rec`" $ do
+      r <- runSourceWithInput "recursive_val_no_rec.marr" "" $ T.unlines
         [ "funct main () : {Output} () ="
         , "  val fact ="
         , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) };"
         , "  sayn (fact 5)"
         ]
       case r of
-        Left err -> err `shouldSatisfy`
-          ("recursive binding needs a type annotation" `isInfixOf`)
+        Left err -> err `shouldSatisfy` ("E0007" `isInfixOf`)
         Right _ -> expectationFailure
-          "a recursive `val` without an annotation must be rejected"
+          "an unannotated `val` without `rec` must not be recursive"
+
+    it "reports the migration diagnostic for an annotated self-mention without `rec`" $ do
+      r <- runSourceWithInput "recursive_val_migration.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val fact : Int -> Int ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) };"
+        , "  sayn (fact 5)"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("add `rec`" `isInfixOf`)
+          err `shouldSatisfy` ("write `val rec fact : T = ...`" `isInfixOf`)
+        Right _ -> expectationFailure
+          "an annotated self-mention without `rec` must ask for `rec`"
+
+    it "reports the migration diagnostic for an annotated `let` self-mention without `rec`" $ do
+      r <- runSourceWithInput "recursive_let_migration.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  let fact : Int -> Int ="
+        , "    { (n Int) = if == n 0 then 1 else * n (fact (- n 1)) } in"
+        , "    sayn (fact 6)"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("add `rec`" `isInfixOf`)
+          err `shouldSatisfy` ("write `let rec fact : T = ... in ...`" `isInfixOf`)
+        Right _ -> expectationFailure
+          "an annotated `let` self-mention without `rec` must ask for `rec`"
+
+    it "keeps `let rec` without a self-mention an alias" $ do
+      r <- runSourceWithInput "rec_alias.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val y = 1;"
+        , "  let rec x = y in sayn (=== x y)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "`let rec` without a self-mention must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["true"]
+
+    it "rejects `var rec` and `imm rec`" $ do
+      let program m = T.unlines
+            [ "funct main () : {Output} () ="
+            , "  " <> T.pack m <> " rec x = 1;"
+            , "  sayn x"
+            ]
+      forM_ ["var", "imm"] $ \q -> do
+        r <- runSourceWithInput ("rec_" <> q <> ".marr") "" $ program q
+        case r of
+          Left err -> err `shouldSatisfy` ("`rec` can only be used with `val`" `isInfixOf`)
+          Right _ -> expectationFailure
+            ("`" <> q <> " rec` must be rejected")
 
     it "charges the declared row of a recursive `val`" $ do
       r <- runSourceWithInput "recursive_val_row.marr" "" $ T.unlines
         [ "funct main () : {Output} () ="
-        , "  val loop : Int -> {} Int ="
+        , "  val rec loop : Int -> {} Int ="
         , "    { (n Int) = if == n 0 then 0 else (sayn n; loop (- n 1)) };"
         , "  sayn (loop 3)"
         ]
@@ -936,6 +1011,30 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> err `shouldSatisfy` ("Output" `isInfixOf`)
         Right _ -> expectationFailure
           "a recursive call must pay the row the annotation declares"
+
+  describe "signed numeric literals" $ do
+    it "lexes a sign attached to the number as part of the literal" $ do
+      r <- runSourceWithInput "negative_literals.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  sayn (-1);"
+        , "  sayn (-3.5);"
+        , "  sayn (-0x10)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "negative literals must type-check: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["-1", "-3.5", "-16"]
+
+    it "keeps `- 1` as a partial application of the operator" $ do
+      r <- runSourceWithInput "minus_partial.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  sayn ((- 1) 3)"
+        ]
+      case r of
+        Left err -> expectationFailure $
+          "`- 1` must remain partial application: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["-2"]
 
   describe "pending rows of local bindings" $ do
     it "gives a closure over a local alias of a var the Read effect" $ do
@@ -2449,7 +2548,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         [ "funct f (x Int) : Int = x"
         , ""
         , "funct main () : {Output} () ="
-        , "  val a : Int = f a;"
+        , "  val rec a : Int = f a;"
         , "  sayn (show a)"
         ]
       case r of

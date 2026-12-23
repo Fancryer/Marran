@@ -655,10 +655,15 @@ collectBlock (Ast.Block stats result) = withScope $ do
 collectStat :: Ast.BlockStat -> Collect ()
 collectStat (Ast.BlockStat sp node) = case node of
   Ast.BExpNode e -> collectExp e
-  Ast.BBindDefNode (Ast.BindDef qualifier (Ast.LambdaParam name typ) rhs) -> do
+  Ast.BBindDefNode (Ast.BindDef isRec qualifier (Ast.LambdaParam name typ) rhs) -> do
     forM_ typ (collectTyp sp)
-    collectExp rhs
-    () <$ bindLocal (bindingOf qualifier) name sp
+    if isRec
+      then do
+        () <$ bindLocal (bindingOf qualifier) name sp
+        collectExp rhs
+      else do
+        collectExp rhs
+        () <$ bindLocal (bindingOf qualifier) name sp
   Ast.BAssignNode (Ast.Assign name _ rhs) -> do
     collectNameUse' sp UseValue Nothing name
     collectExp rhs
@@ -671,7 +676,13 @@ collectExp (Ast.Exp sp node) = case node of
   Ast.NLiteral literal -> collectLiteral sp literal
   Ast.NPair left right -> collectExp left >> collectExp right
   Ast.NLet pattern' value body ->
-    collectExp value >> withScope (collectLetPattern sp pattern' >> collectExp body)
+    case pattern' of
+      Ast.LPRec _ ->
+        withScope $ do
+          collectLetPattern sp pattern'
+          collectExp value
+          collectExp body
+      _ -> collectExp value >> withScope (collectLetPattern sp pattern' >> collectExp body)
   Ast.NBacktick op left right -> do
     collectInfixUse sp op
     collectExp left
@@ -708,7 +719,7 @@ collectLiteral sp = \case
   Ast.LLambda lambda -> collectLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base collectExp
-    forM_ binds $ \(Ast.BindDef _ (Ast.LambdaParam name typ) e) -> do
+    forM_ binds $ \(Ast.BindDef _ _ (Ast.LambdaParam name typ) e) -> do
       forM_ typ (collectTyp sp)
       let rhs = Ast.expSpan e
       emitTypedField
@@ -734,6 +745,9 @@ effParams (Ast.EffParams effects rows) = effects <> rows
 collectLetPattern :: Span -> Ast.LetPattern -> Collect ()
 collectLetPattern sp = \case
   Ast.LPParam (Ast.LambdaParam name typ) -> do
+    forM_ typ (collectTyp sp)
+    () <$ bindLocal BindingVariable name sp
+  Ast.LPRec (Ast.LambdaParam name typ) -> do
     forM_ typ (collectTyp sp)
     () <$ bindLocal BindingVariable name sp
   Ast.LPATom atom -> collectAtomLetPattern sp atom
@@ -901,6 +915,6 @@ reserved :: [Text]
 reserved =
   [ "as", "demands", "effect", "else", "end", "ensures", "enum", "false"
   , "forall", "funct", "handle", "if", "import", "imm", "in", "let", "match"
-  , "module", "pattern", "resume", "row", "then", "to", "true", "type", "under"
-  , "unwinds", "val", "var", "with"
+  , "module", "pattern", "rec", "resume", "row", "then", "to", "true", "type"
+  , "under", "unwinds", "val", "var", "with"
   ]

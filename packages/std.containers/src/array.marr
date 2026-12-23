@@ -57,7 +57,7 @@ funct find [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[A] =
   match a to | [] => None | [x; xs] => if p x then Some x else find p xs
 
 funct find_index [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[Int] =
-  val go : Int -> [A] -> Maybe#[Int] = {(i Int) (xs [A]) =
+  val rec go : Int -> [A] -> Maybe#[Int] = {(i Int) (xs [A]) =
     match xs to | [] => None | [x; rest] => if p x then Some i else go (i `+` 1) rest
   };
   go 0 a

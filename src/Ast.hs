@@ -399,12 +399,12 @@ instance Show Block where
   show (Block sts e) =
     concat ["(Block [", String.intercalate "; " (map show sts), "] ", show e, ")"]
 
-data BindDef = BindDef ConstantQualifier LambdaParam Exp deriving (Eq, Show, Generic)
+data BindDef = BindDef Bool ConstantQualifier LambdaParam Exp deriving (Eq, Show, Generic)
 instance Sexp BindDef
 
 instance Pretty BindDef where
-  pretty (BindDef cq lp e) =
-    T.concat [pretty cq, " ", pretty lp, " = ", pretty e]
+  pretty (BindDef rec cq lp e) =
+    T.concat [pretty cq, if rec then " rec" else "", " ", pretty lp, " = ", pretty e]
 
 data ConstantQualifier = Var | Val | Imm deriving (Eq, Show, Generic)
 instance Sexp ConstantQualifier
@@ -440,7 +440,7 @@ pattern BExp e <- BlockStat _ (BExpNode e) where
 
 pattern BBindDef :: BindDef -> BlockStat
 pattern BBindDef b <- BlockStat _ (BBindDefNode b) where
-  BBindDef b@(BindDef _ _ e) = BlockStat (expSpan e) (BBindDefNode b)
+  BBindDef b@(BindDef _ _ _ e) = BlockStat (expSpan e) (BBindDefNode b)
 
 pattern BAssign :: Assign -> BlockStat
 pattern BAssign a <- BlockStat _ (BAssignNode a) where
@@ -485,13 +485,14 @@ instance Pretty PathExp where
       case ns of [n] -> n; _ -> T.concat ["(", T.unwords ns, ")"]
     ]
 
-data LetPattern = LPATom AtomLetPattern | LPParam LambdaParam deriving (Eq, Show, Generic)
+data LetPattern = LPATom AtomLetPattern | LPParam LambdaParam | LPRec LambdaParam deriving (Eq, Show, Generic)
 instance Sexp LetPattern
 
 
 instance Pretty LetPattern where
   pretty (LPATom a) = pretty a
   pretty (LPParam lp) = pretty lp
+  pretty (LPRec lp) = T.append "rec " (pretty lp)
 
 data AtomLetPattern =
   ALPNil

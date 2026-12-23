@@ -315,7 +315,7 @@ substituteStat scope stat =
   atTypedStatSpan (TypedIR.tStatSpan stat) <$> substituteNode' stat
   where
     substituteNode' = \case
-      TypedIR.Bind mut n e -> TypedIR.Bind mut n <$> substituteTypedExpr scope e
+      TypedIR.Bind rec mut n e -> TypedIR.Bind rec mut n <$> substituteTypedExpr scope e
       TypedIR.Rebind n path e -> TypedIR.Rebind n path <$> substituteTypedExpr scope e
       TypedIR.Expr e -> TypedIR.Expr <$> substituteTypedExpr scope e
 
@@ -353,7 +353,7 @@ countResumeInStat :: Types.Stat -> ResumeInfo
 countResumeInStat = \case
   Types.Expr e -> countResumeInExpr e
   Types.Assign _ _ e -> countResumeInExpr e
-  Types.Bind _ _ _ e -> countResumeInExpr e
+  Types.Bind _ _ _ _ e -> countResumeInExpr e
 
 countResumeInExpr :: Expr -> ResumeInfo
 countResumeInExpr = \case
@@ -546,7 +546,7 @@ usedRuntimeTypes isValue = goBlock Set.empty
 
     goStat bound = \case
       Types.Expr e -> goExpr bound e
-      Types.Bind _ n _ e -> goExpr (Set.insert n bound) e
+      Types.Bind _ _ n _ e -> goExpr (Set.insert n bound) e
       Types.Assign _ _ e -> goExpr bound e
 
     goExpr bound = \case
@@ -567,7 +567,9 @@ usedRuntimeTypes isValue = goBlock Set.empty
       Paren block -> goBlock bound block
       Resume e -> goExpr bound e
       Let pat rhs body ->
-        goExpr bound rhs <> goExpr (bound <> letPatternNames pat) body
+        let names = letPatternNames pat
+            rhsBound = if isRecursiveLet pat then bound <> names else bound
+        in goExpr rhsBound rhs <> goExpr (bound <> names) body
       PropAccess e _ -> goExpr bound e
       IfElse p t f -> Set.unions [goExpr bound p, goExpr bound t, goExpr bound f]
       Annot e _ -> goExpr bound e
@@ -1254,23 +1256,21 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     -- `let` opens a scope of its own: its names are not visible after `in`,
     -- and an inner `let` may shadow an outer one.  The right-hand side is
     -- checked in the enclosing scope, so `let x = x in ...` still reads the
-    -- outer `x`.  A single annotated name is recursive instead: the same name
-    -- is visible in its own right-hand side.
+    -- outer `x`.  Only `let rec` makes the name visible in its own right-hand
+    -- side, and only when the name actually occurs free there.
     case lp of
-      LPParam (LambdaParam name Nothing)
+      LPParam (LambdaParam name (Just _))
         | freeOccurs name wht ->
-            throwTypeCheckError $ InferenceError $ T.concat [
-                "the `let` binding `", name, "` is used in its own ",
-                "right-hand side; a recursive `let` needs a type annotation: ",
-                "write `let ", name, " : T = ... in ...`"
-              ]
+            migrationError "let" name
       _ -> pure ()
 
-    let recursive = isRecursiveLet lp
+    let recursive = case lp of
+          LPRec (LambdaParam name _) -> freeOccurs name wht
+          _ -> False
         selfNames = if recursive then letPatternNames lp else Set.empty
     recMeta <- if recursive then Just <$> freshMetaTypeM else pure Nothing
     let rhsScope = case (recMeta, lp) of
-          (Just t, LPParam (LambdaParam name _)) ->
+          (Just t, LPRec (LambdaParam name _)) ->
             Scope.bindLocalWithRow name (monoScheme t) (XVar name) Val Eff.empty scope
           _ -> scope
     -- 1. Типизируем RHS в исходном Scope.
@@ -1794,6 +1794,10 @@ matchMissing scope subject rows
 inferLetPattern :: EffRow -> Scope -> LetPattern -> TypeCheckM (Typ, Scope)
 inferLetPattern row scope = \case
   LPParam (LambdaParam name t) -> do
+    t' <- maybe freshMetaTypeM pure t
+    scope' <- Scope.addBindingWithRow name (monoScheme t') (XVar name) Val row scope
+    pure (t', scope')
+  LPRec (LambdaParam name t) -> do
     t' <- maybe freshMetaTypeM pure t
     scope' <- Scope.addBindingWithRow name (monoScheme t') (XVar name) Val row scope
     pure (t', scope')
@@ -2806,7 +2810,7 @@ inferBlock outer (stats, expr) = withNewLevel $ do
   -- in the declaration, which is why this question has to be asked inside the
   -- checker rather than by a pure function on `Typ`.
   holdsState <- canHoldStateIn scope' exprTyp
-  let varNames = [n | TypedIR.Bind Var n _ <- stats']
+  let varNames = [n | TypedIR.Bind _ Var n _ <- stats']
       escapes = holdsState && any (`Set.member` reachNames stats' exprT) varNames
       phi
         | null varNames = Eff.empty
@@ -2834,27 +2838,24 @@ inferStatNode scope stat =
       (TypedIR.Expr e')
       fxs
       scope'
-  Types.Bind m n typOpt e -> do
+  Types.Bind isRec m n typOpt e -> do
     when (Scope.hasBinding False scope n) $
       throwTypeCheckError $ SameScopeBindingShadowing n
 
-    -- A `val` becomes recursive when it carries a type annotation.  Without
-    -- one, a mention of the name in its own right-hand side is a mistake: the
-    -- reader could have meant an outer binding of the same name, so the
-    -- annotation is what says the recursion is intended.
-    case (m, typOpt) of
-      (Val, Nothing)
-        | freeOccurs n e ->
-            throwTypeCheckError $ InferenceError $ T.concat [
-                "the binding `", n, "` is used in its own right-hand side; ",
-                "a recursive binding needs a type annotation: write `val ",
-                n, " : T = ...`"
-              ]
-      _ -> pure ()
+    when (isRec && m /= Val) $
+      throwTypeCheckError $ InferenceError "`rec` can only be used with `val` or `let`"
 
-    let recursive = case (m, typOpt) of
-          (Val, Just _) -> True
-          _ -> False
+    -- The annotation no longer signals recursion.  For one release, an
+    -- annotated `val` that mentions itself without `rec` reports how to
+    -- migrate instead of silently reading an outer binding or failing as an
+    -- undefined name.
+    if not isRec
+      then case (m, typOpt) of
+        (Val, Just _) | freeOccurs n e -> migrationError "val" n
+        _ -> pure ()
+      else pure ()
+
+    let recursive = isRec && freeOccurs n e
         selfNames = if recursive then Set.singleton n else Set.empty
     recMeta <- if recursive then Just <$> freshMetaTypeM else pure Nothing
 
@@ -2988,7 +2989,7 @@ inferStatNode scope stat =
 
     pure $
       InferResult
-        (TypedIR.Bind m n exprForBinding)
+        (TypedIR.Bind isRec m n exprForBinding)
         finalFxs
         scope5
   Types.Assign n path e -> do
@@ -3340,7 +3341,7 @@ isFrozenBlock :: TypedIR.Block -> Bool
 isFrozenBlock (stats, expr) = all stat stats && isFrozenExpr expr
   where
     stat = \case
-      TypedIR.Bind m _ e -> m /= Var && isFrozenExpr e
+      TypedIR.Bind _ m _ e -> m /= Var && isFrozenExpr e
       TypedIR.Rebind _ _ _ -> False
       TypedIR.Expr e -> isFrozenExpr e
 
@@ -3537,14 +3538,13 @@ flushReadObligations scope = do
 
 -- | Does this expression mention the name as a free variable?
 --
---   This is the question a binding asks before it accepts a right-hand side.
---   A @val@ that names itself without an annotation would otherwise read an
---   outer binding of the same name, so the checker has to see the occurrence
---   and ask for the annotation that makes the recursion explicit.  Unlike
---   'fvTyped' this works on the expression the elaborator produced, before the
---   checker binds anything, so it has to respect the binders the surface can
---   write: lambda arguments, block statements, @let@ patterns and @match@
---   patterns.
+--   Recursive bindings ask this question to decide whether the flag actually
+--   creates a cyclic binding or leaves an ordinary one, and the one-release
+--   migration diagnostic uses it to spot an annotated self-mention without
+--   `rec`.  Unlike 'fvTyped' this works on the expression the elaborator
+--   produced, before the checker binds anything, so it has to respect the
+--   binders the surface can write: lambda arguments, block statements, @let@
+--   patterns and @match@ patterns.
 freeOccurs :: Text -> Types.Expr -> Bool
 freeOccurs target = go Set.empty
   where
@@ -3609,7 +3609,9 @@ freeOccurs target = go Set.empty
       where
         goStats b [] = go b final
         goStats b (stat : rest) = case stat of
-          Types.Bind _ n _ e -> go b e || goStats (Set.insert n b) rest
+          Types.Bind rec _ n _ e ->
+            go (if rec then Set.insert n b else b) e
+              || goStats (Set.insert n b) rest
           Types.Assign _ _ e -> go b e || goStats b rest
           Types.Expr e -> go b e || goStats b rest
 
@@ -3630,6 +3632,7 @@ freeOccurs target = go Set.empty
 letPatternNames :: LetPattern -> Set.Set Text
 letPatternNames = \case
   LPParam (LambdaParam n _) -> Set.singleton n
+  LPRec (LambdaParam n _) -> Set.singleton n
   LPATom a -> atomNames a
   where
     atomNames = \case
@@ -3640,13 +3643,29 @@ letPatternNames = \case
     propNames (LetPatternRecordProp _ (LambdaParam n _) nested) =
       Set.insert n (maybe Set.empty atomNames nested)
 
--- | A @let@ is recursive exactly when its single binder carries the type
---   annotation that makes the recursion explicit.  A pattern binder has no
---   such annotation, so it can only read an outer binding of the same name.
+-- | A @let@ is recursive exactly when it was written with @rec@.  The engines
+--   still require the bound name to occur free in the right-hand side before
+--   they build a cyclic cell; this flag only marks the syntax.
 isRecursiveLet :: LetPattern -> Bool
 isRecursiveLet = \case
-  LPParam (LambdaParam _ (Just _)) -> True
+  LPRec _ -> True
   _ -> False
+
+-- | The one-release migration diagnostic for the 0.2 rule where a type
+--   annotation marked a binding recursive.  The annotation is only a type in
+--   0.3.0, so a self-mention in an annotated binding without `rec` names the
+--   old spelling and says how to write the new one.
+migrationError :: Text -> Text -> TypeCheckM a
+migrationError keyword name =
+  throwTypeCheckErrorWithNotes
+    (InferenceError $ T.concat [
+        "`", name, "` mentions itself in an annotated binding, which is no ",
+        "longer recursive in 0.3.0; add `rec`"
+      ])
+    [ T.concat [
+        "write `", keyword, " rec ", name, " : T = ...",
+        if keyword == "let" then " in ...`" else "`"
+      ] ]
 
 fvTyped :: TypedExpr -> Set.Set Text
 fvTyped = \case
@@ -3662,7 +3681,14 @@ fvTyped = \case
       <> map (\(_, l, _, _) -> fvTypedBlock l.lBlock) clauses
   TEParen b -> fvTypedBlock b
   TEResume e _ -> fvTyped e
-  TELet _ bound body -> Set.union (fvTyped bound) (fvTyped body)
+  TELet pat bound body ->
+    let names = letPatternNames pat
+        boundFV = fvTyped bound
+        boundFV' =
+          if isRecursiveLet pat
+            then Set.difference boundFV names
+            else boundFV
+    in Set.union boundFV' (Set.difference (fvTyped body) names)
   TEPropAccess e _ -> fvTyped e
   TEIfElse p t f -> Set.unions [fvTyped p, fvTyped t, fvTyped f]
   TEAnnot e _ -> fvTyped e
@@ -3716,7 +3742,9 @@ fvTypedBlock (stats, expr) = go Set.empty stats
       let (fvS, bound') = stat bound s
       in Set.union fvS (go bound' ss)
     stat bound = \case
-      TypedIR.Bind _ n e -> (Set.difference (fvTyped e) bound, Set.insert n bound)
+      TypedIR.Bind rec _ n e ->
+        let rhsBound = if rec then Set.insert n bound else bound
+        in (Set.difference (fvTyped e) rhsBound, Set.insert n bound)
       TypedIR.Rebind n _ e -> (Set.difference (Set.insert n (fvTyped e)) bound, bound)
       TypedIR.Expr e -> (Set.difference (fvTyped e) bound, bound)
 
@@ -3787,7 +3815,7 @@ reachNames stats result = grow (fvTyped result)
       let acc' = foldl step acc stats
       in if acc' == acc then acc else grow acc'
     step acc = \case
-      TypedIR.Bind m n e | m /= Imm, Set.member n acc -> Set.union acc (fvTyped e)
+      TypedIR.Bind _ m n e | m /= Imm, Set.member n acc -> Set.union acc (fvTyped e)
       TypedIR.Rebind n _ e | Set.member n acc -> Set.union acc (fvTyped e)
       _ -> acc
 
@@ -3826,7 +3854,7 @@ createsCell = \case
     blockCreatesCell (stats, e) = any statCreatesCell stats || createsCell e
 
     statCreatesCell = \case
-      TypedIR.Bind _ _ e -> createsCell e
+      TypedIR.Bind _ _ _ e -> createsCell e
       TypedIR.Rebind _ _ e -> createsCell e
       TypedIR.Expr e -> createsCell e
 
@@ -4191,7 +4219,7 @@ freezeBlock (st, e) = (map freezeStat st, freeze e)
 
 freezeStat :: TypedIR.Stat -> TypedIR.Stat
 freezeStat = \case
-  TypedIR.Bind m n t -> TypedIR.Bind (freezeMutability m) n $ freeze t
+  TypedIR.Bind rec m n t -> TypedIR.Bind rec (freezeMutability m) n $ freeze t
   TypedIR.Rebind _ _ t -> TypedIR.Expr $ freeze t
   TypedIR.Expr t -> TypedIR.Expr $ freeze t
 

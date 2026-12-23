@@ -480,7 +480,7 @@ rules = [
         , ""
         , "funct main () : () = let " <> kw <> " = 1 in ()"
         ]
-      | kw <- ["pattern", "demands", "ensures", "unwinds"]],
+      | kw <- ["pattern", "demands", "ensures", "unwinds", "rec"]],
 
     Rule "SYN-028" "reserved tokens cannot open an expression"
       [T.unlines [

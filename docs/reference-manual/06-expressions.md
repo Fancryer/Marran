@@ -114,11 +114,14 @@ statements' and final expression's rows, plus a marker effect:
 
 A block binding is `val`, `var` or `imm` (chapter 3 §3.6; rules in
 [chapter 4](04-names.md) §4.5).  The right-hand side of a `val` is delayed.
-An unannotated `val` that mentions its own name is `E0018`; an annotated `val`
-is recursive, with its name visible in its right-hand side at the annotated
-type.  A `var` is not recursive: its right-hand side sees the previous scope,
-the binding is allocated as a delayed cell and adds `Var`; reading it adds
-`Read`; assignment adds `Rebind`.  The row variable of a `var` starts open and
+A `val rec` is recursive: its name is visible in its right-hand side at a fresh
+metavariable unified with the binding's type.  The annotation is only a type
+and does not make a binding recursive; an annotated self-mention without `rec`
+reports a one-release migration diagnostic (`E0018`), while an unannotated
+self-mention without `rec` reads an outer binding or is `E0007`.  `var rec` and
+`imm rec` are rejected (`E0018`).  A `var` is not recursive: its right-hand
+side sees the previous scope, the binding is allocated as a delayed cell and
+adds `Var`; reading it adds `Read`; assignment adds `Rebind`.  The row variable of a `var` starts open and
 is bounded below by the declaration's right-hand side and every later
 assignment.  An `imm` freezes the copied value or closure graph at the
 declaration point; the static restrictions on snapshots are in
@@ -153,13 +156,17 @@ head normal form and the selected branch remains delayed.
 `let p = e in b` checks `e` in the enclosing scope and binds the names of `p`
 in a new scope around `b`.  The right-hand side is evaluated where the `let`
 stands (its effects happen at that point), and a plain-name binding aliases the
-value's cell, so forcing the name later costs the right-hand side's row.  A
-single name with a type annotation is recursive; a single name without an
-annotation is not, and a self-mention is `E0018`.  A destructuring `let` pattern
-is never recursive: its names are bound only after the right-hand side is
-checked, and a mention in the right-hand side refers to an outer binding.  A
-destructuring pattern forces the right-hand side to weak head normal form to
-inspect it; a plain name pattern does not force it.  A `let` pattern accepts
+value's cell, so forcing the name later costs the right-hand side's row.
+`let rec x = e in b` makes the single name `x` visible in `e`; if `x` does not
+occur free there, it is an ordinary alias, exactly as `let x = e in b`.
+Without `rec`, a self-mention in `e` refers to an outer binding of that
+spelling or is `E0007`; for one release an annotated single-name `let` that
+mentions itself without `rec` reports the migration diagnostic (`E0018`).  A
+destructuring `let` pattern is never recursive and does not accept `rec`: its
+names are bound only after the right-hand side is checked, and a mention in the
+right-hand side refers to an outer binding.  A destructuring pattern forces the
+right-hand side to weak head normal form to inspect it; a plain name pattern
+does not force it.  A `let` pattern accepts
 names, `_`, `()`, parenthesised patterns, comma pairs and record patterns (with
 optional nested let patterns); it does not accept literals, constructor
 patterns or `val` patterns.  Duplicate names in one `let` pattern are `E0009`.

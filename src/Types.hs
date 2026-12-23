@@ -528,6 +528,8 @@ prettyLetPattern = \case
   LPATom a -> prettyAtomLetPattern a
   LPParam (LambdaParam n mt) ->
     "(" <> n <> maybe "" ((" : " <>) . pretty) mt <> ")"
+  LPRec (LambdaParam n mt) ->
+    "rec " <> n <> maybe "" ((" : " <>) . pretty) mt
 
 prettyAtomLetPattern :: AtomLetPattern -> Text
 prettyAtomLetPattern = \case
@@ -589,7 +591,7 @@ instance Pretty TypeArg where
 data TARecordProp = TARecordProp Mutability Text TypeArg deriving (Eq, Ord, Show, Generic)
 instance Sexp TARecordProp
 
-data LetPattern = LPATom AtomLetPattern | LPParam LambdaParam deriving (Eq, Ord, Show)
+data LetPattern = LPATom AtomLetPattern | LPParam LambdaParam | LPRec LambdaParam deriving (Eq, Ord, Show)
 
 data AtomLetPattern =
   ALPNil
@@ -707,14 +709,14 @@ data Stat = MkStat {
 
 -- | The shape of a statement, without its position.
 data StatNode =
-    BindNode Mutability Text (Maybe Typ) Expr
+    BindNode Bool Mutability Text (Maybe Typ) Expr
   | AssignNode Text [Text] Expr
   | ExprNode Expr
   deriving (Eq, Ord, Show)
 
-pattern Bind :: Mutability -> Text -> Maybe Typ -> Expr -> Stat
-pattern Bind m n t e <- MkStat _ (BindNode m n t e) where
-  Bind m n t e = MkStat (exprSpan e) (BindNode m n t e)
+pattern Bind :: Bool -> Mutability -> Text -> Maybe Typ -> Expr -> Stat
+pattern Bind rec m n t e <- MkStat _ (BindNode rec m n t e) where
+  Bind rec m n t e = MkStat (exprSpan e) (BindNode rec m n t e)
 
 -- | @x := e@ and @r@a@b := e@: the name, the fields leading to the assigned
 --   field (empty for a plain rebinding), and the right-hand side.
@@ -737,14 +739,14 @@ instance Pretty Stat where
 
 instance Pretty StatNode where
   pretty = \case
-    BindNode m n t e -> T.concat [pretty m, " ", n, maybe "" ((" " <>) . pretty) t, " = ", pretty e]
+    BindNode rec m n t e -> T.concat [pretty m, if rec then " rec" else "", " ", n, maybe "" ((" " <>) . pretty) t, " = ", pretty e]
     AssignNode n path e -> T.concat [n, T.concat (map (T.append "@") path), " := ", pretty e]
     ExprNode e -> pretty e
 
 instance Show Stat where
   show = \case
-    Bind m name typ expr ->
-      show m <> " " <> T.unpack name <> maybe "" ((" " <>) . show) typ <> " = " <> show expr
+    Bind rec m name typ expr ->
+      show m <> (if rec then " rec" else "") <> " " <> T.unpack name <> maybe "" ((" " <>) . show) typ <> " = " <> show expr
     Assign name path expr ->
       T.unpack name <> concatMap ('@' :) (map T.unpack path) <> " := " <> show expr
     Expr expr -> show expr

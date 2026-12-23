@@ -293,6 +293,7 @@ tokenParts =
     , kwPart KWMatch "match"
     , kwPart KWModule "module"
     , kwPart KWImport "import"
+    , kwPart KWRec "rec"
     , kwPart KWResume "resume"
     , kwPart KWRow "row"
     , kwPart KWThen "then"
@@ -313,6 +314,12 @@ tokenParts =
     , (['0'..'9'], TFloat <$> try floatLiteral)
     , (['0'..'9'], THexInt <$> try hexIntLiteral)
     , (['0'..'9'], TInt <$> intLiteral)
+    -- A signed numeric literal has no space between the minus and the
+    -- number; `- 1` is still the partial application of the operator `-`.
+    , (['-'], THexFloat . negate <$> try (char '-' *> hexFloatLiteral))
+    , (['-'], TFloat . negate <$> try (char '-' *> floatLiteral))
+    , (['-'], THexInt . negate <$> try (char '-' *> hexIntLiteral))
+    , (['-'], TInt . negate <$> try (char '-' *> intLiteral))
     , (['\''], charString)
     ]
   ]
@@ -467,6 +474,7 @@ data Keyword =
   | KWModule
   | KWImport
   | KWPattern
+  | KWRec
   | KWResume
   | KWRow
   | KWThen
@@ -506,6 +514,7 @@ instance Pretty Keyword where
     KWMatch   -> "match"
     KWModule  -> "module"
     KWImport  -> "import"
+    KWRec     -> "rec"
     KWResume  -> "resume"
     KWRow     -> "row"
     KWThen    -> "then"

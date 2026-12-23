@@ -62,8 +62,9 @@ The following words are keywords and cannot be used as names:
 as        demands   effect    else      end       enum
 ensures   false     forall    funct     handle    if
 imm       import    in        let       match     module
-pattern   resume    row       then      to        true
-type      under     unwinds   val       var       with
+pattern   rec       resume    row       then      to
+true      type      under     unwinds   val       var
+with
 ```
 
 The Unicode spellings are aliases:
@@ -98,14 +99,16 @@ above; any name not listed as a keyword or reserved token is an ordinary name.
 ## 2.4. Literals
 
 ```marr-ebnf
-integer     ::= decimal | hexadecimal
+integer     ::= [ sign ] ( decimal | hexadecimal )
 decimal     ::= digit { digit | '_' }
 hexadecimal ::= '0' ('x' | 'X') hex-digit { hex-digit | '_' }
 
-float       ::= decimal '.' decimal [ exponent ]
-              | decimal exponent
-              | '0' ('x' | 'X') hex-float 'p' [ sign ] decimal
+float       ::= [ sign ] ( decimal '.' decimal [ exponent ]
+                        | decimal exponent
+                        | '0' ('x' | 'X') hex-float 'p' [ sign ] decimal
+                        )
 exponent    ::= ('e' | 'E') [ sign ] decimal
+sign        ::= '-'
 
 string      ::= "'" { string-char } "'"
 string-char ::= '\n' | '\t' | '\r' | '\\' | "\'"
@@ -113,8 +116,9 @@ string-char ::= '\n' | '\t' | '\r' | '\\' | "\'"
 ```
 
 - An integer literal has arbitrary precision.  Underscore separators do not
-  change the value.  Integers and floats are unsigned; `-` is the ordinary
-  operator `-`, not part of a literal.
+  change the value.  A leading `-` attached to the digits is part of the
+  literal: `-1`, `-3.5` and `-0x10` are signed literals.  No space may follow
+  the sign; `- 1` is the ordinary operator `-` applied to `1`.
 - A float is an exact decimal value.  A decimal exponent needs no decimal
   point: `1e3`, `1.0e3` and `1E-3` are floats.  Hexadecimal float literals use
   `p` or `P` before a binary exponent.  `NaN`, `Infinity` and `-Infinity` are

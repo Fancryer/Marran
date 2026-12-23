@@ -1375,14 +1375,19 @@ docStat (BlockStat _ n) = case n of
   BAssignNode a -> docAssign a
 
 docBindDef :: BindDef -> R Doc
-docBindDef (BindDef _ lp e) = do
+docBindDef (BindDef isRec _ lp e) = do
   q <- takeTok
+  recDoc <- if isRec
+    then do
+      r <- takeKind (TKW KWRec)
+      pure (txt " " <> txt r)
+    else pure Empty
   pd <- docParamName lp
   eq <- takeKind TAssign
   (vGap, vCommented, _) <- slotB False SoftFill
   vd <- docExp e
   pure (placeValueAt vCommented e vGap
-          (txt q <> txt " " <> pd <> txt " " <> txt eq) vd)
+          (txt q <> recDoc <> txt " " <> pd <> txt " " <> txt eq) vd)
 
 docAssign :: Assign -> R Doc
 docAssign (Assign n path e) = do
@@ -1782,6 +1787,10 @@ docFunctArg (NamedFunctArg _ ty) = do
 docLetPat :: LetPattern -> R Doc
 docLetPat = \case
   LPParam lp -> docLetParam lp
+  LPRec lp -> do
+    r <- takeKind (TKW KWRec)
+    d <- docLetParam lp
+    pure (txt r <> txt " " <> d)
   LPATom a -> docLetAtom a
 
 docLetAtom :: AtomLetPattern -> R Doc

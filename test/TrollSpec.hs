@@ -196,19 +196,51 @@ programs =
       , "import @native"
       , ""
       , "funct sum_to (n Int) : Int ="
-      , "  val go : Int -> Int -> Int = {(i Int) (acc Int) ="
+      , "  val rec go : Int -> Int -> Int = {(i Int) (acc Int) ="
       , "    if == i 0 then acc else go (- i 1) (+ acc i)};"
       , "  go n 0"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (sum_to 5);"
-      , "  val down : Int -> Int = {(m Int) ="
+      , "  val rec down : Int -> Int = {(m Int) ="
       , "    if == m 0 then 0 else down (- m 1)};"
       , "  sayn (down 3);"
       , "  sayn (=== down down);"
-      , "  let count : Int -> Int = {(k Int) ="
+      , "  let rec count : Int -> Int = {(k Int) ="
       , "    if == k 0 then 0 else count (- k 1)} in sayn (count 4);"
       , "  ()"
+      ])
+  -- A `let rec` whose right-hand side names itself ties the same knot as a
+  -- `val rec`: the binding's cell is filled with the delayed computation.
+  , ("let-self-cell", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  let rec a = snd (({(x Int) : Int = a}), 1) in sayn (show a)"
+      ])
+  -- A `let rec` that does not mention itself is an alias of the right-hand
+  -- side's cell, while an unused `val rec` still makes its own cell.
+  , ("rec-alias", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  val y = 1;"
+      , "  let rec x = y in sayn (=== x y);"
+      , "  val rec z = y;"
+      , "  sayn (=== z y)"
+      ])
+  -- A signed literal has the sign in the token, while `- 1` is the operator.
+  , ("negative-literals", T.unlines
+      [ "module Main"
+      , "import @native"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (-1);"
+      , "  sayn (-3.5);"
+      , "  sayn (-0x10);"
+      , "  sayn ((- 1) 3)"
       ])
   -- A type-directed function consumes one representation per hidden parameter
   -- before its value arguments.  A literal `with [T]` boxes a representation,
@@ -787,7 +819,7 @@ programs =
       , "import @native"
       , ""
       , "funct main () : {Output} () ="
-      , "  val a : Int = snd (({(x Int) : Int = a}), 1);"
+      , "  val rec a : Int = snd (({(x Int) : Int = a}), 1);"
       , "  sayn (show a);"
       , "  sayn (show a)"
       ])
@@ -800,7 +832,7 @@ programs =
       , "funct f (x Int) : Int = x"
       , ""
       , "funct main () : {Output} () ="
-      , "  val a : Int = f a;"
+      , "  val rec a : Int = f a;"
       , "  sayn (show a)"
       ])
   -- An operation mentioned where a value stands is the interpreter's own

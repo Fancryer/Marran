@@ -419,7 +419,7 @@ blockHasVar (stats, result) = any statHasVar stats || hasVarOrRebind result
 
 statHasVar :: Stat -> Bool
 statHasVar = \case
-  Bind m _ e -> m == Var || hasVarOrRebind e
+  Bind _ m _ e -> m == Var || hasVarOrRebind e
   Rebind _ _ _ -> True
   Expr e -> hasVarOrRebind e
 
@@ -629,7 +629,7 @@ genBlock depth = do
 
 genStat :: Int -> Gen Stat
 genStat depth = oneof
-  [ Bind <$> elements [Val, Var, Imm]
+  [ Bind <$> elements [False, True] <*> elements [Val, Var, Imm]
       <*> elements ["a", "b"] <*> genExpr depth
   , Rebind <$> elements ["a", "b"] <*> pure [] <*> genExpr depth
   , Rebind <$> elements ["a", "b"] <*> listOf (elements ["x", "y"]) <*> genExpr depth

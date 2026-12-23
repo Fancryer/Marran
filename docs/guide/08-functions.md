@@ -34,9 +34,10 @@ A function may call itself by name.  The example computes a factorial:
 --8<-- "app/marr/guide/08-functions/functions.out"
 ```
 
-`fact 5` is `120`.  The recursive call is ordinary application; there is no
-separate `rec` keyword.  The `if` returns `1` at the base and multiplies on the
-way back.  A recursive function that never reaches its base does not terminate;
+`fact 5` is `120`.  The recursive call is ordinary application; a top-level
+`funct` declaration calls itself by name without a marker.  `rec` marks a local
+`val rec` or `let rec` binding (chapter 7).  The `if` returns `1` at the base
+and multiplies on the way back.  A recursive function that never reaches its base does not terminate;
 the interpreter has no automatic step limit, so a mistaken base is a program
 that runs forever rather than a diagnostic.
 

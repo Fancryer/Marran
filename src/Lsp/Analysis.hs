@@ -647,7 +647,7 @@ binderBindType analysis occurrence = do
     [ typ
     | stat <- typedStats m
     , withinSpan (TypedIR.tStatSpan stat) binderSpan
-    , TypedIR.BindNode _ name expr <- [TypedIR.tStatNode stat]
+    , TypedIR.BindNode _ _ name expr <- [TypedIR.tStatNode stat]
     , name == R.occurrenceText occurrence
     , Right typ <- [TypedIR.typeOfTypedExpr expr]
     ]
@@ -668,13 +668,17 @@ binderLetType analysis occurrence = do
     , let TypedIR.MkTypedExpr sp node = expr
     , withinSpan sp binderSpan
     , TypedIR.TELetNode pattern' bound _ <- [node]
-    , Types.LPParam (Types.LambdaParam name _) <- [pattern']
+    , name <- letPatternBoundName pattern'
     , name == wanted
     , Right typ <- [TypedIR.typeOfTypedExpr bound]
     ]
   where
     firstOf [] = Nothing
     firstOf (x : _) = Just x
+    letPatternBoundName = \case
+      Types.LPParam (Types.LambdaParam name _) -> [name]
+      Types.LPRec (Types.LambdaParam name _) -> [name]
+      _ -> []
 
 spanStartOf :: Span -> (Int, Int)
 spanStartOf sp = (spanStartLine sp, spanStartColumn sp)
@@ -778,7 +782,7 @@ typedBlock (stats, result) = concatMap typedStatExpr stats <> typedExpr result
 
 typedStatExpr :: TypedIR.Stat -> [TypedIR.TypedExpr]
 typedStatExpr (TypedIR.MkStat _ node) = case node of
-  TypedIR.BindNode _ _ expr -> typedExpr expr
+  TypedIR.BindNode _ _ _ expr -> typedExpr expr
   TypedIR.RebindNode _ _ expr -> typedExpr expr
   TypedIR.ExprNode expr -> typedExpr expr
 
@@ -824,7 +828,7 @@ typedBlocks (Module _ stats) = concatMap top stats
       block : (concatMap (exprBlocks . statExpr) stats' <> exprBlocks result)
 
     statExpr (TypedIR.MkStat _ node) = case node of
-      TypedIR.BindNode _ _ expr -> expr
+      TypedIR.BindNode _ _ _ expr -> expr
       TypedIR.RebindNode _ _ expr -> expr
       TypedIR.ExprNode expr -> expr
 

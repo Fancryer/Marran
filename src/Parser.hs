@@ -1132,9 +1132,19 @@ blockStat =
 bindDef :: Parser BindDef
 bindDef = do
   cq <- constantQualifier
+  isRec <- isJust <$> optional (keyword KWRec)
   lp <- lambdaParam
   symbol TAssign
-  BindDef cq lp <$> Parser.exp
+  BindDef isRec cq lp <$> Parser.exp
+
+-- | A record field is not a block binding: a field cannot be recursive, so
+--   `rec` is not accepted after its qualifier.
+recordBindDef :: Parser BindDef
+recordBindDef = do
+  cq <- constantQualifier
+  lp <- lambdaParam
+  symbol TAssign
+  BindDef False cq lp <$> Parser.exp
 
 lambdaParam :: Parser LambdaParam
 lambdaParam = do
@@ -1150,10 +1160,12 @@ assign = do
 
 letPattern :: Parser LetPattern
 --letPattern = choice [LPATom <$> atomLetPattern, LPParam <$> lambdaParam]
-letPattern = do
-  first <- atom'
-  rest <- many $ commasym *> atom'
-  pure $ foldr1 pair (first : rest)
+letPattern =
+      try (keyword KWRec *> (LPRec <$> lambdaParam))
+  <|> do
+    first <- atom'
+    rest <- many $ commasym *> atom'
+    pure $ foldr1 pair (first : rest)
   where
     pair l r = LPATom $ ALPPair l r
     atom' = LPATom <$> atomLetPattern <|> LPParam <$> lambdaParam
@@ -1631,4 +1643,4 @@ lambdaParams =
 
 record :: Parser RecordLiteral
 record = sharpBraces $
-  RecordLiteral <$> optional (Parser.exp <* pipesym) <*> sepBy1Trailing bindDef semisym
+  RecordLiteral <$> optional (Parser.exp <* pipesym) <*> sepBy1Trailing recordBindDef semisym
