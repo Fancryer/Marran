@@ -46,7 +46,7 @@ import Types(
     pattern Int, pattern Float, pattern Boolean, pattern String, pattern Nil,
     pattern XVar, pattern Array, pattern Pair, pattern XLambda, pattern NLambda,
     pattern Apply, pattern Record, pattern With, pattern Handle, pattern Paren,
-    pattern Resume, pattern Let, pattern PropAccess, pattern IfElse,
+    pattern Resume, pattern Let, pattern Using, pattern PropAccess, pattern IfElse,
     pattern Annot,
     pattern Match,
     exprSpan,
@@ -79,6 +79,7 @@ import Types(
     tfunc, ECons (..), countArgs, monoScheme, EffDef(..),
     TARecordProp(TARecordProp),
     OpaqueDef(..),
+    UsingRelease(..),
     typeArgToTyp,
     typToTypeArg
   )
@@ -141,6 +142,7 @@ import TypedIR (
     pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
     pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
     pattern TEHandle, pattern TEParen, pattern TEResume, pattern TELet,
+    pattern TEUsing,
     pattern TEPropAccess, pattern TEIfElse,
     pattern TEAnnot,
     pattern TEMatch,
@@ -262,6 +264,15 @@ substituteNode scope = \case
     bound' <- substituteTypedExpr scope bound
     body' <- substituteTypedExpr scope body
     pure $ TELet pat bound' body'
+  TEUsing n acquire body rel -> do
+    acquire' <- substituteTypedExpr scope acquire
+    body' <- substituteTypedExpr scope body
+    let Funct i o fxs = usingReleaseCloseType rel
+    i' <- applyTypeSubst scope i
+    o' <- applyTypeSubst scope o
+    fxs' <- applyEffRowSubst scope fxs
+    pure $ TEUsing n acquire' body'
+      rel { usingReleaseCloseType = Funct i' o' fxs' }
   TEPropAccess e f t -> TEPropAccess <$> substituteTypedExpr scope e <*> pure f <*> pure t
   TEIfElse p t f -> TEIfElse <$> substituteTypedExpr scope p <*> substituteTypedExpr scope t <*> substituteTypedExpr scope f
   TEAnnot e t -> TEAnnot <$> substituteTypedExpr scope e <*> applyTypeSubst scope t
@@ -770,6 +781,57 @@ allForeignEffects = go []
     go seen sc =
       let entries = [ (n, d) | (n, d) <- Map.toList sc.foreignEffects, n `notElem` seen ]
       in map snd entries <> maybe [] (go (seen <> map fst entries)) sc.parent
+
+-- | Every foreign type visible from a scope, nearest spelling first.
+allForeignTypes :: Scope -> [Types.ForeignTypeDef]
+allForeignTypes = go []
+  where
+    go :: [Text] -> Scope -> [Types.ForeignTypeDef]
+    go seen sc =
+      let entries = [ (n, d) | (n, d) <- Map.toList sc.foreigns, n `notElem` seen ]
+      in map snd entries <> maybe [] (go (seen <> map fst entries)) sc.parent
+
+-- | The release operation of a foreign handle type, with the nominal
+--   library, type and effect the evaluator needs to call it directly.
+--   The declaration is checked again here so a handle whose release operation
+--   is not visible from this scope is rejected where @using@ is written.
+findUsingRelease :: Scope -> Text -> Text -> TypeCheckM UsingRelease
+findUsingRelease scope lib tname = do
+  def <- case listToMaybe [ d | d <- allForeignTypes scope
+                             , Types.foreignLibrary d == lib
+                             , Types.foreignName d == tname ] of
+    Just d -> pure d
+    Nothing -> throwTypeCheckError $ TypeError $ T.concat [
+        "the foreign type `", tname, "` of library `", lib
+      , "` is not in scope, so `using` cannot release its handle"
+      ]
+  validateForeignClose scope def
+  let close = Types.foreignClose def
+      matches =
+        [ (e, sym, f)
+        | e <- allForeignEffects scope
+        , Types.foreignEffectLibrary e == lib
+        , (op, sym, f) <- Types.foreignEffectOps e
+        , op == close
+        , matchesUsingClose lib tname f
+        ]
+  case matches of
+    (e, sym, f) : _ -> pure UsingRelease {
+        usingReleaseLibrary = lib,
+        usingReleaseType = tname,
+        usingReleaseEffect = Types.foreignEffectName e,
+        usingReleaseOperation = close,
+        usingReleaseSymbol = sym,
+        usingReleaseCloseType = f
+      }
+    [] -> throwTypeCheckError $ TypeError $ T.concat [
+        "the release operation `", close, "` of foreign type `", tname
+      , "` must take exactly one parameter of type `", tname, "`"
+      ]
+  where
+    matchesUsingClose l name (Funct i _ _) = case i of
+      TForeign l' n -> l' == l && n == name
+      _ -> False
 
 validateForeignClose :: Scope -> Types.ForeignTypeDef -> TypeCheckM ()
 validateForeignClose scope def = do
@@ -1606,6 +1668,28 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
         (TypedIR.TELet lp whtT' whrT)
         (Eff.unionEffRows whtFxs whrFxs)
         (Scope.keepSubst scope4 scope1)
+  Using name acquire body -> do
+    InferResult acquireT acquireFxs scope1 <- inferExpr scope acquire
+    acqTyp <- typeOfTypedExprIn scope1 acquireT
+    (lib, tname) <- case acqTyp of
+      TForeign l n -> pure (l, n)
+      _ -> throwTypeCheckError $ TypeError $ T.concat [
+          "the `using` binding `", name,
+          "` must acquire a foreign handle, but its value has type ", pretty acqTyp
+        ]
+    release <- findUsingRelease scope1 lib tname
+    let handleTyp = TForeign lib tname
+    bodyScope <- Scope.addBindingWithRow name (monoScheme handleTyp) (XVar name)
+      Val Eff.empty (enterScope scope1)
+    InferResult bodyT bodyFxs scopeBody <- inferExpr bodyScope body
+    let closeRow = Eff.closedOfFlat (usingReleaseEffect release)
+    (row1, scopeJoin1) <- combineRows scopeBody acquireFxs bodyFxs
+    (allFxs, scopeJoin2) <- combineRows scopeJoin1 row1 closeRow
+    wrapInferResultWithCell $
+      InferResult
+        (TypedIR.TEUsing name acquireT bodyT release)
+        allFxs
+        (Scope.keepSubst scopeJoin2 scope1)
   PropAccess e n -> do
     InferResult t fxs scope' <- inferExpr scope e
     -- T-Prop: the pending row of the record is what forcing a field may do, so
@@ -3815,6 +3899,7 @@ isFrozenExpr = \case
   TEParen b -> isFrozenBlock b
   TEResume e _ -> isFrozenExpr e
   TELet _ bound body -> isFrozenExpr bound && isFrozenExpr body
+  TEUsing _ acquire body _ -> isFrozenExpr acquire && isFrozenExpr body
   TEPropAccess e _ _ -> isFrozenExpr e
   TEIfElse p t f -> isFrozenExpr p && isFrozenExpr t && isFrozenExpr f
   TEAnnot e _ -> isFrozenExpr e
@@ -4190,6 +4275,8 @@ fvTyped = \case
             then Set.difference boundFV names
             else boundFV
     in Set.union boundFV' (Set.difference (fvTyped body) names)
+  TEUsing name acquire body _ ->
+    Set.union (fvTyped acquire) (Set.delete name (fvTyped body))
   TEPropAccess e _ _ -> fvTyped e
   TEIfElse p t f -> Set.unions [fvTyped p, fvTyped t, fvTyped f]
   TEAnnot e _ -> fvTyped e
@@ -4342,6 +4429,7 @@ createsCell = \case
   TEHandle _ _ -> False
   TEResume e _ -> createsCell e
   TELet _ wht whr -> any createsCell [wht, whr]
+  TEUsing _ acquire body _ -> createsCell acquire || createsCell body
   TEIfElse p t f -> any createsCell [p, t, f]
   TEPropAccess e _ _ -> createsCell e
   TEAnnot e _ -> createsCell e
@@ -4387,6 +4475,7 @@ freeze = \case
   TEParen b -> TEParen $ freezeBlock b
   TEResume e t -> TEResume (freeze e) t
   TELet lp wht whr -> TELet lp (freeze wht) (freeze whr)
+  TEUsing n acquire body rel -> TEUsing n (freeze acquire) (freeze body) rel
   TEPropAccess t x ty -> TEPropAccess (freeze t) x ty
   TEIfElse p t f -> TEIfElse (freeze p) (freeze t) (freeze f)
   -- The annotation is a check at its source site, not part of the value: the

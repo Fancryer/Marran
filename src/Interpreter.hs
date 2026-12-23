@@ -110,6 +110,7 @@ import TypedIR (
     pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
     pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
     pattern TEHandle, pattern TEParen, pattern TEResume, pattern TELet,
+    pattern TEUsing,
     pattern TEPropAccess, pattern TEIfElse,
     pattern TEAnnot,
     pattern TEMatch,
@@ -3740,6 +3741,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
                     runClauses rest
       runClauses clauses
     TEAnnot e _ -> evalExpr e cont
+    TEUsing {} ->
+      rtError "`using` needs the foreign runtime, which is not available yet"
     TECoerce e _ rep -> do
       target <- evalExpr e pure
       coerced <- coerceAddress rep target
@@ -5191,6 +5194,8 @@ freeVars = \case
           LPRec _ -> Set.difference boundFV0 patVars
           _ -> boundFV0
     in Set.union boundFV (Set.difference bodyFV patVars)
+  TEUsing name acquire body _ ->
+    Set.union (freeVars acquire) (Set.delete name (freeVars body))
   TEPropAccess e _ _ -> freeVars e
   TEIfElse p t f -> Set.unions [freeVars p, freeVars t, freeVars f]
   TEAnnot e _ -> freeVars e

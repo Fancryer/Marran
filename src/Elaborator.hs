@@ -624,8 +624,10 @@ elaborateNode renv tenv env = \case
   Ast.EPair l r -> Types.Pair <$> elaborateExpr renv tenv env l <*> elaborateExpr renv tenv env r
   Ast.ELet lp wht whr ->
     Types.Let <$> elaborateLetPattern renv tenv env lp <*> elaborateExpr renv tenv env wht <*> elaborateExpr renv tenv env whr
-  Ast.EUsing {} ->
-    elabError "`using` is not supported yet"
+  Ast.EUsing n w b ->
+    Types.Using n
+      <$> elaborateExpr renv tenv env w
+      <*> elaborateExpr renv tenv env b
   Ast.EBacktick op l r ->
     Types.Apply . Types.Apply (Types.XVar op)
       <$> elaborateExpr renv tenv env l

@@ -12,6 +12,7 @@ module Types (
   OpaqueDef(..),
   ForeignTypeDef(..),
   ForeignEffectDef(..),
+  UsingRelease(..),
   EffRow(..),
   EffCons(..),
   ECons(..),
@@ -35,6 +36,7 @@ module Types (
   pattern Paren,
   pattern Resume,
   pattern Let,
+  pattern Using,
   pattern PropAccess,
   pattern IfElse,
   pattern Annot,
@@ -200,6 +202,18 @@ data ForeignEffectDef = ForeignEffectDef {
     foreignEffectLibrary :: Text,
     foreignEffectOps     :: [(Text, Text, Funct)]
   } deriving (Show, Eq)
+
+-- | What a @using@ expression calls on every exit from its body: the release
+--   operation of the acquired handle's type, together with the nominal
+--   library, type and effect it belongs to.
+data UsingRelease = UsingRelease {
+    usingReleaseLibrary   :: Text,
+    usingReleaseType      :: Text,
+    usingReleaseEffect    :: Text,
+    usingReleaseOperation :: Text,
+    usingReleaseSymbol    :: Text,
+    usingReleaseCloseType :: Funct
+  } deriving (Show, Eq, Ord)
 
 data Typ =
   TInt
@@ -428,6 +442,9 @@ data ExprNode =
   | ParenNode Block
   | ResumeNode Expr
   | LetNode LetPattern Expr Expr
+  -- | @using name = acquire in body@: the handle acquired by @acquire@ is
+  --   bound in @body@ and released on every exit from it.
+  | UsingNode Text Expr Expr
   | PropAccessNode Expr Text
   | IfElseNode Expr Expr Expr
   -- | @e : T@: the type the reader claims for an expression.
@@ -505,6 +522,10 @@ pattern Let :: LetPattern -> Expr -> Expr -> Expr
 pattern Let p w b <- MkExpr _ (LetNode p w b) where
   Let p w b = MkExpr (mergeSpan (exprSpan w) (exprSpan b)) (LetNode p w b)
 
+pattern Using :: Text -> Expr -> Expr -> Expr
+pattern Using n w b <- MkExpr _ (UsingNode n w b) where
+  Using n w b = MkExpr (mergeSpan (exprSpan w) (exprSpan b)) (UsingNode n w b)
+
 pattern PropAccess :: Expr -> Text -> Expr
 pattern PropAccess e n <- MkExpr _ (PropAccessNode e n) where
   PropAccess e n = MkExpr (exprSpan e) (PropAccessNode e n)
@@ -523,7 +544,7 @@ pattern Match e cs <- MkExpr _ (MatchNode e cs) where
   Match e cs = MkExpr (exprSpan e) (MatchNode e cs)
 
 {-# COMPLETE Int, Float, Boolean, String, Nil, XVar, Array, Pair, XLambda
-   , NLambda, Apply, Record, With, Handle, Paren, Resume, Let, PropAccess
+   , NLambda, Apply, Record, With, Handle, Paren, Resume, Let, Using, PropAccess
    , IfElse, Annot, Match #-}
 
 -- | Move an expression to a different span.  Used by the elaborator, which
@@ -559,6 +580,7 @@ instance Pretty ExprNode where
     ParenNode b -> "(" <> pretty b <> ")"
     ResumeNode e -> "resume " <> pretty e
     LetNode p w b -> "let " <> prettyLetPattern p <> " = " <> pretty w <> " in " <> pretty b
+    UsingNode n w b -> "using " <> n <> " = " <> pretty w <> " in " <> pretty b
     PropAccessNode e n -> pretty e <> "@" <> n
     IfElseNode p t f -> "if " <> pretty p <> " then " <> pretty t <> " else " <> pretty f
     AnnotNode e t -> pretty e <> " : " <> pretty t

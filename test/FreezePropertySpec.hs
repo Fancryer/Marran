@@ -409,6 +409,7 @@ hasVarOrRebind = \case
   TEParen block -> blockHasVar block
   TEResume e _ -> hasVarOrRebind e
   TELet _ bound body -> hasVarOrRebind bound || hasVarOrRebind body
+  TEUsing _ acquire body _ -> hasVarOrRebind acquire || hasVarOrRebind body
   TEPropAccess e _ _ -> hasVarOrRebind e
   TEIfElse p t f -> any hasVarOrRebind [p, t, f]
   TEAnnot e _ -> hasVarOrRebind e

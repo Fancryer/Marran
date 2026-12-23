@@ -478,3 +478,71 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
         , ""
         , "funct main () : () = ()"
         ]
+
+  describe "using" $ do
+    it "binds a foreign handle and closes it on exit from the body" $
+      expectOk $ checkSource $ T.unlines
+        [ foreignBase
+        , ""
+        , "funct run () : {Sqlite} CInt32 ="
+        , "  using db = open 'file' in exec (db, 'select 1')"
+        ]
+
+    it "rejects acquiring a value that is not a foreign handle" $
+      expectError "must acquire a foreign handle" $
+        checkSource $ T.unlines
+          [ "module Main"
+          , "import @native"
+          , ""
+          , "funct run () : Int ="
+          , "  using x = 1 in x"
+          ]
+
+    it "charges the close operation's effect even when the body is pure" $
+      expectError "the body performs effects that the declared row does not allow: Sqlite" $
+        checkSource $ T.unlines
+          [ foreignBase
+          , ""
+          , "funct release_only (db Db) (n CInt32) : CInt32 ="
+          , "  using h = db in n"
+          ]
+
+    it "allows the close operation's effect in the declared row" $
+      expectOk $ checkSource $ T.unlines
+        [ foreignBase
+        , ""
+        , "funct release_only (db Db) (n CInt32) : {Sqlite} CInt32 ="
+        , "  using h = db in n"
+        ]
+
+    it "charges the local name of a renamed imported effect" $ do
+      let libraryModule = T.unlines
+            [ "module Db [type Handle effect Sqlite funct open_db]"
+            , "import @native"
+            , ""
+            , "foreign 'sqlite' effect Sqlite"
+            , "  'sqlite3_open' as open : String -> Handle;"
+            , "  'sqlite3_close' as close : Handle -> CInt32"
+            , "end"
+            , ""
+            , "foreign 'sqlite' type Handle close"
+            , ""
+            , "funct open_db () : {Sqlite} Handle = open 'file'"
+            ]
+      expectError "the body performs effects that the declared row does not allow: DB" $
+        checkFiles [("Db.marr", libraryModule)] $ T.unlines
+          [ "module Main"
+          , "import @native"
+          , "import Db [type Handle as Connection effect Sqlite as DB funct open_db]"
+          , ""
+          , "funct run (n CInt32) : CInt32 ="
+          , "  using h = open_db () in n"
+          ]
+      expectOk $ checkFiles [("Db.marr", libraryModule)] $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , "import Db [type Handle as Connection effect Sqlite as DB funct open_db]"
+        , ""
+        , "funct run () : {DB} Connection ="
+        , "  using h = open_db () in h"
+        ]

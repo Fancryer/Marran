@@ -805,6 +805,7 @@ typedExpr expr@(TypedIR.MkTypedExpr _ node) = expr : case node of
   TypedIR.TEParenNode block -> typedBlock block
   TypedIR.TEResumeNode x _ -> typedExpr x
   TypedIR.TELetNode _ a b -> typedExpr a <> typedExpr b
+  TypedIR.TEUsingNode _ a b _ -> typedExpr a <> typedExpr b
   TypedIR.TEPropAccessNode x _ _ -> typedExpr x
   TypedIR.TEIfElseNode c t f -> typedExpr c <> typedExpr t <> typedExpr f
   TypedIR.TEAnnotNode x _ -> typedExpr x
@@ -851,6 +852,7 @@ typedBlocks (Module _ stats) = concatMap top stats
       TypedIR.TEParenNode block -> blockAndNested block
       TypedIR.TEResumeNode x _ -> exprBlocks x
       TypedIR.TELetNode _ a b -> exprBlocks a <> exprBlocks b
+      TypedIR.TEUsingNode _ a b _ -> exprBlocks a <> exprBlocks b
       TypedIR.TEPropAccessNode x _ _ -> exprBlocks x
       TypedIR.TEIfElseNode c t f -> exprBlocks c <> exprBlocks t <> exprBlocks f
       TypedIR.TEAnnotNode x _ -> exprBlocks x

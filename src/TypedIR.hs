@@ -13,6 +13,7 @@ module TypedIR(
   pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
   pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
   pattern TEHandle, pattern TEParen, pattern TEResume, pattern TELet,
+  pattern TEUsing, UsingRelease(..),
   pattern TEPropAccess, pattern TEIfElse,
   pattern TEAnnot,
   pattern TEMatch,
@@ -70,6 +71,7 @@ import Types (
     OpaqueDef(..),
     ForeignTypeDef(..),
     ForeignEffectDef(..),
+    UsingRelease(..),
     -- NativeHandlerClause,
     TRecordProp(..),
     Funct(..),
@@ -370,6 +372,10 @@ data TypedExprNode =
   | TEParenNode Block
   | TEResumeNode TypedExpr Typ
   | TELetNode LetPattern TypedExpr TypedExpr
+  -- | @using name = acquire in body@.  'UsingRelease' carries the release
+  --   operation selected by the checker so the evaluator can call it
+  --   directly on every exit from the body.
+  | TEUsingNode Text TypedExpr TypedExpr UsingRelease
   | TEPropAccessNode TypedExpr Text Typ
   | TEIfElseNode TypedExpr TypedExpr TypedExpr
   -- | @e : T@.  The annotation is transparent at run time: the expression is
@@ -454,6 +460,11 @@ pattern TELet :: LetPattern -> TypedExpr -> TypedExpr -> TypedExpr
 pattern TELet p w b <- MkTypedExpr _ (TELetNode p w b) where
   TELet p w b = MkTypedExpr (mergeSpan (teSpan w) (teSpan b)) (TELetNode p w b)
 
+pattern TEUsing :: Text -> TypedExpr -> TypedExpr -> UsingRelease -> TypedExpr
+pattern TEUsing n w b rel <- MkTypedExpr _ (TEUsingNode n w b rel) where
+  TEUsing n w b rel =
+    MkTypedExpr (mergeSpan (teSpan w) (teSpan b)) (TEUsingNode n w b rel)
+
 pattern TEPropAccess :: TypedExpr -> Text -> Typ -> TypedExpr
 pattern TEPropAccess e n t <- MkTypedExpr _ (TEPropAccessNode e n t) where
   TEPropAccess e n t = MkTypedExpr (teSpan e) (TEPropAccessNode e n t)
@@ -485,7 +496,7 @@ pattern TECoerce e t rep <- MkTypedExpr _ (TECoerceNode e t rep) where
 
 {-# COMPLETE TEInt, TEFloat, TEBoolean, TEString, TENil, TEXVar, TEArray
    , TEPair, TEXLambda, TENLambda, TEApply, TERecord, TEHandle, TEParen
-   , TEResume, TELet, TEPropAccess, TEIfElse, TEAnnot, TEMatch, TEWith
+   , TEResume, TELet, TEUsing, TEPropAccess, TEIfElse, TEAnnot, TEMatch, TEWith
    , TECoerce #-}
 
 -- | Move a typed expression to the given span.
@@ -511,6 +522,7 @@ instance Show TypedExpr where
     TEParen (stats, expr) -> "(Paren " <> unwords (map show stats) <> " " <> show expr <> ")"
     TEResume expr t -> "(Resume " <> show expr <> " " <> show t <> ")"
     TELet pat bound body -> "(Let " <> show pat <> " " <> show bound <> " " <> show body <> ")"
+    TEUsing n bound body rel -> "(Using " <> show n <> " " <> show bound <> " " <> show body <> " " <> show rel <> ")"
     TEPropAccess expr field t -> "(Prop " <> show expr <> " " <> show field <> " " <> show t <> ")"
     TEIfElse cond thenExpr elseExpr -> "(If " <> show cond <> " " <> show thenExpr <> " " <> show elseExpr <> ")"
     TEAnnot e t -> "(Annot " <> show e <> " " <> show t <> ")"
@@ -543,6 +555,8 @@ instance Pretty TypedExpr where
     TEWith e reps _ ->
       pretty e <> " with [" <> T.intercalate "; " (map pretty reps) <> "]"
     TECoerce e _ _ -> pretty e
+    TEUsing n bound body _ ->
+      "using " <> n <> " = " <> pretty bound <> " in " <> pretty body
     TEMatch e _ cs -> T.concat [
         "match ", pretty e, " to ", T.concat (map ((" " <>) . pretty) cs)
       ]
@@ -850,6 +864,7 @@ typeOfTypedExpr = \case
   TEParen block -> typeOfTypedBlock block
   TEResume _ t -> Right t
   TELet _ _ body -> typeOfTypedExpr body
+  TEUsing _ _ body _ -> typeOfTypedExpr body
   TEPropAccess _ _ t -> Right t
   TEIfElse _ thenExpr _ -> typeOfTypedExpr thenExpr
   TEAnnot _ t -> Right t
