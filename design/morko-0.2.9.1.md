@@ -357,6 +357,9 @@ entry is escaped: a description is author text, and a tag in it must be shown,
 not obeyed.  The deploy step that calls it lands with the release that carries
 the command — `0.2.9.3` — because the index's workflow installs a pinned
 binary, and until that pin moves Pages serves the `.av` files alone.
+`design/index-site.md` records the site's Northern theme, the per-package
+`page` block in `morko.av` and the planned client-side search, sorting,
+filtering and pagination.
 
 `publish` (D15):
 
