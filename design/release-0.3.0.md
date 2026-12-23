@@ -2,7 +2,8 @@
 
 Status: planning record, 2026-12-22; all decisions settled.  This file records
 the numbering decision for `0.3.0.x` and the decisions that freeze the series.
-Nothing here changes the `0.2.9.9` surface or implements a `0.3` feature.
+Nothing here changes the `0.2.9.9` surface or implements a `0.3` feature.  The
+fine-grained implementation checklist is in `design/0.3.0-plan.md`.
 
 ## 1. Numbering
 
