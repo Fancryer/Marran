@@ -9,7 +9,7 @@ name: Build language server
 
 on:
   push:
-    branches: ["0.2", main]
+    branches: ["0.3", main]
     tags: ["v*", "!vscode-v*"]
     paths:
       - "src/**"

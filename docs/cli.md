@@ -261,7 +261,7 @@ about 0.28–0.32 s on a 2,000-line file, so the 300 ms target is met at one
 thousand lines and reached at two.
 
 A minimal VS Code client lives in
-[`editors/vscode`](https://github.com/Fancryer/Marran/tree/0.2/editors/vscode) and is
+[`editors/vscode`](https://github.com/Fancryer/Marran/tree/0.3/editors/vscode) and is
 published as `Fancryer.marr` on the Visual Studio Marketplace.
 
 ## 2. Interfaces written by `run`, `test`, `check` and `build`
