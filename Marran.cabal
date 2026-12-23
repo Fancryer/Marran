@@ -94,6 +94,7 @@ library
       Color
       Completions
       Config
+      CScalar
       Eff
       Elaborator
       ErrorContext

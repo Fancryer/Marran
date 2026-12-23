@@ -98,6 +98,7 @@ import Control.Monad.Combinators.Expr (makeExprParser, Operator (InfixR))
 import Data.Functor (($>), void)
 import Span (Span(..), mergeSpan)
 import Ast
+import CScalar (CScalar(..), cScalarName)
 import qualified Data.Text as T
 import Utils (Pretty(pretty), qualifyName)
 import Data.Foldable (toList)
@@ -620,7 +621,7 @@ declKind = choice [
   ]
 
 topLevelStat :: Parser TopLevelStat
-topLevelStat = locTop $ choice [typeDef, enumDef, effDef, rowDef, functDef]
+topLevelStat = locTop $ choice [opaqueDef, foreignDef, typeDef, enumDef, effDef, rowDef, functDef]
 
 -- | Run a declaration parser and give the result the span it covers.  The
 --   declaration parsers build their node without a position, so the start is
@@ -644,6 +645,47 @@ typeDef = do
 
 typeParams :: Parser TypeParams
 typeParams = TypeParams <$> brackets (some name)
+
+-- | @opaque type Name[params] = representation@.
+opaqueDef :: Parser (Span -> TopLevelStat)
+opaqueDef = do
+  keyword KWOpaque
+  keyword KWType
+  n <- name
+  ts <- fromMaybe mempty <$> optional typeParams
+  symbol TAssign
+  t <- typ
+  pure $ \sp -> OpaqueTypeDef sp n ts t
+
+-- | @foreign 'library' effect Name ops end@ or @foreign 'library' type Name
+--   close@.  The string is the logical library name from the manifest.
+foreignDef :: Parser (Span -> TopLevelStat)
+foreignDef = do
+  keyword KWForeign
+  lib <- stringLiteral
+  choice [
+      try $ do
+        keyword KWEffect
+        n <- name
+        ops <- sepBy1Trailing foreignOp semisym
+        keyword KWEnd
+        pure $ \sp -> ForeignEffectDef sp lib n ops,
+      do
+        keyword KWType
+        n <- name
+        close <- name
+        pure $ \sp -> ForeignTypeDef sp lib n close
+    ]
+
+-- | @'c_symbol' as op : ...@.
+foreignOp :: Parser ForeignOperation
+foreignOp = do
+  sym <- stringLiteral
+  keyword KWAs
+  n <- name
+  _ <- colonsym
+  t <- effectOpType
+  pure $ ForeignOperation sym n t
 
 -- | @enum Maybe[T] | None | Some (val x : T)@: a declared enumeration.
 --
@@ -917,6 +959,7 @@ typAtomBase :: Parser Typ
 typAtomBase =
   choice [
     try $ TGenericAlias <$> qualifiedName <*> typeApps,
+    try $ TCScalar <$> cScalarTyp,
     TFlat <$> flatName,
     -- `nil` consumes `(` before it discovers that the parentheses are not
     -- empty, and without `try` the choice would not reach the parenthesised
@@ -958,6 +1001,13 @@ noBareApplication n = do
     Just _ -> fail $ T.unpack $ T.concat [
         "a type application is written `", n, "#[...]`, with a `#` before the brackets"
       ]
+
+cScalarTyp :: Parser CScalar
+cScalarTyp = do
+  n <- name
+  case cScalarName n of
+    Just c -> pure c
+    Nothing -> fail ("expected a C scalar type, found `" <> T.unpack n <> "`")
 
 recordType :: Parser RecordTyp
 recordType = sharpBraces $
@@ -1048,6 +1098,10 @@ functDef = do
             Just t -> pure $ \sp -> FunctDef sp n ts es args row t b
             Nothing -> pure $ \sp -> FunctDef sp n ts es args Nothing whenBare b
     case fx of
+      -- A C scalar name is a type, not a row alias, so `: CInt32 = ...` reads
+      -- it as the result rather than as a row with no type.
+      Just (ERAlias a Nothing)
+        | Just c <- cScalarName a -> bareResult Nothing (TCScalar c)
       Just (ERAlias a apps) -> bareResult fx (maybe (TFlat a) (TGenericAlias a) apps)
       Just (ERVar v) -> bareResult fx (TVar v)
       _ -> do
@@ -1220,6 +1274,7 @@ typeArgAtom :: Parser TypeArg
 typeArgAtom =
   choice [
     try $ TAGenericAlias <$> qualifiedName <*> typeApps,
+    try $ TACScalar <$> cScalarTyp,
     TAFlat <$> qualifiedName,
     -- `nil` consumes `(` before it discovers that the parentheses are not
     -- empty, so it needs `try`: otherwise `with [(Int, String)]` fails at the
@@ -1378,6 +1433,7 @@ prefixExp :: Parser Exp
 prefixExp =
       try ifExp
   <|> try letExp
+  <|> try usingExp
   <|> try under
   <|> try matchExp
   <|> try (loc $ NLiteral <$> literal)
@@ -1453,6 +1509,19 @@ letExp = do
   keyword KWIn
   e <- Parser.exp
   withSpanFrom (spanFromPositions start start) (NLet lp what e)
+
+-- | @using name = acquire in body@: the release operation of the handle's
+--   type runs on every exit from the body.
+usingExp :: Parser Exp
+usingExp = do
+  start <- currentPos
+  keyword KWUsing
+  n <- name
+  symbol TAssign
+  what <- Parser.exp
+  keyword KWIn
+  e <- Parser.exp
+  withSpanFrom (spanFromPositions start start) (NUsing n what e)
 
 -- under-expression
 under :: Parser Exp

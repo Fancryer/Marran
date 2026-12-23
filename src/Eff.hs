@@ -79,6 +79,7 @@ extractTypeEffects = \case
   TRecord props r ->
     Utils.uniqPreserveOrder $ concatMap (extractTypeEffects . tTyp) props <> extractEffects r
   TEnum _ args -> Utils.uniqPreserveOrder $ concatMap (extractTypeEffects . typeArgToTyp) args
+  TOpaque _ _ args -> Utils.uniqPreserveOrder $ concatMap (extractTypeEffects . typeArgToTyp) args
   TForall _ _ _ _ _ t -> extractTypeEffects t
   _ -> []
 

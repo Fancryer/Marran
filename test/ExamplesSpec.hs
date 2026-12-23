@@ -1036,6 +1036,102 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           "`- 1` must remain partial application: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["-2"]
 
+  describe "C scalar types and FFI conversions" $ do
+    it "converts integer scalars at their range boundaries" $ do
+      r <- runSourceWithInput "c_scalar_int_bounds.marr" "" $ T.unlines
+        [ "funct main () : {Output; Error} () ="
+        , "  sayn (int_of_cint8 (cint8_of_int (-128)));"
+        , "  sayn (int_of_cint8 (cint8_of_int 127));"
+        , "  sayn (int_of_cint16 (cint16_of_int (-32768)));"
+        , "  sayn (int_of_cint32 (cint32_of_int 2147483647));"
+        , "  sayn (int_of_cuint8 (cuint8_of_int 255));"
+        , "  sayn (int_of_csize (csize_of_int 18446744073709551615))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "C scalar integer conversions must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "-128", "127", "-32768", "2147483647", "255"
+          , "18446744073709551615"
+          ]
+
+    it "reports an out-of-range C scalar through `Error`" $ do
+      r <- runSourceWithInput "c_scalar_int_range.marr" "" $ T.unlines
+        [ "funct attempt (x Int) : {Output} Int ="
+        , "  under Error to"
+        , "    (int_of_cint8 (cint8_of_int x))"
+        , "  handle"
+        , "  | error e => sayn e; -1"
+        , "  | then v => v"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (attempt 127);"
+        , "  sayn (attempt 128);"
+        , "  sayn (attempt (-129))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "range errors must be catchable: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "127"
+          , "`cint8_of_int`: 128 is out of range for CInt8"
+          , "-1"
+          , "`cint8_of_int`: -129 is out of range for CInt8"
+          , "-1"
+          ]
+
+    it "converts floating scalars and keeps the IEEE specials" $ do
+      r <- runSourceWithInput "c_scalar_float.marr" "" $ T.unlines
+        [ "funct main () : {Output; Error} () ="
+        , "  sayn (float_of_cdouble (cdouble_of_float 3.5));"
+        , "  sayn (float_of_cfloat (cfloat_of_float 0.1));"
+        , "  sayn (float_of_cdouble (cdouble_of_float (0.0 `/.` 0.0)));"
+        , "  sayn (float_of_cdouble (cdouble_of_float (1.0 `/.` 0.0)));"
+        , "  sayn (float_of_cdouble (cdouble_of_float ((fneg 1.0) `/.` 0.0)));"
+        , "  sayn (float_of_cfloat (cfloat_of_float (0.0 `/.` 0.0)))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "C scalar float conversions must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "3.5", "0.10000000149011612", "NaN", "Infinity", "-Infinity", "NaN" ]
+
+    it "elaborates C scalars in records and generic type arguments" $ do
+      r <- runSourceWithInput "c_scalar_generic.marr" "" $ T.unlines
+        [ "type Raw = #{val tag CInt32; val name String}"
+        , ""
+        , "funct make_raw (tag CInt32) (name String) : Raw ="
+        , "  #{val tag = tag; val name = name}"
+        , ""
+        , "funct tag_of (r Raw) : CInt32 = r@tag"
+        , ""
+        , "funct keep [T] (x T) : T = x"
+        , ""
+        , "funct main () : {Output; Error} () ="
+        , "  val raw = make_raw (cint32_of_int (-7)) 'x';"
+        , "  sayn (int_of_cint32 (tag_of raw));"
+        , "  sayn (int_of_cint32 (keep with [CInt32] raw@tag));"
+        , "  sayn raw@name"
+        ]
+      case r of
+        Left err -> expectationFailure $ "C scalar types must elaborate: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["-7", "-7", "x"]
+
+    it "types a generic effect parametrised by a C scalar" $ do
+      r <- runSourceWithInput "c_scalar_effect.marr" "" $ T.unlines
+        [ "effect Ask[T]"
+        , "  ask : CInt32 -> `T"
+        , "end"
+        , ""
+        , "funct read_ask (c CInt32) : {Ask#[CInt32]} CInt32 = ask c"
+        , ""
+        , "funct main () : {Output; Error} () ="
+        , "  val nine = cint32_of_int 9;"
+        , "  sayn (int_of_cint32 (under Ask#[CInt32] to read_ask nine"
+        , "  handle"
+        , "  | ask c => resume c))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a C scalar effect parameter must type-check: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["9"]
+
   describe "pending rows of local bindings" $ do
     it "gives a closure over a local alias of a var the Read effect" $ do
       r <- runSourceWithInput "alias_closure.marr" "" $ T.unlines

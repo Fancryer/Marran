@@ -64,6 +64,7 @@ import Control.Monad (foldM, unless)
 import qualified Data.Text as T
 import qualified Builtins
 import qualified Data.Map as Map
+import CScalar (CScalar(..), cScalarConversionNames, cScalarIsFloat, cScalarNames)
 import Control.Monad.Except (Except, throwError)
 import Unify (TypeCheckM, TypeCheckError (SameScopeBindingShadowing, InferenceError), freshBoundM, freshMetaM, throwTypeCheckError)
 import qualified Data.Maybe as Maybe
@@ -758,6 +759,21 @@ buildNativeScope visible _args = do
         , ("bytes_starts_with", tfunc TBytes (tfunc TBytes TBoolean))
         ]
 
+      -- C scalar conversions: `Int`/`Float` cross the FFI boundary only
+      -- through an explicit conversion, and the narrowing direction may fail.
+      cScalarTypes =
+        [ let (toName, fromName) = cScalarConversionNames c
+              ctyp = TCScalar c
+          in if cScalarIsFloat c
+               then [ (toName, TFunct $ Funct TFloat ctyp Eff.fxError)
+                    , (fromName, tfunc ctyp TFloat)
+                    ]
+               else [ (toName, TFunct $ Funct TInt ctyp Eff.fxError)
+                    , (fromName, tfunc ctyp TInt)
+                    ]
+        | c <- [minBound .. maxBound :: CScalar]
+        ]
+
       -- A value the interpreter builds directly.  Its arrows are opened below,
       -- so the row of the argument is charged at the call site.
       native name typ = (name, [], [], typ)
@@ -778,7 +794,7 @@ buildNativeScope visible _args = do
           go i o row = TFunct $ Funct i o row
 
       entries =
-        [ native n t | (n, t) <- fieldTypes ] <>
+        [ native n t | (n, t) <- fieldTypes <> concat cScalarTypes ] <>
         [ quantified "force" [boundForce] $ TFunct $ Funct tForce tForce Eff.empty
         , quantified "whnf" [boundWhnf] $ TFunct $ Funct tWhnf tWhnf Eff.empty
         , quantified "say" [boundSay] $ TFunct $ Funct tSay TNil Eff.fxOutput
@@ -917,7 +933,10 @@ buildNativeScope visible _args = do
   -- program's environment, but the checker refuses a name it did not import,
   -- which is what makes `import @native Numbers` mean anything.
   let errorScope = emptyScope {effects = Map.singleton "Error" errorEff}
-      builtinScope = emptyScope {parent = Just errorScope}
+      builtinScope = emptyScope {
+          parent = Just errorScope
+        , types = Map.fromList [(n, TCScalar c) | (n, c) <- cScalarNames]
+        }
 
       errorEff = EffDef "Error" [] [
           ("error", Funct TString TNothing Eff.empty)

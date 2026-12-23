@@ -23,6 +23,7 @@ typeOccursInType x = \case
     any (\(TRecordProp _ _ typ) -> typeOccursInType x typ) props
       || typeOccursInEffRow x r
   TEnum _ args -> any (typeOccursInTypeArg x) args
+  TOpaque _ _ args -> any (typeOccursInTypeArg x) args
   _ -> False
 
 typeOccursInTypeArg :: Taste -> TypeArg -> Bool
@@ -33,6 +34,7 @@ typeOccursInTypeArg x = \case
   TAFunct i o -> any (typeOccursInTypeArg x) [i, o]
   TARecord props -> any (\(TARecordProp _ _ typ) -> typeOccursInTypeArg x typ) props
   TAEnum _ args -> any (typeOccursInTypeArg x) args
+  TAOpaque _ _ args -> any (typeOccursInTypeArg x) args
   _ -> False
 
 typeOccursInEffRow :: Taste -> EffRow -> Bool
@@ -58,4 +60,5 @@ typeContainsEffects = \case
   TForall _ es rs _ _ t -> es /= [] || rs /= [] || typeContainsEffects t
   TRecord props _ -> any (\(TRecordProp _ _ typ) -> typeContainsEffects typ) props
   TEnum _ args -> any (typeContainsEffects . typeArgToTyp) args
+  TOpaque _ _ args -> any (typeContainsEffects . typeArgToTyp) args
   _ -> False

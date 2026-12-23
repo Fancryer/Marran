@@ -26,6 +26,7 @@ import Data.Text (Text)
 
 import qualified Av
 import qualified Ilyn
+import CScalar (cScalarName)
 import Types (ECons(..), EffCons(..), EffRow(..), Funct(..), Mutability(..),
                TRecordProp(..), Taste(..), Typ(..), TypeArg(..), typToTypeArg)
 import TypedIR
@@ -67,6 +68,7 @@ encodeTypeRepText own enums (TypeRep shape _) =
       ShapeBoolean -> pure TBoolean
       ShapeString -> pure TString
       ShapeBytes -> pure TBytes
+      ShapeCScalar c -> pure (TCScalar c)
       ShapeNil -> pure TNil
       ShapeArray t -> TArray <$> typOfShape (trShape t) <*> pure (RClosed [])
       ShapePair a b -> TPair
@@ -166,7 +168,9 @@ flatOf :: Av.Value -> Reader Typ
 flatOf m = do
   ref <- field "ref" m >>= asMap "a reference"
   case lookupEntry "native" ref of
-    Just (Av.Value _ (Av.VString n)) -> pure (TFlat n)
+    Just (Av.Value _ (Av.VString n)) -> pure $ case cScalarName n of
+      Just c -> TCScalar c
+      Nothing -> TFlat n
     Just _ -> failWith "a native reference is a string"
     Nothing -> failWith "a standalone reference must name a native type"
 

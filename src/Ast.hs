@@ -15,6 +15,7 @@ module Ast (
   declKindOf,
   EnumCase(..),
   EffectOp(..),
+  ForeignOperation(..),
   FunctArg(..),
   Typ(..),
   RecordTyp(..),
@@ -54,6 +55,7 @@ module Ast (
   pattern ELiteral,
   pattern EPair,
   pattern ELet,
+  pattern EUsing,
   pattern EBacktick,
   pattern EPropAccess,
   pattern EIfThenElse,
@@ -90,6 +92,7 @@ import GHC.Generics (Generic)
 import Sexp (Sexp(..))
 import Span (Span, noSpan, mergeSpan)
 import Module
+import CScalar (CScalar(..))
 
 -- | The kind of a declaration, which is what a kind in a list is checked
 --   against.
@@ -97,6 +100,9 @@ declKindOf :: TopLevelStat -> DeclKind
 declKindOf = \case
   TypeDef {} -> KindType
   EffectDef {} -> KindEffect
+  ForeignEffectDef {} -> KindEffect
+  ForeignTypeDef {} -> KindType
+  OpaqueTypeDef {} -> KindType
   RowDef {} -> KindRow
   EnumDef {} -> KindEnum
   FunctDef {} -> KindFunct
@@ -106,6 +112,9 @@ topLevelName :: TopLevelStat -> Text
 topLevelName = \case
   TypeDef _ n _ _ -> n
   EffectDef _ n _ _ -> n
+  ForeignEffectDef _ _ n _ -> n
+  ForeignTypeDef _ _ n _ -> n
+  OpaqueTypeDef _ n _ _ -> n
   RowDef _ n _ _ -> n
   EnumDef _ n _ _ -> n
   FunctDef _ n _ _ _ _ _ _ -> n
@@ -144,6 +153,14 @@ instance Pretty EffParams where
 data TopLevelStat =
   TypeDef Span Text TypeParams {-EffParams-} Typ
   | EffectDef Span Text TypeParams [EffectOp]
+  -- | @foreign 'lib' effect Name 'c_symbol' as op : ... end@.  The library
+  --   is the logical name; one block names one library.
+  | ForeignEffectDef Span Text Text [ForeignOperation]
+  -- | @foreign 'lib' type Name close@: a handle with no Mårran
+  --   representation.
+  | ForeignTypeDef Span Text Text Text
+  -- | @opaque type Name[params] = representation@.
+  | OpaqueTypeDef Span Text TypeParams Typ
   | RowDef Span Text TypeParams EffRow
   | EnumDef Span Text TypeParams [EnumCase]
   | FunctDef Span Text TypeParams EffParams [FunctArg] (Maybe EffRow) Typ Block
@@ -155,6 +172,9 @@ topLevelSpan :: TopLevelStat -> Span
 topLevelSpan = \case
   TypeDef s _ _ _ -> s
   EffectDef s _ _ _ -> s
+  ForeignEffectDef s _ _ _ -> s
+  ForeignTypeDef s _ _ _ -> s
+  OpaqueTypeDef s _ _ _ -> s
   RowDef s _ _ _ -> s
   EnumDef s _ _ _ -> s
   FunctDef s _ _ _ _ _ _ _ -> s
@@ -267,6 +287,12 @@ instance Pretty TopLevelStat where
       T.concat ["type ", n, prettyTs ts, {-, prettyEs es-} " = ", pretty t]
     EffectDef _ n ts ops ->
       T.concat ["effect ", n, prettyTs ts, " ", T.unwords $ map pretty ops, " end"]
+    ForeignEffectDef _ lib n ops ->
+      T.concat ["foreign '", lib, "' effect ", n, " ", T.unwords $ map pretty ops, " end"]
+    ForeignTypeDef _ lib n close ->
+      T.concat ["foreign '", lib, "' type ", n, " ", close]
+    OpaqueTypeDef _ n ts body ->
+      T.concat ["opaque type ", n, prettyTs ts, " = ", pretty body]
     RowDef _ n ts row ->
       T.concat ["row ", n, prettyTs ts, " = ", pretty row]
     EnumDef _ n ts cs ->
@@ -298,6 +324,15 @@ instance Sexp EffectOp
 instance Pretty EffectOp where
   pretty (EffectOp n t) = T.concat [n, " : ", pretty t]
 
+-- | One operation of a @foreign effect@: the C symbol to resolve and the
+--   Mårran operation name it becomes.
+data ForeignOperation = ForeignOperation Text Text Funct deriving (Eq, Show, Generic)
+instance Sexp ForeignOperation
+
+instance Pretty ForeignOperation where
+  pretty (ForeignOperation symbol op t) =
+    T.concat ["'", symbol, "' as ", op, " : ", pretty t]
+
 data FunctArg = NamedFunctArg Text Typ | NilArg deriving (Eq, Show, Generic)
 instance Sexp FunctArg
 
@@ -308,6 +343,7 @@ instance Pretty FunctArg where
 
 data Typ =
   TFlat Text
+  | TCScalar CScalar
   | TNil
   | TArray Typ
   | TParen Typ
@@ -330,6 +366,7 @@ instance Pretty Funct where
 instance Pretty Typ where
   pretty = \case
     TFlat t -> t
+    TCScalar c -> pretty c
     TNil -> "()"
     TParen t -> T.concat ["(", pretty t, ")"]
     TArray t -> T.concat ["[", pretty t, "]"]
@@ -552,6 +589,7 @@ instance Pretty EffArg where
 
 data TypeArg =
   TAFlat Text
+  | TACScalar CScalar
   | TANil
   | TAArray TypeArg
   | TAParen TypeArg
@@ -566,6 +604,7 @@ instance Sexp TypeArg
 instance Pretty TypeArg where
   pretty = \case
     TAFlat t -> t
+    TACScalar c -> pretty c
     TANil -> "()"
     TAArray t -> T.concat ["[", pretty t, "]"]
     TAParen t -> T.concat ["(", pretty t, ")"]
@@ -604,6 +643,7 @@ data ExpNode =
   | NLiteral Literal
   | NPair Exp Exp
   | NLet LetPattern Exp Exp
+  | NUsing Text Exp Exp
   | NBacktick Text Exp Exp
   | NPropAccess Exp Text
   | NIfThenElse Exp Exp Exp
@@ -651,6 +691,10 @@ pattern ELet :: LetPattern -> Exp -> Exp -> Exp
 pattern ELet p w b <- Exp _ (NLet p w b) where
   ELet p w b = Exp (mergeSpan (expSpan w) (expSpan b)) (NLet p w b)
 
+pattern EUsing :: Text -> Exp -> Exp -> Exp
+pattern EUsing n w b <- Exp _ (NUsing n w b) where
+  EUsing n w b = Exp (mergeSpan (expSpan w) (expSpan b)) (NUsing n w b)
+
 pattern EBacktick :: Text -> Exp -> Exp -> Exp
 pattern EBacktick op l r <- Exp _ (NBacktick op l r) where
   EBacktick op l r = Exp (mergeSpan (expSpan l) (expSpan r)) (NBacktick op l r)
@@ -688,7 +732,7 @@ pattern EMatch :: Exp -> [MatchClause] -> Exp
 pattern EMatch e cs <- Exp _ (NMatch e cs) where
   EMatch e cs = Exp noSpan (NMatch e cs)
 
-{-# COMPLETE EName, EApply, EDollar, ELiteral, EPair, ELet, EBacktick
+{-# COMPLETE EName, EApply, EDollar, ELiteral, EPair, ELet, EUsing, EBacktick
    , EPropAccess, EIfThenElse, EUnder, EResume, EParen, EWith, EAnnot
    , EMatch #-}
 
@@ -707,6 +751,7 @@ instance Pretty ExpNode where
     NLiteral l -> pretty l
     NPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
     NLet p w e -> T.concat ["let ", pretty p, " = ", pretty w, " in ", pretty e]
+    NUsing n w e -> T.concat ["using ", n, " = ", pretty w, " in ", pretty e]
     NBacktick op l r -> T.concat [pretty l, "`", op, "`", pretty r]
     NPropAccess e n -> T.concat [pretty e, "@", n]
     NIfThenElse p t f -> T.concat ["if ", pretty p, " then ", pretty t, " else ", pretty f]

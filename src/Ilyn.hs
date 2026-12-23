@@ -83,6 +83,7 @@ import Module
   )
 import Release (releaseVersion)
 import Span (Span(..), isNoSpan)
+import Utils (Pretty(..))
 import qualified Types
 import Types
   ( EffCons(..), EffDef(..), EffRow(..), ECons(..), EnumCase(..), EnumDef(..)
@@ -587,6 +588,10 @@ encTyp r = \case
   TBytes -> pure (tagged "bytes")
   TNil -> pure (tagged "unit")
   TNothing -> pure (tagged "nothing")
+  TCScalar c -> pure $ obj
+    [ ("tag", text "ref")
+    , ("ref", obj [("native", text (pretty c))])
+    ]
   TFlat n -> pure $ obj
     [ ("tag", text "ref")
     , ("ref", obj [("native", text n)])
@@ -627,6 +632,10 @@ encTyp r = \case
       , ("effects", list [])
       , ("rows", list [])
       ]
+  TOpaque _ n _ ->
+    error ("ilyn: opaque type `" <> T.unpack n <> "` has no encoding yet")
+  TForeign _ n ->
+    error ("ilyn: foreign type `" <> T.unpack n <> "` has no encoding yet")
   TVar t -> do
     name <- binderOf SortType t
     pure $ obj [("tag", text "var"), ("name", text name)]
@@ -662,6 +671,10 @@ encTypeArg r = \case
   TABytes -> pure (tagged "bytes")
   TANil -> pure (tagged "unit")
   TANothing -> pure (tagged "nothing")
+  TACScalar c -> pure $ obj
+    [ ("tag", text "ref")
+    , ("ref", obj [("native", text (pretty c))])
+    ]
   TAFlat n -> pure $ obj
     [ ("tag", text "ref")
     , ("ref", obj [("native", text n)])
@@ -701,6 +714,10 @@ encTypeArg r = \case
       , ("effects", list [])
       , ("rows", list [])
       ]
+  TAOpaque _ n _ ->
+    error ("ilyn: opaque type `" <> T.unpack n <> "` has no encoding yet")
+  TAForeign _ n ->
+    error ("ilyn: foreign type `" <> T.unpack n <> "` has no encoding yet")
   TAVar t -> do
     name <- binderOf SortType t
     pure $ obj [("tag", text "var"), ("name", text name)]
@@ -1279,6 +1296,9 @@ statName = \case
   Types.STypeDef _ n _ _ -> n
   Types.SEnumDef _ (EnumDef n _ _) -> n
   Types.SEffDef _ (EffDef n _ _) -> n
+  Types.SForeignEffectDef _ d -> Types.foreignEffectName d
+  Types.SForeignTypeDef _ d -> Types.foreignName d
+  Types.SOpaqueDef _ d -> Types.opaqueName d
   Types.SRowDef _ (RowDef n _ _) -> n
   Types.SFunctDef _ d -> Types.fName d
 
@@ -1289,6 +1309,9 @@ declaredKinds = concatMap $ \case
   Types.SEnumDef _ (EnumDef n _ cs) ->
     (n, KindEnum) : [ (c, KindFunct) | EnumCase c _ <- cs ]
   Types.SEffDef _ (EffDef n _ _) -> [(n, KindEffect)]
+  Types.SForeignEffectDef _ d -> [(Types.foreignEffectName d, KindEffect)]
+  Types.SForeignTypeDef _ d -> [(Types.foreignName d, KindType)]
+  Types.SOpaqueDef _ d -> [(Types.opaqueName d, KindType)]
   Types.SRowDef _ (RowDef n _ _) -> [(n, KindRow)]
   Types.SFunctDef _ d -> [(Types.fName d, KindFunct)]
 
@@ -1410,6 +1433,9 @@ encSupport r decls public schemes =
       Types.STypeDef _ n _ _ -> n
       Types.SEnumDef _ (EnumDef n _ _) -> n
       Types.SEffDef _ (EffDef n _ _) -> n
+      Types.SForeignEffectDef _ d -> Types.foreignEffectName d
+      Types.SForeignTypeDef _ d -> Types.foreignName d
+      Types.SOpaqueDef _ d -> Types.opaqueName d
       Types.SRowDef _ (RowDef n _ _) -> n
       Types.SFunctDef _ d -> Types.fName d
 
@@ -1425,6 +1451,8 @@ refsOfTyp = \case
   TRecord props row ->
     concatMap (refsOfTyp . Types.tTyp) props <> refsOfRow row
   TEnum n args -> RefType n : concatMap refsOfArg args
+  TOpaque _ n args -> RefType n : concatMap refsOfArg args
+  TForeign _ n -> [RefType n]
   TForall _ _ _ _ _ body -> refsOfTyp body
   _ -> []
 
@@ -1435,6 +1463,8 @@ refsOfArg = \case
   TAFunct a b -> refsOfArg a <> refsOfArg b
   TARecord props -> concatMap (\(Types.TARecordProp _ _ t) -> refsOfArg t) props
   TAEnum n args -> RefType n : concatMap refsOfArg args
+  TAOpaque _ n args -> RefType n : concatMap refsOfArg args
+  TAForeign _ n -> [RefType n]
   _ -> []
 
 refsOfRow :: EffRow -> [Ref]

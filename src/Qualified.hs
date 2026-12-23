@@ -80,6 +80,10 @@ mapQualified f chunk = runWriter (goChunk chunk)
     goDecl = \case
       TypeDef sp n ps t -> TypeDef sp n ps <$> goTyp sp t
       EffectDef sp n ps ops -> EffectDef sp n ps <$> mapM (goEffectOp sp) ops
+      ForeignEffectDef sp lib n ops ->
+        ForeignEffectDef sp lib n <$> mapM (goForeignOp sp) ops
+      ForeignTypeDef sp lib n close -> pure (ForeignTypeDef sp lib n close)
+      OpaqueTypeDef sp n ps t -> OpaqueTypeDef sp n ps <$> goTyp sp t
       RowDef sp n ps r -> RowDef sp n ps <$> goRow sp r
       EnumDef sp n ps cases -> EnumDef sp n ps <$> mapM (goEnumCase sp) cases
       FunctDef sp n tps eps args ret t body ->
@@ -90,6 +94,8 @@ mapQualified f chunk = runWriter (goChunk chunk)
           <*> goBlock body
 
     goEffectOp sp (EffectOp n funct) = EffectOp n <$> goFunct sp funct
+    goForeignOp sp (ForeignOperation symbol n funct) =
+      ForeignOperation symbol n <$> goFunct sp funct
     goEnumCase sp (EnumCase n fields) =
       EnumCase n <$> forM fields (\(q, fieldName, t) -> do
         t' <- goTyp sp t
@@ -105,6 +111,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
     goTyp :: Span -> Typ -> Writer [QualUse] Typ
     goTyp sp = \case
       TFlat n -> TFlat <$> goName sp UseType n
+      TCScalar c -> pure (TCScalar c)
       TNil -> pure TNil
       TArray t -> TArray <$> goTyp sp t
       TParen t -> TParen <$> goTyp sp t
@@ -125,6 +132,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
     goTypeArg :: Span -> TypeArg -> Writer [QualUse] TypeArg
     goTypeArg sp = \case
       TAFlat n -> TAFlat <$> goName sp UseType n
+      TACScalar c -> pure (TACScalar c)
       TANil -> pure TANil
       TAArray t -> TAArray <$> goTypeArg sp t
       TAParen t -> TAParen <$> goTypeArg sp t
@@ -185,6 +193,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
       NLiteral l -> NLiteral <$> goLiteral sp l
       NPair a b -> NPair <$> goExp a <*> goExp b
       NLet p w b -> NLet <$> goLetPattern sp p <*> goExp w <*> goExp b
+      NUsing n w b -> NUsing n <$> goExp w <*> goExp b
       NBacktick op a b -> NBacktick op <$> goExp a <*> goExp b
       NPropAccess a n -> NPropAccess <$> goExp a <*> pure n
       NIfThenElse p t alt -> NIfThenElse <$> goExp p <*> goExp t <*> goExp alt

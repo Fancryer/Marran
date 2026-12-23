@@ -674,6 +674,7 @@ enclosed sep open close items = do
 docTyp :: Typ -> R Doc
 docTyp t0 = case t0 of
   TFlat _ -> atomTok
+  TCScalar _ -> atomTok
   TVar _ -> atomTok
   TNil -> tnil
   TArray t -> enclosed TSemi TSquareL TSquareR [docTyp t]
@@ -770,6 +771,7 @@ docTypeApps (TypeApps tas) = case tas of
 docTypeArg :: TypeArg -> R Doc
 docTypeArg = \case
   TAFlat _ -> atomTok
+  TACScalar _ -> atomTok
   TAMeta _ -> atomTok
   TANil -> tnil
   TAArray t -> enclosed TSemi TSquareL TSquareR [docTypeArg t]
@@ -1153,6 +1155,7 @@ docExp (Exp sp node) = case node of
   NLiteral l -> docLiteral l
   NPair _ _ -> docPair (Exp sp node)
   NLet p w b -> docLet p w b
+  NUsing n w b -> docUsing n w b
   NPropAccess e _ -> do
     d <- docExp e
     at <- takeKind TAt
@@ -1440,6 +1443,7 @@ baseHeaded :: Exp -> Bool
 baseHeaded e = case expNode e of
   NUnder _ -> True
   NLet {} -> True
+  NUsing {} -> True
   _ -> False
 
 -- | @if c then t else f@.  One line when it fits; otherwise each branch sits
@@ -1651,6 +1655,17 @@ docEnumCase (EnumCase n fields) = do
 docEffectOp :: EffectOp -> R Doc
 docEffectOp (EffectOp _ (Funct i o r)) = do
   nm <- atomTok
+  docOpSignature nm i o r
+
+docForeignOp :: ForeignOperation -> R Doc
+docForeignOp (ForeignOperation _ _ (Funct i o r)) = do
+  sym <- atomTok
+  as <- takeKind (TKW KWAs)
+  nm <- atomTok
+  docOpSignature (sym <> txt " " <> txt as <> txt " " <> nm) i o r
+
+docOpSignature :: Doc -> Typ -> Typ -> EffRow -> R Doc
+docOpSignature nm i o r = do
   colon <- takeKind TColon
   ti <- docTyp i
   arr <- takeKind TArrow
@@ -1702,6 +1717,38 @@ docDecl = \case
     pure $ txt kw <> txt " " <> nm <> beforeParams tps ts
       <> Nest 2 (mconcat ods)
       <> sep <> txt end
+  ForeignEffectDef _ _ n ops -> do
+    kw <- takeTok
+    lib <- atomTok
+    eff <- takeTok
+    nm <- docName n
+    ods <- forM ops $ \op -> do
+      sep <- slot False (Nl 1)
+      d <- docForeignOp op
+      semi <- optSep TSemi
+      pure (sep <> d <> semi)
+    sep <- slot False (Nl 1)
+    end <- takeTok
+    pure $ txt kw <> txt " " <> lib <> txt " " <> txt eff <> txt " " <> nm
+      <> Nest 2 (mconcat ods)
+      <> sep <> txt end
+  ForeignTypeDef _ _ n close -> do
+    kw <- takeTok
+    lib <- atomTok
+    tykw <- takeTok
+    nm <- docName n
+    cl <- docName close
+    pure $ txt kw <> txt " " <> lib <> txt " " <> txt tykw <> txt " " <> nm
+      <> txt " " <> cl
+  OpaqueTypeDef _ n tps ty -> do
+    kwo <- takeTok
+    kwt <- takeTok
+    nm <- docName n
+    ts <- docTypeParams tps
+    eq <- takeKind TAssign
+    tyD <- docTyp ty
+    pure $ Group $ txt kwo <> txt " " <> txt kwt <> txt " " <> nm
+      <> beforeParams tps ts <> txt " " <> txt eq <> txt " " <> tyD
   FunctDef _ n tps eps args row ty body -> docFunct n tps eps args row ty body
 
 beforeParams :: TypeParams -> Doc -> Doc
@@ -1828,6 +1875,16 @@ docLet :: LetPattern -> Exp -> Exp -> R Doc
 docLet lp w b = do
   kw <- takeKind (TKW KWLet)
   pd <- docLetPat lp
+  docBinding kw pd w b
+
+docUsing :: Text -> Exp -> Exp -> R Doc
+docUsing n w b = do
+  kw <- takeKind (TKW KWUsing)
+  nm <- docName n
+  docBinding kw nm w b
+
+docBinding :: Text -> Doc -> Exp -> Exp -> R Doc
+docBinding kw pd w b = do
   eq <- takeKind TAssign
   (vGap, vCommented, vn) <- slotB False SoftFill
   vd <- docExp w

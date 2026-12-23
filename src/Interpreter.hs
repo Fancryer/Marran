@@ -73,6 +73,7 @@ module Interpreter
   ) where
 
 import qualified TypedIR as IR
+import CScalar (CScalar(..), CScalarValue(..), cScalarConversionNames, cScalarIsFloat)
 import Types (
     Typ(..),
     Funct(..),
@@ -149,6 +150,7 @@ import qualified Data.Text.Encoding as TE
 import qualified Data.Text.Encoding.Error as TEE
 import qualified System.IO as SIO
 import GHC.Clock (getMonotonicTimeNSec)
+import GHC.Float (double2Float, float2Double)
 import Data.Time.Clock.POSIX (getPOSIXTime, utcTimeToPOSIXSeconds)
 import Data.Time.Clock (UTCTime)
 import Data.Time.LocalTime (getCurrentTimeZone, timeZoneMinutes)
@@ -238,6 +240,29 @@ floatFromDouble x
   | isInfinite x = if x > 0 then PosInfinity else NegInfinity
   | otherwise = Finite (fromFloatDigits x)
 
+-- | The inclusive range of a C integer scalar, or 'Nothing' for the
+--   floating-point scalars.  `CSize` is the 64-bit unsigned size type of the
+--   FFI ABI.
+cScalarRange :: CScalar -> Maybe (Integer, Integer)
+cScalarRange = \case
+  CInt8 -> Just (-128, 127)
+  CInt16 -> Just (-32768, 32767)
+  CInt32 -> Just (-2147483648, 2147483647)
+  CInt64 -> Just (-9223372036854775808, 9223372036854775807)
+  CUInt8 -> Just (0, 255)
+  CUInt16 -> Just (0, 65535)
+  CUInt32 -> Just (0, 4294967295)
+  CUInt64 -> Just (0, 18446744073709551615)
+  CSize -> Just (0, 18446744073709551615)
+  CFloat -> Nothing
+  CDouble -> Nothing
+
+cScalarValuesEqual :: CScalarValue -> CScalarValue -> Bool
+cScalarValuesEqual (CScalarInteger a) (CScalarInteger b) = a == b
+cScalarValuesEqual (CScalarFloating a) (CScalarFloating b) =
+  floatEquals (floatFromDouble a) (floatFromDouble b)
+cScalarValuesEqual _ _ = False
+
 -- | A total order as the -1/0/1 an `Int`-returning native reports.
 orderingToInt :: Ordering -> Integer
 orderingToInt = \case
@@ -322,6 +347,10 @@ data Value
   -- | An immutable, contiguous byte string.  The buffer is shared, never
   --   copied, by a snapshot; `bytes_to_array` is the only unpacking.
   | VBytes BS.ByteString
+  -- | A value of a C scalar boundary type.  The payload is kept in the range
+  --   of the declared type; the constructor makes the type distinct from
+  --   `Int` and `Float` even where the payload is an integer or a double.
+  | VCScalar CScalar CScalarValue
   | VNil
   | VArray (V.Vector Address)
   | VPair Address Address
@@ -426,6 +455,7 @@ instance Show Value where
     VBoolean b -> concat ["(VBoolean ", show b, ")"]
     VString s -> concat ["(VString '", show s, "')"]
     VBytes b -> concat ["(VBytes ", show b, ")"]
+    VCScalar c v -> concat ["(VCScalar ", show c, " ", show v, ")"]
     VNil -> "VNil"
     VArray as -> concat ["(VArray [", unwords $ map show (V.toList as), "])"]
     VPair l r -> concat ["(VPair ", show l, " ", show r, ")"]
@@ -457,6 +487,7 @@ instance Pretty Value where
     VBoolean False -> "false"
     VString s -> s
     VBytes b -> prettyBytes b
+    VCScalar c v -> pretty c <> " " <> pretty v
     VNil -> "()"
     VPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
     VArray vals -> "[" <> T.intercalate ", " (map pretty $ V.toList vals) <> "]"
@@ -486,6 +517,9 @@ instance Stringify Value where
     VBoolean False -> pure "false"
     VString s -> pure s
     VBytes b -> pure (prettyBytes b)
+    VCScalar _ v -> pure $ case v of
+      CScalarInteger i -> T.pack (show i)
+      CScalarFloating d -> floatText (floatFromDouble d)
     VNil -> pure "()"
     VPair l r -> do
       l' <- stringify l
@@ -1846,6 +1880,7 @@ describe = \case
   VBoolean _ -> "a Boolean"
   VString _ -> "a String"
   VBytes _ -> "a byte string"
+  VCScalar c _ -> T.concat ["a ", pretty c, " value"]
   VNil -> "the unit value"
   VArray _ -> "an array"
   VPair _ _ -> "a pair"
@@ -2525,6 +2560,39 @@ buildInitialEnv _cmdArgs = do
       withBytes "bytes_starts_with" b $ \hay ->
         alloc $ VBoolean (prefix `BS.isPrefixOf` hay)
 
+  -- C scalar conversions.  The integer targets check the range and report an
+  -- out-of-range value through `Error`; the floating targets keep IEEE values,
+  -- with `CFloat` rounded to single precision.
+  cScalarAddrs <- fmap concat $ forM [minBound .. maxBound :: CScalar] $ \c -> do
+    let (toName, fromName) = cScalarConversionNames c
+    toAddr <-
+      if cScalarIsFloat c
+        then native1 toName $ \a ->
+          withFloat toName a $ \fv -> do
+            let d = floatToDouble fv
+                d' = if c == CFloat then float2Double (double2Float d) else d
+            alloc $ VCScalar c (CScalarFloating d')
+        else native1 toName $ \a ->
+          withInt toName a $ \n ->
+            case cScalarRange c of
+              Just (lo, hi)
+                | n >= lo && n <= hi -> alloc $ VCScalar c (CScalarInteger n)
+                | otherwise -> callError $ T.concat [
+                    "`", toName, "`: ", T.pack (show n), " is out of range for ",
+                    pretty c
+                  ]
+              Nothing -> rtError $ "`" <> toName <> "` has no integer range"
+    fromAddr <- native1 fromName $ \a ->
+      valueOfArg a >>= \case
+        VCScalar c' v
+          | c' == c -> case v of
+              CScalarInteger n -> alloc $ VInt n
+              CScalarFloating d -> alloc $ VFloat (floatFromDouble d)
+        other -> rtError $ T.concat [
+            "`", fromName, "` expected ", pretty c, ", but got ", describe other
+          ]
+    pure [(toName, toAddr), (fromName, fromAddr)]
+
   fstAddr <- native1 "fst" $ \p -> do
     p' <- whnf p
     v <- readCell p'
@@ -2737,7 +2805,7 @@ buildInitialEnv _cmdArgs = do
           ("===", refEqAddr),
           ("!==", refNeqAddr),
           ("try", tryAddr)
-        ]
+        ] <> cScalarAddrs
 
   let justNatives = Map.fromList $ map (\(n, a) -> (n, (Val, a))) natives
 
@@ -3343,6 +3411,7 @@ resolveTypeRep rep = case trShape rep of
       TypeRep (ShapeRecord ps) _ -> TARecord
         [TARecordProp (trpMut p) (trpName p) (typeArgOfRep (trpTyp p)) | p <- ps]
       TypeRep (ShapeEnum n ts) _ -> TAEnum n ts
+      TypeRep (ShapeCScalar c) _ -> TACScalar c
       TypeRep (ShapeUnsupported what) _ -> TAFlat what
       TypeRep (ShapeVar v) _ -> TAFlat v
 
@@ -5454,6 +5523,7 @@ equalValues seen a b
         (VBoolean x, VBoolean y) -> pure $ x == y
         (VString x, VString y) -> pure $ x == y
         (VBytes x, VBytes y) -> pure $ x == y
+        (VCScalar cx x, VCScalar cy y) -> pure $ cx == cy && cScalarValuesEqual x y
         (VNil, VNil) -> pure True
         (VType x, VType y) -> pure (x == y)
         (VArray xs, VArray ys)

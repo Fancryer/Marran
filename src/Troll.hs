@@ -1582,6 +1582,7 @@ describe = \case
   VBoolean _ -> "a Boolean"
   VString _ -> "a String"
   VBytes _ -> "a Bytes"
+  VCScalar _ _ -> "a C scalar"
   VNil -> "()"
   VArray _ -> "an Array"
   VPair _ _ -> "a Pair"

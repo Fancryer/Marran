@@ -110,6 +110,7 @@ walkExp (Exp sp n) = spanCheck (tag n <> " expression") sp <> walkChildren n
       NLiteral _ -> "literal"
       NPair _ _ -> "pair"
       NLet _ _ _ -> "let"
+      NUsing _ _ _ -> "using"
       NBacktick _ _ _ -> "infix"
       NPropAccess _ _ -> "property access"
       NIfThenElse _ _ _ -> "if"
@@ -128,6 +129,7 @@ walkChildren = \case
   NLiteral l -> walkLiteral l
   NPair l r -> walkExp l <> walkExp r
   NLet _ w b -> walkExp w <> walkExp b
+  NUsing _ w b -> walkExp w <> walkExp b
   NBacktick _ l r -> walkExp l <> walkExp r
   NPropAccess e _ -> walkExp e
   NIfThenElse p t f -> walkExp p <> walkExp t <> walkExp f

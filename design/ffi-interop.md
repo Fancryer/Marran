@@ -479,7 +479,8 @@ These details were settled 2026-12-23 and complete the surface fixed in
   `int_of_cint32 : CInt32 -> Int`, `cdouble_of_float : Float -> {Error}
   CDouble`, `float_of_cdouble : CDouble -> Float`, with the analogous names
   for every C scalar type.  A value outside the target C range, and `NaN` for
-  an integer target, raises `Error`.
+  an integer target, raises `Error`.  These conversion built-ins belong to a
+  separate native module `FFI`.
 - **Foreign operation signatures have a fixed allowlist.**  In `0.3.0` an
   operation argument or result may be a C scalar, `Boolean`, `String`,
   `Bytes`, a foreign handle or an opaque alias whose representation is one of

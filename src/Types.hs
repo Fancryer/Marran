@@ -8,6 +8,10 @@
 module Types (
   Taste(..),
   Typ(..),
+  CScalar(..),
+  OpaqueDef(..),
+  ForeignTypeDef(..),
+  ForeignEffectDef(..),
   EffRow(..),
   EffCons(..),
   ECons(..),
@@ -111,6 +115,7 @@ import Data.Map (Map)
 import qualified Data.Map as Map
 import Span (Span, noSpan, mergeSpan, mergeSpans)
 import Module (Module(..))
+import CScalar (CScalar(..))
 
 -- TODO: replace name-based reachability with binding-identity-based analysis;
 -- reduce false positives caused by shadowing.
@@ -171,6 +176,31 @@ instance Ord Taste where
 
 type TasteMap = Map Taste
 
+-- | An opaque alias: the module that defines it, the declaration's name and
+--   its type arguments.  Two opaque types are the same only when all three
+--   agree, even when their representations happen to coincide.
+data OpaqueDef = OpaqueDef {
+    opaqueModule :: Text,
+    opaqueName   :: Text,
+    opaqueParams :: [Taste],
+    opaqueRepr   :: Typ
+  } deriving (Show, Eq, Ord)
+
+-- | A foreign handle declaration: its library, name and release operation.
+data ForeignTypeDef = ForeignTypeDef {
+    foreignLibrary :: Text,
+    foreignName    :: Text,
+    foreignClose   :: Text
+  } deriving (Show, Eq, Ord)
+
+-- | A declared foreign effect: the logical library and the operation names
+--   with the C symbols they resolve to.
+data ForeignEffectDef = ForeignEffectDef {
+    foreignEffectName    :: Text,
+    foreignEffectLibrary :: Text,
+    foreignEffectOps     :: [(Text, Text, Funct)]
+  } deriving (Show, Eq)
+
 data Typ =
   TInt
   | TFloat
@@ -180,6 +210,7 @@ data Typ =
   | TBytes
   | TNil
   | TNothing
+  | TCScalar CScalar
   | TFlat Text
   | TArray Typ EffRow
   | TPair Typ Typ EffRow
@@ -189,6 +220,11 @@ data Typ =
   --   The type is nominal -- two enums that happen to have the same cases are
   --   still two types -- so the name is compared before the arguments.
   | TEnum Text [TypeArg]
+  -- | An opaque alias of a module: defining module, declaration name,
+  --   arguments.  The representation lives in 'OpaqueDef'.
+  | TOpaque Text Text [TypeArg]
+  -- | A foreign handle: logical library and declaration name.
+  | TForeign Text Text
   | TForall
     [Taste] [Taste] [Taste]
     (TasteMap (Set Text))
@@ -206,6 +242,7 @@ instance Pretty Typ where
     TBytes -> "Bytes"
     TNil -> "()"
     TNothing -> "Nothing"
+    TCScalar c -> pretty c
     TFlat n -> n
     TArray t r -> "[" <> pretty t <> "]" <> prettyPending r
     TPair l r fx ->
@@ -215,6 +252,9 @@ instance Pretty Typ where
       "#{" <> T.intercalate "; " (map pretty props) <>  "}" <> prettyPending r
     TEnum n args ->
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
+    TOpaque _ n args ->
+      n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
+    TForeign _ n -> n
     TForall ts es rs els rls t
       | null ts && null es && null rs && Map.null els && Map.null rls -> pretty t
       | otherwise -> T.concat [
@@ -554,6 +594,7 @@ data TypeArg =
   | TABytes
   | TANil
   | TANothing
+  | TACScalar CScalar
   | TAFlat Text
   | TAArray TypeArg
   | TAPair TypeArg TypeArg
@@ -561,6 +602,8 @@ data TypeArg =
   | TARecord [TARecordProp]
   -- | A declared enumeration used as a type argument, @Maybe[Int]@.
   | TAEnum Text [TypeArg]
+  | TAOpaque Text Text [TypeArg]
+  | TAForeign Text Text
   | TAVar Taste
   deriving (Eq, Ord, Show, Generic)
 
@@ -575,6 +618,7 @@ instance Pretty TypeArg where
     TANothing -> "Nothing"
     TAString -> "String"
     TABytes -> "Bytes"
+    TACScalar c -> pretty c
     TAFlat n -> n
     TAArray t -> T.concat ["[", pretty t, "]"]
     TAPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
@@ -586,6 +630,9 @@ instance Pretty TypeArg where
       ]
     TAEnum n args ->
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
+    TAOpaque _ n args ->
+      n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
+    TAForeign _ n -> n
     TAVar v -> "`" <> tasteDisplay v
 
 data TARecordProp = TARecordProp Mutability Text TypeArg deriving (Eq, Ord, Show, Generic)
@@ -890,6 +937,9 @@ data TopLevelStat =
   SFunctDef Span FunctDecl
   | STypeDef Span Text [Text] {-[String]-} Typ
   | SEffDef Span EffDef
+  | SForeignEffectDef Span ForeignEffectDef
+  | SForeignTypeDef Span ForeignTypeDef
+  | SOpaqueDef Span OpaqueDef
   | SRowDef Span RowDef
   | SEnumDef Span EnumDef
   deriving (Show, Generic)
@@ -901,6 +951,9 @@ topLevelSpan = \case
   SFunctDef s _ -> s
   STypeDef s _ _ _ -> s
   SEffDef s _ -> s
+  SForeignEffectDef s _ -> s
+  SForeignTypeDef s _ -> s
+  SOpaqueDef s _ -> s
   SRowDef s _ -> s
   SEnumDef s _ -> s
 
@@ -909,6 +962,9 @@ instance Pretty TopLevelStat where
     SFunctDef _ f -> pretty f
     SRowDef _ r -> pretty r
     SEffDef _ e -> pretty e
+    SForeignEffectDef _ e -> T.concat ["foreign '", foreignEffectLibrary e, "' effect ", foreignEffectName e, " end"]
+    SForeignTypeDef _ d -> T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
+    SOpaqueDef _ d -> T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
     SEnumDef _ e -> pretty e
     s -> T.pack $ show s
 
@@ -1023,12 +1079,15 @@ typeArgToTyp = \case
   TABytes -> TBytes
   TANil -> TNil
   TANothing -> TNothing
+  TACScalar c -> TCScalar c
   TAFlat n -> TFlat n
   TAArray t -> TArray (typeArgToTyp t) (RClosed [])
   TAPair l r -> TPair (typeArgToTyp l) (typeArgToTyp r) (RClosed [])
   TAFunct i o -> TFunct (Funct (typeArgToTyp i) (typeArgToTyp o) (RClosed []))
   TARecord props -> TRecord [TRecordProp m n (typeArgToTyp t) | TARecordProp m n t <- props] (RClosed [])
   TAEnum n args -> TEnum n args
+  TAOpaque m n args -> TOpaque m n args
+  TAForeign l n -> TForeign l n
   TAVar v -> TVar v
 
 -- | A type seen as a type argument, when it has a type-argument shape.
@@ -1045,6 +1104,7 @@ typToTypeArg = \case
   TBytes -> Just TABytes
   TNil -> Just TANil
   TNothing -> Just TANothing
+  TCScalar c -> Just (TACScalar c)
   TFlat n -> Just (TAFlat n)
   TArray t (RClosed []) -> TAArray <$> typToTypeArg t
   TPair l r (RClosed []) -> TAPair <$> typToTypeArg l <*> typToTypeArg r
@@ -1052,6 +1112,8 @@ typToTypeArg = \case
   TRecord props (RClosed []) ->
     TARecord <$> traverse (\(TRecordProp m n t) -> TARecordProp m n <$> typToTypeArg t) props
   TEnum n args -> Just (TAEnum n args)
+  TOpaque m n args -> Just (TAOpaque m n args)
+  TForeign l n -> Just (TAForeign l n)
   TVar v -> Just (TAVar v)
   _ -> Nothing
 

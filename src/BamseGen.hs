@@ -79,6 +79,7 @@ import qualified Data.Text as T
 import Data.Word (Word32, Word16, Word8)
 
 import qualified Builtins
+import CScalar (cScalarConversionNames, cScalarNames)
 import Bamse
   ( ArgTuple(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
   , EnumCase(..), EnumEntry(..), EnumField(..), FloatConst(..)
@@ -784,6 +785,7 @@ supportedTyp = \case
   -- machine never looks inside; it passes the value to the native that made it
   -- and back, exactly as the interpreter does.
   Types.TBytes -> True
+  Types.TCScalar _ -> True
   Types.TFlat _ -> True
   Types.TNothing -> True
   -- A type variable is erased at run time: the machine is dynamically typed, so
@@ -2342,7 +2344,7 @@ findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
 --   cell makes the whole application take the delayed form, so the compiled
 --   call still does not force what the interpreter would not force.
 pureNatives :: Set Text
-pureNatives = Set.fromList
+pureNatives = Set.fromList $
   [ "+", "-", "*", "pred", "neg", "abs", "max", "min"
   , "ieq", "ineq", ">", "<", "<=", ">="
   , "+.", "-.", "*.", "/.", "%.", "fneg", "fabs", "fmax", "fmin"
@@ -2371,7 +2373,8 @@ pureNatives = Set.fromList
   -- A call over a cell that may hold an effect takes the delayed form like any
   -- other call over such an argument.
   , "id", "const"
-  ]
+  -- Reading a C scalar into a Mårran `Int` or `Float` is total and flat.
+  ] <> [ snd (cScalarConversionNames c) | (_, c) <- cScalarNames ]
 
 -- | The natives the generator may call even though evaluating them can be
 --   observed, because they reach further than a flat value:
@@ -2393,7 +2396,7 @@ pureNatives = Set.fromList
 --   A delayed position defers the whole application, and a strict position
 --   refuses it, so the observation happens when the interpreter would make it.
 impureNatives :: Set Text
-impureNatives = Set.fromList
+impureNatives = Set.fromList $
   [ "/", "%", "quot", "rem", "to_int", "floor", "ceil", "round", "trunc"
   , "ord", "chr", "head", "tail", "at", "bytes_at", "bytes_of_array"
   , "parse", "try", "assert"
@@ -2401,7 +2404,8 @@ impureNatives = Set.fromList
   , "force", "whnf", "join", "bytes_concat", "show", "==", "!=", "===", "!=="
   , "map", "filter", "any", "all", "foldl", "foldr"
   , "flip", "compose", "apply", "curry", "uncurry"
-  ]
+  -- Converting a Mårran number to a C scalar can fail through `Error`.
+  ] <> [ fst (cScalarConversionNames c) | (_, c) <- cScalarNames ]
 
 -- | The operations of the built-in effects.  They are compiled as `PERFORM`
 --   like an operation a unit declares: the machine asks the handler stack,

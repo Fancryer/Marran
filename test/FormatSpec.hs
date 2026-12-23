@@ -487,7 +487,7 @@ shapes =
 --   a signature that fits and one that does not, every expression with a fixed
 --   shape (D12, D13, D30), comments in every gap, and blank lines.
 corpus :: [T.Text]
-corpus = [header, decls, expressions, commentsEverywhere, oneLine]
+corpus = [header, decls, newSyntax, expressions, commentsEverywhere, oneLine]
 
 header :: T.Text
 header = T.unlines
@@ -520,6 +520,23 @@ decls = T.unlines
   , "  match xs to"
   , "  | [] => []"
   , "  | [x; rest] => f x :: map f rest"
+  ]
+
+newSyntax :: T.Text
+newSyntax = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "opaque type Id = Int"
+  , "opaque type Box [T] = [T]"
+  , "foreign 'sqlite' effect Db"
+  , "  'sqlite3_open' as open : String -> (Db, String);"
+  , "  'sqlite3_close' as close : Db -> CInt32"
+  , "end"
+  , "foreign 'db' type Db close"
+  , ""
+  , "funct f (x CInt32) : CDouble ="
+  , "  using h = open () in x"
   ]
 
 expressions :: T.Text

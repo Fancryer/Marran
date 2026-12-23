@@ -177,6 +177,9 @@ isTypeMonomorphic :: Scope -> Typ -> Bool
 isTypeMonomorphic scope = \case
   TForall{} -> False
   TEnum _ args -> all (isTypeArgMonomorphic scope) args
+  TOpaque _ _ args -> all (isTypeArgMonomorphic scope) args
+  TForeign _ _ -> True
+  TCScalar _ -> True
   TVar v -> maybe False (isTypeMonomorphic scope) $ Map.lookup v $ typeSubst scope
   TArray t r -> isTypeMonomorphic scope t && isEffRowMonomorphic scope r
   TPair l r fx ->
@@ -194,6 +197,9 @@ isTypeArgMonomorphic scope = \case
   TAFunct i o -> isTypeArgMonomorphic scope i && isTypeArgMonomorphic scope o
   TARecord props -> all (isTypeArgMonomorphic scope . taTypeArg) props
   TAEnum _ args -> all (isTypeArgMonomorphic scope) args
+  TAOpaque _ _ args -> all (isTypeArgMonomorphic scope) args
+  TAForeign _ _ -> True
+  TACScalar _ -> True
   _ -> True
 
 isEffConsMonomorphic :: Scope -> EffCons -> Bool
@@ -411,6 +417,8 @@ instantiateOps params ops args
             TAPair l r -> TAPair (goArg l) (goArg r)
             TAFunct i o -> TAFunct (goArg i) (goArg o)
             TARecord ps -> TARecord [TARecordProp m n (goArg t) | TARecordProp m n t <- ps]
+            TAEnum n as -> TAEnum n (map goArg as)
+            TAOpaque m n as -> TAOpaque m n (map goArg as)
             a -> a
           goCons :: EffCons -> EffCons
           goCons = \case
@@ -428,6 +436,8 @@ instantiateOps params ops args
             TPair l r fx -> TPair (go l) (go r) (goRow fx)
             TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) (goRow fxs))
             TRecord props fx -> TRecord [TRecordProp m n (go t) | TRecordProp m n t <- props] (goRow fx)
+            TEnum n as -> TEnum n (map goArg as)
+            TOpaque m n as -> TOpaque m n (map goArg as)
             TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
             t -> t
       in [ (n, Funct (go i) (go o) (goRow fxs)) | (n, Funct i o fxs) <- ops ]
@@ -601,6 +611,7 @@ usedRuntimeTypes isValue = goBlock Set.empty
       TAFunct a b -> fromArg a <> fromArg b
       TARecord props -> Set.unions [fromArg t | TARecordProp _ _ t <- props]
       TAEnum _ args -> Set.unions (map fromArg args)
+      TAOpaque _ _ args -> Set.unions (map fromArg args)
       _ -> Set.empty
 
     patternNames (Types.MkPattern _ node) = case node of
@@ -826,6 +837,7 @@ renameTypeName renames = go
       TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) (renameEffRow renames fxs))
       TRecord props r -> TRecord [p {tTyp = go (tTyp p)} | p <- props] (renameEffRow renames r)
       TEnum n args -> TEnum (rename n) (map goArg args)
+      TOpaque m n args -> TOpaque m n (map goArg args)
       TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
       t -> t
 
@@ -835,6 +847,7 @@ renameTypeName renames = go
       TAFunct i o -> TAFunct (goArg i) (goArg o)
       TARecord props -> TARecord [TARecordProp m n (goArg t) | TARecordProp m n t <- props]
       TAEnum n args -> TAEnum (rename n) (map goArg args)
+      TAOpaque m n args -> TAOpaque m n (map goArg args)
       t -> t
 
 -- | Rewrite the effect names a set of aliases renames, in a row and in the
@@ -858,6 +871,7 @@ renameEffRow renames = go
       TAFunct i o -> TAFunct (goArg i) (goArg o)
       TARecord props -> TARecord [TARecordProp m n (goArg t) | TARecordProp m n t <- props]
       TAEnum n args -> TAEnum (rename n) (map goArg args)
+      TAOpaque m n args -> TAOpaque m n (map goArg args)
       t -> t
 
 -- | Check one module against the scope it starts from, and report what it
@@ -1031,6 +1045,9 @@ inferModule globalScope (Module header chunk) = do
   otherStats <- forM chunk $ \case
     Types.STypeDef _ name params typ -> pure $ Just $ TypedIR.STypeDef name params typ
     Types.SEffDef _ effDef -> pure $ Just $ TypedIR.SEffDef effDef
+    Types.SForeignEffectDef _ _ -> pure Nothing
+    Types.SForeignTypeDef _ _ -> pure Nothing
+    Types.SOpaqueDef _ _ -> pure Nothing
     Types.SRowDef _ rowDef -> pure $ Just $ TypedIR.SRowDef rowDef
     Types.SEnumDef _ enumDef -> pure $ Just $ TypedIR.SEnumDef enumDef
     Types.SFunctDef _ _ -> pure Nothing
@@ -1658,6 +1675,7 @@ substTypeArgs su = go
       TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) fxs)
       TRecord props r -> TRecord [p {tTyp = go (tTyp p)} | p <- props] r
       TEnum n args -> TEnum n (map goArg args)
+      TOpaque m n args -> TOpaque m n (map goArg args)
       TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
       t -> t
     goArg = \case
@@ -1667,6 +1685,7 @@ substTypeArgs su = go
       TAFunct i o -> TAFunct (goArg i) (goArg o)
       TARecord props -> TARecord [TARecordProp m n (goArg t) | TARecordProp m n t <- props]
       TAEnum n args -> TAEnum n (map goArg args)
+      TAOpaque m n args -> TAOpaque m n (map goArg args)
       t -> t
 
 -- | Does the value of this type hold a cell that inspecting it would read?
@@ -3120,6 +3139,7 @@ collectTvarsFromType except typ =
       concatMap (collectTvarsFromType except . tTyp) props
         <> collectTvarsFromEffRow except fx
     TEnum _ args -> concatMap (collectTvarsFromTypeArg except) args
+    TOpaque _ _ args -> concatMap (collectTvarsFromTypeArg except) args
     TVar v -> ([v | v `notElem` except])
     _ -> []
 
@@ -3131,6 +3151,7 @@ collectTvarsFromTypeArg except typ =
     TAFunct i o -> collectTvarsFromTypeArg except i <> collectTvarsFromTypeArg except o
     TARecord props -> concatMap (collectTvarsFromTypeArg except . taTypeArg) props
     TAEnum _ args -> concatMap (collectTvarsFromTypeArg except) args
+    TAOpaque _ _ args -> concatMap (collectTvarsFromTypeArg except) args
     TAVar v -> ([v | v `notElem` except])
     _ -> []
 
@@ -3161,6 +3182,7 @@ collectEvarsFromType except typ =
       concatMap (collectEvarsFromType except . tTyp) props
         <> collectEvarsFromEffRow except fx
     TEnum _ args -> concatMap (collectEvarsFromTypeArg except) args
+    TOpaque _ _ args -> concatMap (collectEvarsFromTypeArg except) args
     _ -> []
 
 collectEvarsFromTypeArg :: [Taste] -> TypeArg -> [Taste]
@@ -3171,6 +3193,7 @@ collectEvarsFromTypeArg except typ =
     TAFunct i o -> collectEvarsFromTypeArg except i <> collectEvarsFromTypeArg except o
     TARecord props -> concatMap (collectEvarsFromTypeArg except . taTypeArg) props
     TAEnum _ args -> concatMap (collectEvarsFromTypeArg except) args
+    TAOpaque _ _ args -> concatMap (collectEvarsFromTypeArg except) args
     _ -> []
 
 collectEvarsFromEffRow :: [Taste] -> EffRow -> [Taste]
@@ -3203,6 +3226,7 @@ collectRvarsFromType except typ =
       concatMap (collectRvarsFromType except . tTyp) props
         <> collectRvarsFromEffRow except fx
     TEnum _ args -> concatMap (collectRvarsFromTypeArg except) args
+    TOpaque _ _ args -> concatMap (collectRvarsFromTypeArg except) args
     _ -> []
 
 collectRvarsFromTypeArg :: [Taste] -> TypeArg -> [Taste]
@@ -3213,6 +3237,7 @@ collectRvarsFromTypeArg except typ =
     TAFunct i o -> collectRvarsFromTypeArg except i <> collectRvarsFromTypeArg except o
     TARecord props -> concatMap (collectRvarsFromTypeArg except . taTypeArg) props
     TAEnum _ args -> concatMap (collectRvarsFromTypeArg except) args
+    TAOpaque _ _ args -> concatMap (collectRvarsFromTypeArg except) args
     _ -> []
 
 collectRvarsFromEffRow :: [Taste] -> EffRow -> [Taste]
@@ -3768,6 +3793,8 @@ canHoldStateIn scope = go Set.empty
       TBoolean -> pure False
       TString -> pure False
       TBytes -> pure False
+      TCScalar _ -> pure False
+      TForeign _ _ -> pure False
       TNil -> pure False
       TNothing -> pure False
       TArray t r -> (|| effRowBearsState r) <$> go seen t
@@ -3928,6 +3955,8 @@ enumContentHasMutableState scope = go
         any (\(TRecordProp m _ t) -> m == Var || go seen t) props
       TArray t _ -> go seen t
       TPair l r _ -> go seen l || go seen r
+      TCScalar _ -> False
+      TForeign _ _ -> False
       TFunct (Funct i o fxs) ->
         go seen i || go seen o || rowHasMutableState fxs
       TForall _ _ _ _ _ t -> go seen t
@@ -4116,6 +4145,10 @@ freezeTypeArgExcept _excluded = go
         (scope', args') <- foldM freezeArg (scope, []) args
         pure (scope', TAEnum n args')
 
+      TAOpaque m n args -> do
+        (scope', args') <- foldM freezeArg (scope, []) args
+        pure (scope', TAOpaque m n args')
+
       other -> pure (scope, other)
 
     freezeProp (sc, acc) (TARecordProp m name t) = do
@@ -4173,6 +4206,7 @@ rowVarsInTypeArg = \case
   TAFunct i o -> rowVarsInTypeArg i <> rowVarsInTypeArg o
   TARecord props -> concatMap (rowVarsInTypeArg . taTypeArg) props
   TAEnum _ args -> concatMap rowVarsInTypeArg args
+  TAOpaque _ _ args -> concatMap rowVarsInTypeArg args
   _ -> []
 
 rowVarsInTyp :: Typ -> [Taste]
@@ -4182,6 +4216,7 @@ rowVarsInTyp = \case
   TFunct (Funct i o row) -> rowVarsInTyp i <> rowVarsInTyp o <> rowVarsInRow row
   TRecord props r -> concatMap (rowVarsInTyp . tTyp) props <> rowVarsInRow r
   TEnum _ args -> concatMap rowVarsInTypeArg args
+  TOpaque _ _ args -> concatMap rowVarsInTypeArg args
   TForall _ _ _ _ _ t -> rowVarsInTyp t
   _ -> []
 

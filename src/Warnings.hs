@@ -497,6 +497,9 @@ effectsExp g sums c locals (Ast.Exp _ node) = case node of
         valueScope = if isRecursiveLetPattern pat then locals <> names else locals
     in effectsExp g sums c valueScope value
       <> effectsExp g sums c (locals <> names) body
+  Ast.NUsing name value body ->
+    effectsExp g sums c locals value
+      <> effectsExp g sums c (Set.insert name locals) body
   Ast.NBacktick op l r ->
     (if Set.member op locals then Set.singleton EffectAny else callName op)
       <> effectsExp g sums c locals l <> effectsExp g sums c locals r
@@ -1247,6 +1250,20 @@ walkDecl = \case
           mt <- takeTokenWithinNT sp op Nothing
           modify' $ \s -> s {wsOpDecls = (name, op, ntSpan <$> mt) : wsOpDecls s}
           walkFunct sp funct
+  Ast.ForeignEffectDef sp name _lib ops ->
+    withCurrentDecl (name, KindEffect) $ do
+      recordDeclToken (name, KindEffect) sp name
+      forM_ ops $ \(Ast.ForeignOperation _ op funct) -> do
+        mt <- takeTokenWithinNT sp op Nothing
+        modify' $ \s -> s {wsOpDecls = (name, op, ntSpan <$> mt) : wsOpDecls s}
+        walkFunct sp funct
+  Ast.ForeignTypeDef sp _lib name _close ->
+    withCurrentDecl (name, KindType) $
+      recordDeclToken (name, KindType) sp name
+  Ast.OpaqueTypeDef sp name tps typ ->
+    withCurrentDecl (name, KindType) $ do
+      recordDeclToken (name, KindType) sp name
+      withTypeVars sp (typeParamNames tps) (walkTyp sp typ)
   Ast.RowDef sp name tps row ->
     withCurrentDecl (name, KindRow) $ do
       recordDeclToken (name, KindRow) sp name
@@ -1326,6 +1343,7 @@ walkTyp region = \case
   Ast.TGenericAlias name apps -> do
     _ <- claimAndUse UseType name region Nothing
     walkTypeApps region apps
+  Ast.TCScalar _ -> pure ()
 
 walkTypeApps :: Span -> Ast.TypeApps -> Walk ()
 walkTypeApps region (Ast.TypeApps args) = mapM_ (walkTypeArg region) args
@@ -1357,6 +1375,7 @@ walkTypeArg region = \case
   Ast.TAGenericAlias name apps -> do
     _ <- claimAndUse UseType name region Nothing
     walkTypeApps region apps
+  Ast.TACScalar _ -> pure ()
 
 -- | Walk an effect row, returning the concrete effect declarations it names
 --   together with the token they were written at.
@@ -1483,6 +1502,10 @@ walkExp (Ast.Exp sp node) = case node of
       else do
         walkExp value
         withValueBindings bindings (walkExp body)
+  Ast.NUsing name value body -> do
+    mid <- declareBinder GBindings name sp
+    walkExp value
+    withValueBindings [(name, mid)] (walkExp body)
   Ast.NBacktick op left right -> do
     walkExp left
     _ <- claimAndUse UseValue op sp (Just True)

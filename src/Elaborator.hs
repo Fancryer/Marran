@@ -302,6 +302,7 @@ renameAstTyp renames = go
 
     go = \case
       Ast.TNil -> Ast.TNil
+      Ast.TCScalar c -> Ast.TCScalar c
       Ast.TFlat n -> Ast.TFlat (rename n)
       Ast.TArray t -> Ast.TArray (go t)
       Ast.TParen t -> Ast.TParen (go t)
@@ -320,6 +321,7 @@ renameAstApps renames (Ast.TypeApps args) = Ast.TypeApps (map goArg args)
   where
     goArg = \case
       Ast.TANil -> Ast.TANil
+      Ast.TACScalar c -> Ast.TACScalar c
       Ast.TAFlat n -> Ast.TAFlat (fromMaybe n (lookup n renames))
       Ast.TAArray t -> Ast.TAArray (goArg t)
       Ast.TAParen t -> Ast.TAParen (goArg t)
@@ -361,6 +363,9 @@ lookupDecl chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk)
           Ast.EnumDef _ _ ts _ -> Just $ ImportedType (name, TypeEnumDef (coerce ts))
           Ast.RowDef _ _ ts row -> Just $ ImportedRow (name, coerce ts, row)
           Ast.EffectDef _ _ ts _ -> Just $ ImportedEffect name (length (coerce ts :: [Text]))
+          Ast.ForeignEffectDef {} -> Nothing
+          Ast.ForeignTypeDef {} -> Nothing
+          Ast.OpaqueTypeDef {} -> Nothing
           Ast.FunctDef {} -> Nothing
 
 importedTyps :: [ImportedDecl] -> TypEnv
@@ -425,6 +430,12 @@ elaborateTopLevelStat' env renv tenv = \case
     let env' = extendTyp ts' env
     Types.SEffDef sp . Types.EffDef n (map snd ts')
       <$> forM ops (\(Ast.EffectOp n' t) -> (n',) <$> elaborateFunct renv tenv env' t)
+  Ast.ForeignEffectDef {} ->
+    elabError "`foreign effect` is not supported yet"
+  Ast.ForeignTypeDef {} ->
+    elabError "`foreign type` is not supported yet"
+  Ast.OpaqueTypeDef {} ->
+    elabError "`opaque type` is not supported yet"
   Ast.RowDef sp n ts fxs -> do
     -- The parameters are rigid variables of the body, so a use `Pair#[Int]`
     -- substitutes into the body the elaborator recorded, exactly as a type
@@ -523,6 +534,8 @@ elaborateNode renv tenv env = \case
   Ast.EPair l r -> Types.Pair <$> elaborateExpr renv tenv env l <*> elaborateExpr renv tenv env r
   Ast.ELet lp wht whr ->
     Types.Let <$> elaborateLetPattern renv tenv env lp <*> elaborateExpr renv tenv env wht <*> elaborateExpr renv tenv env whr
+  Ast.EUsing {} ->
+    elabError "`using` is not supported yet"
   Ast.EBacktick op l r ->
     Types.Apply . Types.Apply (Types.XVar op)
       <$> elaborateExpr renv tenv env l
@@ -794,6 +807,7 @@ elaborateType' renv tenv env visiting = \case
           -- program may legitimately use a type it does not declare.
           Just hint -> elabError $ printf "unknown type '%s'; %s" (T.unpack n) (T.unpack hint)
           Nothing -> pure $ Types.TFlat n
+  Ast.TCScalar c -> pure (Types.TCScalar c)
   Ast.TNil -> pure Types.TNil
   Ast.TArray t -> do
     t' <- elaborateType' renv tenv env visiting t
@@ -910,6 +924,7 @@ elaborateTypeArg' tenv env visiting = \case
                 (T.unpack n)
                 (length params)
         Nothing -> pure $ Types.TAFlat n
+  Ast.TACScalar c -> pure (Types.TACScalar c)
   Ast.TANil -> pure Types.TANil
   Ast.TAArray t -> Types.TAArray <$> elaborateTypeArg' tenv env visiting t
   Ast.TAParen t -> elaborateTypeArg' tenv env visiting t
@@ -971,6 +986,7 @@ substTypeInTyp subst = \case
     case lookup n subst of
       Just arg -> typeArgToTyp arg
       Nothing -> Ast.TFlat n
+  Ast.TCScalar c -> Ast.TCScalar c
   Ast.TNil -> Ast.TNil
   Ast.TArray t -> Ast.TArray $ substTypeInTyp subst t
   Ast.TParen t -> Ast.TParen $ substTypeInTyp subst t
@@ -1022,6 +1038,7 @@ substTypeInTypeArg subst = \case
     case lookup n subst of
       Just arg -> arg
       Nothing -> Ast.TAFlat n
+  Ast.TACScalar c -> Ast.TACScalar c
   Ast.TANil -> Ast.TANil
   Ast.TAArray t -> Ast.TAArray $ substTypeInTypeArg subst t
   Ast.TAParen t -> Ast.TAParen $ substTypeInTypeArg subst t
@@ -1041,6 +1058,7 @@ substTypeInTypeArg subst = \case
 typeArgToTyp :: Ast.TypeArg -> Ast.Typ
 typeArgToTyp = \case
   Ast.TAFlat n -> Ast.TFlat n
+  Ast.TACScalar c -> Ast.TCScalar c
   Ast.TANil -> Ast.TNil
   Ast.TAArray t -> Ast.TArray $ typeArgToTyp t
   Ast.TAParen t -> Ast.TParen $ typeArgToTyp t
@@ -1055,6 +1073,7 @@ typeArgToTyp = \case
 typToTypeArg :: Ast.Typ -> Either String Ast.TypeArg
 typToTypeArg = \case
   Ast.TFlat n -> Right $ Ast.TAFlat n
+  Ast.TCScalar c -> Right $ Ast.TACScalar c
   Ast.TNil -> Right Ast.TANil
   Ast.TArray t -> Ast.TAArray <$> typToTypeArg t
   Ast.TParen t -> Ast.TAParen <$> typToTypeArg t

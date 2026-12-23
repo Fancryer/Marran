@@ -10,8 +10,9 @@ import qualified Data.Text as T
 import Test.Hspec
 
 import qualified Ast
-import Ast (Typ (..), TypeArg (..), TypeApps (..), EffApps (..), pattern EAnnot, pattern EApply, pattern EName, pattern EWith)
+import Ast (Typ (..), TypeArg (..), TypeApps (..), EffApps (..), pattern EAnnot, pattern EApply, pattern EName, pattern EUsing, pattern EWith)
 import Ast (Module(..), ModuleHeader(..), ExportDecl(..), DeclKind(..), headerExportsAll, TopLevelStat(..), EffRow(..))
+import CScalar (CScalar(..))
 import Lexer (Keyword (..), Token (..))
 import Parser (chunk, parseFromTextNamed, parseTokensUnposed)
 import Suite (withModuleHeader)
@@ -106,6 +107,14 @@ pSpec = do
       lexemes "-0x10" `shouldBe` Right [THexInt (-16)]
       lexemes "- 1" `shouldBe` Right [TName "-", TInt 1]
 
+    it "reads `foreign`, `opaque` and `using` as keywords" $ do
+      lexemes "foreign 'c' type H close" `shouldBe` Right
+        [TKW KWForeign, TString "c", TKW KWType, TName "H", TName "close"]
+      lexemes "opaque type Id = Int" `shouldBe` Right
+        [TKW KWOpaque, TKW KWType, TName "Id", TAssign, TName "Int"]
+      lexemes "using h = a in b" `shouldBe` Right
+        [TKW KWUsing, TName "h", TAssign, TName "a", TKW KWIn, TName "b"]
+
     it "reserves the future keywords and `${`" $ do
       -- The freeze announces these spellings now; a program may no longer use
       -- them as names.  The lexer, not a warning in the parser, enforces it.
@@ -185,6 +194,84 @@ pSpec = do
         ] of
         Left e -> expectationFailure e
         Right _ -> pure ()
+
+  describe "C scalar types" $ do
+    it "parses every C scalar name as a type" $
+      mapM_ (\c -> do
+        let nm = T.pack (show c)
+        case parseFromTextNamed "demo.marr" exp_ ("x : " <> nm) of
+          Left e -> expectationFailure (T.unpack nm ++ ": " ++ e)
+          Right (EAnnot (EName "x") typ) -> typ `shouldBe` TCScalar c
+          Right other -> expectationFailure $ "unexpected shape: " ++ show other)
+        ([minBound .. maxBound] :: [CScalar])
+
+    it "reads a C scalar as a function result type" $ do
+      case parseFromTextNamed "demo.marr" chunk . withModuleHeader $
+          "funct f () : CInt32 = 0" of
+        Left e -> expectationFailure e
+        Right (Module _ [FunctDef _ _ _ _ _ _ (TCScalar CInt32) _]) -> pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "reads a C scalar in a `with` type argument" $ do
+      case parseFromTextNamed "demo.marr" exp_ "parse with [CInt32] s" of
+        Left e -> expectationFailure e
+        Right (EApply (EWith (EName "parse") (TypeApps [TACScalar CInt32]) _) (EName "s")) ->
+          pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "reads a C scalar in a type application" $ do
+      case parseFromTextNamed "demo.marr" exp_ "x : Box#[CInt32]" of
+        Left e -> expectationFailure e
+        Right (EAnnot (EName "x") (TGenericAlias "Box" (TypeApps [TACScalar CInt32]))) ->
+          pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+  describe "foreign and opaque declarations" $ do
+    it "parses an opaque type with parameters" $ do
+      case parseFromTextNamed "demo.marr" chunk . withModuleHeader $
+          "opaque type Box [T] = [T]" of
+        Left e -> expectationFailure e
+        Right (Module _ [Ast.OpaqueTypeDef _ "Box" (Ast.TypeParams ["T"]) (TArray (TFlat "T"))]) ->
+          pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "parses a foreign effect with C symbols" $ do
+      let src = T.unlines
+            [ "foreign 'sqlite' effect Db"
+            , "  'sqlite3_open' as open : String -> (Db, String);"
+            , "  'sqlite3_close' as close : Db -> CInt32"
+            , "end"
+            ]
+      case parseFromTextNamed "demo.marr" chunk (withModuleHeader src) of
+        Left e -> expectationFailure e
+        Right (Module _ [Ast.ForeignEffectDef _ lib eff ops]) -> do
+          lib `shouldBe` "sqlite"
+          eff `shouldBe` "Db"
+          [ (s, n) | Ast.ForeignOperation s n _ <- ops ] `shouldBe`
+            [("sqlite3_open", "open"), ("sqlite3_close", "close")]
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "parses a foreign type with its close operation" $ do
+      case parseFromTextNamed "demo.marr" chunk . withModuleHeader $
+          "foreign 'db' type Db close" of
+        Left e -> expectationFailure e
+        Right (Module _ [Ast.ForeignTypeDef _ "db" "Db" "close"]) -> pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "parses `using name = acquire in body`" $ do
+      case parseFromTextNamed "demo.marr" exp_ "using h = open () in use h" of
+        Left e -> expectationFailure e
+        Right (EUsing "h" _ _) -> pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "rejects malformed foreign, opaque and using forms" $ do
+      _ <- parseFailure "foreign 'db' effect E end"
+      _ <- parseFailure "foreign 'db' effect E\n  'x' as f : () -> ()\n"
+      _ <- parseFailure "foreign db type Db close"
+      _ <- parseFailure "foreign 'db' type Db"
+      _ <- parseFailure "opaque type Id Int"
+      _ <- parseFailure "using h = open ()"
+      pure ()
 
   describe "match and patterns" $ do
     it "parses the clauses of a match, each with its own block" $ do

@@ -615,6 +615,14 @@ collectDecl = \case
     declareTop name KindEffect sp
     withVariables sp (typeParams tps) $
       forM_ ops $ \(Ast.EffectOp _ funct) -> collectFunct sp funct
+  Ast.ForeignEffectDef sp _ name ops -> do
+    declareTop name KindEffect sp
+    forM_ ops $ \(Ast.ForeignOperation _ _ funct) -> collectFunct sp funct
+  Ast.ForeignTypeDef sp _ name _close ->
+    declareTop name KindType sp
+  Ast.OpaqueTypeDef sp name tps typ -> do
+    declareTop name KindType sp
+    withVariables sp (typeParams tps) (collectTyp sp typ)
   Ast.RowDef sp name tps row -> do
     declareTop name KindRow sp
     withVariables sp (typeParams tps) (collectRow sp row)
@@ -683,6 +691,11 @@ collectExp (Ast.Exp sp node) = case node of
           collectExp value
           collectExp body
       _ -> collectExp value >> withScope (collectLetPattern sp pattern' >> collectExp body)
+  Ast.NUsing name value body -> do
+    collectExp value
+    withScope $ do
+      () <$ bindLocal BindingReadonly name sp
+      collectExp body
   Ast.NBacktick op left right -> do
     collectInfixUse sp op
     collectExp left
@@ -812,6 +825,7 @@ collectUnder sp (Ast.Under effect block clauses thenName thenBlock) = do
 collectTyp :: Span -> Ast.Typ -> Collect ()
 collectTyp sp = \case
   Ast.TFlat name -> collectNameUse' sp UseType Nothing name
+  Ast.TCScalar _ -> pure ()
   Ast.TNil -> pure ()
   Ast.TArray typ -> collectTyp sp typ
   Ast.TParen typ -> collectTyp sp typ
@@ -836,6 +850,7 @@ collectTypeApps sp (Ast.TypeApps args) = mapM_ (collectTypeArg sp) args
 collectTypeArg :: Span -> Ast.TypeArg -> Collect ()
 collectTypeArg sp = \case
   Ast.TAFlat name -> collectNameUse' sp UseType Nothing name
+  Ast.TACScalar _ -> pure ()
   Ast.TANil -> pure ()
   Ast.TAArray arg -> collectTypeArg sp arg
   Ast.TAParen arg -> collectTypeArg sp arg

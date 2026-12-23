@@ -219,6 +219,33 @@ builtins = [
     Builtin "Conv" "!=" Native,
     Builtin "Conv" "!==" Native,
 
+    -- FFI: conversions between Mårran numbers and C scalar boundary types.
+    -- `Int` and `Float` cross the boundary as handles, so the conversion to
+    -- and from a C scalar is an explicit call.  `c*_of_int` and
+    -- `c*_of_float` charge `Error`; the reverse conversions are total.
+    Builtin "FFI" "cint8_of_int" Native,
+    Builtin "FFI" "int_of_cint8" Native,
+    Builtin "FFI" "cint16_of_int" Native,
+    Builtin "FFI" "int_of_cint16" Native,
+    Builtin "FFI" "cint32_of_int" Native,
+    Builtin "FFI" "int_of_cint32" Native,
+    Builtin "FFI" "cint64_of_int" Native,
+    Builtin "FFI" "int_of_cint64" Native,
+    Builtin "FFI" "cuint8_of_int" Native,
+    Builtin "FFI" "int_of_cuint8" Native,
+    Builtin "FFI" "cuint16_of_int" Native,
+    Builtin "FFI" "int_of_cuint16" Native,
+    Builtin "FFI" "cuint32_of_int" Native,
+    Builtin "FFI" "int_of_cuint32" Native,
+    Builtin "FFI" "cuint64_of_int" Native,
+    Builtin "FFI" "int_of_cuint64" Native,
+    Builtin "FFI" "csize_of_int" Native,
+    Builtin "FFI" "int_of_csize" Native,
+    Builtin "FFI" "cfloat_of_float" Native,
+    Builtin "FFI" "float_of_cfloat" Native,
+    Builtin "FFI" "cdouble_of_float" Native,
+    Builtin "FFI" "float_of_cdouble" Native,
+
     -- Memory: the two ways to force a delayed computation.
     Builtin "Memory" "force" Native,
     Builtin "Memory" "whnf" Native,

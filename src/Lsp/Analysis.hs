@@ -252,6 +252,9 @@ declsOfStat = \case
   Types.SFunctDef sp d -> [Decl (Types.fName d) KindFunct sp]
   Types.STypeDef sp n _ _ -> [Decl n KindType sp]
   Types.SEffDef sp d -> [Decl (Types.effName d) KindEffect sp]
+  Types.SForeignEffectDef sp d -> [Decl (Types.foreignEffectName d) KindEffect sp]
+  Types.SForeignTypeDef sp d -> [Decl (Types.foreignName d) KindType sp]
+  Types.SOpaqueDef sp d -> [Decl (Types.opaqueName d) KindType sp]
   Types.SRowDef sp (Types.RowDef n _ _) -> [Decl n KindRow sp]
   Types.SEnumDef sp d ->
     Decl (Types.enumName d) KindEnum sp
@@ -1068,6 +1071,12 @@ symbolOf analysis file _ stat = case stat of
     [symbol n KindType SymbolType Nothing sp []]
   Types.SEffDef sp d ->
     [symbol (Types.effName d) KindEffect SymbolEffect (Just (pretty d)) sp []]
+  Types.SForeignEffectDef sp d ->
+    [symbol (Types.foreignEffectName d) KindEffect SymbolEffect Nothing sp []]
+  Types.SForeignTypeDef sp d ->
+    [symbol (Types.foreignName d) KindType SymbolType Nothing sp []]
+  Types.SOpaqueDef sp d ->
+    [symbol (Types.opaqueName d) KindType SymbolType Nothing sp []]
   Types.SRowDef sp d@(Types.RowDef n _ _) ->
     [symbol n KindRow SymbolRow (Just (pretty d)) sp []]
   Types.SEnumDef sp d ->

@@ -53,6 +53,7 @@ module TypedIR(
 where
 import Types (
     Typ(..),
+    CScalar(..),
     EffRow(..),
     ECons(..),
     Expr,
@@ -107,6 +108,7 @@ data TypeShape
   | ShapeBoolean
   | ShapeString
   | ShapeBytes
+  | ShapeCScalar CScalar
   | ShapeNil
   | ShapeArray TypeRep
   | ShapePair TypeRep TypeRep
@@ -143,6 +145,7 @@ prettyShape = \case
   ShapeBoolean -> "Boolean"
   ShapeString -> "String"
   ShapeBytes -> "Bytes"
+  ShapeCScalar c -> pretty c
   ShapeNil -> "()"
   ShapeArray t -> "[" <> pretty t <> "]"
   ShapePair a b -> "(" <> pretty a <> ", " <> pretty b <> ")"
@@ -178,6 +181,7 @@ shapeWith env = \case
   TBoolean -> ShapeBoolean
   TString -> ShapeString
   TBytes -> ShapeBytes
+  TCScalar c -> ShapeCScalar c
   TNil -> ShapeNil
   TArray el _ -> ShapeArray (typeRepWithEnums env el)
   TPair a b _ -> ShapePair (typeRepWithEnums env a) (typeRepWithEnums env b)
@@ -186,6 +190,8 @@ shapeWith env = \case
   TEnum n args -> ShapeEnum n args
   TVar v -> ShapeVar (tasteName v)
   TFlat n -> ShapeUnsupported ("the opaque type `" <> n <> "`")
+  TOpaque _ n _ -> ShapeUnsupported ("the opaque type `" <> n <> "`")
+  TForeign _ n -> ShapeUnsupported ("the foreign type `" <> n <> "`")
   TNothing -> ShapeUnsupported "Nothing"
   TFunct _ -> ShapeUnsupported "a function type"
   TForall {} -> ShapeUnsupported "a polymorphic type"
@@ -250,6 +256,7 @@ substTypeArgsInTyp su = go
       TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) fxs)
       TRecord props r -> TRecord [p {tTyp = go (tTyp p)} | p <- props] r
       TEnum n args -> TEnum n (map goArg args)
+      TOpaque m n args -> TOpaque m n (map goArg args)
       TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
       t -> t
     goArg = \case
@@ -259,6 +266,7 @@ substTypeArgsInTyp su = go
       TAFunct i o -> TAFunct (goArg i) (goArg o)
       TARecord props -> TARecord [TARecordProp m n (goArg t) | TARecordProp m n t <- props]
       TAEnum n args -> TAEnum n (map goArg args)
+      TAOpaque m n args -> TAOpaque m n (map goArg args)
       t -> t
 
 -- | A value binding in the scope.  The pending row is the effect of forcing

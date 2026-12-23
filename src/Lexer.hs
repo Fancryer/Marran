@@ -278,6 +278,7 @@ tokenParts =
     , kwPart KWElse "else"
     , kwPart KWEnd "end"
     , kwPart KWEnum "enum"
+    , kwPart KWForeign "foreign"
     ]
     <> map (kwPart KWFalse) ["false", "⊥"]
     <> map (kwPart KWForall) ["forall", "∀"]
@@ -293,6 +294,7 @@ tokenParts =
     , kwPart KWMatch "match"
     , kwPart KWModule "module"
     , kwPart KWImport "import"
+    , kwPart KWOpaque "opaque"
     , kwPart KWRec "rec"
     , kwPart KWResume "resume"
     , kwPart KWRow "row"
@@ -302,6 +304,7 @@ tokenParts =
     <> map (kwPart KWTrue) ["true", "⊤"]
     <> [
       kwPart KWType "type"
+    , kwPart KWUsing "using"
     , kwPart KWUnder "under"
     , kwPart KWVal "val"
     , kwPart KWVar "var"
@@ -464,6 +467,7 @@ data Keyword =
   | KWEnum
   | KWFalse
   | KWForall
+  | KWForeign
   | KWFunct
   | KWHandle
   | KWIf
@@ -473,6 +477,7 @@ data Keyword =
   | KWMatch
   | KWModule
   | KWImport
+  | KWOpaque
   | KWPattern
   | KWRec
   | KWResume
@@ -481,6 +486,7 @@ data Keyword =
   | KWTo
   | KWTrue
   | KWType
+  | KWUsing
   | KWUnder
   | KWUnwinds
   | KWVal
@@ -505,6 +511,7 @@ instance Pretty Keyword where
     KWEnum    -> "enum"
     KWFalse   -> "false"
     KWForall  -> "forall"
+    KWForeign -> "foreign"
     KWFunct   -> "funct"
     KWHandle  -> "handle"
     KWIf      -> "if"
@@ -514,6 +521,7 @@ instance Pretty Keyword where
     KWMatch   -> "match"
     KWModule  -> "module"
     KWImport  -> "import"
+    KWOpaque  -> "opaque"
     KWRec     -> "rec"
     KWResume  -> "resume"
     KWRow     -> "row"
@@ -521,6 +529,7 @@ instance Pretty Keyword where
     KWTo      -> "to"
     KWTrue    -> "true"
     KWType    -> "type"
+    KWUsing   -> "using"
     KWUnder   -> "under"
     KWVal     -> "val"
     KWVar     -> "var"

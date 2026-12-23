@@ -273,6 +273,7 @@ skolemEscapesType target = \case
     any (\(TRecordProp _ _ t) -> skolemEscapesType target t) props
       || skolemEscapesRow target r
   TEnum _ args -> any (skolemEscapesTypeArg target) args
+  TOpaque _ _ args -> any (skolemEscapesTypeArg target) args
   TForall _ _ _ _ _ t -> skolemEscapesType target t
   _ -> False
 
@@ -284,6 +285,7 @@ skolemEscapesTypeArg target = \case
   TAFunct i o -> skolemEscapesTypeArg target i || skolemEscapesTypeArg target o
   TARecord props -> any (\(TARecordProp _ _ t) -> skolemEscapesTypeArg target t) props
   TAEnum _ args -> any (skolemEscapesTypeArg target) args
+  TAOpaque _ _ args -> any (skolemEscapesTypeArg target) args
   _ -> False
 
 skolemEscapesEffCons :: Int -> EffCons -> Bool
@@ -312,6 +314,7 @@ lowerTypeTo target = \case
   TRecord props r ->
       TRecord [TRecordProp m n $ lowerTypeTo target t | TRecordProp m n t <- props] $ lowerRowTo target r
   TEnum n args -> TEnum n $ map (lowerTypeArgTo target) args
+  TOpaque m n args -> TOpaque m n $ map (lowerTypeArgTo target) args
   TForall ts es rs els rls t -> TForall ts es rs els rls $ lowerTypeTo target t
   t -> t
 
@@ -325,6 +328,7 @@ lowerTypeArgTo target = \case
   TARecord props ->
       TARecord [TARecordProp m n $ lowerTypeArgTo target t | TARecordProp m n t <- props]
   TAEnum n args -> TAEnum n $ map (lowerTypeArgTo target) args
+  TAOpaque m n args -> TAOpaque m n $ map (lowerTypeArgTo target) args
   t -> t
 
 lowerEffConsTo :: Int -> EffCons -> EffCons
@@ -456,6 +460,7 @@ applyTypeSubst scope = go (0 :: Int)
      r' <- applyEffRowSubst scope r
      pure $ TRecord props' r'
    TEnum n args -> TEnum n <$> traverse (applyTypeArgSubst scope) args
+   TOpaque m n args -> TOpaque m n <$> traverse (applyTypeArgSubst scope) args
    TForall ts es rs els rls t -> do
      let scope' = scope {
          typeSubst = foldr Map.delete scope.typeSubst ts,
@@ -487,6 +492,7 @@ applyTypeArgSubst scope = \case
       ) props
     pure $ TARecord props'
   TAEnum n args -> TAEnum n <$> traverse (applyTypeArgSubst scope) args
+  TAOpaque m n args -> TAOpaque m n <$> traverse (applyTypeArgSubst scope) args
   t -> pure t
 
 -- | Unify the type of an argument with the type its parameter expects.
@@ -689,6 +695,8 @@ unifyTypes scope t1 t2 = do
     (_, TVar Meta{}) -> unifyTypes scope t2' t1'
     (TVar _, _) -> throwTypeCheckError $ TypeUnificationError t1' t2'
     (TFlat x, TFlat y) | x == y -> pure scope
+    (TCScalar x, TCScalar y) | x == y -> pure scope
+    (TForeign l1 n1, TForeign l2 n2) | l1 == l2 && n1 == n2 -> pure scope
     (TArray l1 r1, TArray l2 r2) -> do
       scope' <- unifyTypes scope l1 l2
       unifyEffRows scope' r1 r2
@@ -705,6 +713,9 @@ unifyTypes scope t1 t2 = do
       unifyEffRows scope' f1 f2
     (TEnum n1 a1, TEnum n2 a2)
       | n1 == n2 && length a1 == length a2 ->
+          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
+    (TOpaque m1 n1 a1, TOpaque m2 n2 a2)
+      | m1 == m2 && n1 == n2 && length a1 == length a2 ->
           foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
     _ -> throwTypeCheckError $ TypeUnificationError t1' t2'
 
@@ -1025,6 +1036,8 @@ unifyTypeArgs scope t1 t2 = do
     (TAString, TAString) -> pure scope
     (TABytes, TABytes) -> pure scope
     (TANil, TANil) -> pure scope
+    (TACScalar x, TACScalar y) | x == y -> pure scope
+    (TAForeign l1 n1, TAForeign l2 n2) | l1 == l2 && n1 == n2 -> pure scope
     (TAFlat x, TAFlat y) | x == y -> pure scope
     (TAArray l1, TAArray l2) -> unifyTypeArgs scope l1 l2
     (TAPair l1 r1, TAPair l2 r2) -> do
@@ -1036,6 +1049,9 @@ unifyTypeArgs scope t1 t2 = do
     (TARecord props1, TARecord props2) -> unifyRecordArgs scope props1 props2
     (TAEnum n1 a1, TAEnum n2 a2)
       | n1 == n2 && length a1 == length a2 ->
+          foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
+    (TAOpaque m1 n1 a1, TAOpaque m2 n2 a2)
+      | m1 == m2 && n1 == n2 && length a1 == length a2 ->
           foldM (\sc (x, y) -> unifyTypeArgs sc x y) scope (zip a1 a2)
     _ -> throwTypeCheckError $ TypeArgUnificationError t1' t2'
 
