@@ -75,6 +75,14 @@ morkoSiteSpec = describe "index site" $ do
         twice = renderSite [page "tui" [newer, sample]]
     once `shouldBe` twice
 
+  it "uses the northern palette and follows the system colour scheme" $ do
+    let catalog = siteFile "index.html" [page "tui" [sample]]
+    catalog `shouldSatisfy` has "--north-night: #0f2a3a"
+    catalog `shouldSatisfy` has "--north-fjord: #2f7596"
+    catalog `shouldSatisfy` has "color-scheme: light dark"
+    catalog `shouldSatisfy` has "prefers-color-scheme: dark"
+    catalog `shouldSatisfy` has "prefers-reduced-motion: reduce"
+
   it "says where the page came from and links back" $ do
     let pageSource = siteFile "tui.html" [page "tui" [sample]]
     pageSource `shouldSatisfy` has "Generated from <code>entries/</code>"
