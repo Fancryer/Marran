@@ -1,0 +1,79 @@
+{
+  "name": "marr-av",
+  "displayName": "Mårran Av",
+  "description": "Syntax highlighting for the Av profiles used by Mårran: configuration .av files, strict .ilyn interfaces, morko.lock and the marr.bamse index.",
+  "version": "0.1.0",
+  "publisher": "Fancryer",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fancryer/Marran",
+    "directory": "editors/av"
+  },
+  "homepage": "https://github.com/Fancryer/Marran",
+  "bugs": {
+    "url": "https://github.com/Fancryer/Marran/issues"
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "av",
+    "ilyn",
+    "marran",
+    "marr",
+    "syntax-highlighting"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "av",
+        "aliases": [
+          "Av",
+          "av"
+        ],
+        "extensions": [
+          ".av"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "ilyn",
+        "aliases": [
+          "Ilyn",
+          "ilyn"
+        ],
+        "extensions": [
+          ".ilyn"
+        ],
+        "filenames": [
+          "morko.lock",
+          "marr.bamse"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "av",
+        "scopeName": "source.av",
+        "path": "./syntaxes/av.tmLanguage.json"
+      },
+      {
+        "language": "ilyn",
+        "scopeName": "source.ilyn",
+        "path": "./syntaxes/ilyn.tmLanguage.json"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1"
+  },
+  "scripts": {
+    "package": "vsce package",
+    "publish:oidc": "vsce publish --oidc"
+  }
+}

@@ -5,7 +5,7 @@ name: Build language server
 # `morko-exe`, both of the same version (design D10).  A push to the
 # development branch publishes the same assets to the rolling `server-latest`
 # prerelease, which the extension's nightly channel follows.  Extension tags
-# (`vscode-v*`) are not compiler releases.
+# (`vscode-v*` and `av-v*`) are not compiler releases.
 
 on:
   push:

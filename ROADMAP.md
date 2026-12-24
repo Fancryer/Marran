@@ -111,7 +111,8 @@ Haxe).  These are described below and in the linked design records.
   `0.3.0.<n>`.  The tag is `v<version>`.
 - The integration branch is `0.3`.  Compiler release tags publish the
   `marran-exe` and `morko-exe` assets and `server-manifest.json`; extension
-  tags `vscode-v*` publish the VS Code extension and are not compiler releases.
+  tags `vscode-v*` publish the Mårran VS Code extension, `av-v*` publish the
+  Av syntax extension, and neither is a compiler release.
 - CI runs Linux and Windows builds, `stack test`, canonical `fmt --check`,
   the conformance suite, the separate `marran-ffi-test` suite and the
   documentation build.  The language server and extension have their own

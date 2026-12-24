@@ -1,0 +1,82 @@
+{
+  "name": "Av (Mårran interface)",
+  "scopeName": "source.ilyn",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#boolean"
+    },
+    {
+      "include": "#key"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.semicolon.ilyn",
+      "match": ";[^\\n]*"
+    },
+    "string": {
+      "name": "string.quoted.double.ilyn",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.ilyn",
+          "match": "\\\\[\"\\\\bfnrt]|\\\\u[0-9a-fA-F]{4}"
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.integer.ilyn",
+      "match": "(?<![A-Za-z0-9_])-?[0-9]+(?![A-Za-z0-9_])"
+    },
+    "boolean": {
+      "name": "constant.language.boolean.ilyn",
+      "match": "(?<![A-Za-z0-9_])(?:true|false)(?![A-Za-z0-9_])"
+    },
+    "key": {
+      "comment": "Known keys of the Mårran Av schemas; quoted keys stay strings.",
+      "name": "support.type.property-name.ilyn",
+      "match": "(?<![A-Za-z0-9_])(?:originPublicHash|compilerVersion|builtinVersion|formatVersion|interfaceHash|description|payloadHash|publicHash|repository|sourceHash|operation|published|packages|display|effects|library|license|modules|support|version|commit|effect|fields|format|header|module|native|origin|scheme|second|sha256|source|target|values|yanked|cases|field|first|index|lacks|names|range|spans|start|state|types|units|body|case|deps|elem|enum|file|kind|marr|name|path|rows|span|type|unit|vars|arg|end|key|mut|ref|ret|rev|row|tag|url|op)(?![A-Za-z0-9_])(?=\\s*:)"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.mapping.begin.ilyn",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.mapping.end.ilyn",
+          "match": "\\}"
+        },
+        {
+          "name": "punctuation.section.sequence.begin.ilyn",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.sequence.end.ilyn",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.separator.key-value.ilyn",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.separator.comma.ilyn",
+          "match": ","
+        }
+      ]
+    }
+  }
+}

@@ -4,7 +4,16 @@ on:
   push:
     tags:
       - "vscode-v*"
+      - "av-v*"
   workflow_dispatch:
+    inputs:
+      extension:
+        description: Extension to publish
+        type: choice
+        options:
+          - vscode
+          - av
+        default: vscode
 
 permissions:
   contents: read
@@ -23,32 +32,77 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Choose the extension
+        id: target
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EXTENSION: ${{ inputs.extension }}
+        run: |
+          set -eu
+          if [ "$REF_TYPE" = "tag" ]; then
+            case "$REF_NAME" in
+              vscode-v*)
+                dir="editors/vscode"
+                prefix="vscode-v"
+                ;;
+              av-v*)
+                dir="editors/av"
+                prefix="av-v"
+                ;;
+              *)
+                echo "::error::Unsupported tag $REF_NAME"
+                exit 1
+                ;;
+            esac
+          else
+            case "${EXTENSION:-vscode}" in
+              vscode)
+                dir="editors/vscode"
+                prefix="vscode-v"
+                ;;
+              av)
+                dir="editors/av"
+                prefix="av-v"
+                ;;
+              *)
+                echo "::error::Unsupported extension ${EXTENSION:-}"
+                exit 1
+                ;;
+            esac
+          fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: editors/vscode/package-lock.json
+          cache-dependency-path: |
+            editors/vscode/package-lock.json
+            editors/av/package-lock.json
 
       - name: Check the tag against package.json
-        working-directory: editors/vscode
+        working-directory: ${{ steps.target.outputs.dir }}
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          TAG_PREFIX: ${{ steps.target.outputs.prefix }}
         run: |
           version="$(node -p "require('./package.json').version")"
           echo "Extension version: $version"
           if [ "$REF_TYPE" = "tag" ]; then
-            tag_version="${REF_NAME#vscode-v}"
+            tag_version="${REF_NAME#"$TAG_PREFIX"}"
             if [ "$tag_version" != "$version" ]; then
-              echo "::error::Tag $REF_NAME does not match editors/vscode/package.json version $version"
+              echo "::error::Tag $REF_NAME does not match $PWD/package.json version $version"
               exit 1
             fi
           fi
 
       - name: Install locked dependencies
-        working-directory: editors/vscode
+        working-directory: ${{ steps.target.outputs.dir }}
         run: npm ci
 
       - name: Publish with GitHub OIDC
-        working-directory: editors/vscode
+        working-directory: ${{ steps.target.outputs.dir }}
         run: ./node_modules/.bin/vsce publish --oidc

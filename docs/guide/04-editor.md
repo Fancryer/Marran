@@ -32,6 +32,12 @@ VS Code's global storage if it is not there yet (see
 **Mårran** output channel in the panel shows what the client and the server
 did.
 
+Av files have a separate syntax-only extension, **Mårran Av**
+(`Fancryer.marr-av`).  It highlights the configuration profile in `.av` files
+(`marr.av`, `morko.av` and registry entries and pages) and the strict
+interface profile in `.ilyn`, `morko.lock` and the `marr.bamse` index.  It
+starts no language server and does not validate a schema.
+
 ## 3. What the editor gives you
 
 | Feature | Behaviour |

@@ -88,6 +88,11 @@ It provides syntax highlighting for `.marr` files and a client for
 The extension downloads and updates the matching server from the GitHub
 releases, and `marr.serverExecutable` overrides that when you build your own.
 
+The `Fancryer.marr-av` extension highlights the two Av profiles used by
+Mårran: configuration `.av` files, strict `.ilyn` interfaces, `morko.lock` and
+the `marr.bamse` index.  It has no language server; the source is in
+[`editors/av`](editors/av).
+
 ## Layout
 
 - `src/` — the implementation: lexer, parser, elaborator, type-and-effect

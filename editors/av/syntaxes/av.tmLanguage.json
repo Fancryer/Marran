@@ -1,0 +1,82 @@
+{
+  "name": "Av (Mårran configuration)",
+  "scopeName": "source.av",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#boolean"
+    },
+    {
+      "include": "#key"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.semicolon.av",
+      "match": ";[^\\n]*"
+    },
+    "string": {
+      "name": "string.quoted.double.av",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.av",
+          "match": "\\\\[\"\\\\bfnrt]|\\\\u[0-9a-fA-F]{4}"
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.integer.av",
+      "match": "(?<![A-Za-z0-9_])-?[0-9]+(?![A-Za-z0-9_])"
+    },
+    "boolean": {
+      "name": "constant.language.boolean.av",
+      "match": "(?<![A-Za-z0-9_])(?:true|false)(?![A-Za-z0-9_])"
+    },
+    "key": {
+      "comment": "Known keys of the Mårran Av schemas; quoted keys stay strings.",
+      "name": "support.type.property-name.av",
+      "match": "(?<![A-Za-z0-9_])(?:effectOperations|compilerVersion|formatVersion|typeVariables|constructors|declarations|description|parameters|repository|inputFile|bindings|packages|patterns|registry|versions|warnings|effects|foreign|imports|license|modules|version|commit|fields|format|sha256|source|unused|yanked|allow|level|range|state|args|deps|file|kind|libs|marr|name|path|abi|git|log|rev|url)(?![A-Za-z0-9_])"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.mapping.begin.av",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.mapping.end.av",
+          "match": "\\}"
+        },
+        {
+          "name": "punctuation.section.sequence.begin.av",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.sequence.end.av",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.separator.key-value.av",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.separator.comma.av",
+          "match": ","
+        }
+      ]
+    }
+  }
+}
