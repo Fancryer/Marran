@@ -220,6 +220,40 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
           , "foreign 'db' type Db close"
           ]
 
+    it "rejects an ambiguous release operation from two effects of one library" $ do
+      let provider = T.unlines
+            [ "module Provider [type H effect First funct make_h]"
+            , "import @native"
+            , ""
+            , "foreign 'db' effect First"
+            , "  'p_open' as open_h : String -> H;"
+            , "  'p_close' as close : H -> CInt32"
+            , "end"
+            , ""
+            , "foreign 'db' type H close"
+            , ""
+            , "funct make_h () : {First} H = open_h 'x'"
+            ]
+          second = T.unlines
+            [ "module Second [effect Second]"
+            , "import @native"
+            , "import Provider [type H]"
+            , ""
+            , "foreign 'db' effect Second"
+            , "  's_close' as close : H -> CInt32"
+            , "end"
+            ]
+      expectError "ambiguous release operation `close`" $
+        checkFiles [("Provider.marr", provider), ("Second.marr", second)] $ T.unlines
+          [ "module Main"
+          , "import @native"
+          , "import Provider [type H effect First funct make_h]"
+          , "import Second [effect Second]"
+          , ""
+          , "funct run () : {First; Second} H ="
+          , "  using h = make_h () in h"
+          ]
+
     it "rejects a type parameter on a foreign declaration" $ do
       r1 <- checkSource $ T.unlines
         [ "module Main"

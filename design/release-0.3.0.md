@@ -106,7 +106,10 @@ values.
     is named by its logical string, the type has no Mårran representation,
     and the declaration carries exactly one mandatory release operation
     `close`, which must be an operation of a `foreign effect` of the same
-    library with a suitable `(Name) -> ...` signature.
+    library with a suitable `(Name) -> ...` signature.  Settled 2026-12-24:
+    if several visible foreign effects of that library provide a matching
+    `close`, checking fails as an ambiguous release operation rather than
+    choosing one.
   - Decided 2026-12-22: outside the defining module, `show`, `say`, `sayn`,
     `trace`, `esay` and `esayn` print a placeholder and never descend into
     the representation (for example `<Map>` for an opaque alias; foreign

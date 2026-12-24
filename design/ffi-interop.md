@@ -522,5 +522,7 @@ These details were settled 2026-12-23 and complete the surface fixed in
 - **`close` validation and pure callbacks.**  A `foreign 'lib' type Name
   close` release operation must be an operation of a `foreign effect` of the
   same logical library with exactly one parameter of type `Name` and any
-  boundary result type; `using` calls it on every exit, and the finalizer is
-  only a safety net.
+  boundary result type; if several visible foreign effects of that library
+  provide a matching operation, checking fails as an ambiguous release
+  operation instead of choosing one.  `using` calls it on every exit, and the
+  finalizer is only a safety net.

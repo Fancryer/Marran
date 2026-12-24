@@ -808,16 +808,9 @@ findUsingRelease scope lib tname = do
       ]
   validateForeignClose scope def
   let close = Types.foreignClose def
-      matches =
-        [ (e, sym, f)
-        | e <- allForeignEffects scope
-        , Types.foreignEffectLibrary e == lib
-        , (op, sym, f) <- Types.foreignEffectOps e
-        , op == close
-        , matchesUsingClose lib tname f
-        ]
+      matches = matchingReleaseOps scope def
   case matches of
-    (e, sym, f) : _ -> pure UsingRelease {
+    [(e, sym, f)] -> pure UsingRelease {
         usingReleaseLibrary = lib,
         usingReleaseType = tname,
         usingReleaseEffect = Types.foreignEffectName e,
@@ -829,10 +822,7 @@ findUsingRelease scope lib tname = do
         "the release operation `", close, "` of foreign type `", tname
       , "` must take exactly one parameter of type `", tname, "`"
       ]
-  where
-    matchesUsingClose l name (Funct i _ _) = case i of
-      TForeign l' n -> l' == l && n == name
-      _ -> False
+    many -> ambiguousRelease lib tname close (map (\(e, _, _) -> e) many)
 
 validateForeignClose :: Scope -> Types.ForeignTypeDef -> TypeCheckM ()
 validateForeignClose scope def = do
@@ -852,15 +842,41 @@ validateForeignClose scope def = do
         "the release operation `", close, "` of foreign type `", name
       , "` is not an operation of a foreign effect of library `", lib, "`"
       ]
-  unless (any (matchesClose lib name) closeOps) $
-    throwTypeCheckError $ TypeError $ T.concat [
+  case matchingReleaseOps scope def of
+    [] -> throwTypeCheckError $ TypeError $ T.concat [
         "the release operation `", close, "` of foreign type `", name
       , "` must take exactly one parameter of type `", name, "`"
       ]
+    [_] -> pure ()
+    many -> ambiguousRelease lib name close [ e | (e, _, _) <- many ]
+
+-- | The matching release operations of a foreign type's library in scope.
+--   A release operation is identified by its name and its single-parameter
+--   signature; callers require exactly one such operation.
+matchingReleaseOps :: Scope -> Types.ForeignTypeDef -> [(Types.ForeignEffectDef, Text, Funct)]
+matchingReleaseOps scope def =
+  [ (e, sym, f)
+  | e <- allForeignEffects scope
+  , Types.foreignEffectLibrary e == lib
+  , (op, sym, f) <- Types.foreignEffectOps e
+  , op == close
+  , matchesClose lib name f
+  ]
   where
-    matchesClose lib name (Funct i _ _) = case i of
-      TForeign l n -> l == lib && n == name
+    lib = Types.foreignLibrary def
+    name = Types.foreignName def
+    close = Types.foreignClose def
+    matchesClose l n (Funct i _ _) = case i of
+      TForeign l' n' -> l' == l && n' == n
       _ -> False
+
+ambiguousRelease :: Text -> Text -> Text -> [Types.ForeignEffectDef] -> TypeCheckM a
+ambiguousRelease lib name close effects =
+  throwTypeCheckError $ TypeError $ T.concat [
+      "ambiguous release operation `", close, "` for foreign type `", name
+    , "`: library `", lib, "` has several matching operations in scope ("
+    , T.intercalate ", " (nub (map Types.foreignEffectName effects)), ")"
+    ]
 
 checkForeignOperation :: Scope -> Text -> Funct -> TypeCheckM ()
 checkForeignOperation scope what (Funct i o row) = do

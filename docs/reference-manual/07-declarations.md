@@ -214,9 +214,12 @@ A `foreign 'lib' type Name close` declaration introduces an opaque foreign
 handle type `Name`; it has no representation and no `end`.  The mandatory
 `close` name must be an operation of a `foreign effect` of the same logical
 library whose single parameter is exactly `Name` and whose result is any
-boundary type.  `using` uses that operation to release the handle on every
-exit; a handle that escapes is released at shutdown by the finalizer safety
-net.  A missing/denied library or an ABI mismatch is a static error; the
+boundary type.  If several foreign effects of that library in scope provide a
+matching `close` operation, the declaration is rejected as an ambiguous
+release operation; the checker never chooses one silently.  `using` uses that
+operation to release the handle on every exit; a handle that escapes is
+released at shutdown by the finalizer safety net.  A missing/denied library or
+an ABI mismatch is a static error; the
 logical library is allowed by `foreign.allow` in `marr.av` or repeatable
 `--allow-foreign=NAME`, and mapped by `foreign.libs` to a library file relative
 to `marr.av` and an `abi` equal to the compiler's FFI ABI version (1 in

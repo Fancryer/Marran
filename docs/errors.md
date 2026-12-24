@@ -316,8 +316,9 @@ never a file path, and the `file` in the manifest is resolved relative to
 `marr.av`.  A foreign operation rejects boundary types outside the allowlist
 (`Int`, `Float`, records, enums, pairs outside the tuple argument and
 effectful callbacks), a recursive/unknown opaque alias, a `close` that is not
-an operation of the foreign effect of the same library, and a Mårran `under`
-handler for a foreign effect (`E0016`).
+an operation of the foreign effect of the same library or matches several
+visible effects of that library (an ambiguous release operation), and a
+Mårran `under` handler for a foreign effect (`E0016`).
 
 At run time, a missing library file, load failure, missing C symbol, stale or
 mismatched handle, invalid UTF-8 `String` result, malformed null-buffer result

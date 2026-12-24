@@ -333,8 +333,10 @@ foreign operation with a type outside the boundary allowlist (for example
 `Int`, `Float`, a record, an enum, a pair outside the tuple argument or an
 effectful callback) is rejected with a checker type error; `Int`/`Float`
 messages point at the explicit `FFI` conversion.  A `close` that is not an
-operation of a foreign effect of the same library, or does not take exactly
-one parameter of the handle type, is rejected at the declaration.
+operation of a foreign effect of the same library, does not take exactly one
+parameter of the handle type, or matches more than one visible foreign effect
+of that library, is rejected at the declaration (the last as an ambiguous
+release operation).
 
 Run-time FFI failures are diagnostics with the call position: a missing file,
 a load failure, a missing C symbol, a stale or mismatched handle, invalid
