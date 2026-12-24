@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-24
+
+- Move the contributor building and publishing notes to `DEVELOPING.md`,
+  out of the Marketplace overview.
+
 ## 0.1.0 - 2026-12-24
 
 - Add syntax highlighting for the Av configuration profile (`av`) and the

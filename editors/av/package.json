@@ -2,7 +2,7 @@
   "name": "marr-av",
   "displayName": "Mårran Av",
   "description": "Syntax highlighting for the Av profiles used by Mårran: configuration .av files, strict .ilyn interfaces, morko.lock and the marr.bamse index.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
   "repository": {
