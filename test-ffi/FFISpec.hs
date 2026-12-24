@@ -18,6 +18,7 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTempor
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode(..))
 import System.FilePath (takeDirectory, (</>))
+import System.Info (os)
 import System.Process (readProcessWithExitCode)
 import Test.Hspec
 
@@ -39,31 +40,32 @@ setupMock = do
   dir <- freshDirectory tmp "marran-ffi-lib-"
   let srcPath = "test-ffi/mock.c"
   src <- TIO.readFile srcPath
-  let cPath = dir </> "mock.c"
-      libPath = dir </> "libmock.so"
+  let windows = os == "mingw32"
+      cPath = dir </> "mock.c"
+      libPath = dir </> if windows then "mock.dll" else "libmock.so"
+      flags =
+        if windows
+          then ["-shared", "-O0", "-Wl,--export-all-symbols", "-o", libPath, cPath]
+          else ["-shared", "-fPIC", "-O0", "-o", libPath, cPath]
   TIO.writeFile cPath src
-  compileShared cPath libPath
+  compileShared windows flags libPath
   pure (Mock libPath)
 
-compileShared :: FilePath -> FilePath -> IO ()
-compileShared cPath libPath = do
+compileShared :: Bool -> [String] -> FilePath -> IO ()
+compileShared windows flags libPath = do
   home <- maybe "" id <$> lookupEnv "HOME"
   envCC <- lookupEnv "CC"
   let candidates =
-        [ (cc, []) | Just cc <- [envCC] ]
-        <> [ ("cc", [])
-           , ("gcc", [])
-           , (home </> ".cache/marran-tools/bin/gcc", [])
-           ]
+        [ cc | Just cc <- [envCC] ]
+        <> (if windows then ["gcc", "clang", "cc"] else ["cc", "gcc", home </> ".cache/marran-tools/bin/gcc"])
   let attempt [] = error ("no working C compiler found to build " ++ libPath)
-      attempt ((cc, prefix) : rest) = do
-        outcome <- try (readProcessWithExitCode cc (prefix <> ["-shared", "-fPIC", "-O0", "-o", libPath, cPath]) "")
+      attempt (cc : rest) = do
+        outcome <- try (readProcessWithExitCode cc flags "")
           :: IO (Either IOException (ExitCode, String, String))
         case outcome of
           Right (ExitSuccess, _, _) -> pure ()
-          Right (ExitFailure _, _, err) -> attempt rest `catchFailed` (cc, err)
+          Right (ExitFailure _, _, _) -> attempt rest
           Left _ -> attempt rest
-      catchFailed action (_, _) = action
   attempt candidates
 
 freshDirectory :: FilePath -> String -> IO FilePath

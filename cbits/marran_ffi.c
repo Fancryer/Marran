@@ -14,7 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 
 #include "ffi.h"
 
@@ -168,7 +173,38 @@ void marran_arg_set_callback(marran_arg *args, int index, void *fn, void *ctx) {
   args[index].ctx = ctx;
 }
 
+#ifdef _WIN32
+static void marran_loader_error(char *buf, size_t len) {
+  DWORD code = GetLastError();
+  if (buf == NULL || len == 0) return;
+  DWORD written = FormatMessageA(
+      FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+      NULL, code, 0, buf, (DWORD)len, NULL);
+  if (written == 0) {
+    snprintf(buf, len, "windows loader error %lu", (unsigned long)code);
+  } else {
+    while (written > 0 && (buf[written - 1] == '\r' || buf[written - 1] == '\n' ||
+                           buf[written - 1] == ' ')) {
+      buf[--written] = '\0';
+    }
+  }
+}
+#endif
+
 int marran_ffi_load(const char *path, void **handle_out, char *err, size_t errlen) {
+#ifdef _WIN32
+  HMODULE handle = LoadLibraryA(path);
+  if (handle == NULL) {
+    char reason[256];
+    marran_loader_error(reason, sizeof(reason));
+    if (err != NULL && errlen > 0) {
+      snprintf(err, errlen, "cannot load foreign library `%s`: %s",
+               path, reason[0] != '\0' ? reason : "unknown loader error");
+    }
+    return 1;
+  }
+  *handle_out = (void *)handle;
+#else
   dlerror();
   void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (handle == NULL) {
@@ -180,11 +216,30 @@ int marran_ffi_load(const char *path, void **handle_out, char *err, size_t errle
     return 1;
   }
   *handle_out = handle;
+#endif
   return 0;
 }
 
 int marran_ffi_symbol(void *handle, const char *symbol, void **fn_out,
                       char *err, size_t errlen) {
+#ifdef _WIN32
+  FARPROC sym = GetProcAddress((HMODULE)handle, symbol);
+  if (sym == NULL) {
+    char reason[256];
+    marran_loader_error(reason, sizeof(reason));
+    if (err != NULL && errlen > 0) {
+      snprintf(err, errlen, "cannot find foreign symbol `%s`: %s",
+               symbol, reason[0] != '\0' ? reason : "not found");
+    }
+    return 1;
+  }
+  union {
+    FARPROC proc;
+    void *ptr;
+  } converted;
+  converted.proc = sym;
+  *fn_out = converted.ptr;
+#else
   dlerror();
   void *fn = dlsym(handle, symbol);
   const char *e = dlerror();
@@ -196,6 +251,7 @@ int marran_ffi_symbol(void *handle, const char *symbol, void **fn_out,
     return 1;
   }
   *fn_out = fn;
+#endif
   return 0;
 }
 

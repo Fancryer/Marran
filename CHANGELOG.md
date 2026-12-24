@@ -28,7 +28,8 @@ and signed-literal syntax of the `0.3.0` scope.
   scalar), with out-of-range integer conversions reported through
   `Error`.
 - The runtime loads shared libraries and resolves symbols through a small C
-  helper and libffi, caching a loaded library per run.  A missing/denied
+  helper and libffi (`dlopen`/`dlsym` on Unix, `LoadLibraryA`/`GetProcAddress`
+  on Windows), caching a loaded library per run.  A missing/denied
   library or wrong ABI is a static error from `marr.av`'s `foreign` section
   (`allow`, `libs` with `file` and `abi 1`) and repeatable
   `--allow-foreign=NAME`; a missing file, load failure, missing symbol, stale
