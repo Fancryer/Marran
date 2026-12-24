@@ -5,8 +5,9 @@ unnumbered `0.3.x` themes and the lines that follow.  The 0.2 line is complete
 and archived in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); this file
 records the 0.3 themes, ordering, settled scope and exit criteria.  Settled
 decisions for the `0.3.0.x` series are in
-[`design/release-0.3.0.md`](design/release-0.3.0.md), and the fine-grained
-implementation checklist is in [`design/0.3.0-plan.md`](design/0.3.0-plan.md).
+[`design/release-0.3.0.md`](design/release-0.3.0.md); the fine-grained
+implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md)
+and [`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md).
 
 ## Release overview
 
