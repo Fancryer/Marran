@@ -194,7 +194,7 @@ library.  The rule is **snapshot or lock, never a mix**:
   tarball is verified against the index entry's digest, since the lock carries
   none.  A lock therefore keeps the library version it pinned across a compiler
   upgrade, and `morko update` is what moves it;
-- the built-in set is never a silent second answer.
+- the built-in set is never a silent fallback.
 
 `morko.lock` becomes `formatVersion 2`: an entry gains `modules` (§2.1) and the
 source gains `kind "builtin"`.  Version 1 is still read — absent `modules` is
@@ -267,8 +267,8 @@ would need a token with write access to two repositories and is not part of
 `0.2.9.5`.
 
 The eight are published even though every compiler carries them, because the
-snapshot answers exactly one case — a project that pins the compiler's own
-version — and the registry answers the rest:
+snapshot covers exactly one case — a project that pins the compiler's own
+version — and the registry covers the rest:
 
 - a third-party package that depends on `std.text` publishes an entry naming
   `std.text`, and the index gate resolves that entry against the registry, so
@@ -287,8 +287,8 @@ space is what makes `std.core` mean "the library this compiler carries", so
 `morko publish` refuses a `std.*` name whose `repository` is not the official
 one, and `morko index check` refuses such an entry.  The check belongs to the
 index gate rather than to entry parsing, so a local registry in the suite can
-still serve `std.*` fixtures; the resolver trusts the registry it was told to
-read, and a mirror is not validated on the client.
+still serve `std.*` fixtures; the resolver trusts the registry it is configured
+to read, and a mirror is not validated on the client.
 
 ## 6. `marran new`
 
@@ -334,8 +334,8 @@ NAME/
 - The package name is the directory name, validated by the naming rules of D11
   (`std.*`, `native`, `marran`, `morko`, `marr` and the keywords are refused,
   and the message says why).
-- The version is `0.1.0` because a package's first version is its author's
-  decision, not a copy of the compiler's.
+- The version is `0.1.0` at a package's first release, not a copy of the
+  compiler's.
 - `modules "src"` is what makes `import <name>/<module>` find
   `src/<module>.marr`, and it is also why `tests.marr` at the root can import a
   module from `src/` with a flat name.  `inputFile` points into the same
@@ -393,7 +393,7 @@ NAME/
   | `std.net` | Sockets and HTTP. |
 
 - `bench/` and the guide examples are unchanged: they import flat names, and the
-  built-in set answers them.
+  built-in set covers them.
 
 ## 9. The gate
 

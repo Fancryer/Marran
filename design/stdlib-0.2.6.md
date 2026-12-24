@@ -2,8 +2,8 @@
 
 Status: accepted design for `0.2.6.0` and `0.2.6.1`, with the decisions in §20
 settled on 2026-12-02 and the `Map`/`Set` representation revised on
-2026-12-03.  The implementation of the nine modules is written by the
-maintainer; this document fixes the surface and the signatures.  The one
+2026-12-03.  The nine modules are implemented; this document fixes the surface
+and the signatures.  The one
 compiler-side piece, the native `Strings.compare`, is implemented.  `Map` and
 `Set` now store the comparator in a record; §12, §13 and D3 record that shape.
 
@@ -264,7 +264,7 @@ funct compare_point (a Point) (b Point) : Ordering =
 ```
 
 `compare_int` is ordinary Mårran (`if < a b then LT else if < b a then GT
-else EQ`).  `compare_float` uses `feq`/`<.`; the NaN case has no total answer
+else EQ`).  `compare_float` uses `feq`/`<.`; the NaN case has no total result
 without a native `is_nan`, so the release must either document NaN as
 unsupported in ordered containers or add a native total comparison (D2).
 
@@ -637,7 +637,7 @@ Semantics:
   enum is pure, structural, and works with the lazy evaluator.  Decision D4.
 - **Effectful generators are not in `0.2.6`.**  A stream that reads input
   would have to carry a pending row (`Iter[A]@R`) and would need every
-  combinator to preserve it.  That is a separate type-system question; the
+  combinator to preserve it.  That is a separate type-system issue; the
   first release covers pure streams built from arrays and `repeat`.
   Decision D10.
 
@@ -845,7 +845,7 @@ callback needs them; the row variable carries the effect through
 | `List.foldr` | depends on `f`; a strict `f` is strict | yes for a strict `f` |
 | `Iter.map`, `filter`, `take`, `drop`, `zip` | the demanded prefix | no |
 | `Iter.to_array`, `foldl`, `all` | the whole stream | yes |
-| `Iter.any`, `find` | until the first answer | no, when an answer is found |
+| `Iter.any`, `find` | until the first match | no, when a match is found |
 | `Map`/`Set` operations | the whole container | the container is finite |
 
 Complexities under the sorted-array representation:
@@ -1021,10 +1021,10 @@ program or in a bundled directory still wins.
 
 ## 20. Decisions (accepted 2026-12-02; D3/D13 revised 2026-12-03)
 
-The maintainer chose every row below.  D1, D3, D4, D5, D9 and D11 were chosen
-explicitly; the rest keep the proposal's default and can still be revisited
-without changing the accepted surface.  D1a is the one point left open.  The
-2026-12-03 revision moved the `Map`/`Set` comparator into the value and
+The table below records the settled choices.  D1, D3, D4, D5, D9 and D11 were
+settled explicitly; the rest keep the proposal's default and can still be
+revisited without changing the accepted surface.  D1a is the one point left
+open.  The 2026-12-03 revision moved the `Map`/`Set` comparator into the value and
 replaced structural `show`/`==` for those two containers with `show`/`equal`;
 D13 now records the stored comparator instead of the parameter.
 

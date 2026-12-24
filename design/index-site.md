@@ -12,14 +12,14 @@ version, so two runs over the same tree are the same bytes.
 ## 1. Two levels of appearance
 
 - **The site theme** belongs to the index.  It is Northern and stays Northern;
-  configurable site-wide themes are a later question.
-- **A package page** may carry declarative decoration written by its author in
+  configurable site-wide themes are later work.
+- **A package page** may carry declarative decoration from the package's
   `morko.av`.  It is rendered inside the site theme and never replaces it.
 
-Authors never provide HTML, CSS, JavaScript, inline styles or external images.
-The page block is data, not markup, and the renderer keeps the security
-boundary: author text is escaped, URLs are checked and examples are never
-executed.
+Package pages never provide HTML, CSS, JavaScript, inline styles or external
+images.  The page block is data, not markup, and the renderer keeps the
+security boundary: package-supplied text is escaped, URLs are checked and
+examples are never executed.
 
 ## 2. The site theme
 

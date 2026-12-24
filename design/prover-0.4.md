@@ -1,7 +1,7 @@
 # The Lean prover: mechanized metatheory at 0.4
 
 Status: **design record**, 2026-12-06.  P1–P5 and PR1–PR7 are settled; the
-resolutions are in §5.  This record places the prover in the release line and
+records are in §5.  This record places the prover in the release line and
 fixes what it is, what it is not and what it must cover.  It does not design
 the calculus: the calculus is the language as documented in `docs/guide/`, and
 the prover must not invent rules to make a theorem true.
@@ -46,7 +46,7 @@ solver is a separate, later result.
 
 The prover is a reference, not an implementation.  The interpreter stays the
 executable reference; a disagreement between the interpreter and a theorem is
-a bug or a language question, never a proof shortcut.
+a bug or a language issue, never a proof shortcut.
 
 ## 3. What it is not
 
@@ -89,9 +89,9 @@ The dependencies are one-way:
   first so that the language does not grow two implementations before its
   metatheory is fixed.
 
-## 5. Resolved questions (2026-12-06)
+## 5. Resolved points (2026-12-06)
 
-| # | Question | Answer | Effect |
+| # | Topic | Decision | Effect |
 |---|---|---|---|
 | PR1 | The size of the calculus | **Full** language surface after `0.3.x`: the core, opaque declarations, FFI boundaries, contracts, protocols and the concurrency effects.  Libraries such as graphics are not language features and are outside the calculus. | M0 covers the full surface; no language feature is left as an unmodelled hole. |
 | PR2 | How much of the checker | **Declarative system only.**  The algorithmic matcher, the row solver and elaboration are not mechanized. | The metatheory is the declarative semantics; a solver refinement is a later theorem, not part of `0.4.x`. |
@@ -104,7 +104,7 @@ The dependencies are one-way:
 The remaining details are design work, not open language decisions:
 
 - the exact abstract FFI machine and the representation of handles (M0–M1); if
-  a detail changes the language, it is a question, not a choice;
+  a detail changes the language, it requires a language decision, not a free choice;
 - which parts of the `0.3.x` concurrency scheduler are in the calculus and which
   are boundary assumptions; the effects are in, the scheduler is modelled only
   as far as the prose fixes it;

@@ -137,7 +137,7 @@ funct parse_text [T] (s String) : {Error} T = parse with [T] s
 ```
 
 It compiles, but at run time the representation of `T` is `ShapeVar T`, and
-the interpreter cannot build a value from a variable.  The current answer is
+the interpreter cannot build a value from a variable.  The current rule is
 `E0020`:
 
 ```text
@@ -773,7 +773,7 @@ sign  : Float -> Ordering
   rather than pretending the function is partial.
 - `NaN` follows the total order of §19: `compare_float NaN NaN` is `EQ` and
   `NaN` sorts after every number, while the native `==` keeps the IEEE
-  answer `false`.
+  result `false`.
 
 ## 15. `sort`
 
@@ -912,7 +912,7 @@ shuffle : [A] -> {Random} [A]
 
 This is the Java `Double.compare` order.  It makes `Map[Float]`, `Set[Float]`
 and every sort total: `NaN` is a valid key and sorts after `+Inf`.  The
-native `==.` and `==` keep the IEEE answers (`NaN == NaN` is `false`), so the
+native `==.` and `==` keep the IEEE results (`NaN == NaN` is `false`), so the
 reference has to say that equality and ordering disagree on `NaN`.  The old
 D2 note in `design/stdlib-0.2.6.md` is superseded.
 

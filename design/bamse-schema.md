@@ -420,7 +420,8 @@ when the declaration stays interpreted.
 
 `FRESH` gives a `val` binding the cell the interpreter gives it: the
 interpreter allocates a thunk per binding, and `===` compares cells, so
-`val y = x` must not answer true for `=== x y`.  The new cell forwards to the
+`val y = x` must not evaluate to true for `=== x y`.  The new cell forwards to
+the
 popped value and is reduced to it on the first force, so the value inside is
 the interpreter's, while the cell identity is the binding's.
 
@@ -754,7 +755,7 @@ index rebased.
 table.  When the declaration was compiled, the operand becomes the callee's
 block in the merged block table and the call is an ordinary block call.  When
 it was not, the reference stays an import, moves to the merged import table,
-and the evaluator answers the call by binding the interpreter's declaration
+and the evaluator handles the call by binding the interpreter's declaration
 (AB8); the run keeps a fallback slot per merged import.  A declaration of
 another module in the same unit is a plain block reference and needs no import
 row.  The image's `entryBlock` is the root unit's entry moved by that unit's

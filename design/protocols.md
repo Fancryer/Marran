@@ -52,7 +52,7 @@ show : A -> String
 A function that promises to print any `A` must know something about every
 representation it receives.  If it refuses opaque types, it is no longer
 `A -> String`.  If it prints the representation anyway, opacity is a lie.
-There is no third structural answer:
+There is no third structural option:
 
 1. **Weak opacity.**  Keep `show` and `==` unrestricted and structural.
    Opaque types are hidden from the checker and from patterns, but `show`
@@ -106,7 +106,7 @@ decisions from open proposals.
 | D5 | MVP members are `funct` and `val`. | Accepted |
 | D6 | `var` and `imm` members are a later extension, not MVP. | Accepted |
 | D7 | An implementation contains exactly the protocol's members.  "Any binding" (inherent implementations) is a separate, later feature. | Accepted direction |
-| D8 | Protocol extension, `permits`, generic members and higher-kinded protocol parameters are much later.  HKT is under a large question mark: soundness and decidability must be shown first. | Accepted |
+| D8 | Protocol extension, `permits`, generic members and higher-kinded protocol parameters are much later.  HKT is undecided: soundness and decidability must be shown first. | Accepted |
 | D9 | The first native protocols are `Show`, `Eq` and `Ord`.  The existing native `show`, `==`, `!=`, `===` and `!==` stay until a separate migration. | Accepted |
 | D10 | Opaque types come first (`0.3.0`, with FFI); `Map`/`Set` become opaque at `0.3.2`; protocols follow at `0.3.4`.  `map::show`/`map::equal` and `set::show`/`set::equal` already exist in `0.2.6` with the stored comparator, so `0.3.2` only hides the record. | Accepted (2026-12-03); release numbers revised (2026-12-06): container opacity and protocols each moved one release later |
 | D11 | Coherence: at most one implementation per `(protocol, type head)` in the program; overlapping implementations are rejected. | Proposed |
@@ -193,7 +193,7 @@ It is passed by the caller and captured by closures that need it.
 
 ### 4.1 Spelling (open)
 
-The accepted shape is one constraint per parameter.  The remaining question
+The accepted shape is one constraint per parameter.  The remaining issue
 is how to write it next to the existing whitespace-separated parameter list.
 
 Candidates:
@@ -217,7 +217,7 @@ funct f [A B] (x A) (y B) : String where A <: Show, B <: Eq
   `{...}` group would collide with effect parameters (`funct map[T]{E | R}`).
 
 This document uses `[A <: Show]` and `[A <: Show; B <: Eq]` as the running
-sketch.  The choice is the maintainer's.
+sketch.  That choice is left open.
 
 Two related spellings are also open:
 
@@ -594,7 +594,7 @@ This is deliberate.  An implementation is global evidence: it changes how
 follow from allowing it:
 
 - the code works until an unrelated package adds the same implementation,
-  and the resulting error is reported to the application author, who cannot
+  and the resulting error is reported to the application, which cannot
   fix it without forking one of the two packages;
 - two dependencies that each "just added a convenient instance" are
   incompatible with each other, the same reason Rust puts
@@ -800,7 +800,7 @@ in the module that can see the representation.
 
 ### 8.2 `Map` and `Set`
 
-The path agreed in D10:
+The path chosen in D10:
 
 1. **Opaque `Map`/`Set`.**  Replace the alias with an opaque type and keep
    the API in `map`/`set`.  The representation can then become a tree or a
@@ -825,8 +825,8 @@ These are the leaks.  A type checker that hides the representation but lets
 
 - **Placeholder.**  The renderer prints `<Map>` (or `<opaque Type>`) and does
   not descend.  `say` and `sayn` keep their unrestricted type.  `==` on two
-  opaque values is a type error, or compares identity if the language wants
-  an answer.  This is honest and cheap; it makes opaque values printable
+  opaque values is a type error, or compares identity if the language requires
+  it.  This is honest and cheap; it makes opaque values printable
   only as a tag, which is usually enough for debugging and never leaks the
   representation.
 - **Constraint migration.**  `show`, `say` and `trace` become `Show`
@@ -885,8 +885,7 @@ Costs:
 - two protocols with the same member name require the type to select one;
   otherwise the use is ambiguous and the user must rename.
 
-This is the form the maintainer named as acceptable ("just `show x`, as in
-Haskell").
+This is an acceptable form: just `show x`, as in Haskell.
 
 ### 9.2 A dedicated member token
 
@@ -952,14 +951,14 @@ Costs:
 - it exposes dictionary values in the surface, which the MVP otherwise keeps
   implicit.
 
-This is the most "dictionary type" answer, but it is also the one that
+This is the most "dictionary type" option, but it is also the one that
 commits the most to first-class dictionaries.  It is worth keeping as a
 fallback if bare names prove too ambiguous.
 
 ### 9.5 Recommendation
 
 Start with **bare names** (9.1): it adds no surface, uses the existing import
-and shadowing rules, and is the form the maintainer accepted.  Keep 9.2 as
+and shadowing rules, and is the accepted form.  Keep 9.2 as
 the escape hatch if type-directed overloading or shadowing turns out to be a
 problem in practice.  Do not choose 9.3 or 9.4 for MVP.
 
@@ -975,7 +974,7 @@ resolver are touched.
 ## 10. Syntax sketch (illustrative, not accepted)
 
 The following is one way to fit D1–D16 into the existing grammar.  It is a
-sketch for discussion, not a frozen surface.
+draft sketch, not a frozen surface.
 
 ### 10.1 Protocol
 
@@ -999,7 +998,7 @@ end
 An alternative closer to the original proposal is a bare
 `Name : type` member with a qualifier; it is shorter for `val` and less clear
 for functions, because the argument names disappear from the documentation.
-This is a spelling question, not a semantic one.
+This is a spelling matter, not a semantic one.
 
 ### 10.2 Implementation
 
@@ -1030,7 +1029,7 @@ not necessary.
 type-param ::= name [ '<:' proto-app ]
 ```
 
-with the separator question from §4.1 still open.
+with the separator issue from §4.1 still open.
 
 ### 10.4 Examples
 
@@ -1228,7 +1227,7 @@ to keep the compiler at `0.6–0.7` and put protocols after it:
 
 That leaves opaque containers with `map::show`/`map::equal` for much longer
 and still forces the compiler to be retrofitted.  The accepted schedule keeps
-protocols at `0.3.4`, before the compiler; the choice was the maintainer's.
+protocols at `0.3.4`, before the compiler; that schedule is settled.
 
 ### 12.4 Why `0.3.4` and not later
 
@@ -1305,7 +1304,7 @@ implementation for an alias, missing member, extra member, member type
 mismatch, and cyclic evidence.  Codes are assigned when the feature is
 implemented.
 
-## 15. Open questions
+## 15. Open points
 
 Blocking the MVP:
 
@@ -1356,4 +1355,4 @@ Later, not blocking:
   and may move without changing the language.
 - It does not implement anything, and it does not touch `app/stdlib/`.
 - It does not decide any syntax or semantics marked "open".  Those are the
-  maintainer's decisions.
+  settled decisions.

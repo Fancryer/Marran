@@ -1,8 +1,7 @@
 # The native backend: C, standalone, own runtime
 
 Status: **design record**, 2026-12-06.  N1–N9 are settled; NC4–NC8 and NC11
-remain open and are listed in §5.  NC1–NC3, NC9 and NC10 were resolved in the
-first review and are recorded in §6.
+remain open and are listed in §5.  NC1–NC3, NC9 and NC10 were settled first and are recorded in §6.
 
 This record fixes the destination of `0.6.0–0.7.0` and the shape it forces.
 It does not design the runtime in detail: the value representation, the
@@ -15,7 +14,7 @@ that builds them is `0.3.x`.
 |---|---|---|
 | N1 | The goal is a **standalone native** artifact. | The output is an executable and a C-ABI library.  It does not need GHC at run time. |
 | N2 | The target language is **C** (generated C plus a handwritten C runtime). | The compiler emits C and calls `cc`/`clang`; the runtime is ordinary C, not Haskell and not C++. |
-| N3 | The runtime and the GC are **ours**. | No GHC heap, no GHC RTS, no `Value` from `src/Interpreter.hs` in the artifact.  The heap, stack, thunks, closures, handlers and numbers are part of the runtime. |
+| N3 | The runtime and the GC belong to **the compiler**. | No GHC heap, no GHC RTS, no `Value` from `src/Interpreter.hs` in the artifact.  The heap, stack, thunks, closures, handlers and numbers are part of the runtime. |
 | N4 | Reach is **later**: WASM/JS after `1.0`; Haxe is only a future cross-target layer. | `0.6–0.7` has one backend, C.  LLVM is not in the release: it can replace the C code generator later, once the runtime ABI is stable. |
 | N5 | TROLL stays on the **GHC heap**; the C runtime belongs to the compiler.  A port of the VM is revisited after `1.0`. | The VM and the compiler share BAMSE, not a `Value`; compact values are the runtime's, not the VM's. |
 | N6 | The first collector is a precise **non-moving mark-sweep**; `0.7.0` adds a nursery; full generational is backlog. | Stable addresses for handles and `imm`; stack maps are required; write barriers arrive with the nursery. |
@@ -67,7 +66,7 @@ is already the continuation-passing one of Q4 (a).  BAMSE is the working
 assumption for the compiler because the VM already defines its meaning and the
 differential tests already compare an execution of it with the interpreter.
 Whether the optimizing compiler consumes BAMSE directly or introduces a richer
-ANF/CPS IR between BAMSE and C is NC11: that is a different question from the
+ANF/CPS IR between BAMSE and C is NC11: that is a different issue from the
 front-end layers, an implementation detail and not a second surface.
 
 ## 3. What must not change
@@ -176,7 +175,7 @@ Byte-identical messages, spans carried into the generated C (`#line`),
 symbols that survive `-O2`, a stack trace that names Mårran frames, and the
 `--vm-trace` equivalent for the native path.
 
-## 5. Open questions
+## 5. Open points
 
 **NC4. Value representation.**  Tagged pointers, NaN boxing or plain structs?
 Which scalars are unboxed, and in which positions?  `Integer`/`Scientific`
@@ -202,9 +201,9 @@ directly, or does it lower to a richer ANF/CPS IR first?  BAMSE is small and
 already has a reference executor, but it is a closed instruction set designed
 for the VM, not for optimization.
 
-## 6. Resolved questions (2026-12-06)
+## 6. Resolved points (2026-12-06)
 
-| # | Question | Answer | Effect |
+| # | Topic | Decision | Effect |
 |---|---|---|---|
 | NC1 | VM and runtime | (c) TROLL stays on the GHC heap; a port of the VM is revisited after `1.0`. | The VM and the compiler share BAMSE, not a `Value`; compact values belong to the runtime. |
 | NC2 | Collector | (a) precise non-moving mark-sweep; `0.7.0` adds a nursery; full generational is backlog. | §4.1; stable addresses, stack maps, write barriers only with the nursery. |

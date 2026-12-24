@@ -22,7 +22,7 @@ measures what the stage costs on real programs and what the wider subset buys.
   artifacts.
 - §3 compares two binaries instead of two engines of one binary.  It uses the
   same measurement helper, the same alternating order and the same sample
-  counts, with the candidate asked for `--interpreter` and the baseline --
+  counts, with the candidate run with `--interpreter` and the baseline --
   which predates that flag -- run plainly.
 - `bench/vm_probe.py` generates a program made only of constructs the gamma
   generator compiles, runs it through both engines and refuses to report if

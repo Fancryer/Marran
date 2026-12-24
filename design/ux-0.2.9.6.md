@@ -13,7 +13,7 @@ it.  Sections 1–4 cover the other four items and what they cost.
 
 - **The renderer is plain text.**  `src/ErrorContext.hs` produces `Text` with
   no escape at all, and every consumer shares it: the command line prints
-  `failureText` (`app/Main.hs:249`), the language server answers with the same
+  `failureText` (`app/Main.hs:249`), the language server reports the same
   rendering, and the tests compare it byte for byte.
   `Severity(SevError|SevWarning|SevNote)` and `severityText` already exist, but
   no call site emits a warning: the checker reports errors only.
@@ -48,7 +48,7 @@ variables, in either direction.  When `CLICOLOR_FORCE` and `NO_COLOR` (or
 `CLICOLOR=0`) are both set, `CLICOLOR_FORCE` wins: a request for colour is as
 explicit as a refusal, and the variable that names colour at all is the stronger
 signal.  There is no configuration key: colour is a
-property of the output, not of the project, and a flag answers the same question
+property of the output, not of the project, and a flag covers the same case
 without a second source of truth.  A pipeline that wants colour writes
 `--color=always`; a terminal that wants none writes `NO_COLOR=1`.
 
@@ -115,7 +115,7 @@ prints them anyway: that is what "always" means.
 - New golden bytes: one error with a note and a secondary label under
   `--color=always`; the same fixture under `NO_COLOR`, `CLICOLOR=0`,
   `TERM=dumb`, `--color=never`, and `--color=always` with `NO_COLOR` set.
-- The language server's answer contains no `ESC`: it renders with `Plain`.
+- The language server's output contains no `ESC`: it renders with `Plain`.
 - A pipe is plain by default: `marran check prog.marr | cat` is byte-identical
   to `--color=never`.
 

@@ -2,7 +2,7 @@
 
 Status: **draft**, 2026-12-05.  This is the design record for the line that
 starts after `0.2.8.6`, not a language decision.  V1–V6 are decided
-(2026-12-06), and the architecture and bytecode questions Q1–Q54, with the
+(2026-12-06), and the architecture and bytecode decisions Q1–Q54, with the
 boundary decisions A1/A3, are settled in `design/vm-bamse-round2.md`.  The
 engine ABI is in `design/bamse-abi.md`; the archive format is in
 `design/bamse-schema.md`.
@@ -229,7 +229,7 @@ case the checker admits.  A snapshot that reaches `resume` is refused.
 
 ## 7. Decisions (2026-12-06)
 
-| ID | Question | Options and consequences | Decision |
+| ID | Topic | Options and consequences | Decision |
 |---|---|---|---|
 | V1 | What is the first BAMSE instruction set? | (a) a small closed set listed in §4; (b) a direct encoding of TypedIR nodes.  (a) is more work in the compiler but gives a stable format; (b) is faster to ship but makes the archive a serialized AST. | **(a)** |
 | V2 | Is `0.2.9.0` a whole-program VM or a selective one? | Whole-program is cleaner; selective keeps the interpreter for unsupported constructs and ships sooner.  The fallback must be visible in the report. | **whole-program** |
@@ -238,7 +238,7 @@ case the checker admits.  A snapshot that reaches `resume` is refused.
 | V5 | How much of the `Value` representation changes in `0.2.9.0`? | Keeping it as-is is the lowest-risk path; unboxing integers and flattening arrays is where the speed is, but it is also where the differential bugs live. | **as-is** |
 | V6 | Where does the BAMSE archive live in the build? | `marr.ilyn`-style sidecar, or a section inside the existing interface bundle.  This affects Mörkö and the LSP cache. | **`marr.ilyn`-style sidecar** |
 
-The open architecture and bytecode questions (execution model, bytecode shape,
+The open architecture and bytecode points (execution model, bytecode shape,
 `Value` sharing, effects, natives, archive format, `imm` boundary, alpha
 slicing) are in `design/vm-bamse-round2.md`.
 

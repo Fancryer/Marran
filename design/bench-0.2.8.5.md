@@ -151,7 +151,7 @@ module.  On the tiny profile that fixed cost is 20–25 % of every workload.
 
 ## 4. Settled decisions
 
-| ID | Question | Consequence |
+| ID | Topic | Consequence |
 |---|---|---|
 | P1 | Natives force their argument to WHNF, not deeply. | An effect inside an array element or a record field runs when the element is read, not when the array is passed to a native.  Already implemented. |
 | P2 | Chasing a thunk chain writes the value into the first 512 cells. | A shared thunk is evaluated once instead of once per reader, so its effects run once.  Already implemented. |

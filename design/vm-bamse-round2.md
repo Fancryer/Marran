@@ -2,7 +2,7 @@
 
 Status: **design record**, 2026-12-06.  V1–V6, Q1–Q54 and the two boundary
 decisions A1/A3 are settled.  §1 states what the decisions force; §2–§8 set out
-the architecture and bytecode questions with the consequences of each option;
+the architecture and bytecode points with the consequences of each option;
 §9 records round 2; §10 records round 3.
 
 The reference implementation is still `src/Interpreter.hs`.  The VM must
@@ -10,7 +10,7 @@ produce the same stdout, stderr, exit code, diagnostics and final value.
 
 ## 0. Decisions (2026-12-06)
 
-| ID | Question | Decision |
+| ID | Topic | Decision |
 |---|---|---|
 | V1 | First instruction set | **(a)** a small, closed instruction set; the archive is not a serialized `TypedIR` |
 | V2 | Scope | **whole program**: compile everything, not a per-function selective compiler |
@@ -38,7 +38,7 @@ the executable rather than in `package.yaml`.  The final release is
 
 ### 0.2 Round 2 decisions
 
-| ID | Question | Decision |
+| ID | Topic | Decision |
 |---|---|---|
 | Q1 | Alpha version representation | **(a)** package stays `0.2.9.0`; tags and banner use the Greek series `-alpha`, `-beta`, …, `-omega`; final `0.2.9.0` |
 | Q2 | Alpha content | **(a)** BAMSE schema, writer, reader and disassembler first; no execution |
@@ -91,7 +91,7 @@ the executable rather than in `package.yaml`.  The final release is
 | Q48 | Cross-engine ABI | **H2** shared dynamic runtime, two evaluators; **H3** full stepper is in the backlog |
 | Q49 | Artifact consistency | **(i)** derived index; `run` asks for `build` when the index is missing |
 | Q50 | "Whole-program" and incrementality | **(W1 + W3)** per-unit back end by default; `--whole-program` later, after `0.2.9.0` |
-| Q51 | VM forcing and structural traversal | **(i)** `VmValue`-aware natives with a VM loop hook; the shared-traversal sub-question is Q54 |
+| Q51 | VM forcing and structural traversal | **(i)** `VmValue`-aware natives with a VM loop hook; the shared-traversal sub-point is Q54 |
 | Q52 | Mutable cells across engines | **(i)** VM cells use the interpreter's `Address`/`Value` |
 | Q53 | Cross-engine tail calls | **(i)** constant stack inside one engine; **(iii)** escalation is in the backlog |
 | A1 | Lazy values at the engine boundary | **(a)** an internal `VEngineRef` in `Value`, covering a VM thunk, closure or continuation |
@@ -199,40 +199,40 @@ The CPS form shows the cost and the benefit: every call carries a `k`, but a
 tail call is just `CALL k(...)`, `resume` is a `k` value, and the driver never
 needs a Haskell stack.
 
-### 2.2 Questions
+### 2.2 Design points
 
 **Q4. Which control model?**
 - (a) E-A CPS bytecode — `resume` and handlers are uniform, a tail call is a call with the caller's `k`; cost: every call carries a `k`, and CPS-converting blocks/`match` is the largest compiler job.
 - (b) E-B direct stack — ordinary calls are cheaper and conventional; `resume` must capture and move a stack segment, the most delicate code in the VM, and a bug there breaks effects.
 - (c) E-C hybrid — direct style for ordinary calls; the "where is a `k` needed" boundary is conservative, the VM has two control models, and both must be tested.
 - (d) E-D block graph — no operand stack and a natural fit for ANF; it is not a separate control model, so it still has to be CPS-shaped or direct (a refinement of (a)/(b), not a replacement).
-- **Answer: (a).**
+- **Decision: (a).**
 
 **Q5. How are instructions dispatched?**
 - (a) flat opcode array — serializable, simple, one `case`; dispatch is slower than threaded code, and one huge `case` is awkward to extend.
 - (b) boxed instruction records — easiest to extend and to print in a dump; more memory and indirection, visibly slower than (a).
 - (c) Haskell closures per basic block — fastest under GHC; cannot be serialized, so the loader needs a decode-to-closures layer and there are two representations of code.
-- (d) threaded code — an opcode array whose entries carry the next handler (direct threading) or a table of code pointers; dispatch is the fastest of the four, but the threaded form is a load-time product, so BAMSE stores opcodes and the loader builds the threading table.  **Answer: (d).**
+- (d) threaded code — an opcode array whose entries carry the next handler (direct threading) or a table of code pointers; dispatch is the fastest of the four, but the threaded form is a load-time product, so BAMSE stores opcodes and the loader builds the threading table.  **Decision: (d).**
 
 **Q6. Where do operands live?**
 - (a) operand stack — compact and conventional; many push/pop pairs and shuffles, and code generation is harder.
 - (b) frame slots / three-address ANF — no shuffles, matches the ANF step; needs a slot allocator and a frame that is often larger than a stack would be.
 - (c) accumulator + stack — fewer instructions for binary operations; the asymmetry complicates multi-argument calls and CPS.
 - (d) no temporaries (tree in the instruction) — the archive becomes a serialized AST, directly against V1(a), and the runtime walks a tree again.
-- **Answer: (a).**
+- **Decision: (a).**
 
 **Q7. What is the tail-call guarantee?**
 - (a) self tail calls only — simplest; mutual recursion and calls through a helper grow, a visible regression against `0.2.8.6`.
 - (b) every syntactic tail position — parity with the interpreter on ordinary tails; needs a tail-position analysis of `if`, blocks, `match` and guards.
 - (c) (b) plus handler clauses and `resume` — full parity; hardest, because a tail position inside a handler still has to preserve that handler's stack.
-- **Answer: (c).**
+- **Decision: (c).**
 
 **Q8. How is a thunk forced?**
 - (a) update frame on the VM stack — the classic scheme, the cell is written on return; needs a frame kind and a blackhole state, but is easier to trace.
 - (b) update continuation — natural under CPS and needs no separate frame kind; every thunk entry carries a `k`, and tracing is less obvious.
 - (c) nested driver loop inside `force` — least code; a chain of thunks grows the Haskell stack again, which is the `0.2.8.5` behaviour `0.2.8.6` removed.
 - Write-back: a direct `cell := v` is simpler and smaller, and sharing is preserved as long as everyone holds the same cell; `VIndirect` is only needed to memoise chain forwarding as the interpreter does, and a VM without `imm` may not need it at all.
-- **Answer: (b), revised by Q33 (iii).**  Under CPS the update frame becomes a dynamic update continuation; the operand-stack frame of (a) is not used.
+- **Decision: (b), revised by Q33 (iii).**  Under CPS the update frame becomes a dynamic update continuation; the operand-stack frame of (a) is not used.
 
 ## 3. Values, store, environments
 
@@ -309,51 +309,51 @@ pair, field presence) and jumps; no pattern data in the archive.  Errors at a
 the way the interpreter does; the archive is larger, the compiler simpler, and
 the existing diagnostics are easy to preserve.
 
-### 3.2 Questions
+### 3.2 Design points
 
 **Q9. How much of `Value` does TROLL share?**
 - (a) R1 (one `Value`, one store, VM code variant) — natives and printing work unchanged, one heap and one GC; VM code leaks into `Value`/`Code`, the two engines are coupled, and a VM closure cannot be frozen for `imm` (fine if fallback is whole-program).
 - (b) R2 (shared `Value`, VM closures/envs) — natives and printing stay free while environments are VM-owned; the interpreter's `applyTo` must understand VM closures or never meet them, so mixed execution is limited.
 - (c) R3 (separate `VmValue` + converter) — clean boundary and a representation that can evolve; a converter on every native call, two heaps/GCs, and a risk that printing, `VBottom` or sharing diverge.
 - If (a)/(b): an internal VM constructor is invisible only if `pretty`/`stringify`/pattern matching reject it the way `VTailCall` is rejected today, and `freeze` must never see it.
-- **Answer: (c).**  Because Q30 is (c), the converter sits at every engine crossing, not only at native calls; it has to preserve identity for `VBottom`, `VType`, records, arrays and open thunks, or sharing and effects diverge.
+- **Decision: (c).**  Because Q30 is (c), the converter sits at every engine crossing, not only at native calls; it has to preserve identity for `VBottom`, `VType`, records, arrays and open thunks, or sharing and effects diverge.
 
 **Q10. Heap.**
 - (a) GHC heap / `IORef` cells, as now — GHC's GC, cycles and captured continuations work; boxing and pointer indirection cap speed.
 - (b) VM heap array with its own GC — compact and fast; the GC must find addresses in Haskell stack frames and continuations, which is a `0.3.x`-scale project (`design/vm-0.2.9.md` §5.1).
 - (c) hybrid — optimise only hot values; two ownership models and a harder correctness argument.
-- **Answer: (a).**  (b) is deferred: a VM heap with its own GC stays in the backlog as the `0.3.x`-scale item it already is.
+- **Decision: (a).**  (b) is deferred: a VM heap with its own GC stays in the backlog as the `0.3.x`-scale item it already is.
 
 **Q11. Environment and closures.**
 - (a) E1 linked frames — 1:1 with the interpreter, quickest to build; every access is a `TextMap` lookup, so speed stays close to the interpreter.
 - (b) E2 closure conversion — the main speed win; harder codegen, and `rebind`/imported names must still write the same cells, plus a name table for diagnostics.
 - (c) E3 hybrid — middle ground; three access cases (local slot, capture vector, global slot), more code but less semantic risk.
-- **Answer: (b).**
+- **Decision: (b).**
 
 **Q12. Variable resolution and rebinding.**
 - (a) run-time name map — exactly the interpreter's behaviour, including rebind and imported aliases; strings in the hot path.
 - (b) compile-time `(depth, index)` — fast; requires an argument that lexical nesting plus rebinding and imported `var` aliases still target the same cell.
 - (c) global slots + local indices — fast top level and locals; needs a global slot table and a rule for imported aliases, and the same cell-identity argument.
 - This is a semantic constraint, not a free choice: whichever option is picked, an assignment must reach the cell the interpreter would reach, or behaviour changes silently.
-- **Answer: (b).**  The cell-identity argument has to cover Q30 c as well: an interpreted declaration and a VM declaration must address the same `var` cell at the boundary.
+- **Decision: (b).**  The cell-identity argument has to cover Q30 c as well: an interpreted declaration and a VM declaration must address the same `var` cell at the boundary.
 
 **Q13. Records.**
 - (a) C1 exactly as the interpreter — exact semantics, `with`/extension and `freeze` behave as now; a name lookup per field access.
 - (b) C2 typed layout — fast access; changes the `VmValue` shape (V5 constrains the interpreter's `Value`, not `VmValue`), needs layouts for row-polymorphic record types and a new story for `with`, printing and `freeze`.
 - (c) C1 now, C2 later — low risk in the alphas; two record implementations eventually, and code compiled for one has to be revisited.
-- **Answer: (b).**  With Q9 c this changes only `VmValue`; the converter must rebuild `VRecord EnvId` for the interpreter, including the `with` and printing behaviour.
+- **Decision: (b).**  With Q9 c this changes only `VmValue`; the converter must rebuild `VRecord EnvId` for the interpreter, including the `with` and printing behaviour.
 
 **Q14. Type representations.**
 - (a) Y1 structural constants — simple and deterministic; duplicate representations in the pool, a slightly larger archive.
 - (b) Y2 interned table — compact, equality by id; needs a canonical ordering and a rebuild step at load.
 - (c) dedicated writer over `TypedIR.TypeRep` — reuses existing printing and equality; pulls `TypedIR`/`Types` into the VM and makes the archive depend on AST modules, against the "archive is not an AST" spirit of V1(a).
-- **Answer: (b).**
+- **Decision: (b).**
 
 **Q15. Pattern matching.**
 - (a) P1 decision tree — fast runtime, no pattern data in the archive; match/field failures must be synthesised, so exact wording and spans are harder.
 - (b) P2 `MATCH` with patterns — exact diagnostics and a simpler compiler; patterns in the archive, a slower runtime, and a pattern serializer to design.
 - (c) P1 + pattern id — (a) speed with (b)-like diagnostics; two sources of truth that must be kept in sync.
-- **Answer: (c).**
+- **Decision: (c).**
 
 ## 4. Effects and handlers
 
@@ -393,7 +393,7 @@ the segment can be moved to the continuation and freed after the resume.
 back to the interpreter (whole-program) until the feature lands.  This is a
 scope decision, not an architecture one.
 
-### 4.2 Questions
+### 4.2 Design points
 
 **Q16. Effect dispatch.**
 - (a) F1 names — exactly the interpreter's behaviour and no extra table; a string comparison for every `PERFORM`, and a typo is a run-time "no handler" rather than a load error.
@@ -401,14 +401,14 @@ scope decision, not an architecture one.
 - (c) F3 pre-resolved operation ids — removes the name lookup at the call site; the handler search is still dynamic, so the handler stack must still be scanned, and the same table/naming cost as (b) remains.
 - (d) F4 names at rest, ids at load — deterministic, per-unit-friendly archives and fast run-time comparison; the loader/linker builds the table, and the interpreter fallback must use the same ids at the boundary.
 - If (b)/(c): effect ids are assigned by the whole-program compiler, so the archive is not byte-identical between builds unless ids are derived from the source order deterministically.
-- **Answer: (d) F4.**
+- **Decision: (d) F4.**
 
 **Q17. `resume`.**
 - (a) K1 capture `k` — natural under CPS, one continuation object, the one-shot flag is local; does not work if the control model is direct-style.
 - (b) K2 stack segment — works under direct-style; capturing/moving the segment is the most delicate code in the VM, and a bug silently changes effect behaviour.
 - (c) K3 no `resume` in early alphas — smaller scope and a safer first release; every program that uses `resume` runs on the interpreter, so the VM suite is incomplete until the feature lands.
 - Confirm one-shot is the only requirement; if multi-shot is ever wanted, K1/K2 both change shape and `imm`/`freeze` already rejects capturing `resume`.
-- **Answer: (a).**  One-shot is the rule; multi-shot continuations are not planned.
+- **Decision: (a).**  One-shot is the rule; multi-shot continuations are not planned.
 
 ## 5. Natives
 
@@ -454,32 +454,32 @@ name; the loader resolves them against `Builtins` and rewrites the instruction
 to a table index.  Portable and per-unit-friendly, with no per-call string
 comparison; the loader is the only place that knows the builtin table.
 
-### 5.2 Questions
+### 5.2 Design points
 
 **Q18. Native re-entrancy.**
 - (a) N1 callback re-enters the driver — least change to the native table; the nested loop must share the handler stack, the heap and the tail-call state, and a mistake breaks constant space or continuation identity.
 - (b) N2 request to the driver — no nested loop, tail calls and the handler stack stay under the driver's control; every looping native becomes a state machine, a large rewrite across the collection functions.
 - (c) N3 loops move to bytecode — no re-entrancy in the hot path and a simpler VM; the standard library changes internally, and order/laziness/effects and the benchmark baseline must be re-proved.
-- **Answer: (b), revised 2026-12-06 by Q47 to (c).**  The collection loops move to bytecode, so no standard-library native needs to call back into the evaluator.  The request shape survives only at the engine boundary (Q48).
+- **Decision: (b), revised 2026-12-06 by Q47 to (c).**  The collection loops move to bytecode, so no standard-library native needs to call back into the evaluator.  The request shape survives only at the engine boundary (Q48).
 
 **Q19. Native identity.**
 - (a) I1 names in the archive — stable, readable and portable; a name lookup at load and possibly per call, and a typo becomes a load error instead of a compile error.
 - (b) I2 numeric ids — compact and fast; coupled to the order of `Builtins`, needs a version check, and reordering the table invalidates archives.
 - (c) I3 direct known calls + generic `APPLY` — fast for hot natives; two call paths to maintain, and first-class/partial natives still need the generic path.
 - (d) I4 names at rest, native id at load — deterministic and per-unit-friendly, no per-call string comparison; the loader resolves against `Builtins`.
-- **Answer: (d) I4, with (c) I3 for direct known calls.**  The `apply`/`curry`/`uncurry` path follows Q34 (iii).
+- **Decision: (d) I4, with (c) I3 for direct known calls.**  The `apply`/`curry`/`uncurry` path follows Q34 (iii).
 
 **Q20. Native calling convention.**
 - (a) unary only — 1:1 with the language and the interpreter, partial application and printing are trivial; `f a b` costs two calls and two frames.
 - (b) saturated fast path with curried fallback — fewer frames and faster hot calls; needs arity analysis plus a correct fallback for `apply`, partials and `with`, and printing must still say `<partial: name>`.
 - (c) uncurried by default with explicit partial construction — fastest; the partial/currying semantics and printing become part of the VM rather than the surface rule, and `apply` must bridge both forms.
-- **Answer: (c).**
+- **Decision: (c).**
 
 **Q21. Which operations stay native?**
 - (a) only world/OS and arithmetic — minimal re-entrancy and a simpler VM; `map`/`filter`/`fold` must exist in bytecode or Mårran, and the performance baseline changes.
-- (b) world + current collection loops — the standard library stays as it is; the re-entrancy question of Q18 remains and the native loops keep their current performance.
+- (b) world + current collection loops — the standard library stays as it is; the re-entrancy issue of Q18 remains and the native loops keep their current performance.
 - (c) exactly the current `Builtins` list — no behaviour or performance movement; every current native (including exotic ones) stays on the re-entrancy boundary.
-- **Answer: (b), revised 2026-12-06 by Q47.**  World/OS and the number/string/byte primitives stay native; the collection loops move to bytecode, so the re-entrancy question of Q18 no longer applies to them.
+- **Decision: (b), revised 2026-12-06 by Q47.**  World/OS and the number/string/byte primitives stay native; the collection loops move to bytecode, so the re-entrancy issue of Q18 no longer applies to them.
 
 ## 6. BAMSE container, spans, tooling
 
@@ -526,13 +526,13 @@ interpreter points at).
 **S-c — spans + embedded source.**  The archive can render a diagnostic without
 the `.marr` files; needed if a Mörkö package is distributed as bytecode only.
 
-### 6.2 Questions
+### 6.2 Design points
 
 **Q22. Container format.**
 - (a) B1 text — inspectable, diffable and deterministic, no binary decoder to get wrong; larger, a parse cost at load, and committing to text as the final format if (a) is final rather than a prototype.
 - (b) B2 binary — compact and fast to load; an encoder/decoder to maintain, hex-dump debugging, and format changes are expensive.
 - (c) B3 binary + text index — metadata readable by tools while code stays compact; two files and two formats to keep in sync.
-- **Answer: (c).**
+- **Decision: (c).**
 
 **Q23. Layout and name.**
 - (a) L-a per-unit sidecar — mirrors `.marran/ilyn` and allows incremental compilation; the whole-program VM needs a linker and a symbol table, and there are more artifacts.
@@ -540,13 +540,13 @@ the `.marr` files; needed if a Mörkö package is distributed as bytecode only.
 - (c) L-c next to the source — visible and easy to ship; it is a build artifact in the tree, needs ignoring, and stale copies are easy to run.
 - (d) L-d inside the `ilyn` bundle — one file per project; the interface format takes on a second role, and the LSP/Mörkö must parse more.
 - Source data: S-c embedded text — self-contained diagnostics, larger archive; S-a paths — smaller, but the sources must exist at run time; S-b spans only — smallest, no source quotes and coarser errors.
-- **Answer: (a) L-a with (S-c) embedded source.**
+- **Decision: (a) L-a with (S-c) embedded source.**
 
 **Q24. Span/name fidelity.**
 - (a) byte-identical diagnostics — the suite and guide pass unchanged and the archive keeps the most name/span data; the VM is coupled to the interpreter's wording, and every later diagnostic edit must touch both engines.
 - (b) same code and span, wording free — less data and less coupling; substring assertions may fail and the documentation must allow different messages.
 - (c) same category — least data; the suite and guide have to be weakened and users see different messages from the two engines.
-- **Answer: (a).**  The rule is the performing call: the application that
+- **Decision: (a).**  The rule is the performing call: the application that
   divided or performed `error`, never the callee's declaration and never the
   statement around it.  A tail call keeps its position too.  The interpreter
   follows it for every expression node, and the machine records the same span
@@ -557,30 +557,30 @@ the `.marr` files; needed if a Mörkö package is distributed as bytecode only.
 - (a) `run` silently recompiles — always correct; hidden work and latency, and the sidecar is only a cache.
 - (b) `run` refuses and asks for `build` — predictable artifacts; the user must build, and a stale archive is a hard error.
 - (c) trust the archive — fastest path; a stale archive runs code that no longer matches the source, unsafe once archives are distributed.
-- **Answer: (b).**
+- **Decision: (b).**
 
 **Q26. Archive granularity for a whole-program VM.**
 - (a) one archive (L-b) — simple and best for whole-program optimisation; no incrementality, every edit recompiles all units.
 - (b) per-unit archives linked at load (L-a) — incremental and mirrors the unit model; a linker, symbol resolution and cross-unit version checks are new code.
-- **Answer: (b).**
+- **Decision: (b).**
 
 **Q27. Performance acceptance for `0.2.9.0`.**
 - (a) at least as fast as the interpreter on all six workloads — the strongest user story; ambitious with V5 as-is and may force optimisations that conflict with V5.
 - (b) no worse than 2×, faster on tail-heavy/loop workloads — realistic for a boxed VM; some workloads stay slower and the report must say so.
 - (c) correctness only in `0.2.9.0`, speed in `0.3.x` — the shortest path to a working VM; users may not see a win, and speed work is deferred.
-- **Answer: (a).**
+- **Decision: (a).**
 
 **Q28. Optimisation before parity.**
 - (a) none — fewest bugs and parity first; a slow baseline that is later reworked.
 - (b) static calls to known globals, static tail calls, constant folding — a modest win with limited risk; still needs tail/global analysis and tests.
 - (c) full closure conversion/unboxing before the first release — maximum speed; conflicts with V5, adds much new semantics, and delays parity.
-- **Answer: (b).**
+- **Decision: (b).**
 
 **Q29. Pipeline layers.**
 - (a) `TypedIR → ANF → CPS → BAMSE` — each layer can be dumped and tested; the most code and the most chances to disagree with the reference.
 - (b) `TypedIR → CPS → BAMSE` — less code; ANF is implicit inside the CPS conversion, so it is harder to inspect.
 - (c) `TypedIR → BAMSE` directly — least code; control and values are mixed in one step, the hardest to debug.
-- **Answer: (a).**
+- **Decision: (a).**
 
 **Schedule (2026-12-10).**  (a) stands as the shape the pipeline should reach,
 but the two layers move to `0.3.x`: `0.2.9.0` plans `TypedIR` straight into
@@ -604,13 +604,13 @@ decisions take interpreter fallback, which needs a granularity.
 - (b) per module — more programs use the VM; the two engines must share values, closures, thunks and the handler stack, and one program is compiled by two paths.
 - (c) per function/declaration — the most VM coverage; the hardest interop, effectively two runtimes in one program, and the highest risk that sharing or effects diverge.
 - If (b)/(c), Q9 and Q17 change accordingly, because a value or continuation can cross the boundary.
-- **Answer: (c).**  With Q9 (c) and Q4 (a), a value crosses as `VmValue ↔ Value` through the converter and an interpreted declaration can be called from VM code and vice versa; `resume` across the boundary must still be one-shot (Q17).
+- **Decision: (c).**  With Q9 (c) and Q4 (a), a value crosses as `VmValue ↔ Value` through the converter and an interpreted declaration can be called from VM code and vice versa; `resume` across the boundary must still be one-shot (Q17).
 
 **Q31. A later `freeze` primitive.**
 - (i) keep `TypedIR` for declarations that can be frozen — exact `freeze` semantics; the archive carries `TypedIR` for part of the code, contrary to V1(a) for that part.
 - (ii) represent freezable code in BAMSE with a code identity and a captured environment — the semantics moves into the VM; BAMSE needs a code+capture form and a freeze operation, a larger format.
 - (iii) implement `freeze` by deep-copying the value graph and leaving code shared — simple; freezing must isolate the captured `var` cells and every read of them, so sharing code alone is not enough and the risk of changing semantics is real.
-- **Answer: (ii).**
+- **Decision: (ii).**
 
 ## 8. Alpha slicing and process
 
@@ -780,7 +780,7 @@ running it now would reorder effects.  Admission is a fixed point over that
 rule: every declaration is a candidate, and a declaration whose early callee is
 not admitted is refused.  A refused declaration therefore no longer drags its
 forced callers with it; only the declarations that must run early are refused.
-Purity is the opposite question.  A function is pure when nothing it
+Purity is the opposite concern.  A function is pure when nothing it
 calls can be observed *and* when it is sure to produce a value, so a cyclic
 declaration is never pure and the exclusion cascades to everything that calls
 it.  That is what keeps call-by-need intact: `val never = spin 0` compiles, and
@@ -848,7 +848,7 @@ own tail, which is the position the interpreter evaluates at once.  Under an
 `if` branch, in an argument, or behind a call the interpreter hands the caller
 a lazy value: the clause returns first, its return spends the continuation,
 and the later forcing of the branch reports "called more than once".  Compiled
-code has no such boundary, so it would answer where the interpreter reports an
+code has no such boundary, so it would produce a result where the interpreter reports an
 error; such a clause keeps its declaration with the interpreter.  The
 continuation's argument is analysed in a strict position: the interpreter
 evaluates it before the jump, and its effect must not move to the continuation.
@@ -953,7 +953,7 @@ forcing `f (noisy ())` before the interpreter does.
 
 **`let` and local recursion (epsilon).**  A `let` binds the cell its
 right-hand side left, exactly as the interpreter's binding does: the name is not
-a fresh cell, so `let x = y in === x y` answers `true`, and the right-hand side
+a fresh cell, so `let x = y in === x y` evaluates to `true`, and the right-hand side
 is evaluated where the `let` stands.  A pair pattern takes the subject apart
 with `PAIRGET`: the subject is forced once, each component is bound as the cell
 the pair holds, so a component stays as lazy as it was, and `_` drops its cell
@@ -1014,19 +1014,19 @@ examples through both engines, byte for byte, 50 runs and no differences.
 - (b) numeric alphas `0.2.9.0.1`, `0.2.9.0.2`, … — Cabal-valid and correctly ordered among themselves; Cabal orders them *after* the final `0.2.9.0`, so they must never be published, and the name is not literally `-alpha`.
 - (c) alphas on `0.2.8.7`, `0.2.8.8`, … — correct ordering with the final `0.2.9.0`; the series name lives only in tags, so `--version` does not show `alpha` unless added separately.
 - (d) something else — say what it buys over (a)–(c).
-- **Answer: (a)**, with tags `v0.2.9.0-alpha`, `v0.2.9.0-beta`, … up to `v0.2.9.0-omega` if needed; the final tag is `v0.2.9.0`.
+- **Decision: (a)**, with tags `v0.2.9.0-alpha`, `v0.2.9.0-beta`, … up to `v0.2.9.0-omega` if needed; the final tag is `v0.2.9.0`.
 
 **Q2. What does alpha contain?**
 - (a) archive + tooling first — the format is stable before execution; longer until anything runs, and the format may not survive contact with the runtime.
 - (b) vertical slice that runs `sayn` end-to-end — early end-to-end signal and a format tested by real programs; format churn, and early archives break.
 - (c) defunctionalized-CPS runner first — control semantics are validated before serialization; it is not BAMSE yet, so the code is serialized or rewritten later.
-- **Answer: (a).**
+- **Decision: (a).**
 
 **Q3. Acceptance per alpha.**
 - (a) full suite for the supported subset + interpreter for the rest, with an explicit skip list — regressions are caught immediately; more infrastructure and a skip list to maintain.
 - (b) smaller per-alpha gates, full suite only at epsilon — faster alphas; full-suite problems may surface late.
 - (c) internal builds with no release gate — least process; no guarantee an alpha does not regress.
-- **Answer: (a).**
+- **Decision: (a).**
 
 **Q32. CLI surface.**  Which of these exist in the alpha series?
 - `build` — explicit artifacts and a clear sidecar; the user must remember to run it.
@@ -1036,7 +1036,7 @@ examples through both engines, byte for byte, 50 runs and no differences.
 - `--vm-trace` — instruction tracing; slowdown and large output.
 - TROLL default from alpha — the VM is exercised by every run; alpha users see breakage early.
 - TROLL default from epsilon — safer alphas; the default path is not exercised until late.
-- **Answer:** `build`, `run`, `--interpreter`, `dump bamse`, `--vm-trace`; TROLL is the default from the first alpha.
+- **Decision:** `build`, `run`, `--interpreter`, `dump bamse`, `--vm-trace`; TROLL is the default from the first alpha.
 
 ## 9. Follow-up decisions (2026-12-06, round 2)
 
@@ -1044,56 +1044,56 @@ examples through both engines, byte for byte, 50 runs and no differences.
 - (i) a static update continuation plus the cell address on the operand stack;
 - (ii) a heap-allocated update-frame object;
 - (iii) a dynamic update continuation (the Q8 b shape).
-- **Answer: (iii).**  This revises Q8: the thunk entry carries a computed `k` that writes the cell on return, so no separate update frame is reserved.
+- **Decision: (iii).**  This revises Q8: the thunk entry carries a computed `k` that writes the cell on return, so no separate update frame is reserved.
 - The consequence to test: a continuation captured inside a forced thunk must not resurrect a used update continuation; the one-shot rule (Q17) applies.
 
 **Q34. `apply`, `curry`, `uncurry` with uncurried natives.**
 - (i) `apply` builds a `VmPartial` on under-saturation;
 - (ii) `apply` only works on closures, and the compiler wraps a native used as a value;
 - (iii) two entry points per native: uncurried for direct calls, curried for `apply`/first-class.
-- **Answer: (iii) for all three functions.**  The native table therefore exposes both an uncurried entry and a curried entry; `apply` uses the latter when it receives a native.
+- **Decision: (iii) for all three functions.**  The native table therefore exposes both an uncurried entry and a curried entry; `apply` uses the latter when it receives a native.
 
 **Q35. Cross-engine ABI.**
 - (i) nested driver;
 - (ii) request protocol through a shared scheduler;
 - (iii) pure first-order stub only.
-- **Answer: (ii).**  Every declaration the VM cannot handle falls back to the interpreter, not only those that mention `imm`.  The fallback set is therefore the per-alpha skip list of Q3.
+- **Decision: (ii).**  Every declaration the VM cannot handle falls back to the interpreter, not only those that mention `imm`.  The fallback set is therefore the per-alpha skip list of Q3.
 
 **Q36. Per-unit linking.**
 - (i) symbolic qualified names resolved by the linker;
 - (ii) local indices plus relocation;
 - (iii) whole-program recompile.
-- **Answer: (i).**  The linker's symbol table needs entries for code and for `var` cells.  With Q10 a the natural entry is the cell object (`Address`), so an imported alias points at the same cell; a global cell index is only needed if the VM later moves cells into a global array.  Cross-unit initialization order is Q43.
+- **Decision: (i).**  The linker's symbol table needs entries for code and for `var` cells.  With Q10 a the natural entry is the cell object (`Address`), so an imported alias points at the same cell; a global cell index is only needed if the VM later moves cells into a global array.  Cross-unit initialization order is Q43.
 
 **Q37. Source text location.**
 - (i) in each unit's binary payload;
 - (ii) in the text index;
 - (iii) both.
-- **Answer: (i).**  Each unit archive is self-contained; the text index only points at units.
+- **Decision: (i).**  Each unit archive is self-contained; the text index only points at units.
 
 **Q38. TROLL default from the first alpha.**
 - (i) alpha is tooling-only and `run` uses the interpreter; TROLL is default from the first executing stage;
 - (ii) alpha gets a minimal executor;
 - (iii) alpha requires `--interpreter` for `run`.
-- **Answer: (i).**
+- **Decision: (i).**
 
 **Q39. Performance gate.**
 - (i) wall time only;
 - (ii) wall time plus RSS/allocation;
 - (iii) wall time per workload plus geomean.
-- **Answer: (iii)**, against the interpreter of the same commit, not against `0.2.8.6`; Q44 (i) fixes the gate as every workload ≥ 1.0×, with the geomean reported.
+- **Decision: (iii)**, against the interpreter of the same commit, not against `0.2.8.6`; Q44 (i) fixes the gate as every workload ≥ 1.0×, with the geomean reported.
 
 **Q40. Diagnostic renderer.**
 - (i) reuse the interpreter's renderer;
 - (ii) reimplement with golden tests;
 - (iii) a shared `Diagnostic` record with one renderer.
-- **Answer: (iii).**
+- **Decision: (iii).**
 
 **Q41. What stays native under Q21 b?**
 - (i) everything except the callback cycles;
 - (ii) world + cycles + primitives over numbers/strings/bytes; `Functions`, `Pairs` and non-cycle `Arrays` move to bytecode;
 - (iii) another list.
-- **Answer: (ii), with reading A (Q42), revised 2026-12-06 by Q47.**  World/OS, the number/string/byte primitives and the value-evaluation primitives (`show`, `==`, `force`, `whnf`) stay native; the collection cycles move to bytecode instead of staying native.  See §9.1 for what this does to the standard library.
+- **Decision: (ii), with reading A (Q42), revised 2026-12-06 by Q47.**  World/OS, the number/string/byte primitives and the value-evaluation primitives (`show`, `==`, `force`, `whnf`) stay native; the collection cycles move to bytecode instead of staying native.  See §9.1 for what this does to the standard library.
 
 ### 9.1 Q41 in detail
 
@@ -1127,18 +1127,18 @@ Two readings of "move to bytecode":
 
 ### 9.2 Follow-up decisions (closed)
 
-- **Q42. Reading of Q41 (ii): A or B?**  **Answer: A.**  `@native` names stay
+- **Q42. Reading of Q41 (ii): A or B?**  **Decision: A.**  `@native` names stay
   and are lowered to intrinsics; `app/stdlib` is untouched.
-- **Q43. Cross-unit `var` initialization order.**  **Answer: (i).**  The linker
+- **Q43. Cross-unit `var` initialization order.**  **Decision: (i).**  The linker
   reproduces the interpreter: `progUnits` order, own declarations first, then
   imports, with cycles handled inside a unit.
-- **Q44. The Q39 gate.**  **Answer: (i).**  Each of the six workloads must be at
+- **Q44. The Q39 gate.**  **Decision: (i).**  Each of the six workloads must be at
   least 1.0× the interpreter of the same commit; the geomean is reported as a
   summary, not as the gate.
-- **Q45. When the shared `Diagnostic` refactor lands.**  **Answer: (ii).**
+- **Q45. When the shared `Diagnostic` refactor lands.**  **Decision: (ii).**
   Inside alpha, together with the archive and tooling, before any
   execution.
-- **Q46. Fallback scope in early alphas.**  **Answer: (i).**  Beta already has
+- **Q46. Fallback scope in early alphas.**  **Decision: (i).**  Beta already has
   the shared scheduler and falls back for laziness, effects and unsupported
   standard-library declarations; the ABI is built from the first executing
   alpha.
@@ -1149,8 +1149,8 @@ Two readings of "move to bytecode":
 
 **Decision: (c) N3.**  `Arrays.map`, `filter`, `any`, `all`, `foldl`, `foldr`
 and `zip` stop being Haskell natives and become runtime-provided BAMSE
-blocks.  This revises the Q18 answer to (c), the Q21 answer to "world/OS +
-primitives" and the Q41 answer to "world/OS + primitives + evaluation
+blocks.  This revises the Q18 decision to (c), the Q21 decision to "world/OS +
+primitives" and the Q41 decision to "world/OS + primitives + evaluation
 primitives".  It also removes the main client of N2: no standard-library
 native needs to call back into the evaluator.
 
@@ -1214,11 +1214,11 @@ array length).  This is Q51.
   uses a collection loop (`map` over five entries); the hot loops in
   `events`, `sales`, `walk`, `grep` and `utf8` are user recursion.  The gamma
   performance spike still measures the VM's per-call cost against `applyTo`.
-- If a future workload is hot in a collection loop, the answer is a
+- If a future workload is hot in a collection loop, the solution is a
   specialised instruction (for example an integer-array fast path), not a
   return to native callbacks.
 
-**Answer: (a).**  A read-only runtime unit, linked symbolically as `Arrays.map`
+**Decision: (a).**  A read-only runtime unit, linked symbolically as `Arrays.map`
 etc.; one copy per compiler build, versioned with the VM, and `@native Arrays`
 resolves to its exports.  Deterministic for the project, and it reuses Q36 (i)
 unchanged.  The runtime-unit version is part of the loader's version check.
@@ -1275,32 +1275,32 @@ interpreter (or writing a second interpreter), which is the largest risk to
 the reference implementation and weakens differential testing.  Not
 recommended for beta.
 
-**Answer: H2.**  H2 is the only shape that keeps effectful `imm` and
+**Decision: H2.**  H2 is the only shape that keeps effectful `imm` and
 higher-order fallback exact without rewriting the reference interpreter.  H3
 is a separate later project in the backlog; H1 is not needed now.
 
-**Sub-question Q51 — forcing primitives.**  (i) `VmValue`-aware natives with
+**Sub-point Q51 — forcing primitives.**  (i) `VmValue`-aware natives with
 a hook into the VM loop; (ii) bytecode `FORCE`/`SHOW`/`EQ` state machines;
 (iii) keep `Value` natives and convert (rejected: per-element conversion).
 (i) is the smallest correct change; (ii) is a later optimisation if `say` or
-`show` shows up in a profile.  The same question covers `show`, `==`, `===`
+`show` shows up in a profile.  The same point covers `show`, `==`, `===`
 and `parse`, which traverse a value structurally: either a shared traversal
 parameterised over the value representation (one algorithm, both engines) or
 two implementations with differential and golden tests.  A shared traversal
 reuses the structural code behind the `Conv` natives; two implementations are
-cheaper now but can drift.  **Answer: (i) for the forcing hook.**  The
+cheaper now but can drift.  **Decision: (i) for the forcing hook.**  The
 shared-traversal part is Q54 (i) in §10.6.
 
-**Sub-question Q52 — mutable cells across engines.**  (i) VM cells use the
+**Sub-point Q52 — mutable cells across engines.**  (i) VM cells use the
 interpreter's `Address`/`Value`, converting on read and write; simple and
 sound, slower `var`; (ii) proxy cells that convert on access and preserve
 identity; more machinery; (iii) forbid a crossing that carries `Cell` in the
-row and escalate instead.  **Answer: (i)**, with a profile before optimising.
+row and escalate instead.  **Decision: (i)**, with a profile before optimising.
 
-**Sub-question Q53 — cross-engine tail calls.**  (i) the constant-stack
+**Sub-point Q53 — cross-engine tail calls.**  (i) the constant-stack
 guarantee holds inside one engine only; a mixed tail call is documented as a
 mixed-mode limitation until coverage is complete; (ii) require H3; (iii)
-escalate so that a tail call never crosses.  **Answer: (i)**; (iii) is in the
+escalate so that a tail call never crosses.  **Decision: (i)**; (iii) is in the
 backlog.
 
 ### 10.3 Q49. Artifact consistency
@@ -1308,7 +1308,7 @@ backlog.
 B3 (Q22 c) gives a binary unit payload and a text index.  With per-unit
 archives (Q26 b) and embedded source (Q37 i) there are three artifacts to keep
 consistent: the unit binaries, the index and the source copies.  The `ilyn`
-model already answers most of this: a unit file is self-describing, the
+model already handles most of this: a unit file is self-describing, the
 working index is readable metadata, and a distribution bundle may embed the
 units.
 
@@ -1325,7 +1325,7 @@ Variants:
 - (iii) **No index.**  `run` scans the directory; simplest, but slower and
   worse for tools and for distributed bundles.
 
-**Answer: (i).**  A per-unit header carries format version, compiler version,
+**Decision: (i).**  A per-unit header carries format version, compiler version,
 unit id, source path, source hash, interface hash, flags and the offsets of the
 span table and the embedded source.  The loader checks the version and the
 hashes; a mismatch is a diagnostic in the interpreter's wording (Q24 a), not a
@@ -1340,7 +1340,7 @@ hashes of the embedded source, not a second copy.
 
 The front end is already whole-program: `Loader` groups modules into units,
 `Infer.inferProgram` checks the program and `ilyn` records the settled
-interfaces.  The open question is the back end.
+interfaces.  The open point is the back end.
 
 - **W1 — per-unit back end.**  Each unit is compiled against versioned
   interfaces; there is no cross-unit optimisation.  Incremental, and the
@@ -1396,7 +1396,7 @@ remains the later implementation.
 **Q54. Structural traversal.**  `show`, `==` and `parse` walk a value; `===`
 forces to WHNF and compares identity.  The options are (i) one traversal
 parameterised over the value representation, shared by both engines, and (ii)
-two implementations with differential and golden tests.  **Answer: (i).**  With
+two implementations with differential and golden tests.  **Decision: (i).**  With
 AB2 in `design/bamse-abi.md` every value that reaches a native is a shared
 `Address` whose `Value` view is materialised at the boundary, so the ABI already
 supplies the uniform representation the traversal needs; the structural code

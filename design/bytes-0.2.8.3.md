@@ -18,7 +18,7 @@ canonical comma-only `parse` form).
   FFI and, possibly, graphics; it is a later increment;
 - add no language syntax and no new Haskell dependency.
 
-The maintainer's decisions:
+Settled decisions:
 
 1. `show` prints a byte string as an array of lowercase, two-digit hex
    literals: `[0x00, 0x0a, 0xff]`.  `==` is structural; `===` is identity only,
@@ -334,7 +334,7 @@ The document envelope's `formatVersion` becomes `2`.  The writer emits `2`; the
 reader accepts `2` and keeps accepting `1`, whose documents cannot contain the
 new tag.  A `2` document handed to a 0.2.8.2 reader is rejected by the existing
 `version > 1` guard with "the interface uses a newer `formatVersion`", which is
-a cache miss and a rebuild, not a wrong answer.
+a cache miss and a rebuild, not a wrong result.
 
 `docs/ilyn-schema.md` gains the `bytes` production in both the type and the
 type-argument grammar, moves its status line to `0.2.8.3`, and states that

@@ -96,7 +96,8 @@ What it costs, recorded so the choice is made with open eyes:
   error effect in the same project gets a second `try_fail`.
 - **It competes with `Either`**, which is what the standard library returns
   everywhere.  Shipping it in `std` rather than in its first consumer would
-  recommend an idiom we then have to support next to the existing one.
+  recommend an idiom that would then have to be supported next to the
+existing one.
 - **If a typed builtin ever lands** (§3), the library channel is a near
   duplicate to deprecate.
 

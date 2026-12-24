@@ -701,7 +701,7 @@ for text input and defer binary/streaming.
 
 ### D11. Package of native additions
 
-Which of N-01..N-08, N-11..N-14 to add in 0.2.8.4, and their names.  My
+Which of N-01..N-08, N-11..N-14 to add in 0.2.8.4, and their names.  The
 recommended minimum: `Strings.is_empty`/`starts_with`/`ends_with`/`index_of`,
 `Bytes.append`/`find`/`split`, `Net.recv_all`/`recv_line`, `File.is_file`/
 `is_dir`/`walk`, a pure division native, and a seeded `Random`.  Everything

@@ -386,7 +386,7 @@ positional : Parsed -> [String]
 `--name=value` are options when `name` is in `Spec.options`.  `--` stops
 parsing, and the rest is positional.  A name in both lists, an unknown
 `--name`, an option without a value and a token that starts with a single `-`
-are `Left`.  A later occurrence of an option wins; `has_flag` answers whether
+are `Left`.  A later occurrence of an option wins; `has_flag` reports whether
 the flag occurred at least once.
 
 The schema-driven parser (options declared in `marr.av`) is D7; it is not
@@ -778,9 +778,9 @@ serve      : Int -> (Request -> Response) -> {Net; Error} ()
 Steps 6–7 are the risky ones: they add a new dependency, a handle table and
 blocking host calls.  Steps 1–5 are ordinary native and source work.
 
-## 19. Decisions for the maintainer
+## 19. Settled decisions
 
-Each decision has a recommendation, but the choice is the maintainer's.
+Every row in the table below is settled; its status records the basis.
 
 | # | Decision | Options and consequences | Status |
 |---|---|---|---|

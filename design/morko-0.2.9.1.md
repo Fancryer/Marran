@@ -1,7 +1,7 @@
 # Mörkö: the package manager of `0.2.9.1`
 
-Status: **design in progress**, 2026-12-13.  D1–D19 are accepted by the
-maintainer.  The `0.3.x` surface directions in §11–§13 are fixed and their release is not
+Status: **design in progress**, 2026-12-13.  D1–D19 are accepted.  The
+`0.3.x` surface directions in §11–§13 are fixed and their release is not
 assigned; §14 is an idea and is only partly settled by §15; §15 is decided for
 `0.3.x` on 2026-12-21 but not implemented.  The data model is implemented —
 versions, package names, the manifest, the lock and its staleness check, an
@@ -27,8 +27,8 @@ The MVP is the one in `ROADMAP.md`:
 - a semver resolver with one version per package name;
 - checksums, path dependencies, git dependencies, registry dependencies;
 - `publish` and `yank`;
-- hosting: tarballs in the author's GitHub Releases, a mirror index on
-  Codeberg.  No server of our own.
+- hosting: tarballs in the package owner's GitHub Releases, a mirror index on
+  Codeberg.  No separate server is used.
 
 The exit criterion of the release is the one in the roadmap: **a project
 builds from the registry**.  That includes publishing at least one real
@@ -90,7 +90,7 @@ require a compatible builtin table.
 | D1 | A package ships **source only**: `.marr` files, `morko.av`, optional `README`/`LICENSE`.  BAMSE is built locally. | Accepted 2026-12-12 |
 | D2 | **One version per package name** in a program.  Requirements that do not intersect are an error naming both dependents. | Accepted 2026-12-12 (forced by §2.4) |
 | D3 | The manifest is a **separate `morko.av`** beside `marr.av`; the lockfile is **`morko.lock`**. | Accepted 2026-12-12 |
-| D4 | Tarballs are **hosted by the author** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
+| D4 | Tarballs are **hosted by the package owner** (GitHub Releases by default, any `https` URL); the index stores the URL and the `sha256`.  The index is a **git repository** rendered to Pages; `publish` prepares a pull request and CI validates it. | Accepted 2026-12-12 |
 | D5 | In the `0.2` line every module path of an external package **begins with the package name** (`tui/widgets`), because the frozen surface reaches a package only through a flat import; the package is materialised under its name, so the loader supplies the prefix.  The `@package` form of `0.3.0` (§11) selects the root explicitly and makes the prefix redundant.  The stdlib packages of `0.2.9.5` are exempt and keep their flat module names. | Accepted 2026-12-12; narrowed 2026-12-12 for `0.3.0` |
 | D6 | The manifest declares a **`marr` range**; the lockfile pins **packages, not the compiler**. | Accepted 2026-12-12 |
 | D7 | Resolver: a locked version is preferred while it satisfies the merged range, otherwise the highest satisfying version wins; names are visited in ascending order, so the result is deterministic; depth-first backtracking; one version per name; an empty intersection is an error naming both dependents; a yanked version is never a candidate except when the lock pins it or when an offline resolution has nothing else, which it reports as a warning (§7). | Accepted 2026-12-13 |
@@ -101,11 +101,11 @@ require a compatible builtin table.
 | D12 | `morko.lock` is committed for programs **and** libraries; `publish` leaves it out of the tarball, so a fetched package has none and consumers resolve their own. | Accepted 2026-12-12 |
 | D13 | The range language is caret, tilde, an exact version and `*`, with Cargo's `0.x` rules: `^0.2.9` is `>=0.2.9 <0.3`, `~1.2.3` is `>=1.2.3 <1.3`. | Accepted 2026-12-12 |
 | D14 | `morko build` resolves and fetches when the lock is missing or stale, then runs the compiler; `marran build` never resolves and fails on a stale lock with a pointer to `morko fetch`; `--locked` and `--offline` forbid resolution and fail instead. | Accepted 2026-12-12; split by D10 on 2026-12-13 |
-| D15 | `morko publish` uploads the tarball to the author's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
+| D15 | `morko publish` uploads the tarball to the package owner's release with the token from the environment and opens the index pull request; `--dry-run` prints both without sending anything. | Accepted 2026-12-12 |
 | D16 | A prerelease is written as ordinary semver (`0.3.0-rc.1`) and is selected only when a requirement names one; `morko add --pre` opts in. | Accepted 2026-12-12 |
 | D17 | One registry URL is built in and `registry` in the user configuration (or `MORKO_REGISTRY`) replaces it; a named registry table is later.  A project or a package cannot redirect the registry. | Accepted 2026-12-12; variable renamed 2026-12-13 |
 | D18 | A package's paths are **confined to its root**: after normalisation no candidate may leave the package directory.  Absolute paths, a `..` escape and, for a path dependency, a symlink that resolves outside are errors.  The rule covers the package's own imports, not only the consumer's `@package` unit. | Accepted 2026-12-13 |
-| D19 | **`git`, `curl` and `tar` from `PATH`** are how `morko` moves bytes: a git dependency is a clone and a checkout, a tarball is a download and an extraction, an upload is a `curl` request.  No TLS stack of our own.  A missing tool is an error naming it; `--offline` needs none of the three. | Accepted 2026-12-13 |
+| D19 | **`git`, `curl` and `tar` from `PATH`** are how `morko` moves bytes: a git dependency is a clone and a checkout, a tarball is a download and an extraction, an upload is a `curl` request.  No separate TLS stack is used.  A missing tool is an error naming it; `--offline` needs none of the three. | Accepted 2026-12-13 |
 
 ### 3.1 D1 and the sentence in `design/vm-0.2.9.md`
 
@@ -135,7 +135,7 @@ the `tui` root.  No package is renamed, and the prefix rule is no longer part
 of the surface.
 
 Whether a project that depends on some `std.*` packages may still fall back to
-the embedded copy of the others is a `0.2.9.5` decision (open question Q1).
+the embedded copy of the others is a `0.2.9.5` decision (open point Q1).
 
 ## 4. The manifest: `morko.av`
 
@@ -247,7 +247,7 @@ byte-stable and reviewable.
   path package now declares another version; or a package in `packages` is
   unreachable from the direct dependencies through `deps`.  The check reads the
   manifest, the lock and the path manifests, never the index, so `--offline`
-  can answer it.
+  can determine it.
 - A change *inside* a fetched package cannot reach the lock: its `sha256` pins
   the tree and a registry version is immutable.  A path package's own
   dependency list can change under a lock; that is discovered by the next
@@ -353,8 +353,8 @@ there is no second thing to review, two concurrent publications cannot
 conflict in a page, and what a reader sees is what the commit's entries say.
 The output is deterministic and carries no timestamp or tool version, which is
 what makes it a function of `entries/` alone.  Every string that comes from an
-entry is escaped: a description is author text, and a tag in it must be shown,
-not obeyed.  The deploy step that calls it lands with the release that carries
+entry is escaped: a description is package-supplied text, and a tag in it must
+be shown, not obeyed.  The deploy step that calls it lands with the release that carries
 the command — `0.2.9.3` — because the index's workflow installs a pinned
 binary, and until that pin moves Pages serves the `.av` files alone.
 `design/index-site.md` records the site's Northern theme, the per-package
@@ -368,8 +368,8 @@ filtering and pagination.
    `.marran/` or `morko.lock`.  The bytes are written by `morko` itself: ustar
    with a PAX record for a long path, and a gzip wrapper with stored deflate
    blocks, so neither a `tar` nor a compressor version can change them;
-2. uploads it to the author's release `v<version>` with the token from the
-   environment.  An existing release is used, a missing one is created.  A
+2. uploads it to the package owner's release `v<version>` with the token from
+   the environment.  An existing release is used, a missing one is created.  A
    version is immutable: an asset with the same name is accepted only when its
    digest is the one this tarball has (GitHub reports it as `sha256:`), and
    anything else is an error.  A run that stopped after uploading the asset
@@ -389,8 +389,8 @@ filtering and pagination.
 branch, fork and pull-request flow.  For `publish`, `--dry-run` prints the
 tarball, its digest, the archive list, the entry and the branch; for `yank` it
 prints the entry it would write.  Neither sends anything or needs a token, and
-the `publish` dry run reads no index, so a duplicate entry is the real run's
-answer.  The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the
+the `publish` dry run reads no index, so a duplicate entry is reported by the
+real run.  The token comes from `GITHUB_TOKEN` (or an explicit `--token`); the
 tool never stores it.
 
 CI on the index repository runs `morko index check --build`: the entry schema,
@@ -460,8 +460,8 @@ command.
   version the cached pages offer is yanked, the resolver takes the highest of
   them and prints
   `warning: using yanked version 0.3.1 of `tui` because --offline`.  It is a
-  warning and not an error, because the user asked for the mode, and the next
-  online resolution replaces the choice.  A warning never changes the exit
+  warning and not an error, because `--offline` was explicitly selected, and
+  the next online resolution replaces the choice.  A warning never changes the exit
   code.
 - A prerelease is a candidate only when some requirement names one, or when
   `--pre` is given (D16).
@@ -495,7 +495,7 @@ command.
   registry URL, so the override of D17 cannot mix two registries in one cache.
 - Online, a resolution re-fetches every page it needs with `If-None-Match`
   from the validator saved beside it; a host that still has the same page
-  answers `304` and the file is left alone, and a host without a validator
+  returns `304` and the file is left alone, and a host without a validator
   sends the whole page.  There is no TTL and no background refresh: the page a
   resolution sees is the page the registry served at that moment, which is the
   property a TTL would take away.
@@ -591,14 +591,14 @@ accepted alias; release assets, the smoke job and the VS Code extension use
   resolving behind the user's back.
 - `morko index` reads a registry checkout, not a project: no manifest, no
   lock and no configuration, and it runs where it was started.  `build` is
-  what a maintainer runs before a pull request; `check` is what CI runs, and
+  the local check before a pull request; `check` is what CI runs, and
   the two share the readers the resolver uses, so the generator and the
   consumer cannot drift apart.  `--build` resolves a package's dependencies
   against `MORKO_REGISTRY` or the built-in registry; the user configuration is
   not read, because an index is not a project.
 - `morko init` arrives with the project template in `0.2.9.5`; `marran new`
   writes a bare project in the same release and has no manifest, so the two
-  commands answer different questions (`design/stdlib-0.2.9.5.md` §6–7).  The
+  commands cover different ground (`design/stdlib-0.2.9.5.md` §6–7).  The
   template carries a
   `marr.av` with `inputFile` set for the layout it creates, so a project built
   by `init` compiles without a hand-edit of the compiler's configuration: a
@@ -622,7 +622,7 @@ accepted alias; release assets, the smoke job and the VS Code extension use
   fetches both, checks both checksums and requires both to print the released
   version, so a release cannot carry half of a version.  Decided 2026-12-13.
 
-## 9. Open questions
+## 9. Open points
 
 - **Q1.** **Stdlib mixing** (`0.2.9.5`): when a project depends on some `std.*`
   packages, may the others still come from the embedded copy, or is the
@@ -651,8 +651,8 @@ gate build with `marran build`, `morko publish` resumes a run that stopped
 between the upload and the pull request, and
 [`Fancryer/marran-index#1`](https://github.com/Fancryer/marran-index/pull/1)
 went green on `v0.2.9.2` and merged.  `morko add range` in an empty project,
-`morko build` and a run of the result are the end-to-end proof the gate asked
-for.
+`morko build` and a run of the result are the end-to-end proof required by the
+gate.
 
 ## 11. Planned surface for `0.3.x`: `@package` imports
 
@@ -702,7 +702,7 @@ import @tui 'widgets/buttons/' [Buttons [draw] Util]
 Superseded as a syntax proposal by §15, which makes qualified-only imports the
 default with `import m` and uses `[_]` for unqualified names.  This section is
 kept for its rationale, the qualified-table design and the module alias
-discussion; `import module m` is not adopted.
+design; `import module m` is not adopted.
 
 Also not part of `0.2.9.1`.  An import can bring a module into the table
 without putting any of its names into the unqualified scope.
@@ -805,8 +805,8 @@ In Mårran `#` marks constructors and the `#{...}`/`#[...]` literals, so
 ### 13.1 Migration
 
 The old spelling becomes a syntax error, which is loud rather than silent.
-The parser knows the `#` token at that position, so it should not answer with
-a bare `E0013`: it reports "`#` is no longer accepted in an import; write
+The parser knows the `#` token at that position, so it should not report a bare
+`E0013`: it reports "`#` is no longer accepted in an import; write
 `import Base [map]`".  `import Base#map as transform` becomes
 `import Base [map as transform]`.
 
@@ -865,7 +865,7 @@ open language decisions.
    of §11 (`@tui::widgets::draw`)?  The second keeps one spelling for "this is
    a package" and puts `@` inside a reference; the first does not.
 4. **How does it meet `as`?**  §12's `import module @tui widgets as W` already
-   answers the collision with `W::draw`, and a package-level `as`
+   resolves the collision with `W::draw`, and a package-level `as`
    (`import @tui as T`) would give `T::widgets::draw` without widening `::`.
 5. **Imports.**  Does a qualified selector inside an import list exist
    (`import a [m::d]`)?  Today an import list holds plain names.
@@ -914,7 +914,7 @@ need for a `module` keyword in imports.  The decisions are:
    of the module into the unqualified scope while the module remains
    qualified.  In the directory form it is attached to a module name:
    `import 'lib/' [Base [_] Util]`.  Whether `import @native [_]` should exist
-   as a temporary shortcut was left as a separate open question.
+   as a temporary shortcut was left as a separate open point.
 3. **Package qualifiers.**  `import @p` introduces the package qualifier for
    `p::m::d` for the modules of package `p`, without requiring `import @p m`
    for each module.  Modules are resolved and loaded on demand rather than

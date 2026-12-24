@@ -88,7 +88,7 @@ for opaque types, as the roadmap orders it.  Detail in
 
 Memory rather than time: `grep` is the longest row (50.41 s CPU at `small`)
 and the one whose peak RSS the zeta report calls out.  The regex pass already
-took 3.9x off the wall, so the remaining question is what holds the input and
+took 3.9x off the wall, so the remaining issue is what holds the input and
 the result set at once.  Measured and closed without code: the input and the
 result set are not held, the accumulator's versions are, at ~2 KB each, and
 that is a laziness property of a record update (one delayed computation per
@@ -145,7 +145,7 @@ What remains for start-up, by what the numbers say:
 1. **A front-end cache.**  The front end is still re-derived in every process.
    `design/frontend-cache.md` proposes a per-unit cache of the elaborated and
    typed program, keyed by compiler version, path, source hash and the
-   interface hashes of the imports.  It is a proposal with open questions,
+   interface hashes of the imports.  It is a proposal with open points,
    not a decision, and it is measured before it is built.
 2. **The per-process floor.**  `-N16` is baked in (`-with-rtsopts=-N`); the
    idle capabilities are part of the ~31 ms floor and have not been measured.

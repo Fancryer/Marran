@@ -3,14 +3,14 @@
 Status: **decided**, 2026-12-16; implemented in `0.2.9.6`.  The command reads;
 it never resolves, fetches or writes.
 
-## 1. The three questions it answers
+## 1. The three things it reports
 
 - what does this project depend on, and at which versions;
 - is what it depends on on disk;
 - what is in the registry, and which versions of one package exist.
 
-Today the first two are answered by opening `morko.lock` by hand, and the third
-by building the index site or reading `index.av`.  A package manager needs the
+Today the first two require opening `morko.lock` by hand, and the third
+requires building the index site or reading `index.av`.  A package manager needs the
 first two in a terminal and the third before adding a dependency.
 
 ## 2. The command
@@ -24,9 +24,8 @@ morko list --local <name>  one row of the project's list
 ```
 
 - **The project is the default.**  `check`, `fetch`, `build`, `add` and
-  `update` are project commands, and "what do I depend on" is the question a
-  person asks at a prompt.  `--registry` says that the command will go to the
-  network.
+  `update` are project commands, and "what do I depend on" is the primary
+  terminal query.  `--registry` says that the command will go to the network.
 - A name argument means versions, so it reads the registry; with `--local` it
   filters the project's rows instead.
 - `--offline` with `--registry` fails immediately with the registry address and
@@ -50,19 +49,19 @@ local            0.0.0    path ../local     in place
 - `SOURCE` is the lock's source: `builtin` for a package the compiler carries,
   `registry`, `git <short commit>`, `path <directory>`.  The registry URL is not
   in the table — it is in the lock and in the `av` form — because it is longer
-  than everything else and rarely the question.
+  than everything else and rarely the focus.
 - `STATE` is what `missingTrees` already computes: `present` (a tree under
   `.marran/packages/<name>`), `missing` (`morko fetch` will create it), `in
   place` (a path dependency, nothing to copy), `—` (builtin, no tree by
   design).
 - The order is the lock's, which is sorted by name.
 - The rows are the lock's, not a resolution: `list` never touches the network
-  and never rewrites the lock.  A project without a lock is told so, with
+  and never rewrites the lock.  A project without a lock reports that state, with
   `morko build` as the next step: `build` is what writes the lock, `check`
   only reads it.
 - `--local <name>` that the lock does not know is not an error: the header is
-  printed and the table stays empty.  Naming a package that is absent is a
-  question with the answer "nothing", not a failure of the command.
+  printed and the table stays empty.  Naming a package that is absent reports
+  "nothing", not a failure of the command.
 
 ## 4. The registry catalog
 
@@ -92,9 +91,9 @@ std.core
   0.1.0    >=0.2.6 <0.3      yes
 ```
 
-`MARR` is the compiler range of the entry, so "does this version work with my
-`marran`" is answered without resolving.  `YANKED` is shown because `yank`
-exists and "why is 0.1.0 not chosen" should be visible here rather than in a
+`MARR` is the compiler range of the entry, so it shows whether a version works
+with the current `marran` without resolving.  `YANKED` is shown because `yank`
+exists and the absence of `0.1.0` should be visible here rather than in a
 resolver error.  Newest first.
 
 ## 6. `--format av`
@@ -120,15 +119,15 @@ list {
 }
 ```
 
-`state` is the only field the lock does not have, and it is the answer to "is
-this on disk".
+`state` is the only field the lock does not have, and it says whether the
+package is on disk.
 
 ## 7. What it does not do
 
 - it does not resolve, fetch, update or write anything, including the lock;
 - it does not report outdated packages: that needs the registry and belongs to
   `morko update --dry-run` or a flag of its own;
-- it does not print a dependency tree; `--tree` is a later question;
+- it does not print a dependency tree; `--tree` is later work;
 - it does not print colour in this release (colour is the compiler's diagnostic
   topic, `0.2.9.6`, and a table is not a diagnostic);
 - it does not add `--format json`; Av is the project's format and the index's,

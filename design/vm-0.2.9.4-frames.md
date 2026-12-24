@@ -63,7 +63,7 @@ that suspends a frame writes them.
   value on its stack: `execAt rt cont fr (IValue result : stack) rest`.
 - **A host call.**  `runBlock`/`runBlockWith` build a frame with `frPc =
   blockCodeOffset`, `frStack = []`, and enter through `exec`.  The outer frame
-  answers `RetHost` and leaves the loop.
+  returns `RetHost` and leaves the loop.
 
 ### 1.2 Helpers
 

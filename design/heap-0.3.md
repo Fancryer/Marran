@@ -1,13 +1,13 @@
 # The heap: records first (`0.3.x`)
 
-Status: **base draft**, 2026-12-16.  This records the shape of the heap we
-discussed for `0.3.x` and nothing more: records are the case the measurements
+Status: **base draft**, 2026-12-16.  This records the shape of the heap under
+consideration for `0.3.x` and nothing more: records are the case the measurements
 reach, so they are written out; the allocator, the collector, the value tagging
 and the other aggregates are left open on purpose.  Nothing here is decided
-until it is listed under §9 as settled rather than as a question.
+until it is listed under §9 as settled rather than open.
 
 The work belongs to the roadmap line "`0.3.x` — formal semantics; the runtime
-and GC; compact values" (`ROADMAP.md`), and the item it answers is the live
+and GC; compact values" (`ROADMAP.md`), and the item it addresses is the live
 growth of `grep` (`design/vm-0.2.9.4-grep.md`).
 
 ## 1. What is expensive today
@@ -118,7 +118,7 @@ takes a version of `Stats` from two kilobytes to five words, and it needs two
 things this draft does not fix:
 
 - a marker per slot for "this word is the value" versus "this word is a cell",
-  which is the same "is it forced" answer a thunk carries today — a tagging
+  which is the same "is it forced" decision a thunk carries today — a tagging
   scheme, or a per-layout mutability-free bit vector;
 - a decision about what `var` and delayed fields look like in the same array,
   since they cannot be inlined.
@@ -162,13 +162,13 @@ Written down only so the record design does not close a door:
   share the layout mechanism is open;
 - the collector: how it finds the cells (the layout's mutabilities and types
   are what a trace needs), whether it is precise, and what `imm`/snapshots do
-  to it, are the hard questions of the roadmap line;
+  to it, are the hard issues of the roadmap line;
 - whether TROLL adopts the runtime or stays on the GHC heap is open
   (`ROADMAP.md`), and the interpreter stays the reference either way.
 
 ## 9. Settled vs open
 
-Settled by this discussion:
+Settled here:
 
 - a layout is interned once per record type and shared by its values;
 - a value is a linear sequence led by the layout and followed by its cells;

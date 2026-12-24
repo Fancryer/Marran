@@ -1,10 +1,10 @@
 # `marran fmt`: the canonical layout of `0.2.9.3`
 
-Status: **accepted**, 2026-12-15.  D1–D35 are the maintainer's decisions,
-taken while the release was open; §9 records the four points that were derived
-first and confirmed afterwards, and §4.1 records the corner-case answers that
-fixed the shapes in §5.  No syntax, no static semantics and no evaluated value
-changes: `fmt` rewrites whitespace, and only whitespace.
+Status: **accepted**, 2026-12-15.  D1–D35 are the settled decisions; §9
+records the four points settled after the initial derivation, and §4.1 records
+the corner-case decisions that fixed the shapes in §5.  No syntax, no static
+semantics and no evaluated value changes: `fmt` rewrites whitespace, and only
+whitespace.
 
 ## 1. Scope
 
@@ -60,17 +60,17 @@ so the number is close to how the code is written already.
 ### 3.2 Where a break comes from
 
 `fmt` is fully canonical: the width and the rule for the construct decide every
-break, and a break the author wrote survives only where it carries a comment or
+break, and a break the writer wrote survives only where it carries a comment or
 a blank line (D3, D26, A1).
 
 - **A construct that fits is one line.**  A declaration, a body, a block, an
   `if`, a `match`, a lambda, an application, a chain of operators, a binding —
   each is rendered on one line when its whole one-line form, together with the
   delimiter that ends the line (`;`, `,`, `)`, `]`, `}`), ends at column 90 or
-  before, however the author wrote it (D1, D3).  A line the author split is
-  joined; a line the author kept is broken when it does not fit.
+  before, however the writer wrote it (D1, D3).  A line the writer split is
+  joined; a line the writer kept is broken when it does not fit.
 - **Otherwise the construct's own rule decides.**  Where a construct puts its
-  continuation, its keyword and its delimiters is fixed by §5; the author
+  continuation, its keyword and its delimiters is fixed by §5; the writer
   cannot choose a different shape.  The same expression written across three
   lines and on one line has the same canonical form.
 - **A comment or a blank line is a barrier.**  It has no width to fit into and
@@ -136,7 +136,7 @@ the keyword", never as an alignment to the end of the preceding token.
 |---|---|
 | D1 | The canonical width is 90 columns, counted with the delimiter that ends the line. |
 | D2 | An atomic unit — a name, a literal, `#Name`, `r@field`, a keyword — is never split. A line that cannot fit one exceeds the width. |
-| D3 | Every construct — a declaration, a body, a block, an `if`, a `match`, a lambda, an application, a chain of operators, a binding — is rendered on one line when its whole one-line form fits, however the author broke it (A1). Otherwise the rule for the construct applies. |
+| D3 | Every construct — a declaration, a body, a block, an `if`, a `match`, a lambda, an application, a chain of operators, a binding — is rendered on one line when its whole one-line form fits, however the writer broke it (A1). Otherwise the rule for the construct applies. |
 | D4 | Base is the column of the first token of the line where the construct begins; a leading `:` does not count. |
 | D5 | A block `( … ; … )` puts its content at `open+1`, aligns the following statements with the first, and closes with `)` on its own line at the column of `(`. A grouping `( e )` of one expression keeps `(` attached to the token before it, its continuation at the indent of the line that carries the `(` plus two, and `)` at the end of its last line. A block or grouping that fits is one line (A1). |
 | D6 | A bracketed group (`[…]`, `#{…}`, `#[…]`, `{…}`, `{|…}`) opens at the end of the line, puts one element per line at `base+2`, ends every element line but the last with `;` or `,`, and closes at `base`. |
@@ -159,7 +159,7 @@ the keyword", never as an alignment to the end of the preceding token.
 | D23 | Invariants: `fmt` is idempotent, and the output parses to the same AST as the input. Both are tested on every example program. |
 | D24 | `fmt` never changes a program: the tokens and their order are those of the input, including the spelling of every literal. |
 | D25 | CI runs `marran fmt --check` from the same commit that lands `fmt`; the tree is brought to the canonical form in that commit. |
-| D26 | The author's line breaks decide nothing: a line the author split is joined when the construct fits, and a line the author kept is broken when it does not. Only a comment or a blank line keeps a break of its own (D17, D18). |
+| D26 | The writer's line breaks decide nothing: a line the writer split is joined when the construct fits, and a line the writer kept is broken when it does not. Only a comment or a blank line keeps a break of its own (D17, D18). |
 | D27 | A declaration's parameter list is separated from its name by one space: `funct find [A]`, `type Map [K V]`, `enum Maybe [T]`, `effect Loop [T]`, `row Console [T]`. |
 | D28 | The output has no trailing whitespace and no final newline: a line ends where its last character ends, and the file ends with the last line's last character. Blank lines between lines are preserved exactly. |
 | D29 | A clause head that does not fit wraps its patterns with the continuation aligned at the column of the first pattern; the guard and `=>` end the last head line, a guard that no longer fits starting a new line at that same column. A handler clause's head wraps the same way. |
@@ -167,16 +167,16 @@ the keyword", never as an alignment to the end of the preceding token.
 | D31 | A record with a row tail opens as `#{tail |`, puts its fields at `base+2` and closes at `base`. |
 | D32 | A fit test measures a head as one line even where the head itself breaks (`Measured`); a `Hinge` stops a group's or a fill's own fit test, so a head and the construct below it decide independently.  One stands before a bracket-headed value after `=`, and one after a lambda head, so a body that breaks does not drag the head or the type annotation into a break. |
 | D33 | `under`: the head has three shapes — the whole head on the `under` line; the effect on that line with `to` at its end and the block at `base+2`; or, when the effect does not fit after `under`, `under` alone, the effect at `base+2`, `to` at the base and the block at `base+2` (B8). |
-| D34 | A statement sequence in a body collapses to one line when the whole of it fits, even when the author wrote its statements on separate lines; a comment or a blank line between two statements is a barrier (A1). |
+| D34 | A statement sequence in a body collapses to one line when the whole of it fits, even when the writer wrote its statements on separate lines; a comment or a blank line between two statements is a barrier (A1). |
 | D35 | A lambda: `{` ends the line, the body at `base+2`, `}` on its own line at the base of the line that carries `{`; a lambda never moves to the next line after `=`; a lambda that fits is one line (A1). |
 
 ### 4.1 The corner cases
 
 D1–D31 fixed the model; the shapes in §5 were then settled corner by corner.
-These are the answers, and §5 refers to them by their letter:
+These are the decisions, and §5 refers to them by their letter:
 
 - **A1** A construct whose whole one-line form fits is one line, however the
-  author split it.  It holds for a declaration, a block, a body, a lambda, an
+  writer split it.  It holds for a declaration, a block, a body, a lambda, an
   application, an operator chain and a binding (D3, D26, D34).
 - **A2** A block branch of `if` puts `(` on its own line at `base+2`, its
   content one column past `(`, and `)` at the `(` column (D5).
@@ -233,7 +233,7 @@ module Json [
 ```
 
 The list is canonical: one name per line when it does not fit, whatever
-grouping the author used (D15, D26).  A comment or a blank line between two
+grouping the writer used (D15, D26).  A comment or a blank line between two
 names is a barrier and keeps its place.
 
 ### 5.2 Imports
@@ -406,7 +406,7 @@ A body that does not fit there starts two columns further.
 ### 5.7 Blocks
 
 A block that fits is one line, with `;` between statements and none after the
-last one (the parser rejects a trailing `;`), however the author wrote it
+last one (the parser rejects a trailing `;`), however the writer wrote it
 (A1):
 
 ```marr
@@ -452,7 +452,7 @@ The whole `if` on one line when it fits:
 funct taken (n Int) : Int = if n `<` 1 then 0 else n
 ```
 
-Otherwise the D12 shape, whichever way the author wrote it: `if c then` ends
+Otherwise the D12 shape, whichever way the writer wrote it: `if c then` ends
 the line, the branch is at `base+2`, `else` is at `base`, and the final else
 branch is at `base+2`:
 
@@ -506,7 +506,7 @@ place at the base, `else` still stands at the base, and the branch follows at
 
 ### 5.9 `match` and `handle`
 
-A `match` that fits is one line, arms and all, however the author broke it
+A `match` that fits is one line, arms and all, however the writer broke it
 (A1):
 
 ```marr
@@ -690,7 +690,7 @@ line.
 
 An application breaks before an argument it cannot keep on the line; the
 argument's line is at `base+2` (D8).  An application that fits is one line,
-however the author split it (§3.2, D26):
+however the writer split it (§3.2, D26):
 
 ```marr
     decode_go (i `+` 2) bs n
@@ -928,7 +928,7 @@ The diff is large because the canonical form re-shapes constructions all over
 the tree, not because anything about the program moves: 81 of the 82 sources
 under `app/` change across the release, +2645 and −2539 lines, and two Haskell
 files join them (`app/Main.hs` registers the command, `app/Lsp/Server.hs`
-answers the formatting request).  D25 lands the CI gate in the same release so
+satisfies the formatting request).  D25 lands the CI gate in the same release so
 that the tree cannot drift back.
 
 | Change | Count |
@@ -962,8 +962,7 @@ would call the new text non-canonical.
 
 ## 9. Points settled during the design
 
-The rules below were derived first and confirmed by the maintainer on
-2026-12-14; they are decisions, not proposals.
+The rules below were settled on 2026-12-14; they are decisions, not proposals.
 
 ### 9.1 A comment or a blank line inside a group
 

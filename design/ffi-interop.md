@@ -1,8 +1,8 @@
-# FFI and interop: the boundary question
+# FFI and interop: the boundary design
 
-Status: **discussion record and decisions**, 2026-12-06.  FFI and opaque types
+Status: **design record and decisions**, 2026-12-06.  FFI and opaque types
 are both planned for `0.3.0`, because a handle must be opaque from the first
-release that exposes one (F12).  F1–F13 are answered; this document scopes what
+release that exposes one (F12).  F1–F13 are settled; this document scopes what
 "interop" can mean, separates the levels that are easy from the ones that are
 not, and records the ABI decisions.  It does not change the `0.2` surface.
 
@@ -71,7 +71,7 @@ pointers stay out of the public FFI.
 
 ### 3.1 Decided value traps
 
-These are settled; they answer F3–F6:
+These are settled; they settle F3–F6:
 
 | Mårran value | Boundary representation | Consequence |
 |---|---|---|
@@ -186,7 +186,7 @@ effect; `InterpError` remains the uncatchable abort channel.
 
 ## 6. Memory and lifetimes
 
-The questions are ownership, mutation and GC:
+The open points are ownership, mutation and GC:
 
 - who allocates and who frees a returned buffer;
 - copy-in/copy-out versus a borrowed slice with a lifetime;
@@ -270,7 +270,7 @@ Mårran calling Haskell has the mirror image: link the Haskell function into
 the runtime (H-A), or `foreign export ccall` it and call it through H-B.  A
 GHC-heap value must not cross the C boundary except through a `StablePtr` or
 an opaque handle.  GHC's Haskell ABI is not stable across versions; a
-"cross-GHC Haskell plugin" is not a promise we can make.
+"cross-GHC Haskell plugin" is not a promise the compiler can make.
 
 If the host is Haskell and wants callbacks, the same re-entrancy rules as
 section 4 apply, plus RTS rules: `-threaded`, bound threads, `safe` foreign
@@ -361,70 +361,70 @@ shape now:
 - the native table should reserve a `foreign` kind and a symbolic namespace
   in `0.2.9.0`, even though no foreign call is executable until `0.3.0`.
 
-## 11. Questions
+## 11. Settled points
 
 **F1. Scope.**  Which levels are first-class for `0.3.0`: value-level only,
 function-level both ways, runtime embedding, process-level IPC?
 
-**Answered:** value-level and function-level, in both directions.  Embedding
+**Decision:** value-level and function-level, in both directions.  Embedding
 and IPC are not first-class in `0.3.0`.
 
 **F2. Value model.**  F1 flat only, F1 + F3 handles (recommended), F2
 `repr(C)` records, or F4 raw pointers?
 
-**Answered:** F1 + F3.
+**Decision:** F1 + F3.
 
 **F3. `Float`.**  Mårran `Float` is exact decimal plus IEEE specials.  Does
 the boundary convert to IEEE `double` (lossy), carry a decimal string, reject
 non-representable values, or expose a bignum handle?
 
-**Answered:** a decimal handle; IEEE only through an explicit `CFloat`/`CDouble`.
+**Decision:** a decimal handle; IEEE only through an explicit `CFloat`/`CDouble`.
 
 **F4. `Int`.**  Checked `int64_t`, a bignum handle, or both?
 
-**Answered:** a bignum handle; C scalars only through an explicit `CInt*`.
+**Decision:** a bignum handle; C scalars only through an explicit `CInt*`.
 
 **F5. Strings and bytes.**  UTF-8 pointer + length; copy or borrow; who owns
 the buffer?
 
-**Answered:** UTF-8 pointer plus byte length, never NUL-terminated; a C buffer
+**Decision:** UTF-8 pointer plus byte length, never NUL-terminated; a C buffer
 is copied into an immutable `Bytes`.
 
 **F6. Records and enums.**  Opaque handles only, `repr(C)` only, or both?
 
-**Answered:** opaque handle plus generated accessors; `repr(C)` is not adopted.
+**Decision:** opaque handle plus generated accessors; `repr(C)` is not adopted.
 
 **F7. Callbacks.**  None, pure only, effectful with re-entrancy, or a request
 protocol?
 
-**Answered:** pure callbacks only in `0.3.0` (b): the checker enforces an empty
+**Decision:** pure callbacks only in `0.3.0` (b): the checker enforces an empty
 row.  Effectful callbacks (c) and the request protocol (d) are backlog;
 handlers and continuations never cross the boundary.
 
 **F8. Effects and blocking.**  A built-in `FFI` effect, per-library effects,
 explicit rows, or a token; synchronous only or an async bridge?
 
-**Answered:** E-2, a library declares its own effect with one operation per
+**Decision:** E-2, a library declares its own effect with one operation per
 foreign function, and the native handler implements the operations.  B-1,
 synchronous only; the async worker bridge (B-2) is backlog.
 
 **F9. Memory.**  Copy-in/copy-out, borrowed slices with lifetimes, or handles
 with finalizers; who frees; what does `imm` do to a handle?
 
-**Answered:** `String` and `Bytes` are copied in and out in `0.3.0`; borrowed
+**Decision:** `String` and `Bytes` are copied in and out in `0.3.0`; borrowed
 slices wait for a region or lifetime mechanism.  A handle uses explicit
 `release`/`with` plus a finalizer as a safety net.  `imm` follows M-1.
 
 **F10. Haskell.**  Is the supported path the same-GHC library API, the C ABI,
 or both?  (A cross-GHC Haskell plugin ABI is not promised.)
 
-**Answered:** H-A for the same build (compiler, tests, embedding) and H-B as
+**Decision:** H-A for the same build (compiler, tests, embedding) and H-B as
 the public stable contract; no cross-GHC ABI; H-C for isolation.
 
 **F11. Managed runtimes.**  Which are first-class bindings (JNI, P/Invoke,
 WASM, N-API) and which are community or IPC?
 
-**Answered:** JVM and .NET first through JNI and P/Invoke; JS/WASM, N-API and
+**Decision:** JVM and .NET first through JNI and P/Invoke; JS/WASM, N-API and
 Haxe later or community.
 
 **F12. Opaque types.**  FFI is `0.3.0` and opaque types were planned for
@@ -432,14 +432,14 @@ Haxe later or community.
 `0.3.1`, or do opaque types move into `0.3.0` so that handles are protected
 from the start?
 
-**Answered:** opaque types move into `0.3.0`; a handle is opaque from the first
+**Decision:** opaque types move into `0.3.0`; a handle is opaque from the first
 release that exposes one.
 
 **F13. Security.**  Which controls are mandatory: the import manifest and
 allowlist (S-1), the `unsafe` boundary (S-2), process isolation (S-3), or
 ambient authority (S-4)?
 
-**Answered:** S-1 by default plus S-2 at the declaration; S-3 for untrusted
+**Decision:** S-1 by default plus S-2 at the declaration; S-3 for untrusted
 plugins; S-4 rejected.
 
 ## 12. What is realistic

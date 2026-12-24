@@ -6,8 +6,8 @@ decided; it records the problem found while designing `0.2.9.5`
 
 ## 1. The problem
 
-`morko.av` has one dependency list, and two audiences read it: the people who
-build the package, and its author when the tests run.  A package whose
+`morko.av` has one dependency list, read for two purposes: building the
+package, and running its tests.  A package whose
 `src/` needs `std.core` and whose `tests.marr` needs `std.test` must declare
 both:
 
@@ -81,7 +81,7 @@ between:
 The first is honest and is the smaller change; it also needs a test that an
 old manifest still parses.
 
-## 5. Questions to settle before code
+## 5. Points to settle before code
 
 1. `dev` as its own key, or a `dev` flag on one entry inside `deps`?  A flag
    keeps a single list but makes every dependency's spelling heavier; a key

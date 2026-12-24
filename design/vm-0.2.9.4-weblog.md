@@ -132,7 +132,7 @@ drift, and special-casing small maps would buy back noise.
   not on any benchmark's hot path, so it stays as it is until something
   measures it.
 - The `under Error` in `field`/`int_or` (5 installs per line) is the next
-  candidate; it needs a total parser, which is an API question and not taken
+  candidate; it needs a total parser, which is an API concern and not taken
   here.
 
 ## 5. Gate

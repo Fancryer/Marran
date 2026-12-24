@@ -70,7 +70,7 @@ integer primitive.  None of them touches a language rule.
   benchmark that copies one beside its program — measured the last build
   instead of the tree.  A file that exists now wins; the embedded copy is the
   fallback.  A regression test writes `app/stdlib/ordering.marr` into a
-  temporary project and checks that it is the one that answers.
+  temporary project and checks that it is the one that is used.
 - **`snapshot-read` counts one read per `var` cell.**  The interpreter logged
   `EvSnapRead` per binding occurrence, TROLL per cell of the snapshot, and the
   `snapshot` workload's `EVENTS:` line differed.  `snapshotEnv` now takes a
@@ -312,7 +312,7 @@ cheaply.
   are in `test/StdlibSpec.hs`; `find_all`, `full_match` and `matches` print what
   they printed before the pass.
 - **Loader:** the disk-wins rule has its own regression test (a stdlib module
-  written into a temporary project answers, not the embedded copy), and the
+  written into a temporary project is used, not the embedded copy), and the
   suite's "embeds every stdlib source that is on disk" still holds.
 - **Fused integer calls:** a probe prints the forcing order of both operands,
   the value, `===` on one binding and on two occurrences, and every fused
@@ -324,7 +324,7 @@ cheaply.
 
 ## 6. What this says about the stage ladder
 
-- The delta and epsilon increments did what the gate asked: every realistic
+- The delta and epsilon increments satisfied the gate: every realistic
   workload and every suite program now runs on TROLL, the differential is
   byte-exact, and the machine's win is visible where the interpreter allocates
   most (`events`, `sales`, `weblog`, `ledger`, `encoding`: 1.6–3.3x less peak
@@ -357,7 +357,7 @@ cheaply.
   `FIELDSET` copies the spine of the record, which the interpreter also does,
   and the closure's `var` binding is the same box in both engines.  `freeze`
   and `defer` move by tens of percent between sessions and sit near parity in
-  the final run (0.78x and 1.07–1.08x); they are evaluation-shape questions,
+  the final run (0.78x and 1.07–1.08x); they are evaluation-shape differences,
   not semantics.
 - The instruction count did not change: 3 600 per input line of `weblog`.  What
   the loop removed is the per-instruction overhead; the hottest measured
@@ -450,7 +450,7 @@ reverted binary.
 ## 7. Points 4 and 5: what was decided
 
 Point 4 is implemented; point 5 is explicitly deferred.  The two are different
-questions: point 4 is about *how* a saturated arithmetic call reaches its
+considerations: point 4 is about *how* a saturated arithmetic call reaches its
 result, point 5 about *how* an `Int` is represented.  Point 4 was done in the
 form that changes no language rule; the eager form was rejected.  Point 5
 stays a representation decision for a later pass, and nothing here changes the
@@ -556,7 +556,7 @@ they move the ratio directly.
 
 The decision recorded here is option (3), defer: the payload is not where the
 traces spend their time, and the representational options are a language
-question for a pass that has a measured reason to take it.
+language decision for a pass that has a measured reason to take it.
 
 ## 8. Profiling
 

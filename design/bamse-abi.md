@@ -405,7 +405,7 @@ applications are compiled as before.
 
 A `val` binding is the cell the interpreter gives it, not the cell of its
 right-hand side: `FRESH` allocates a forwarding cell in front of the planned
-expression, so `val y = x` answers `false` for `=== x y` exactly as the
+expression, so `val y = x` evaluates to `false` for `=== x y` exactly as the
 interpreter does, and a binding of a declaration value does not collapse into
 the declaration's own cell.
 
@@ -465,20 +465,20 @@ place where a boundary bug would be silent otherwise.
    (AB8), and the fallback set is the per-alpha skip list of Q3 (a).
 9. a malformed archive is a diagnostic, never an exception (Q24 a).
 
-## 11. Resolved questions (2026-12-06)
+## 11. Resolved points (2026-12-06)
 
-**AO1. The fallback notice.**  **Answer: (i).**  A normal run stays silent;
+**AO1. The fallback notice.**  **Decision: (i).**  A normal run stays silent;
 `build` lists the declarations it did not compile and `--vm-trace` reports a
 runtime escalation.  stdout and stderr therefore keep the interpreter's bytes
 (Q24 a), and "visible" means visible to the tooling rather than to a program's
 output.
 
-**AO2. Q54, the structural traversal.**  **Answer: (i).**  One shared traversal
+**AO2. Q54, the structural traversal.**  **Decision: (i).**  One shared traversal
 over the shared value view; V materialises at the boundary (AB2), so the
 interpreter's `Conv` code is the single implementation.  The decision and its
 reasoning are recorded in `design/vm-bamse-round2.md` §10.6.
 
-**AO3. The reach of Q52 (i).**  **Answer: confirmed.**  Q52 (i) governs shared
+**AO3. The reach of Q52 (i).**  **Decision: adopted.**  Q52 (i) governs shared
 cells: every `var` binding and every object that has crossed.  V-local objects
 stay in `VmValue` and keep the typed layout of Q13 (b).  The alternative reading
 is not adopted.

@@ -46,7 +46,7 @@ a value, and an `imm` would snapshot a value that does not exist yet.
 
 `let rec x = e`, where `x` does not occur free in `e`, is exactly `let x = e`:
 the binding is an alias of the cell the right-hand side left, and
-`let rec x = y in === x y` answers `true`, as `let x = y` does.  For `val rec`
+`let rec x = y in === x y` evaluates to `true`, as `let x = y` does.  For `val rec`
 the distinction is unobservable, because a `val` always makes its own cell
 (`val x = y` gives `=== x y` -> `false`).
 

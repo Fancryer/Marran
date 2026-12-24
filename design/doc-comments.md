@@ -65,7 +65,7 @@ module: the reader must not need the source to show it.
 - **Docs for cases and operations.**  A comment between two constructors is
   inside the declaration, not above it, so by §1 it is ordinary.  Whether a
   constructor or an effect operation may carry its own doc is undecided, and
-  it needs a place in the format if the answer is yes.
+  it needs a place in the format if it is allowed.
 - **A mixed run.**  §1 names a run of line comments and one block comment.
   Whether a block comment may follow a run of line comments in one
   attachment is undecided; until it is, that is two comments and the run
@@ -74,6 +74,6 @@ module: the reader must not need the source to show it.
   consumer shows it as text.  A markup subset (Markdown or something else)
   belongs to the far future and to its own design; when it comes, the
   interface keeps storing text and the renderer owns the presentation.
-  Meanwhile every renderer escapes author-supplied text: a package comes
-  from someone else, so its documentation is untrusted input for the site,
-  the editor and anything else that displays it.
+  Meanwhile every renderer escapes package-supplied text: a package comes
+  from outside the compiler, so its documentation is untrusted input for the
+  site, the editor and anything else that displays it.

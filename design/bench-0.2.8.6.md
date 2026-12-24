@@ -126,4 +126,4 @@ of its recursive directory walk; its allocation is identical.
 - The `encoding` cost was accepted for `0.2.8.6`.  Making the non-tail boundary
   cheaper (for example, avoiding the transient cell when the callee's body is
   known not to call) is a new design decision, not a bug fix, so it is left for
-  `0.2.9.0`/TROLL unless requested.
+  `0.2.9.0`/TROLL unless taken up separately.

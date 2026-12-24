@@ -2,7 +2,7 @@
 
 Status: **proposal, backlog**, 2026-12-16.  This is the direction taken after
 `0.2.9.4` item 6: cache the elaborated and typed program, not the AST.
-Nothing here is decided; §7 lists the questions that have to be answered
+Nothing here is decided; §7 lists the points that have to be settled
 before a line of it is written.  It follows the rule every item has had: a
 hit must produce the same bytes as a miss, and the cache is measured before it
 is built.
@@ -105,7 +105,7 @@ inference it replaces, so this is measured before anything is built:
 - If a hit is not clearly faster, the item closes without code — the same rule
   items 1, 3 and 5 followed.
 
-## 7. Open questions
+## 7. Open points
 
 1. **Scope.**  Project tree only (`.marran/frontend/`), a shared per-user
    cache keyed by absolute path and hash, or a cache of the stdlib built at

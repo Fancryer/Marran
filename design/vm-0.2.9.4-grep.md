@@ -68,7 +68,7 @@ live set, it raises the heap from 81.6 to 104.4 MiB.
 ## 2. The accumulator costs two kilobytes per version
 
 `weblog`'s `Map` probe had already shown that a Mårran-level loop is the
-expensive thing; here the same question is asked of record updates.  A
+expensive thing; the same issue arises for record updates.  A
 four-field record rebuilt four times per iteration, 50 000 iterations, same
 binary:
 
@@ -177,7 +177,7 @@ the compact-heap work, and it is where the number actually falls.
 
 ## 4. Why not a tree, or a strict record
 
-The representation question does not arise here: `grep`'s accumulator is a
+The representation issue does not arise here: `grep`'s accumulator is a
 record of four `Int`s, and the cost is per **version**, not per field or per
 key.  A strict record would force the fields and change the order in which a
 field expression's effects run; that is a language decision, and the
@@ -201,7 +201,7 @@ decomposes as:
 - ~2 KB of live data per record version, held by the VM's cells,
   environments and deferred block calls.
 
-The last part is the real answer to the item and the only one with a large
+The last part is the real finding for the item and the only one with a large
 lever, and it is a laziness property of the update, not a representation of
 the field table.
 
@@ -234,15 +234,15 @@ Two moves need a decision, and one does not:
 - a VM change that drops a version once its last field is forced (the profile
   gives the sites: `freshCell`, `newEnv`, `deferBlockCall`);
 - the compact record layout of §6, after which `grep` should be re-measured
-  before anything else is asked of it;
+  before anything else is required of it;
 - a `0.3.x` loop form that lets a workload keep one mutable accumulator
   without a handler, after which `grep` can be re-measured on its own merits.
 
 ## 6. A note for the flat record layout
 
-The compact-heap question that came up with this item: can a record be a linear
+The compact-heap point that came up with this item: can a record be a linear
 sequence, since the type, the field count and the offsets are known?  The
-answer is yes; the base draft is `design/heap-0.3.md`.  The short version: the
+decision is yes; the base draft is `design/heap-0.3.md`.  The short version: the
 access side is already flat — `FIELDGET` takes a zero-based index into the
 canonical sorted field order (`design/bamse-schema.md`), a literal's layout is
 interned once (`analyzeRecord` → `encodeTypeTextIn`), and the constant table
@@ -270,7 +270,7 @@ with three points still open, and none of them decided here:
 - **fields stay cells**, at least for `var` fields and for anything still
   delayed, so the array is a vector of addresses and the first win is the
   environment and the `Map` it holds; storing an `Int` inline is the step that
-  makes a version five words, and it needs the same "is it forced" answer a
+  makes a version five words, and it needs the same "is it forced" decision a
   thunk carries today;
 - **the offset of a field is a compile-time constant.**  Records are closed
   (§6.1): the parser's `recordType` is a bare list of fields, the row in
