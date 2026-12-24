@@ -3,16 +3,16 @@
 Status: reference for `0.3.0`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
-The executable is `marran-exe`.  It accepts an optional configuration, one
+The executable is `marran`.  It accepts an optional configuration, one
 command, and (for `run`) the program's own arguments.
 
 ```cli
-marran-exe [--config FILE] [--input-file FILE | -i FILE]
+marran [--config FILE] [--input-file FILE | -i FILE]
            [--interpreter] [--vm-trace] [--color auto|always|never]
            [--warn unused.<group>] [--no-warn unused.<group>]
            COMMAND ...
-marran-exe --help | -h
-marran-exe --version | -V
+marran --help | -h
+marran --version | -V
 ```
 
 ## 1. Commands
@@ -42,9 +42,9 @@ script to standard output; it writes no file and reads neither the project nor
 the registry.  A typical installation is
 
 ```marr-sh
-marran-exe completions bash > ~/.local/share/bash-completion/completions/marran
-marran-exe completions zsh  > ~/.zfunc/_marran
-marran-exe completions fish > ~/.config/fish/completions/marran.fish
+marran completions bash > ~/.local/share/bash-completion/completions/marran
+marran completions zsh  > ~/.zfunc/_marran
+marran completions fish > ~/.config/fish/completions/marran.fish
 ```
 
 The script completes the commands, the flags, their fixed values (the phases of
@@ -145,7 +145,7 @@ exits 1.
 
 ### `fmt`
 
-`marran-exe fmt PATH...` rewrites sources in place and says nothing when it
+`marran fmt PATH...` rewrites sources in place and says nothing when it
 succeeds.  An explicit file path is formatted whatever its suffix; a directory
 is walked in name order and contributes its `*.marr` files, skipping entries
 whose names begin with `.` (including `.marran/`).  `fmt -` reads standard
@@ -179,7 +179,7 @@ save formats is the editor's setting, not the server's.
 
 ### `lsp`
 
-`marran-exe lsp` speaks the Language Server Protocol over stdin/stdout.  It
+`marran lsp` speaks the Language Server Protocol over stdin/stdout.  It
 takes no arguments and is meant to be started by an editor, not by hand; the
 process reads JSON-RPC frames from stdin and must not print anything else
 there.  Diagnostics and log messages reach the editor through the protocol,
@@ -524,35 +524,35 @@ code can be any integer.  `lsp` exits with the language server's own code;
 Run the configured program with its configured arguments:
 
 ```marr-sh
-marran-exe run
+marran run
 ```
 
 Check a single file, ignoring the configured `inputFile`:
 
 ```marr-sh
-marran-exe check src/Main.marr
+marran check src/Main.marr
 ```
 
 Print the typed program:
 
 ```marr-sh
-marran-exe dump infer --format pretty src/Main.marr
+marran dump infer --format pretty src/Main.marr
 ```
 
 Pass arguments to the program:
 
 ```marr-sh
-marran-exe run src/Main.marr -- --verbose input.dat
+marran run src/Main.marr -- --verbose input.dat
 ```
 
 Use a project configuration explicitly:
 
 ```marr-sh
-marran-exe --config tools/marr.av check src/Main.marr
+marran --config tools/marr.av check src/Main.marr
 ```
 
 Start the language server over stdio (normally done by an editor):
 
 ```marr-sh
-marran-exe lsp
+marran lsp
 ```

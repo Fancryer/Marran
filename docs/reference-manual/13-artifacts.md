@@ -218,7 +218,7 @@ An index entry:
 The index is the list of units a built tree contains.  `build` writes it and
 `run`, `test` and `dump bamse` read it.  `0.3.0` does not scan unit files or
 rebuild a missing or stale index: such an index is `E0024`, and the message
-asks for `marran-exe build`.
+asks for `marran build`.
 
 ### 13.2.3. Payload types, rows, effects and schemes
 

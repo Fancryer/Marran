@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 - 2026-12-24
+
+- Follow the compiler rename to `marran` for the managed server executable,
+  the `marr.serverExecutable` default and the PATH fallback.
+
 ## 0.1.6 - 2026-12-24
 
 - Describe formatting and semantic tokens in the Marketplace overview and

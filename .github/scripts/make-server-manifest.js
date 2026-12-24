@@ -6,8 +6,9 @@
 // be the ones the build jobs computed.
 //
 // `assets` is the compiler and `morko` the package manager: one release ships
-// both binaries of the same version (design D10).  Older readers of `assets`
-// see exactly what they saw before; `morko` sits next to it.
+// both binaries of the same version (design D10).  The compiler section stays
+// under `assets` so existing extension readers keep working after the command
+// itself is renamed to `marran`; `morko` sits next to it.
 
 const fs = require('fs');
 const path = require('path');

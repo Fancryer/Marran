@@ -2,10 +2,9 @@
 
 This chapter installs the compiler, checks that it runs, and connects it to
 the editor.  You can either download a released server or build the compiler
-from source; both produce the same `marran-exe`.
-
-There is no command called `marran`.  The executable is **`marran-exe`**; the
-editor extension and every command below use that name.
+from source; both produce the same executable, **`marran`**.  The editor
+extension and every command below use that name; the `0.2` line called it
+`marran-exe`.
 
 ## 1. What you need
 
@@ -33,17 +32,17 @@ the asset for your platform from the
 Linux x86-64:
 
 ```marr-sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0/marran-exe-linux-x64.gz
-gunzip marran-exe-linux-x64.gz
-chmod +x marran-exe-linux-x64
-mv marran-exe-linux-x64 marran-exe
-./marran-exe --version
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.1/marran-linux-x64.gz
+gunzip marran-linux-x64.gz
+chmod +x marran-linux-x64
+mv marran-linux-x64 marran
+./marran --version
 ```
 
 The last command prints the compiler version:
 
 ```text
-marran-exe 0.3.0
+marran 0.3.0.1
 ```
 
 On macOS the commands are the same with `darwin-arm64` or `darwin-x64` in
@@ -52,30 +51,30 @@ Gatekeeper refuses to start one, remove the quarantine attribute after you
 have checked the checksum:
 
 ```marr-sh
-xattr -d com.apple.quarantine marran-exe
+xattr -d com.apple.quarantine marran
 ```
 
-On Windows, download `marran-exe-win32-x64.gz`, decompress it with a gzip tool
+On Windows, download `marran-win32-x64.gz`, decompress it with a gzip tool
 (for example `gzip -d` from Git for Windows or 7-Zip), and rename the result to
-`marran-exe.exe`.  The extension can install the server for you, so a manual
+`marran.exe`.  The extension can install the server for you, so a manual
 download is only needed for the command line.
 
-Put `marran-exe` somewhere on `PATH` if you want to run it from any directory.
+Put `marran` somewhere on `PATH` if you want to run it from any directory.
 
 From `0.2.9.4` on, every release also carries the package manager, one archive
 per platform next to the compiler's, unpacked the same way.
 `morko` runs the compiler as a child process, so it finds it on `PATH` as
-`marran` or `marran-exe`:
+`marran`:
 
 ```marr-sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0/morko-exe-linux-x64.gz
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.1/morko-exe-linux-x64.gz
 gunzip morko-exe-linux-x64.gz
 chmod +x morko-exe-linux-x64
 mv morko-exe-linux-x64 morko
 morko --version
 ```
 
-This prints `morko 0.3.0`: the number is the compiler's, because the two are
+This prints `morko 0.3.0.1`: the number is the compiler's, because the two are
 released together.  The manifest lists the second binary in its `morko`
 section, with the same `url`, `sha256` and `size` fields as `assets`.  What the
 package manager does is described in [Packages and `morko`](../morko.md).
@@ -86,13 +85,13 @@ The manifest contains the SHA-256 of every archive.  The editor extension
 checks it automatically; check it yourself after a manual download:
 
 ```marr-sh
-curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.3.0/server-manifest.json
+curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.1/server-manifest.json
 sha=$(jq -r '.assets["linux-x64"].sha256' server-manifest.json)
-echo "$sha  marran-exe-linux-x64.gz" | sha256sum -c -
+echo "$sha  marran-linux-x64.gz" | sha256sum -c -
 ```
 
 On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.  On Windows,
-`Get-FileHash -Algorithm SHA256 marran-exe-win32-x64.gz` prints the same
+`Get-FileHash -Algorithm SHA256 marran-win32-x64.gz` prints the same
 value.
 
 The manifest also names the channel (`stable` or `nightly`), the commit and
@@ -104,7 +103,7 @@ the version, so a bug report can quote exactly which server was running.
 git clone https://github.com/Fancryer/Marran.git
 cd Marran
 stack build
-stack exec marran-exe -- --version
+stack exec marran -- --version
 ```
 
 `stack build` builds the library and the executable; `stack exec` runs the
@@ -132,7 +131,7 @@ Install **Mårran Language Support** from the Marketplace, or from a terminal:
 code --install-extension Fancryer.marr
 ```
 
-The extension starts `marran-exe lsp` and talks to it over standard
+The extension starts `marran lsp` and talks to it over standard
 input/output.  On first use it downloads the server for your platform into
 VS Code's global storage, checks the archive against the manifest's SHA-256,
 and installs it atomically.  When a newer build is available it offers to
@@ -142,7 +141,7 @@ The relevant settings are:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `marr.serverExecutable` | `marran-exe` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
+| `marr.serverExecutable` | `marran` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
 | `marr.serverArguments` | `["lsp"]` | arguments passed to the server |
 | `marr.serverChannel` | `stable` | `stable` follows compiler releases; `nightly` follows the rolling development build |
 | `marr.serverAutoUpdate` | `true` | download the managed server and check for updates |
@@ -152,16 +151,16 @@ right choice when you built the compiler yourself:
 
 ```json
 {
-  "marr.serverExecutable": "/home/you/.local/bin/marran-exe"
+  "marr.serverExecutable": "/home/you/.local/bin/marran"
 }
 ```
 
 If no managed server and no configured executable are available, the
-extension falls back to `marran-exe` on `PATH`.
+extension falls back to `marran` on `PATH`.
 
 ## 6. Troubleshooting
 
-**`marran-exe: command not found`.**  The directory with the executable is not
+**`marran: command not found`.**  The directory with the executable is not
 on `PATH`.  Add it, or set `marr.serverExecutable` to the full path.
 
 **The extension cannot download a server.**  The `stable` channel reads the
@@ -177,7 +176,7 @@ distribution, build from source on that machine.
 Check the SHA-256, then remove the quarantine attribute as shown above.
 
 **The server starts but the editor shows no diagnostics.**  Run
-`marran-exe lsp` by hand and check that it stays open waiting for JSON-RPC on
+`marran lsp` by hand and check that it stays open waiting for JSON-RPC on
 stdin.  The extension's **Mårran** output channel and
 **Developer: Show Logs → Extension Host** contain the client's side of the
 conversation.

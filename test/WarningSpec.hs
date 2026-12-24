@@ -126,9 +126,9 @@ withExe action = do
   fromEnv <- lookupEnv "MARRAN_EXE"
   found <- case fromEnv of
     Just path -> pure (Just path)
-    Nothing -> findExecutable "marran-exe"
+    Nothing -> findExecutable "marran"
   case found of
-    Nothing -> pendingWith "set MARRAN_EXE to a built marran-exe to run the command tests"
+    Nothing -> pendingWith "set MARRAN_EXE to a built marran to run the command tests"
     Just path -> action path
 
 -- ---------------------------------------------------------------------------

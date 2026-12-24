@@ -56,7 +56,7 @@ function autoUpdateEnabled() {
  * The executable the user explicitly configured, if any.
  *
  * A value at any scope means the user wants to run that program; the managed
- * download then steps aside.  The default (`marran-exe`) does not count.
+ * download then steps aside.  The default (`marran`) does not count.
  */
 function manualExecutable() {
   const info = configuration().inspect('serverExecutable');
@@ -82,7 +82,7 @@ function platformKey() {
 }
 
 function executableName() {
-  return process.platform === 'win32' ? 'marran-exe.exe' : 'marran-exe';
+  return process.platform === 'win32' ? 'marran.exe' : 'marran';
 }
 
 /** Open an HTTPS response, following GitHub's redirects to the asset host. */
@@ -327,7 +327,7 @@ async function pruneServers(context, keepDirectory) {
 
 async function resolveServer(context) {
   if (manualExecutable()) return manualExecutable();
-  if (!autoUpdateEnabled()) return 'marran-exe';
+  if (!autoUpdateEnabled()) return 'marran';
 
   try {
     const prepared = await prepareServer(context);
@@ -339,7 +339,7 @@ async function resolveServer(context) {
     log(`managed server unavailable: ${messageOf(error)}`);
   }
 
-  return (await newestInstalled(context, serverChannel())) ?? 'marran-exe';
+  return (await newestInstalled(context, serverChannel())) ?? 'marran';
 }
 
 async function startClient(context, command) {
@@ -370,7 +370,7 @@ async function startClient(context, command) {
     log(`could not start ${command}: ${detail}`);
     const choice = await vscode.window.showErrorMessage(
       `Mårran: could not start the language server (${detail}). ` +
-        'Set "marr.serverExecutable" to a working marran-exe, or open the Mårran output channel.',
+        'Set "marr.serverExecutable" to a working marran, or open the Mårran output channel.',
       'Show Output',
     );
     if (choice === 'Show Output') output?.show();
@@ -390,7 +390,7 @@ async function restartClient(context) {
 
 async function activationCommand(context) {
   if (manualExecutable()) return manualExecutable();
-  if (!autoUpdateEnabled()) return 'marran-exe';
+  if (!autoUpdateEnabled()) return 'marran';
 
   // Start from a previously downloaded server immediately.  The update check
   // below then runs in the background, so an offline start does not wait for a

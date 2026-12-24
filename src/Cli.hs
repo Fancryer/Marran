@@ -317,7 +317,7 @@ testTarget cli target =
 --   missing completion, and the test in "CompletionsSpec" fails.
 marranCompletion :: CompletionSpec
 marranCompletion = CompletionSpec {
-    specPrograms = ["marran-exe", "marran"]
+    specPrograms = ["marran"]
   , specCommands =
       [ ("run", "run a program")
       , ("test", "run the program's tests")
@@ -358,38 +358,38 @@ marranCompletion = CompletionSpec {
 
 usage :: String
 usage = unlines $
-  [ "usage: marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  [ "usage: marran [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
   , "                  [--allow-foreign NAME]"
   , "                  run [FILE] [-- PROGRAM_ARGS...]"
-  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "       marran [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
   , "                  [--allow-foreign NAME]"
   , "                  --run [FILE] [-- PROGRAM_ARGS...]"
-  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "       marran [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--interpreter] [--vm-trace] [--warn unused.<group>]"
   , "                  [--allow-foreign NAME]"
   , "                  test [FILE] [-- PROGRAM_ARGS...]"
-  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "       marran [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--warn unused.<group>] [--allow-foreign NAME]"
   , "                  check [FILE]"
-  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "       marran [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--warn unused.<group>] [--allow-foreign NAME]"
   , "                  build [FILE]"
-  , "       marran-exe [--config FILE] [--input-file FILE | -i FILE]"
+  , "       marran [--config FILE] [--input-file FILE | -i FILE]"
   , "                  [--allow-foreign NAME]"
   , "                  dump PHASE [--format pretty|sexp] [FILE]"
-  , "       marran-exe dump bamse [--check] [FILE|DIR]"
-  , "       marran-exe lsp"
-  , "       marran-exe new NAME"
-  , "       marran-exe fmt [--check] FILE... | -"
-  , "       marran-exe completions bash|zsh|fish|pwsh"
-  , "       marran-exe --help | -h"
-  , "       marran-exe --version | -V"
-  , "       marran-exe bench [CRITERION_ARGS...]"
-  , "       marran-exe --bench [CRITERION_ARGS...]"
-  , "       marran-exe --bench-edges [CRITERION_ARGS...]"
-  , "       marran-exe                         run the bundled examples"
+  , "       marran dump bamse [--check] [FILE|DIR]"
+  , "       marran lsp"
+  , "       marran new NAME"
+  , "       marran fmt [--check] FILE... | -"
+  , "       marran completions bash|zsh|fish|pwsh"
+  , "       marran --help | -h"
+  , "       marran --version | -V"
+  , "       marran bench [CRITERION_ARGS...]"
+  , "       marran --bench [CRITERION_ARGS...]"
+  , "       marran --bench-edges [CRITERION_ARGS...]"
+  , "       marran                         run the bundled examples"
   , ""
   , "phases: lex, parse, elaborate, infer, interpret, bamse"
   ]

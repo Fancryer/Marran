@@ -350,7 +350,7 @@ def table(results: dict[str, dict], baseline: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--marran", help="path to marran-exe")
+    parser.add_argument("--marran", help="path to marran")
     parser.add_argument("--steps", type=int, default=5000,
                         help="bindings (chain) or loop iterations (loop)")
     parser.add_argument(

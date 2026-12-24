@@ -10,8 +10,8 @@ so a slow phase of the machine affects both engines alike.
 
 The measured command is the shipped one:
 
-    marran-exe run <program> -- <inputs>            (vm: TROLL)
-    marran-exe --interpreter run <program> -- ...   (interpreter only)
+    marran run <program> -- <inputs>            (vm: TROLL)
+    marran --interpreter run <program> -- ...   (interpreter only)
 
 Every sample must print the expected ``RESULT ...`` line; a mismatch or a
 non-zero exit aborts the comparison instead of reporting a number.
@@ -151,7 +151,7 @@ def format_table(results: dict[str, dict[str, dict]], geomean: float) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--marran", help="path to marran-exe")
+    parser.add_argument("--marran", help="path to marran")
     parser.add_argument("--profile", choices=["tiny", "small", "default", "large"], default="tiny")
     parser.add_argument(
         "--data",

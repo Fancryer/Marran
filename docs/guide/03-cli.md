@@ -22,7 +22,7 @@ Run it with two arguments.  Everything after `--` goes to the program and not
 to the compiler:
 
 ```marr-sh
-marran-exe run echo_args.marr -- alpha beta
+marran run echo_args.marr -- alpha beta
 ```
 
 ```text
@@ -41,7 +41,7 @@ The standard-input example reads one integer and doubles it:
 it reads the process's standard input, so the usual shell redirection works:
 
 ```marr-sh
-printf '21\n' | marran-exe run read_int.marr
+printf '21\n' | marran run read_int.marr
 ```
 
 ```text
@@ -59,9 +59,9 @@ target the compiler runs the configured `inputFile`, which defaults to
 `main.marr`:
 
 ```marr-sh
-marran-exe run hello          # the same as hello.marr
-marran-exe run                # inputFile, normally main.marr
-marran-exe check hello.marr   # type-check only
+marran run hello          # the same as hello.marr
+marran run                # inputFile, normally main.marr
+marran check hello.marr   # type-check only
 ```
 
 A target that contains a path separator is used exactly as written.  A bare
@@ -85,7 +85,7 @@ inputFile "echo_args.marr"
 args ["alpha", "beta"]
 ```
 
-With that file in the current directory, `marran-exe run` prints the same two
+With that file in the current directory, `marran run` prints the same two
 lines as the explicit command.  Relative paths inside a configuration are
 resolved against the configuration file's directory, so a project that keeps
 its sources in `src/` writes:
@@ -102,8 +102,8 @@ A layer only states the fields it changes.  `--config FILE` reads a specific
 project file and `--input-file FILE` (or `-i`) overrides the target:
 
 ```marr-sh
-marran-exe --config ci.marr.av run
-marran-exe -i src/Other.marr check
+marran --config ci.marr.av run
+marran -i src/Other.marr check
 ```
 
 Unknown keys, duplicate keys and values of the wrong type are configuration

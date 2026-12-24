@@ -2,17 +2,17 @@
 
 Status: normative for release `0.3.0`.
 
-The executable is `marran-exe` in the `0.2` line.  It accepts an optional
-configuration, one command, and (for `run` and `test`) the program's own
-arguments.
+The executable is `marran` from `0.3.0.1` on; the `0.2` line called it
+`marran-exe`.  It accepts an optional configuration, one command, and (for
+`run` and `test`) the program's own arguments.
 
 ```cli
-marran-exe [--config FILE] [--input-file FILE | -i FILE]
+marran [--config FILE] [--input-file FILE | -i FILE]
            [--interpreter] [--vm-trace] [--color auto|always|never]
            [--warn unused.<group>] [--no-warn unused.<group>]
            COMMAND ...
-marran-exe --help | -h
-marran-exe --version | -V
+marran --help | -h
+marran --version | -V
 ```
 
 ## 12.1. Commands
@@ -139,7 +139,7 @@ exits 1.
 
 ### 12.1.4. `fmt`
 
-`marran-exe fmt PATH...` rewrites sources in place and says nothing when it
+`marran fmt PATH...` rewrites sources in place and says nothing when it
 succeeds.  An explicit file path is formatted whatever its suffix; a directory
 is walked in name order and contributes its `*.marr` files, skipping entries
 whose names begin with `.` (including `.marran/`).  `fmt -` reads standard
@@ -173,7 +173,7 @@ save formats is the editor's setting, not the server's.
 
 ### 12.1.5. `lsp`
 
-`marran-exe lsp` speaks the Language Server Protocol over stdin/stdout.  It
+`marran lsp` speaks the Language Server Protocol over stdin/stdout.  It
 takes no arguments and is meant to be started by an editor, not by hand; the
 process reads JSON-RPC frames from stdin and must not print anything else
 there.  Diagnostics and log messages reach the editor through the protocol,
@@ -522,35 +522,35 @@ and the protocol surface of `lsp` are required as stated; the exact bytes of
 Run the configured program with its configured arguments:
 
 ```marr-sh
-marran-exe run
+marran run
 ```
 
 Check a single file, ignoring the configured `inputFile`:
 
 ```marr-sh
-marran-exe check src/Main.marr
+marran check src/Main.marr
 ```
 
 Print the typed program:
 
 ```marr-sh
-marran-exe dump infer --format pretty src/Main.marr
+marran dump infer --format pretty src/Main.marr
 ```
 
 Pass arguments to the program:
 
 ```marr-sh
-marran-exe run src/Main.marr -- --verbose input.dat
+marran run src/Main.marr -- --verbose input.dat
 ```
 
 Use a project configuration explicitly:
 
 ```marr-sh
-marran-exe --config tools/marr.av check src/Main.marr
+marran --config tools/marr.av check src/Main.marr
 ```
 
 Start the language server over stdio (normally done by an editor):
 
 ```marr-sh
-marran-exe lsp
+marran lsp
 ```

@@ -46,23 +46,23 @@ jobs:
         include:
           - os: ubuntu-22.04
             target: linux-x64
-            executable: marran-exe
+            executable: marran
             package-manager: morko-exe
           - os: ubuntu-22.04-arm
             target: linux-arm64
-            executable: marran-exe
+            executable: marran
             package-manager: morko-exe
           - os: windows-latest
             target: win32-x64
-            executable: marran-exe.exe
+            executable: marran.exe
             package-manager: morko-exe.exe
           - os: macos-15-intel
             target: darwin-x64
-            executable: marran-exe
+            executable: marran
             package-manager: morko-exe
           - os: macos-15
             target: darwin-arm64
-            executable: marran-exe
+            executable: marran
             package-manager: morko-exe
 
     steps:
@@ -219,7 +219,7 @@ jobs:
           else
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${NIGHTLY_TAG}/server-manifest.json"
           fi
-          rm -f manifest.json asset.gz marran-exe morko-exe
+          rm -f manifest.json asset.gz marran morko-exe
           for attempt in 1 2 3 4 5 6; do
             if curl -fsSL "$url" -o manifest.json; then
               break
@@ -241,10 +241,10 @@ jobs:
             rm -f asset.gz
           }
           # Both binaries of one version, as advertised (design D10).
-          fetch assets marran-exe
+          fetch assets marran
           fetch morko morko-exe
           release="$(jq -r '.version' manifest.json)"
           release="${release%%-nightly*}"
-          test "$(./marran-exe --version)" = "marran-exe $release"
+          test "$(./marran --version)" = "marran $release"
           test "$(./morko-exe --version)" = "morko $release"
           jq -r '"published " + .version + " (" + .channel + ", " + .commit + ")"' manifest.json

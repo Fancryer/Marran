@@ -61,7 +61,7 @@ The example prints one value of each base type:
 Run it:
 
 ```marr-sh
-marran-exe run literals.marr
+marran run literals.marr
 ```
 
 ```text

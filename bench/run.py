@@ -2,7 +2,7 @@
 """Run the standard-library benchmarks.
 
 Each workload is an ordinary Mårran program under ``bench/programs``.  A run
-goes through the same ``marran-exe run`` path a user takes: the shipped engine
+goes through the same ``marran run`` path a user takes: the shipped engine
 reads the BAMSE tree ``build`` wrote, while ``--interpreter`` elaborates and
 type checks the source; process start-up is inside the measurement in both
 cases.  That is deliberate: the point is the end-to-end cost of a realistic
@@ -15,7 +15,7 @@ expectation from ``gen.py``, so a run that silently does less work fails.
 
 Usage:
     stack build            # optimized; --fast numbers are not representative
-    python3 bench/run.py --marran "$(stack path --local-install-root)/bin/marran-exe"
+    python3 bench/run.py --marran "$(stack path --local-install-root)/bin/marran"
     python3 bench/run.py --profile small --runs 3
     python3 bench/run.py --engine interpreter --profile small --runs 3
 
@@ -117,10 +117,10 @@ def find_marran(explicit: str | None) -> str:
         if not os.path.isfile(path):
             raise SystemExit(f"marran executable not found: {candidate}")
         return os.path.abspath(path)
-    found = shutil.which("marran-exe")
+    found = shutil.which("marran")
     if not found:
         raise SystemExit(
-            "marran-exe is not on PATH; build it and pass --marran or MARRAN_EXE"
+            "marran is not on PATH; build it and pass --marran or MARRAN_EXE"
         )
     return found
 
@@ -391,7 +391,7 @@ def format_table(results: list[dict]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--marran", help="path to marran-exe")
+    parser.add_argument("--marran", help="path to marran")
     parser.add_argument(
         "--engine",
         choices=["vm", "interpreter"],

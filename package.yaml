@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.3.0
+version:             0.3.0.1
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -81,7 +81,7 @@ library:
   - template-haskell
 
 executables:
-  marran-exe:
+  marran:
     main:                Main.hs
     source-dirs:         app
     ghc-options:

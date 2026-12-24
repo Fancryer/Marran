@@ -58,11 +58,11 @@ class MarranCliLexerTest(unittest.TestCase):
 
     def test_synopsis_continuation_is_not_a_command(self):
         source = (
-            "marran-exe [--config FILE] [--input-file FILE | -i FILE]\n"
+            "marran [--config FILE] [--input-file FILE | -i FILE]\n"
             "           [--warn unused.<group>] COMMAND ...\n"
         )
         parts = tokens(source, MarranCliLexer())
-        self.assertIn((Name.Function, "marran-exe"), parts)
+        self.assertIn((Name.Function, "marran"), parts)
         self.assertIn((Name.Variable, "COMMAND"), parts)
         self.assertIn((Punctuation, "..."), parts)
         self.assertIn((Name.Attribute, "--input-file"), parts)
@@ -70,7 +70,7 @@ class MarranCliLexerTest(unittest.TestCase):
 
     def test_no_error_tokens(self):
         source = (
-            "marran-exe [--config FILE] [--input-file FILE | -i FILE]\n"
+            "marran [--config FILE] [--input-file FILE | -i FILE]\n"
             "           [--warn unused.<group>] COMMAND ...\n"
             "morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]\n"
         )
@@ -87,22 +87,22 @@ class MarranShLexerTest(unittest.TestCase):
 
     def test_command_subcommand_and_flags(self):
         parts = tokens(
-            "marran-exe dump infer --format pretty src/Main.marr",
+            "marran dump infer --format pretty src/Main.marr",
             MarranShLexer(),
         )
-        self.assertIn((Name.Function, "marran-exe"), parts)
+        self.assertIn((Name.Function, "marran"), parts)
         self.assertIn((Name.Function, "dump"), parts)
         self.assertIn((Name.Attribute, "--format"), parts)
         self.assertIn((Name, "pretty"), parts)
         self.assertIn((Name, "src/Main.marr"), parts)
 
     def test_shell_example_with_pipe_and_comment(self):
-        source = "printf '21\\n' | marran-exe run read_int.marr  # read one integer\n"
+        source = "printf '21\\n' | marran run read_int.marr  # read one integer\n"
         parts = tokens(source, MarranShLexer())
         self.assertIn((Name.Function, "printf"), parts)
         self.assertIn((String.Single, "'21\\n'"), parts)
         self.assertIn((Operator, "|"), parts)
-        self.assertIn((Name.Function, "marran-exe"), parts)
+        self.assertIn((Name.Function, "marran"), parts)
         self.assertIn((Comment.Single, "# read one integer"), parts)
 
     def test_variable_assignment_and_command_substitution(self):
@@ -116,9 +116,9 @@ class MarranShLexerTest(unittest.TestCase):
         self.assertIn((String.Single, "'.assets[\"linux-x64\"].sha256'"), parts)
 
     def test_prompt(self):
-        parts = tokens("$ marran-exe run hello.marr\n", MarranShLexer())
+        parts = tokens("$ marran run hello.marr\n", MarranShLexer())
         self.assertIn((Generic.Prompt, "$ "), parts)
-        self.assertIn((Name.Function, "marran-exe"), parts)
+        self.assertIn((Name.Function, "marran"), parts)
         self.assertIn((Name.Function, "run"), parts)
 
     def test_no_error_tokens(self):

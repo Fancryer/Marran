@@ -6,7 +6,7 @@ same server, and the command line works on its own.
 
 ## 1. What runs where
 
-`marran-exe lsp` is the server.  It reads JSON-RPC frames from standard input
+`marran lsp` is the server.  It reads JSON-RPC frames from standard input
 and writes them to standard output, and it writes its own tracing to standard
 error, so it must be started by an editor rather than used from a terminal.
 
@@ -105,7 +105,7 @@ tree.  A source file that exists in the project is opened where it is.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `marr.serverExecutable` | `marran-exe` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
+| `marr.serverExecutable` | `marran` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
 | `marr.serverArguments` | `["lsp"]` | arguments passed to the server |
 | `marr.serverChannel` | `stable` | `stable` follows compiler releases; `nightly` follows the rolling development build |
 | `marr.serverAutoUpdate` | `true` | download the managed server and check for updates |
@@ -115,7 +115,7 @@ That is the right choice when you built the compiler yourself:
 
 ```json
 {
-  "marr.serverExecutable": "/home/you/.local/bin/marran-exe"
+  "marr.serverExecutable": "/home/you/.local/bin/marran"
 }
 ```
 
@@ -133,12 +133,12 @@ binary.  It checks for a newer build in the background and offers a
 keeps whatever server is already installed and stops the background check.
 
 If no managed server and no configured executable are available, the extension
-falls back to `marran-exe` on `PATH`.
+falls back to `marran` on `PATH`.
 
 ## 6. Troubleshooting
 
 **The editor shows no diagnostics.**  Open the **Mårran** output channel and
-**Developer: Show Logs → Extension Host**.  Check that `marran-exe lsp` starts
+**Developer: Show Logs → Extension Host**.  Check that `marran lsp` starts
 by hand and waits for input; a server that exits immediately explains an empty
 problem list.
 

@@ -41,15 +41,15 @@ reference.  The sources are in `docs/`, and `mkdocs.yml` builds the site.
 The project is a Stack project and needs GHC 9.12.4 (see `stack.yaml`).
 
 ```
-stack build          # library and the marran-exe driver
+stack build          # library and the marran driver
 stack test           # the Hspec suites and the example programs
 ```
 
-`tools/marran-exe` runs the executable of the most recent `stack build`, so
-`marran-exe` in `PATH` never lags behind the sources.  Link it once:
+`tools/marran` runs the executable of the most recent `stack build`, so
+`marran` in `PATH` never lags behind the sources.  Link it once:
 
 ```
-ln -s "$PWD/tools/marran-exe" ~/.local/bin/marran-exe
+ln -s "$PWD/tools/marran" ~/.local/bin/marran
 ```
 
 `stack test` runs the Hspec suites for unification, generalisation, freezing,
@@ -63,15 +63,15 @@ rejected by the type checker. A failure fails the test suite.
 The executable runs the same examples by hand:
 
 ```
-stack exec marran-exe                          # run the examples
-stack exec marran-exe -- run NAME              # run one program
-stack exec marran-exe -- check NAME            # check without interpreting
-stack exec marran-exe -- dump infer --format sexp NAME
+stack exec marran                          # run the examples
+stack exec marran -- run NAME              # run one program
+stack exec marran -- check NAME            # check without interpreting
+stack exec marran -- dump infer --format sexp NAME
                                                # print one phase
-stack exec marran-exe -- --run NAME            # the 0.2 alias for run
-stack exec marran-exe -- --bench --csv bench.csv
+stack exec marran -- --run NAME            # the 0.2 alias for run
+stack exec marran -- --bench --csv bench.csv
                                                # the benchmark graphs
-stack exec marran-exe -- --bench-edges --csv bench_edges.csv
+stack exec marran -- --bench-edges --csv bench_edges.csv
                                                # the wider edge sweep
 ```
 
@@ -84,7 +84,7 @@ the source; the full CLI contract is in `docs/cli.md`.  A successful `run` or
 The `Fancryer.marr` extension for VS Code is published on the [Visual Studio
 Marketplace](https://marketplace.visualstudio.com/items?itemName=Fancryer.marr).
 It provides syntax highlighting for `.marr` files and a client for
-`marran-exe lsp`; the extension source is in [`editors/vscode`](editors/vscode).
+`marran lsp`; the extension source is in [`editors/vscode`](editors/vscode).
 The extension downloads and updates the matching server from the GitHub
 releases, and `marr.serverExecutable` overrides that when you build your own.
 

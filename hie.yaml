@@ -3,7 +3,7 @@ cradle:
     - path: "./src"
       component: "Marran:lib"
     - path: "./app"
-      component: "Marran:exe:marran-exe"
+      component: "Marran:exe:marran"
     - path: "./app-morko"
       component: "Marran:exe:morko-exe"
     - path: "./test"

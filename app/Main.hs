@@ -85,7 +85,7 @@ dispatchWith style cli = case cliCommand cli of
   CommandHelp ->
     putStr usage
   CommandVersion ->
-    putStrLn ("marran-exe " ++ releaseBanner)
+    putStrLn ("marran " ++ releaseBanner)
 
 -- | @marran new@: write a bare project and say where it went.
 newCommand :: FilePath -> IO ()

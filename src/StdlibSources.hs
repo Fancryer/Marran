@@ -3,7 +3,7 @@
 
 -- | The standard-library packages that travel inside the executable.
 --
---   A downloaded @marran-exe@ has no @packages/@ next to it, so the loader
+--   A downloaded @marran@ has no @packages/@ next to it, so the loader
 --   falls back to this map when the search on disk finds nothing (D11 of
 --   @design\/stdlib-0.2.6.md@, P4 of @design\/stdlib-0.2.9.5.md@).  The files
 --   are read at compile time and each one is registered as a build dependency:

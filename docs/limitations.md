@@ -109,7 +109,7 @@ The compiler writes `ilyn` interfaces for `run`, `test`, `check` and `build`,
 but `0.3.0` does not read them back as a cache and does not recheck only
 changed units: every command checks the sources it is given and rewrites the
 interfaces.  A missing or stale BAMSE index is not rebuilt by scanning unit
-files; it is `E0024` and the message asks for `marran-exe build`.  The format
+files; it is `E0024` and the message asks for `marran build`.  The format
 records `sourceHash`, `publicHash` and `deps` so a later compiler can add
 incremental checking.  See [chapter 13](reference-manual/13-artifacts.md)
 §13.2.2 and §13.2.4.

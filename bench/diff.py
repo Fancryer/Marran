@@ -17,7 +17,7 @@ enum constructor.  A function *body* that stays uncompiled is a regression, and
 so is a ``main`` that the build does not compile.
 
 Usage:
-    python3 bench/diff.py --marran path/to/marran-exe
+    python3 bench/diff.py --marran path/to/marran
     python3 bench/diff.py --profile tiny --gen
     python3 bench/diff.py --workload ledger --keep
 
@@ -279,7 +279,7 @@ def compare(name: str, marran: str, spec: dict, data_dir: str, want: str,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--marran", default=None,
-                        help="marran-exe to test (default: $MARRAN_EXE or PATH)")
+                        help="marran to test (default: $MARRAN_EXE or PATH)")
     parser.add_argument("--profile", default="tiny", choices=PROFILES)
     parser.add_argument("--data", default=None,
                         help="input directory (default: bench/data-<profile>)")

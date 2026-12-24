@@ -3,15 +3,15 @@
 #
 # `stack build` writes the driver into `.stack-work`; a copy installed into
 # `~/.local/bin` would stay at whatever build was copied last.  This launcher
-# resolves the build output on every run, so `marran-exe` always matches the
-# last build.  Symlink `~/.local/bin/marran-exe` to this file once.
+# resolves the build output on every run, so `marran` always matches the
+# last build.  Symlink `~/.local/bin/marran` to this file once.
 set -eu
 
 self=$(readlink -f -- "$0")
 root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd -P)
 
 newest=
-for candidate in "$root"/.stack-work/dist/*/*/build/marran-exe/marran-exe; do
+for candidate in "$root"/.stack-work/dist/*/*/build/marran/marran; do
   [ -x "$candidate" ] || continue
   if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then
     newest=$candidate
@@ -19,7 +19,7 @@ for candidate in "$root"/.stack-work/dist/*/*/build/marran-exe/marran-exe; do
 done
 
 if [ -z "$newest" ]; then
-  echo "marran-exe: no build in $root/.stack-work; run stack build first" >&2
+  echo "marran: no build in $root/.stack-work; run stack build first" >&2
   exit 127
 fi
 

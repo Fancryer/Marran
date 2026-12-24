@@ -4,10 +4,10 @@
 # server passes.  No registry and no network, so the check is the same on every
 # machine and cannot fail because a host is down.
 #
-# usage: morko-smoke.sh <directory with marran-exe and morko-exe>
+# usage: morko-smoke.sh <directory with marran and morko-exe>
 set -euo pipefail
 
-bin="${1:?usage: morko-smoke.sh <directory with marran-exe and morko-exe>}"
+bin="${1:?usage: morko-smoke.sh <directory with marran and morko-exe>}"
 # A path that came from `stack path` is a Windows one under Git Bash, where
 # `cd` needs the other spelling.
 if command -v cygpath >/dev/null 2>&1; then
@@ -28,7 +28,7 @@ resolve() {
   fi
 }
 
-marran="$(resolve marran-exe)"
+marran="$(resolve marran)"
 morko="$(resolve morko-exe)"
 
 say() {

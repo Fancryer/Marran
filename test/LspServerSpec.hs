@@ -3,10 +3,10 @@
 
 -- | A live smoke test for @marran lsp@: a real executable, real pipes, and
 --   JSON-RPC frames.  It is skipped unless 'MARRAN_EXE' points at a built
---   executable (or @marran-exe@ is on @PATH@), because building the server is
+--   executable (or @marran@ is on @PATH@), because building the server is
 --   the caller's job:
 --
---   > MARRAN_EXE=$(stack path --local-install-root)/bin/marran-exe stack test
+--   > MARRAN_EXE=$(stack path --local-install-root)/bin/marran stack test
 module LspServerSpec (lspServerSpec) where
 
 import Control.Concurrent (threadDelay)
@@ -37,7 +37,7 @@ lspServerSpec = describe "lsp server" $
   it "answers initialize and publishes diagnostics over stdio" $ do
     executable <- locateServer
     case executable of
-      Nothing -> pendingWith "set MARRAN_EXE to a built marran-exe to run the LSP smoke test"
+      Nothing -> pendingWith "set MARRAN_EXE to a built marran to run the LSP smoke test"
       Just path -> smoke path
 
 locateServer :: IO (Maybe FilePath)
@@ -45,7 +45,7 @@ locateServer = do
   fromEnv <- lookupEnv "MARRAN_EXE"
   case fromEnv of
     Just path -> pure (Just path)
-    Nothing -> findExecutable "marran-exe"
+    Nothing -> findExecutable "marran"
 
 -- | The URI a client sends for a path on this platform.  A FilePath is not a
 --   URI: on Windows `file://` and `D:\…` do not parse, and the server ignores

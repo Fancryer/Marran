@@ -28,7 +28,7 @@ signed-literal surface to the `0.2` line.  The English normative
 formats and its tools; known limitations and the deprecation status are in
 [Known limitations and deprecations](limitations.md).  The guide follows the
 language of the release.  The release carries two programs of one version:
-`marran-exe`, the compiler, and `morko`, the package manager described in
+`marran`, the compiler, and `morko`, the package manager described in
 [Packages and `morko`](morko.md).
 
 The editor extension paints structure, keywords and literals with its TextMate

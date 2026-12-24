@@ -2,7 +2,7 @@
   "name": "marr",
   "displayName": "Mårran Language Support",
   "description": "Mårran language support for Visual Studio Code: syntax highlighting, diagnostics, hover, navigation, completion, formatting and semantic tokens.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
   "repository": {
@@ -60,7 +60,7 @@
       "properties": {
         "marr.serverExecutable": {
           "type": "string",
-          "default": "marran-exe",
+          "default": "marran",
           "description": "Path to a Mårran executable that provides the `lsp` command. Setting it disables the automatic download and update of the managed server. A relative name is looked up on PATH."
         },
         "marr.serverArguments": {

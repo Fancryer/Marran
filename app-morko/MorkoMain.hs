@@ -464,12 +464,10 @@ failProblems problems = do
 printVersion :: IO ()
 printVersion = TIO.putStrLn ("morko " <> releaseVersion)
 
--- | What the compiler is called.  The release names it @marran-exe@, so a
---   downloaded pair works as it is unpacked; @marran@ is what a link or a
---   source build calls it, and is tried first because it is the name the
---   documentation of the package manager uses.
+-- | What the compiler is called.  From @0.3.0.1@ the executable is @marran@,
+--   with no legacy alias; look up only the current name.
 compilerNames :: [Text]
-compilerNames = [preferredCompiler, "marran-exe"]
+compilerNames = [preferredCompiler]
 
 preferredCompiler :: Text
 preferredCompiler = "marran"

@@ -7,9 +7,9 @@
 --   The properties are the contract of the design note (D1–D31): formatting is
 --   idempotent, it does not change the program the parser reads, it does not
 --   change the token stream, and it keeps every comment.  The command tests run
---   @marran-exe@ itself, because an exit code is not something a library call
+--   @marran@ itself, because an exit code is not something a library call
 --   can promise: they are skipped unless @MARRAN_EXE@ points at a built
---   executable (or @marran-exe@ is on @PATH@).
+--   executable (or @marran@ is on @PATH@).
 module FormatSpec (formatSpec) where
 
 import Control.Exception (finally)
@@ -674,9 +674,9 @@ withExe action = do
   fromEnv <- lookupEnv "MARRAN_EXE"
   found <- case fromEnv of
     Just path -> pure (Just path)
-    Nothing -> findExecutable "marran-exe"
+    Nothing -> findExecutable "marran"
   case found of
-    Nothing -> pendingWith "set MARRAN_EXE to a built marran-exe to run the fmt command tests"
+    Nothing -> pendingWith "set MARRAN_EXE to a built marran to run the fmt command tests"
     Just path -> action path
 
 -- | Write a source as UTF-8 bytes.  The file a formatter reads is bytes, and

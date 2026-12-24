@@ -369,7 +369,7 @@ checkBuilds fetcher entries = do
   case compiler of
     Nothing ->
       pure
-        [ "`morko index check --build` needs the compiler: put `marran` or `marran-exe` on PATH"
+        [ "`morko index check --build` needs the compiler: put `marran` on PATH"
         ]
     Just path -> fmap concat (mapM (buildOne fetcher path) entries)
 
@@ -444,11 +444,7 @@ marrFiles root = go ""
           else pure [path | takeExtension name == ".marr"]
 
 findCompiler :: IO (Maybe FilePath)
-findCompiler = do
-  preferred <- findExecutable "marran"
-  case preferred of
-    Just path -> pure (Just path)
-    Nothing -> findExecutable "marran-exe"
+findCompiler = findExecutable "marran"
 
 compilerVersion :: Maybe Version
 compilerVersion = either (const Nothing) Just (parseVersion releaseVersion)

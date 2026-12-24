@@ -92,7 +92,7 @@ trollSpec = describe "TROLL" $ do
     case result of
       Left message -> do
         message `shouldContain` "E0024"
-        message `shouldContain` "run `marran-exe build` first"
+        message `shouldContain` "run `marran build` first"
       Right _ -> expectationFailure "a run without a tree succeeded"
 
 -- | Compare the two engines with the event check off and with it on.  The

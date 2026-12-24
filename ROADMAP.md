@@ -111,7 +111,7 @@ Haxe).  These are described below and in the linked design records.
 - The version is `0.3.<n>`; a milestone in the `0.3.0` theme is
   `0.3.0.<n>`.  The tag is `v<version>`.
 - The integration branch is `0.3`.  Compiler release tags publish the
-  `marran-exe` and `morko-exe` assets and `server-manifest.json`; extension
+  `marran` and `morko-exe` assets and `server-manifest.json`; extension
   tags `vscode-v*` publish the Mårran VS Code extension, `av-v*` publish the
   Av syntax extension, and neither is a compiler release.
 - CI runs Linux and Windows builds, `stack test`, canonical `fmt --check`,
@@ -163,7 +163,7 @@ Haxe).  These are described below and in the linked design records.
       are implemented, documented and released.
 - [x] The formatter, LSP, VS Code grammar and documentation cover `0.3.0`.
 - [x] The `0.2` line is complete and archived.
-- [ ] `0.3.0.1` makes the command `marran` with no alias.
+- [x] `0.3.0.1` makes the command `marran` with no alias.
 - [ ] `0.3.0.2` makes imports qualified-only and removes `#`.
 - [ ] `0.3.0.3` adds `module val` constants and stabilizes the provisional
       standard-library modules.

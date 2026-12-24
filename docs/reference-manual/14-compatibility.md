@@ -89,11 +89,10 @@ The language work after `0.2.9.9` is fixed as follows.
   binding recursive, with a one-release migration diagnostic for an annotated
   self-mention without `rec`; negative numeric literals (`-1`, `-3.5`,
   `-0x10`) are signed literals while `- 1` remains partial application.
-- **`0.3.0.x` — the command is `marran`.**  The executable is `marran-exe` in
-  the `0.2` line only because the build tool names a component
+- **`0.3.0.1` — the command is `marran`.**  The executable was `marran-exe`
+  in the `0.2` line only because the build tool names a component
   `<package>-exe` by default; the program itself is `marran`.  The rename
-  lands in the `0.3.0.x` releases, and the changelog says whether the old name
-  still works for a line.
+  lands in `0.3.0.1`, and `marran-exe` is not kept as an alias.
 - **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
   of FFI on a real task, and the first package with a native artifact that Mörkö
   distributes.

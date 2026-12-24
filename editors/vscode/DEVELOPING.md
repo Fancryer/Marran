@@ -33,8 +33,8 @@ Then tag the release commit whose `editors/vscode/package.json` version matches
 the tag:
 
 ```sh
-git tag vscode-v0.1.6
-git push origin vscode-v0.1.6
+git tag vscode-v0.1.7
+git push origin vscode-v0.1.7
 ```
 
 The tag starts the workflow, which verifies the tag against `package.json`,
@@ -55,5 +55,5 @@ bundled `dist/extension.js`, and `npm run package` rebuilds it through the
 
 Open this directory in VS Code and press <kbd>F5</kbd> to start an Extension
 Development Host. Open the project folder in the new window. Set
-`marr.serverExecutable` to the `marran-exe` you built to test the local server
+`marr.serverExecutable` to the `marran` you built to test the local server
 instead of the managed download.

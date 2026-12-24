@@ -5,9 +5,9 @@
 // workflow identical on Linux, macOS and Windows.
 //
 // The release carries two binaries of one version (design D10): the compiler
-// `marran-exe` and the package manager `morko-exe`.  The asset keeps the name
-// the executable has, so `marran-exe-linux-x64.gz` unpacks to `marran-exe`;
-// the metadata says which of the two it is.
+// `marran` and the package manager `morko-exe`.  The asset keeps the name the
+// executable has, so `marran-linux-x64.gz` unpacks to `marran`; the metadata
+// says which of the two it is.
 
 const crypto = require('crypto');
 const fs = require('fs');

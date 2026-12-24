@@ -35,22 +35,22 @@ resolves.  A name the server cannot resolve keeps the grammar's colour.
 ## Requirements
 
 The language server is part of the Mårran compiler, not of this extension.
-By default the extension downloads the matching `marran-exe` from the
+By default the extension downloads the matching `marran` from the
 [GitHub releases](https://github.com/Fancryer/Marran/releases) into its global
 storage on first use and keeps it up to date.  The archive is checked against
 the SHA-256 in `server-manifest.json` before it is launched.
 
 The extension needs network access the first time it prepares a server, and
 when it checks for a newer build.  If that is not possible, install
-`marran-exe` yourself and set `marr.serverExecutable` to its path; a configured
+`marran` yourself and set `marr.serverExecutable` to its path; a configured
 executable disables the managed download.  Without either, the extension falls
-back to `marran-exe` on `PATH`.
+back to `marran` on `PATH`.
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `marr.serverExecutable` | `marran-exe` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
+| `marr.serverExecutable` | `marran` | run this executable instead of the managed download; a relative name is looked up on `PATH` |
 | `marr.serverArguments` | `["lsp"]` | arguments passed to the server |
 | `marr.serverChannel` | `stable` | `stable` follows compiler releases; `nightly` follows the newest development build |
 | `marr.serverAutoUpdate` | `true` | download the managed server and check for updates |

@@ -2,7 +2,7 @@
 
 The guide and reference show two related things in fenced blocks: command
 synopses such as ``morko check|fetch|build [name]`` and shell examples such as
-``marran-exe run hello.marr``.  Bash highlighting colours strings, variables
+``marran run hello.marr``.  Bash highlighting colours strings, variables
 and comments but leaves commands, flags and paths uncoloured, while a synopsis
 is not shell syntax at all.
 
@@ -28,7 +28,7 @@ from pygments.token import (
 
 __all__ = ["MarranCliLexer", "MarranShLexer"]
 
-_TOOLS = r"(?:\./)?(?:marran-exe|morko)"
+_TOOLS = r"(?:\./)?(?:marran|morko)"
 
 
 class MarranCliLexer(RegexLexer):

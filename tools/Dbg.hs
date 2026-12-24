@@ -6,7 +6,7 @@
 --   > stack ghc -- -package Marran -o tools/dbg.exe tools/Dbg.hs
 --   > ./tools/dbg.exe path/to/program.marr
 --
---   Unlike @marran-exe --run@ it accepts a path with directories and does not
+--   Unlike @marran --run@ it accepts a path with directories and does not
 --   interpret the result, which makes it the quickest way to look at what
 --   inference produced for a snippet.
 module Main (main) where

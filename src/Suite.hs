@@ -6,7 +6,7 @@
 --   is elaborated, type-checked and interpreted, and the lines it prints are
 --   compared with the expected output.  The mutation-event check of the
 --   interpreter is enabled for these runs, so an unlicensed event fails the
---   suite as well.  The module is used both by the executable (@marran-exe@)
+--   suite as well.  The module is used both by the executable (@marran@)
 --   and by the Hspec driver, so @stack test@ covers the examples too.
 module Suite (
     Case
@@ -741,13 +741,13 @@ runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
                       else Left (stale (BamseError Nothing "the tree is out of date"))
       where
         stale err = err { bamseMessage =
-          bamseMessage err <> "; run `marran-exe build` first" }
+          bamseMessage err <> "; run `marran build` first" }
 
     bamseFailure err =
       plainFailure 1 (T.unpack (renderBamseError path err))
 
     adviseBuild err = err { bamseMessage =
-      bamseMessage err <> "; run `marran-exe build` first" }
+      bamseMessage err <> "; run `marran build` first" }
 
     runNow sources action =
       if capture

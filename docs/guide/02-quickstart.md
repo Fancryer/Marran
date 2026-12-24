@@ -28,7 +28,7 @@ next declaration, not at a semicolon.
 ## 2. Run it
 
 ```marr-sh
-marran-exe run hello.marr
+marran run hello.marr
 ```
 
 ```text
@@ -36,19 +36,19 @@ Hello, world!
 (done)
 ```
 
-`(done)` is printed by `marran-exe run` after a successful run; it marks the
+`(done)` is printed by `marran run` after a successful run; it marks the
 end of the command, not of the program's output.  The guide's examples are
 checked against the program's own lines only.
 
 To type-check without running, and to print the version:
 
 ```marr-sh
-marran-exe check hello.marr
-marran-exe --version
+marran check hello.marr
+marran --version
 ```
 
 `check` is silent when the program is accepted, and `--version` prints
-`marran-exe 0.3.0`.
+`marran 0.3.0.1`.
 
 ## 3. What the compiler did
 
