@@ -1,8 +1,8 @@
 {
   "name": "marr",
   "displayName": "Mårran Language Support",
-  "description": "Mårran syntax highlighting and a language server client (marran-exe lsp): diagnostics, hover, go to definition, references, rename, code actions, completion and document symbols.",
-  "version": "0.1.5",
+  "description": "Mårran language support for Visual Studio Code: syntax highlighting, diagnostics, hover, navigation, completion, formatting and semantic tokens.",
+  "version": "0.1.6",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
   "repository": {

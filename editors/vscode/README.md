@@ -1,8 +1,7 @@
 # Mårran Language Support
 
 Editor support for [Mårran](https://github.com/Fancryer/Marran): syntax
-highlighting for `.marr` files and a client for the `marran-exe lsp` language
-server.
+highlighting for `.marr` files and a client for the Mårran language server.
 
 ## Features
 
@@ -24,9 +23,14 @@ server.
 - Completion for declarations and built-ins.
 - Document symbols for top-level declarations, with the name token as the
   selection range.
+- Semantic tokens for resolved names: types, enums, constructors, fields,
+  parameters, variables, functions, effects and rows.
+- Formatting for the whole document in the canonical layout of `marran fmt`;
+  a document that does not parse is left alone.
 
-Semantic tokens (LSP semantic highlighting) are not implemented yet; the
-colours come from the TextMate grammar.
+Highlighting has two layers: the TextMate grammar paints structure, keywords
+and literals, and the language server adds semantic tokens for names it
+resolves.  A name the server cannot resolve keeps the grammar's colour.
 
 ## Requirements
 
@@ -63,57 +67,3 @@ build is installed, the extension offers to restart the language server.
 
 Setting `marr.serverExecutable` at any scope, or turning off
 `marr.serverAutoUpdate`, leaves server management to you.
-
-## Building
-
-Node.js 22 or newer is required by the current `@vscode/vsce`.
-
-```sh
-cd editors/vscode
-npm install
-npm run package
-```
-
-This writes a `.vsix` file.
-
-## Publishing
-
-Marketplace personal access tokens are retired on 1 December 2026. This
-extension publishes through [Trusted
-Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing):
-GitHub Actions exchanges a short-lived OpenID Connect token for a Marketplace
-session, so no long-lived secret is stored.
-
-The workflow is `.github/workflows/publish-vscode.yml`. Configure the policy
-once on the [publisher management page](https://marketplace.visualstudio.com/manage):
-
-- open the `Fancryer` publisher and select **Trusted Publishing**;
-- create a policy with repository owner `Fancryer`, repository `Marran`,
-  workflow `publish-vscode.yml`, and an empty environment.
-
-Then tag the release commit whose `editors/vscode/package.json` version matches
-the tag:
-
-```sh
-git tag vscode-v0.1.5
-git push origin vscode-v0.1.5
-```
-
-The tag starts the workflow, which verifies the tag against `package.json`,
-installs the locked dependencies, and runs `vsce publish --oidc`. The workflow
-can also be started from the Actions tab after it reaches the default branch.
-
-Alternatively, `npm run package` writes a `.vsix` file that you can upload
-through **New extension** or **Update** on the publisher management page. This
-needs no token at all and is the quickest way to publish the first version.
-
-## Development
-
-Run `npm install` once, then `npm run build`. The extension entry point is the
-bundled `dist/extension.js`, and `npm run package` rebuilds it through the
-`vscode:prepublish` script.
-
-Open this directory in VS Code and press <kbd>F5</kbd> to start an Extension
-Development Host. Open the project folder in the new window. Set
-`marr.serverExecutable` to the `marran-exe` you built to test the local server
-instead of the managed download.

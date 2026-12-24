@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6 - 2026-12-24
+
+- Describe formatting and semantic tokens in the Marketplace overview and
+  remove the stale note that semantic tokens are not implemented.
+- Move the contributor building, publishing and development notes to
+  `DEVELOPING.md`, out of the Marketplace overview.
+- Rewrite the package description to match the current feature set.
+
 ## 0.1.5 - 2026-12-24
 
 - Highlight signed numeric literals such as `-1`, `-3.5` and `-0x10` as part
