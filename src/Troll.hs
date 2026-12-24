@@ -58,6 +58,7 @@ import Interpreter
   , inFrozenIf, checkFrozenEnum, registerEnumDefs
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
+  , currentCleanupIds, unwindToIds
   -- | The mutation counters are the interpreter's own, so a value touched by
   --   both engines is counted in one place (AB4).
   , Event(..), logEvent
@@ -778,6 +779,7 @@ execSlow rt pc fr stack rest = do
           eff = ECons effName []
           runHandler handlerFrozen cs = do
             kstack0 <- getHandlerStack
+            snapshot <- currentCleanupIds
             handlerId <- freshHandlerId
             -- The body and the clauses run with the handler's operations bound
             -- around the environment the handler was installed in, exactly as
@@ -793,6 +795,7 @@ execSlow rt pc fr stack rest = do
             callCC $ \finish -> do
               let finishWithThen value = do
                     setHandlerStack kstack0
+                    _ <- unwindToIds snapshot
                     -- `then` runs after the handler is gone, so it must not
                     -- see the operations this handler was providing.
                     setCurrentEnv outer

@@ -49,6 +49,8 @@ module Suite (
   , runSource
   , runSourceWithInput
   , runSourceWithArgs
+  , runSourceWithPolicy
+  , runSourceWithPolicyOn
   , runSourceOn
   , runSourceOnWithArgs
   , runSourceDetailedOn
@@ -85,8 +87,8 @@ import ErrorContext (
     Diagnostic(..), innermost, SourceMap
   )
 import Infer (inferProgram)
-import Interpreter (interpretProgram, InterpError(..), Value, errorCodeOf,
-                    programMainSpan, runTop, useUtf8Streams,
+import Interpreter (interpretProgramWithPolicy, InterpError(..), Value, errorCodeOf,
+                    programMainSpan, runTopWithPolicy, useUtf8Streams,
                     Address, EnvId, Interp, evalProgram, findBindingEnvMaybe,
                     reportProgramEvents)
 import Bamse (Archive, BamseError(..), Import(..), arcImports, arcMeta,
@@ -466,6 +468,32 @@ runSourceWithArgs path input args src = do
   result <- runSourceDetailed path input args src
   pure (either (Left . failureText) Right result)
 
+-- | Run a source with the project's foreign allowlist and manifest.  This is
+--   the policy-aware path an FFI test uses: the static check and the runtime
+--   both see the same manifest.
+runSourceWithPolicy ::
+     ForeignPolicy
+  -> [FilePath]
+  -> FilePath
+  -> String
+  -> T.Text
+  -> IO (Either String String)
+runSourceWithPolicy policy dirs path input src =
+  runSourceWithPolicyOn policy ViaInterpreter dirs path input src
+
+-- | 'runSourceWithPolicy' on a chosen evaluator.
+runSourceWithPolicyOn ::
+     ForeignPolicy
+  -> Backend
+  -> [FilePath]
+  -> FilePath
+  -> String
+  -> T.Text
+  -> IO (Either String String)
+runSourceWithPolicyOn policy backend dirs path input src = do
+  result <- runSourceDetailedOnInWith (Just policy) dirs backend path input [] src
+  pure (either (Left . failureText) Right result)
+
 -- | Run a source with a chosen evaluator.
 runSourceOn :: Backend -> FilePath -> String -> T.Text -> IO (Either String String)
 runSourceOn backend path input src = runSourceOnWithArgs backend path input [] src
@@ -655,7 +683,7 @@ runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
                 Right inferred -> do
                   result <- case backend of
                     ViaInterpreter ->
-                      runNow sources (interpretProgram inferred args)
+                      runNow sources (interpretProgramWithPolicy foreignPolicy inferred args)
                     ViaTroll -> troll False sources elaborated inferred
                     ViaTrollTraced -> troll True sources elaborated inferred
                     ViaTrollRequired -> trollRequired sources elaborated inferred
@@ -669,9 +697,9 @@ runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
         Right Nothing -> do
           when traced $
             hPutStrLn stderr "troll: main is not compiled; running the interpreter"
-          runNow sources (interpretProgram inferred args)
+          runNow sources (interpretProgramWithPolicy foreignPolicy inferred args)
         Right (Just arc) ->
-          runNow sources (runArchiveWith traced elaborated inferred args arc)
+          runNow sources (runArchiveWith foreignPolicy traced elaborated inferred args arc)
 
     -- The CLI reads the tree @build@ wrote.  The program is still loaded and
     -- checked, because the interpreted declarations the image falls back to
@@ -684,7 +712,7 @@ runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
         Left failure -> pure (Left failure)
         Right Nothing -> pure (Left (plainFailure 1 noCompiledMainMessage))
         Right (Just arc) ->
-          runNow sources (runArchiveWith False elaborated inferred args arc)
+          runNow sources (runArchiveWith foreignPolicy False elaborated inferred args arc)
 
     trollBuilt traced sources elaborated inferred = do
       root <- makeAbsolute "."
@@ -696,9 +724,9 @@ runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
             b | b == noEntry -> do
                   when traced $ hPutStrLn stderr
                     "troll: main is not compiled; running the interpreter"
-                  runNow sources (interpretProgram inferred args)
+                  runNow sources (interpretProgramWithPolicy foreignPolicy inferred args)
               | otherwise ->
-                  runNow sources (runArchiveWith traced elaborated inferred args
+                  runNow sources (runArchiveWith foreignPolicy traced elaborated inferred args
                                                      (linkedImage linked))
 
     treeIsFresh root elaborated =
@@ -763,16 +791,17 @@ vmArchive path elaborated inferred = do
         | otherwise -> Just (linkedImage linked)
 
 runArchiveWith ::
-     Bool
+     Maybe ForeignPolicy
+  -> Bool
   -> Program Types.TopLevelStat
   -> Program TypedIR.TopLevelStat
   -> [String]
   -> Archive
   -> IO (Either InterpError Value)
-runArchiveWith traced elaborated inferred args arc = do
+runArchiveWith foreignPolicy traced elaborated inferred args arc = do
   useUtf8Streams
   projectRoot <- makeAbsolute "."
-  runTop (programMainSpan inferred) args $ \root -> do
+  runTopWithPolicy foreignPolicy (programMainSpan inferred) args $ \root -> do
     envs <- evalProgram inferred root
     fallbacks <- fallbackVector projectRoot root elaborated inferred envs arc
     value <- Troll.runArchiveWith traced root fallbacks arc

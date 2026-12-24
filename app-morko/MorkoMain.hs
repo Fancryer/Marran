@@ -151,7 +151,7 @@ runRegistryList request fetcher
 --   them but no manifest, so they are separated from the project.
 withFetcher :: Style -> Options -> (Fetcher -> IO ()) -> IO ()
 withFetcher style options action = do
-  configResult <- resolveConfig (CliOptions Nothing Nothing EngineTroll False ColorAuto (CommandCheck Nothing) [])
+  configResult <- resolveConfig (CliOptions Nothing Nothing EngineTroll False ColorAuto (CommandCheck Nothing) [] [])
   case configResult of
     Left configError -> failConfig style configError
     Right config -> do

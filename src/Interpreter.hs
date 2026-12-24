@@ -10,7 +10,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module Interpreter
-  ( interpret, interpretProgram, prepareSnapshotBenchmark, InterpError(..), errorCodeOf, heapError
+  ( interpret, interpretProgram, interpretProgramWithPolicy, prepareSnapshotBenchmark, InterpError(..), errorCodeOf, heapError
   -- | The shared run-time API.
   --
   --   TROLL is a second evaluator over the same store, environment and
@@ -18,10 +18,12 @@ module Interpreter
   --   rule and the top-level harness, not a second copy of any of them, so the
   --   pieces it shares are exported here rather than duplicated in a module
   --   that would then drift from the interpreter.
-  , Interp, Value(..), FloatValue(..), Address, Env(..), EnvId, Defer(..)
+  , Interp, Value(..), ForeignHandle(..), FloatValue(..), Address, Env(..), EnvId, Defer(..)
   , BlockClosure(..)
-  , useUtf8Streams, runTop, programMainSpan, reportProgramEvents
+  , useUtf8Streams, runTop, runTopWithPolicy, programMainSpan, reportProgramEvents
   , alloc, applyValue, readCell, writeCell, forceValue, whnfAddr, rtError
+  , allocForeignHandle, releaseForeignHandle, foreignHandleLive, unwindToIds
+  , currentCleanupIds
   , whnfShape, stripOpaques, coerceAddress
   -- | Read one argument of an integer native.  The fused integer instructions
   --   of the machine use it, so their forcing order and failure message are
@@ -90,7 +92,8 @@ import Types (
     TARecordProp(..),
     tasteName,
     typeArgToTyp,
-    EnumDef, enumName, enumParams, enumCases, enumCaseName, enumCaseFields
+    EnumDef, enumName, enumParams, enumCases, enumCaseName, enumCaseFields,
+    OpaqueDef(..), ForeignTypeDef(..), ForeignEffectDef(..), UsingRelease(..)
   )
 import qualified Data.Map as Map
 import Data.Map (Map)
@@ -98,7 +101,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Scientific (Scientific, fromFloatDigits, normalize, scientific, toRealFloat)
 import Control.Monad.Cont (ContT(..), callCC)
-import Control.Monad.Except (ExceptT, runExceptT, throwError)
+import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
 import Span (Span, noSpan, spanFile)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), Unit(..), Program(..), tableEntries, DeclKind(..), QualifiedAlias(..), qualifiedAliases)
 import Utils (TextMap, Pretty (..))
@@ -148,7 +151,7 @@ import qualified Network.Socket.ByteString as NSB
 import System.Info (os)
 import qualified Data.Text.IO as TIO
 import qualified Data.ByteString as BS
-import Data.Word (Word8)
+import Data.Word (Word8, Word64)
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.Encoding.Error as TEE
 import qualified System.IO as SIO
@@ -161,6 +164,8 @@ import Data.Time.LocalTime (getCurrentTimeZone, timeZoneMinutes)
 import qualified Data.Vector as V
 import Data.IORef
 import qualified Builtins
+import qualified FFIRuntime as FR
+import ForeignPolicy (ForeignPolicy(..), ForeignLibrary(..))
 import qualified Data.IntMap.Strict as IM
 import Data.IntMap.Strict (IntMap)
 
@@ -341,6 +346,52 @@ applyBlockClosure bc argAddr = do
       result <- inFrozenIf frz (bcRun bc frz ready (bcCaps bc))
       foldM applyValue result rest
 
+-- | A live foreign handle: the logical library, the declared foreign type,
+--   the table entry that owns the raw resource token, and the generation of
+--   that entry.  The handle itself is immutable; identity is the pair of
+--   entry and generation, not the cell that holds the value.
+data ForeignHandle = ForeignHandle {
+    fhLibrary    :: Text
+  , fhType       :: Text
+  , fhEntry      :: Int
+  , fhGeneration :: Int
+  } deriving (Eq, Ord, Show)
+
+-- | One row of the runtime handle table.  The raw C token is stored here,
+--   never in the Mårran value; 'feLive' turns a released entry into a stale
+--   handle that is rejected before any C call.
+data ForeignEntry = ForeignEntry {
+    feLibrary    :: Text
+  , feType       :: Text
+  , feToken      :: Word64
+  , feGeneration :: Int
+  , feLive       :: Bool
+  } deriving (Eq, Show)
+
+-- | The runtime description of one foreign operation, captured when its
+--   module environment is built.  Types stay as declared; opaque aliases are
+--   expanded against the program's opaque declarations at call time.
+data ForeignOpRuntime = ForeignOpRuntime {
+    forEffect      :: Text
+  , forOperation   :: Text
+  , forLibrary     :: Text
+  , forSymbol      :: Text
+  , forArgType     :: Typ
+  , forResultType  :: Typ
+  -- | Just (library, type) when this operation is the release operation of a
+  --   foreign type; a successful call then releases the handle entry.
+  , forReleaseType :: Maybe (Text, Text)
+  } deriving (Show)
+
+-- | An active @using@ scope: the handle it owns and the release operation
+--   selected by the checker.  The stack is kept in chronological order, newest
+--   first, so unwinding closes inner scopes before outer ones.
+data UseCleanup = UseCleanup {
+    ucId      :: Int
+  , ucHandle  :: ForeignHandle
+  , ucRelease :: ForeignOpRuntime
+  } deriving (Show)
+
 -- | Значения во время выполнения
 data Value
   = VInt Integer
@@ -358,6 +409,9 @@ data Value
   --   hidden representation.  It is transparent to evaluation and sealed only
   --   for rendering outside the defining module.
   | VOpaque Text Text Address
+  -- | An opaque foreign handle.  The table entry lives in 'InterpState';
+  --   only the identity travels in the value, so snapshots preserve it.
+  | VForeign ForeignHandle
   | VNil
   | VArray (V.Vector Address)
   | VPair Address Address
@@ -464,6 +518,7 @@ instance Show Value where
     VBytes b -> concat ["(VBytes ", show b, ")"]
     VCScalar c v -> concat ["(VCScalar ", show c, " ", show v, ")"]
     VOpaque m n a -> concat ["(VOpaque ", T.unpack m, " ", T.unpack n, " ", show a, ")"]
+    VForeign h -> concat ["(VForeign ", T.unpack (fhLibrary h), "::", T.unpack (fhType h), " ", show (fhEntry h), " ", show (fhGeneration h), ")"]
     VNil -> "VNil"
     VArray as -> concat ["(VArray [", unwords $ map show (V.toList as), "])"]
     VPair l r -> concat ["(VPair ", show l, " ", show r, ")"]
@@ -497,6 +552,7 @@ instance Pretty Value where
     VBytes b -> prettyBytes b
     VCScalar c v -> pretty c <> " " <> pretty v
     VOpaque _ n _ -> "<" <> n <> ">"
+    VForeign h -> T.concat ["<handle ", fhLibrary h, "::", fhType h, " #", T.pack (show (fhEntry h)), ">"]
     VNil -> "()"
     VPair l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
     VArray vals -> "[" <> T.intercalate ", " (map pretty $ V.toList vals) <> "]"
@@ -534,6 +590,7 @@ instance Stringify Value where
       if spanFile sp == m
         then forceDisplayValue inner >>= stringify
         else pure ("<" <> n <> ">")
+    VForeign h -> pure $ pretty (VForeign h)
     VNil -> pure "()"
     VPair l r -> do
       l' <- stringify l
@@ -869,6 +926,19 @@ data InterpState = InterpState
   , sFrozen     :: Bool                  -- ^ evaluating snapshot code right now
   , sNetHandles :: IntMap NetHandle      -- ^ open sockets and listeners, by handle
   , sNextNetHandle :: Int                -- ^ the next handle number
+  , sForeignEntries :: IntMap ForeignEntry -- ^ live foreign resources, by entry
+  , sNextForeignEntry :: Int              -- ^ the next entry number; never reused
+  , sNextForeignGeneration :: Int         -- ^ the next generation; never reused
+  , sForeignPolicy :: Maybe ForeignPolicy -- ^ allowlist and manifest for this run
+  , sOpaqueDefs :: Map (Text, Text) OpaqueDef -- ^ every opaque declaration of the program
+  , sForeignEffectOps :: Map (FilePath, Text) [Text] -- ^ operation names per module effect
+  , sLoadedForeignLibraries :: Map Text FR.LoadedLibrary -- ^ libraries loaded once
+  , sForeignSymbols :: Map (Text, Text) FR.ForeignSymbol -- ^ resolved C symbols
+  , sForeignClosers :: Map (Text, Text) ForeignOpRuntime -- ^ close op per foreign type
+  , sForeignOpsByLib :: Map (Text, Text) ForeignOpRuntime -- ^ foreign ops by library and name
+  , sUseCleanups :: [UseCleanup]          -- ^ active using scopes, newest first
+  , sNextCleanup :: Int                   -- ^ identifies a using scope
+  , sContCleanups :: IntMap [Int]         -- ^ cleanup stack snapshot per continuation
   }
 
 -- | An open TCP socket or listening socket.  The language sees only the
@@ -1009,10 +1079,21 @@ useUtf8Streams = do
 --   itself, and one that needs no modules (TROLL in beta) reads the natives
 --   straight from the root.
 runTop :: Span -> [String] -> (EnvId -> Interp Value) -> IO (Either InterpError Value)
-runTop sp cmdArgs action = do
+runTop = runTopWithPolicy Nothing
+
+-- | 'runTop' with the project's foreign allowlist and manifest available to
+--   the runtime.
+runTopWithPolicy ::
+     Maybe ForeignPolicy
+  -> Span
+  -> [String]
+  -> (EnvId -> Interp Value)
+  -> IO (Either InterpError Value)
+runTopWithPolicy foreignPolicy sp cmdArgs action = do
   rootRef <- newIORef (Env Map.empty Nothing Nothing)
   let root = EnvId {envId = 0, envCell = rootRef}
-  initialState <- (\st -> st {sCmdArgs = cmdArgs}) <$> initialInterpState root
+  initialState <- (\st -> st {sCmdArgs = cmdArgs, sForeignPolicy = foreignPolicy})
+    <$> initialInterpState root
   outcome <- try $ runInterp (do
     setCurrentEnv root
     _ <- buildInitialEnv cmdArgs
@@ -1021,6 +1102,7 @@ runTop sp cmdArgs action = do
 
   case outcome of
     Right (result, finalState) -> do
+      void $ runInterp (shutdownForeignHandles >> pure VNil) finalState
       closeAllNetHandles finalState
       pure result
     Left e -> case fromException e of
@@ -1042,9 +1124,17 @@ runTop sp cmdArgs action = do
 --   running it would mean running the first module of the import graph, which
 --   is not what a reader asked for.
 interpretProgram :: Program IR.TopLevelStat -> [String] -> IO (Either InterpError Value)
-interpretProgram prog cmdArgs = do
+interpretProgram = interpretProgramWithPolicy Nothing
+
+-- | 'interpretProgram' with the project's foreign allowlist and manifest.
+interpretProgramWithPolicy ::
+     Maybe ForeignPolicy
+  -> Program IR.TopLevelStat
+  -> [String]
+  -> IO (Either InterpError Value)
+interpretProgramWithPolicy foreignPolicy prog cmdArgs = do
   useUtf8Streams
-  runTop (programMainSpan prog) cmdArgs $ \root -> do
+  runTopWithPolicy foreignPolicy (programMainSpan prog) cmdArgs $ \root -> do
     envs <- evalProgram prog root
     case Map.lookup (progEntry prog) envs of
       Nothing -> rtError $ T.concat [
@@ -1096,7 +1186,7 @@ evalProgram prog root = do
         pure (p, eid, m)
       -- Own declarations first: a function's body may call any function of its
       -- own module, including itself.
-      forM_ fresh $ \(_, eid, m) -> evalModule eid (modDecls m)
+      forM_ fresh $ \(p, eid, m) -> evalModule p eid (modDecls m)
       -- Then the imported names, copied from the module that declares them.
       -- The members of this unit are already in the map: a cycle imports from
       -- itself just like any other module, and the other member's environment
@@ -1119,6 +1209,15 @@ evalProgram prog root = do
           FromNative _
             | local == imName imp -> pure ()
             | otherwise -> copyFrom eid root local (imName imp)
+          -- A foreign effect brings its operations as callable bindings: they
+          -- are not a table value of their own, so the effect's declared
+          -- operation names are copied from the declaring module.
+          FromModule path
+            | imKind imp == KindEffect -> case Map.lookup path envs of
+                Nothing -> pure ()
+                Just src -> do
+                  ops <- gets (Map.findWithDefault [] (path, imName imp) . sForeignEffectOps)
+                  forM_ ops $ \op -> copyFrom eid src op op
           FromModule _
             | imKind imp /= KindFunct -> pure ()
           FromModule path -> case Map.lookup path envs of
@@ -1145,8 +1244,14 @@ evalProgram prog root = do
         Nothing -> pure ()
 
 -- | Bind one module's own declarations into an environment.
-evalModule :: EnvId -> [IR.TopLevelStat] -> Interp ()
-evalModule env0 chunk = do
+evalModule :: FilePath -> EnvId -> [IR.TopLevelStat] -> Interp ()
+evalModule modulePath env0 chunk = do
+  forM_ [d | IR.SOpaqueDef d <- chunk] $ \d ->
+    modify $ \st -> st {sOpaqueDefs = Map.insert (opaqueModule d, opaqueName d) d st.sOpaqueDefs}
+  forM_ [d | IR.SForeignEffectDef d <- chunk] $ \d ->
+    modify $ \st -> st {sForeignEffectOps = Map.insert
+      (modulePath, foreignEffectName d) [ op | (op, _, _) <- foreignEffectOps d ] st.sForeignEffectOps}
+  bindForeignOperations chunk env0
   let functDefs = [fd | IR.SFunctDef fd <- chunk, IR.fName fd /= "main"]
   forM_ functDefs $ \fd -> do
     let cache = case fst (IR.fRet fd) of
@@ -1896,6 +2001,7 @@ describe = \case
   VBytes _ -> "a byte string"
   VCScalar c _ -> T.concat ["a ", pretty c, " value"]
   VOpaque _ n _ -> T.concat ["a value of the opaque type `", n, "`"]
+  VForeign h -> T.concat ["a handle of `", fhLibrary h, "::", fhType h, "`"]
   VNil -> "the unit value"
   VArray _ -> "an array"
   VPair _ _ -> "a pair"
@@ -2666,11 +2772,13 @@ buildInitialEnv _cmdArgs = do
   tryAddr <- native2 "try" $ \body onError -> do
     env <- currentEnv
     kstack0 <- gets sKstack
+    snapshot <- map ucId <$> gets sUseCleanups
     handlerId <- nextFrom =<< gets sNextHandler
     callCC $ \finish -> do
       let finishWithThen result = do
             modify $ \s -> s {sKstack = kstack0}
             setCurrentEnv env
+            _ <- unwindToIds snapshot
             finish result
           catchClause args _ = case args of
             [msgAddr] -> do
@@ -3228,6 +3336,9 @@ floatDiv x y = normalize (scientific n (-15))
 evalChunk :: IR.Chunk -> Interp Value
 evalChunk mod'@(Module _ chunk) = do
   env0 <- currentEnv
+  forM_ [d | IR.SOpaqueDef d <- chunk] $ \d ->
+    modify $ \st -> st {sOpaqueDefs = Map.insert (opaqueModule d, opaqueName d) d st.sOpaqueDefs}
+  bindForeignOperations chunk env0
 
   let functDefs = [fd | IR.SFunctDef fd <- chunk, fd.fName /= "main"]
   forM_ functDefs $ \fd -> do
@@ -3610,12 +3721,14 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       env <- currentEnv
       thenFn <- evalLambda env thenLam
       kstack0 <- gets sKstack
+      snapshot <- map ucId <$> gets sUseCleanups
       handlerId <- nextFrom =<< gets sNextHandler
       callCC $ \finish -> do
         let finishWithThen result = do
               traceEval "running then"
               -- обработчик снимается до then: эффекты в then обрабатывает внешний обработчик
               modify $ \s -> s {sKstack = kstack0}
+              _ <- unwindToIds snapshot
               thenResult <- thenFn result
               setCurrentEnv env
               finish thenResult
@@ -3741,8 +3854,29 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
                     runClauses rest
       runClauses clauses
     TEAnnot e _ -> evalExpr e cont
-    TEUsing {} ->
-      rtError "`using` needs the foreign runtime, which is not available yet"
+    TEUsing name acquire body release -> do
+      acqAddr <- evalExpr acquire pure
+      acqVal <- forceValue acqAddr
+      handle <- case acqVal of
+        VForeign h -> pure h
+        other -> rtError $ "`using` expected a foreign handle, but got " <> describe other
+      outer <- currentEnv
+      outerIds <- map ucId <$> gets sUseCleanups
+      cid <- newCleanupId
+      modify $ \st -> st {sUseCleanups = UseCleanup cid handle (usingReleaseRuntime release) : sUseCleanups st}
+      letEnv <- newEnv Env
+        { bindings = Map.singleton name (Val, acqAddr)
+        , parent = Just outer
+        , fieldCache = Nothing
+        }
+      setCurrentEnv letEnv
+      result0 <- evalExpr body pure
+      result <- whnf result0
+      setCurrentEnv outer
+      closeOutcome <- unwindToIds outerIds
+      case closeOutcome of
+        Just err -> callError (ieMessage err) >>= cont
+        Nothing -> cont result
     TECoerce e _ rep -> do
       target <- evalExpr e pure
       coerced <- coerceAddress rep target
@@ -4095,7 +4229,9 @@ coerceAddress :: IR.TypeRep -> Address -> Interp Address
 coerceAddress rep addr = case IR.trShape rep of
   IR.ShapeVar _ -> pure addr
   IR.ShapeOpaque m n _ -> coerceOpaque m n addr
-  IR.ShapeForeign _ _ -> structural rep addr (\a _ -> pure a)
+  IR.ShapeForeign l n -> structural rep addr $ \a v -> case v of
+    VForeign h | fhLibrary h == l && fhType h == n -> pure a
+    _ -> pure a
   IR.ShapeInt -> structural rep addr (\a _ -> pure a)
   IR.ShapeFloat -> structural rep addr (\a _ -> pure a)
   IR.ShapeBoolean -> structural rep addr (\a _ -> pure a)
@@ -4228,6 +4364,534 @@ forceDisplayValue addr = withForcing addr $ do
     VEnum _ _ -> forceDeep a >> readCell a
     _ -> pure v
 
+-- | Allocate a Mårran handle for a raw token returned by C.  A live entry of
+--   the same library and type that already owns the token is reused, so the
+--   same C resource keeps one identity; otherwise a fresh entry and a fresh
+--   generation are created.  Entry numbers and generations are never reused,
+--   so a stale handle cannot alias a later resource.
+allocForeignHandle :: Text -> Text -> Word64 -> Interp Address
+allocForeignHandle lib typ token = do
+  entries <- gets sForeignEntries
+  let matches =
+        [ ForeignHandle lib typ i (feGeneration e)
+        | (i, e) <- IM.toList entries
+        , feLive e
+        , feLibrary e == lib
+        , feType e == typ
+        , feToken e == token
+        ]
+  h <- case matches of
+    (h0 : _) -> pure h0
+    [] -> do
+      entryNo <- gets sNextForeignEntry
+      generation <- gets sNextForeignGeneration
+      modify $ \s -> s
+        { sNextForeignEntry = entryNo + 1
+        , sNextForeignGeneration = generation + 1
+        , sForeignEntries = IM.insert entryNo ForeignEntry
+            { feLibrary = lib
+            , feType = typ
+            , feToken = token
+            , feGeneration = generation
+            , feLive = True
+            } s.sForeignEntries
+        }
+      pure ForeignHandle { fhLibrary = lib, fhType = typ, fhEntry = entryNo, fhGeneration = generation }
+  alloc (VForeign h)
+
+-- | The live entry a handle names, if it has not been released and its
+--   generation and nominal identity still agree with the table.
+foreignHandleLive :: ForeignHandle -> Interp (Maybe ForeignEntry)
+foreignHandleLive h = case h of
+  ForeignHandle lib typ i gen -> do
+    entries <- gets sForeignEntries
+    pure $ case IM.lookup i entries of
+      Just e
+        | feLive e
+        , feGeneration e == gen
+        , feLibrary e == lib
+        , feType e == typ -> Just e
+      _ -> Nothing
+
+-- | Release the entry a handle names and return the raw token the C side
+--   stored in it.  Releasing a stale or already released handle returns
+--   'Nothing' and changes nothing.
+releaseForeignHandle :: ForeignHandle -> Interp (Maybe Word64)
+releaseForeignHandle h = do
+  live <- foreignHandleLive h
+  case live of
+    Nothing -> pure Nothing
+    Just e -> do
+      modify $ \s -> s { sForeignEntries = IM.delete (fhEntry h) s.sForeignEntries }
+      pure (Just (feToken e))
+
+-- | The runtime description of a @using@ release operation, taken from the
+--   declaration the checker selected.
+usingReleaseRuntime :: UsingRelease -> ForeignOpRuntime
+usingReleaseRuntime rel = case usingReleaseCloseType rel of
+  Funct argTyp resTyp _ -> ForeignOpRuntime
+    { forEffect = usingReleaseEffect rel
+    , forOperation = usingReleaseOperation rel
+    , forLibrary = usingReleaseLibrary rel
+    , forSymbol = usingReleaseSymbol rel
+    , forArgType = argTyp
+    , forResultType = resTyp
+    , forReleaseType = Just (usingReleaseLibrary rel, usingReleaseType rel)
+    }
+
+-- | Catch an uncatchable interpreter error so a cleanup can run before the
+--   error continues to unwind.
+tryInterp :: Interp a -> Interp (Either InterpError a)
+tryInterp action = ContT $ \k ->
+  runContT action (\a -> k (Right a))
+    `catchError` \e -> k (Left e)
+
+currentCleanupIds :: Interp [Int]
+currentCleanupIds = map ucId <$> gets sUseCleanups
+
+newCleanupId :: Interp Int
+newCleanupId = do
+  cid <- gets sNextCleanup
+  modify $ \st -> st {sNextCleanup = cid + 1}
+  pure cid
+
+-- | Invoke one foreign release operation on a handle.  The foreign runtime
+--   marks the table entry released after the C call; the result is discarded.
+invokeRelease :: ForeignOpRuntime -> ForeignHandle -> Interp ()
+invokeRelease info handle = do
+  argAddr <- alloc (VForeign handle)
+  void (runForeignOperation (forOperation info) info argAddr)
+
+-- | Close every active cleanup pushed after the snapshot, innermost first.
+--   The records are removed from the active stack before their close calls, so
+--   a close that itself raises an error cannot cause a second close.  Every
+--   remaining close still runs; the first failure is returned to the caller.
+unwindToIds :: [Int] -> Interp (Maybe InterpError)
+unwindToIds targetIds = do
+  current <- gets sUseCleanups
+  let targetSet = Set.fromList targetIds
+      (toClose, rest) = break (\c -> Set.member (ucId c) targetSet) current
+  modify $ \st -> st {sUseCleanups = rest}
+  closeAll toClose
+  where
+    closeAll [] = pure Nothing
+    closeAll (c : cs) = do
+      outcome <- tryInterp (invokeRelease (ucRelease c) (ucHandle c))
+      later <- closeAll cs
+      pure $ case outcome of
+        Left e -> Just e
+        Right () -> later
+
+-- | Shut down a finished run: close active @using@ scopes and then all still
+--   live foreign handles as the finalizer safety net.  Errors from finalizers
+--   are ignored because the run is already ending; a handle that was already
+--   closed explicitly is no longer in the table and is not closed twice.
+shutdownForeignHandles :: Interp ()
+shutdownForeignHandles = do
+  _ <- unwindToIds []
+  entries <- gets sForeignEntries
+  forM_ (IM.toList entries) $ \(entryNo, entry) ->
+    when (feLive entry) $ do
+      closers <- gets sForeignClosers
+      case Map.lookup (feLibrary entry, feType entry) closers of
+        Nothing -> pure ()
+        Just info -> do
+          let handle = ForeignHandle
+                { fhLibrary = feLibrary entry
+                , fhType = feType entry
+                , fhEntry = entryNo
+                , fhGeneration = feGeneration entry
+                }
+          _ <- tryInterp (invokeRelease info handle)
+          pure ()
+  modify $ \st -> st {sUseCleanups = [], sForeignEntries = IM.empty}
+
+-- | Bind the operations a module's own @foreign effect@ blocks declare.
+--   They are native closures in the module environment, not stack handlers:
+--   a foreign effect has no Mårran handler and is callable as an ordinary
+--   function name.
+bindForeignOperations :: [IR.TopLevelStat] -> EnvId -> Interp ()
+bindForeignOperations chunk env0 = do
+  let releaseDefs =
+        [ (foreignLibrary d, foreignName d, foreignClose d)
+        | IR.SForeignTypeDef d <- chunk
+        ]
+  forM_
+    [ (def, op, sym, funct)
+    | IR.SForeignEffectDef def <- chunk
+    , (op, sym, funct) <- foreignEffectOps def
+    ] $ \(def, op, sym, Funct argTyp resTyp _) -> do
+      let lib = foreignEffectLibrary def
+          release = listToMaybe
+            [ (l, tname)
+            | (l, tname, close) <- releaseDefs
+            , l == lib
+            , close == op
+            , case argTyp of
+                TForeign l' n -> l' == lib && n == tname
+                _ -> False
+            ]
+      let info = ForeignOpRuntime
+            { forEffect = foreignEffectName def
+            , forOperation = op
+            , forLibrary = lib
+            , forSymbol = sym
+            , forArgType = argTyp
+            , forResultType = resTyp
+            , forReleaseType = release
+            }
+      modify $ \st -> st {sForeignOpsByLib = Map.insert (lib, op) info st.sForeignOpsByLib}
+      case release of
+        Just key -> modify $ \st -> st {sForeignClosers = Map.insert key info st.sForeignClosers}
+        Nothing -> pure ()
+      addr <- makeForeignOperation env0 op info
+      void $ bindValAddrIn env0 op addr
+  forM_ [d | IR.SForeignTypeDef d <- chunk] $ \d -> do
+    ops <- gets sForeignOpsByLib
+    case Map.lookup (foreignLibrary d, foreignClose d) ops of
+      Nothing -> pure ()
+      Just info -> modify $ \st -> st
+        { sForeignClosers = Map.insert
+            (foreignLibrary d, foreignName d)
+            info { forReleaseType = Just (foreignLibrary d, foreignName d) }
+            st.sForeignClosers }
+
+makeForeignOperation :: EnvId -> Text -> ForeignOpRuntime -> Interp Address
+makeForeignOperation env name info =
+  alloc $ VPartial env name [] 1 $ \case
+    [argAddr] -> runForeignOperation name info argAddr
+    args -> arityError name 1 args
+
+runForeignOperation :: Text -> ForeignOpRuntime -> Address -> Interp Address
+runForeignOperation opName info argAddr = do
+  st0 <- get
+  stateRef <- liftIO (newIORef st0)
+  leaves <- flattenForeignArgument opName (forArgType info) argAddr
+  marshalled <- forM leaves $ \(typ, addr) -> do
+    bt <- boundaryOfTyp typ
+    arg <- marshalForeignArgument stateRef opName typ bt addr
+    pure (bt, arg)
+  retType <- boundaryOfTyp (forResultType info)
+  releaseType <- effectiveReleaseType info
+  releaseHandle <- case releaseType of
+    Nothing -> pure Nothing
+    Just (l, n) -> case leaves of
+      [(_, addr)] -> do
+        v <- forceValue addr
+        case v of
+          VForeign h | fhLibrary h == l && fhType h == n -> pure (Just h)
+          _ -> pure Nothing
+      _ -> pure Nothing
+  sym <- resolveForeignSymbol info
+  stNow <- get
+  liftIO (writeIORef stateRef stNow)
+  outcome <- liftIO $ FR.callForeign sym
+    (map fst marshalled) (map snd marshalled) retType
+  stAfter <- liftIO (readIORef stateRef)
+  put stAfter
+  case outcome of
+    Left msg -> rtError msg
+    Right result -> do
+      case releaseHandle of
+        Just h -> void (releaseForeignHandle h)
+        Nothing -> pure ()
+      convertForeignResult opName retType result
+
+-- | Flatten the operation's single tuple argument recursively into the C
+--   argument list fixed by the ABI.
+flattenForeignArgument :: Text -> Typ -> Address -> Interp [(Typ, Address)]
+flattenForeignArgument opName typ addr = case typ of
+  TPair l r row -> case row of
+    RClosed [] -> do
+      v <- forceValue addr
+      case v of
+        VPair la ra -> do
+          ls <- flattenForeignArgument opName l la
+          rs <- flattenForeignArgument opName r ra
+          pure (ls <> rs)
+        _ -> rtError $ T.concat [
+            "`", opName, "` expected a pair argument, but got ", describe v
+          ]
+    _ -> rtError $ T.concat ["`", opName, "` has a pending row on its tuple argument"]
+  _ -> pure [(typ, addr)]
+
+-- | Expand an opaque alias to the boundary type of its representation.
+boundaryOfTyp :: Typ -> Interp FR.BoundaryType
+boundaryOfTyp = go Set.empty
+  where
+    go seen = \case
+      TCScalar c -> pure $ case c of
+        CInt8 -> FR.BI8
+        CInt16 -> FR.BI16
+        CInt32 -> FR.BI32
+        CInt64 -> FR.BI64
+        CUInt8 -> FR.BU8
+        CUInt16 -> FR.BU16
+        CUInt32 -> FR.BU32
+        CUInt64 -> FR.BU64
+        CSize -> FR.BSize
+        CFloat -> FR.BFloat
+        CDouble -> FR.BDouble
+      TBoolean -> pure FR.BBoolean
+      TString -> pure FR.BString
+      TBytes -> pure FR.BBytes
+      TForeign l n -> pure (FR.BHandle l n)
+      TOpaque m n args -> do
+        defs <- gets sOpaqueDefs
+        if Set.member (m, n) seen
+          then rtError $ T.concat ["the foreign boundary reaches the recursive opaque type `", n, "`"]
+          else case Map.lookup (m, n) defs of
+            Nothing -> rtError $ T.concat ["internal FFI error: opaque type `", n, "` is not registered"]
+            Just def -> do
+              let repr = substTypeArgsInTyp (zip (opaqueParams def) args) (opaqueRepr def)
+              go (Set.insert (m, n) seen) repr
+      TFunct (Funct a b _) -> do
+        args <- mapM (go seen) (callbackArgTypes a)
+        FR.BCallback args <$> go seen b
+      other -> rtError $ T.concat [
+          "internal FFI error: type ", pretty other, " cannot cross the foreign boundary"
+        ]
+    callbackArgTypes = \case
+      TPair l r (RClosed []) -> callbackArgTypes l <> callbackArgTypes r
+      t -> [t]
+
+marshalForeignArgument ::
+     IORef InterpState -> Text -> Typ -> FR.BoundaryType -> Address
+  -> Interp FR.FFIArg
+marshalForeignArgument stateRef opName typ bt addr = do
+  v <- forceValue addr
+  case bt of
+    FR.BI8 -> signedInt CInt8 v
+    FR.BI16 -> signedInt CInt16 v
+    FR.BI32 -> signedInt CInt32 v
+    FR.BI64 -> signedInt CInt64 v
+    FR.BU8 -> unsignedInt CUInt8 v
+    FR.BU16 -> unsignedInt CUInt16 v
+    FR.BU32 -> unsignedInt CUInt32 v
+    FR.BU64 -> unsignedInt CUInt64 v
+    FR.BSize -> unsignedInt CSize v
+    FR.BFloat -> floating CFloat v
+    FR.BDouble -> floating CDouble v
+    FR.BBoolean -> case v of
+      VBoolean b -> pure (FR.FFIBool b)
+      other -> mismatch "a Boolean" other
+    FR.BString -> case v of
+      VString s -> pure (FR.FFIBytes (TE.encodeUtf8 s))
+      other -> mismatch "a String" other
+    FR.BBytes -> case v of
+      VBytes b -> pure (FR.FFIBytes b)
+      other -> mismatch "a byte string" other
+    FR.BHandle lib handleTyp -> case v of
+      VForeign h
+        | fhLibrary h == lib && fhType h == handleTyp -> do
+            live <- foreignHandleLive h
+            case live of
+              Just e -> pure (FR.FFIWord (feToken e))
+              Nothing -> rtError $ T.concat [
+                  "the foreign handle ", pretty (VForeign h),
+                  " is stale: it was released or its generation no longer matches"
+                ]
+        | otherwise -> rtError $ T.concat [
+            "the foreign handle ", pretty (VForeign h),
+            " does not match the operation's handle type `", lib, "::", handleTyp, "`"
+          ]
+      other -> mismatch (T.concat ["a handle of `", lib, "::", handleTyp, "`"]) other
+    FR.BCallback argTypes retType -> case typ of
+      TFunct (Funct argTyp resultTyp _) ->
+        makeForeignCallback stateRef opName addr argTyp resultTyp argTypes retType
+      _ -> rtError "internal FFI error: callback boundary without a function type"
+  where
+    mismatch expected other = rtError $ T.concat [
+        "`", opName, "` expected a foreign argument of type ", expected,
+        ", but got ", describe other
+      ]
+    signedInt c value = case value of
+      VCScalar c' (CScalarInteger n) | c' == c ->
+        pure (FR.FFIInt (fromIntegral n))
+      other -> mismatch (pretty c) other
+    unsignedInt c value = case value of
+      VCScalar c' (CScalarInteger n) | c' == c ->
+        pure (FR.FFIWord (fromIntegral n))
+      other -> mismatch (pretty c) other
+    floating c value = case value of
+      VCScalar c' (CScalarFloating d) | c' == c ->
+        pure (FR.FFIDouble d)
+      other -> mismatch (pretty c) other
+
+convertForeignResult :: Text -> FR.BoundaryType -> FR.FFIResult -> Interp Address
+convertForeignResult opName bt result = case (bt, result) of
+  (FR.BI8, FR.ResultInt i) -> scalarInteger CInt8 (toInteger i)
+  (FR.BI16, FR.ResultInt i) -> scalarInteger CInt16 (toInteger i)
+  (FR.BI32, FR.ResultInt i) -> scalarInteger CInt32 (toInteger i)
+  (FR.BI64, FR.ResultInt i) -> scalarInteger CInt64 (toInteger i)
+  (FR.BU8, FR.ResultWord w) -> scalarInteger CUInt8 (toInteger w)
+  (FR.BU16, FR.ResultWord w) -> scalarInteger CUInt16 (toInteger w)
+  (FR.BU32, FR.ResultWord w) -> scalarInteger CUInt32 (toInteger w)
+  (FR.BU64, FR.ResultWord w) -> scalarInteger CUInt64 (toInteger w)
+  (FR.BSize, FR.ResultWord w) -> scalarInteger CSize (toInteger w)
+  (FR.BFloat, FR.ResultDouble d) -> alloc (VCScalar CFloat (CScalarFloating d))
+  (FR.BDouble, FR.ResultDouble d) -> alloc (VCScalar CDouble (CScalarFloating d))
+  (FR.BBoolean, FR.ResultWord w) -> alloc (VBoolean (w /= 0))
+  (FR.BString, FR.ResultBytes bs) -> case TE.decodeUtf8' bs of
+    Left _ -> rtError $ T.concat [
+        "`", opName, "` returned bytes that are not valid UTF-8 for a String result"
+      ]
+    Right text -> alloc (VString text)
+  (FR.BBytes, FR.ResultBytes bs) -> alloc (VBytes bs)
+  (FR.BHandle lib typ, FR.ResultWord token) -> allocForeignHandle lib typ token
+  (FR.BCallback _ _, _) ->
+    rtError "a C callback result is not supported yet"
+  _ -> rtError $ T.concat [
+      "internal FFI error: the result of `", opName, "` does not match its boundary type"
+    ]
+  where
+    scalarInteger :: CScalar -> Integer -> Interp Address
+    scalarInteger c i = alloc (VCScalar c (CScalarInteger i))
+
+-- | A pure Mårran callback passed to C for the duration of one foreign call.
+--   When C calls it, the closure re-enters the interpreter with the state
+--   captured for the call; errors are returned to the FFI layer instead of
+--   unwinding through C.
+makeForeignCallback ::
+     IORef InterpState -> Text -> Address -> Typ -> Typ
+  -> [FR.BoundaryType] -> FR.BoundaryType
+  -> Interp FR.FFIArg
+makeForeignCallback stateRef opName fnAddr argTyp resultTyp argTypes retType =
+  pure $ FR.FFICallback FR.Callback
+    { FR.cbArgTypes = argTypes
+    , FR.cbResultType = retType
+    , FR.cbRun = runCallback
+    }
+  where
+    runCallback ffiArgs = do
+      st0 <- readIORef stateRef
+      resultRef <- newIORef (Nothing :: Maybe (Either Text FR.FFIResult))
+      let action = do
+            (argAddr, rest) <- buildCallbackArgument opName argTyp ffiArgs
+            unless (null rest) $
+              rtError $ T.concat ["internal FFI error: too many arguments for callback of `", opName, "`"]
+            resAddr <- applyValue fnAddr argAddr >>= whnf
+            retBt <- boundaryOfTyp resultTyp
+            arg <- marshalForeignArgument stateRef opName resultTyp retBt resAddr
+            case ffiArgToResult opName arg of
+              Left msg -> rtError msg
+              Right result -> pure result
+          record r = liftIO (writeIORef resultRef (Just (Right r))) >> pure VNil
+      (outcome, st1) <- runInterp (action >>= record) st0
+      writeIORef stateRef st1
+      case outcome of
+        Left err -> pure (Left (ieMessage err))
+        Right _ -> do
+          r <- readIORef resultRef
+          pure $ case r of
+            Just (Right res) -> Right res
+            _ -> Left "internal FFI error: callback produced no result"
+
+buildCallbackArgument :: Text -> Typ -> [FR.FFIArg] -> Interp (Address, [FR.FFIArg])
+buildCallbackArgument opName typ args = case typ of
+  TPair l r (RClosed []) -> do
+    (lAddr, rest1) <- buildCallbackArgument opName l args
+    (rAddr, rest2) <- buildCallbackArgument opName r rest1
+    pair <- alloc (VPair lAddr rAddr)
+    pure (pair, rest2)
+  TPair _ _ _ -> rtError $ T.concat ["`", opName, "` has a pending row on a callback tuple argument"]
+  _ -> case args of
+    [] -> rtError $ T.concat ["internal FFI error: too few arguments for callback of `", opName, "`"]
+    (arg : rest) -> do
+      addr <- callbackArgToAddress opName typ arg
+      pure (addr, rest)
+
+callbackArgToAddress :: Text -> Typ -> FR.FFIArg -> Interp Address
+callbackArgToAddress opName typ arg = do
+  bt <- boundaryOfTyp typ
+  case (bt, arg) of
+    (FR.BI8, FR.FFIInt i) -> scalar CInt8 (toInteger i)
+    (FR.BI16, FR.FFIInt i) -> scalar CInt16 (toInteger i)
+    (FR.BI32, FR.FFIInt i) -> scalar CInt32 (toInteger i)
+    (FR.BI64, FR.FFIInt i) -> scalar CInt64 (toInteger i)
+    (FR.BU8, FR.FFIWord w) -> scalar CUInt8 (toInteger w)
+    (FR.BU16, FR.FFIWord w) -> scalar CUInt16 (toInteger w)
+    (FR.BU32, FR.FFIWord w) -> scalar CUInt32 (toInteger w)
+    (FR.BU64, FR.FFIWord w) -> scalar CUInt64 (toInteger w)
+    (FR.BSize, FR.FFIWord w) -> scalar CSize (toInteger w)
+    (FR.BFloat, FR.FFIDouble d) -> alloc (VCScalar CFloat (CScalarFloating d))
+    (FR.BDouble, FR.FFIDouble d) -> alloc (VCScalar CDouble (CScalarFloating d))
+    (FR.BBoolean, FR.FFIBool b) -> alloc (VBoolean b)
+    (FR.BString, FR.FFIBytes bs) -> case TE.decodeUtf8' bs of
+      Left _ -> rtError $ T.concat ["callback of `", opName, "` received invalid UTF-8 for String"]
+      Right text -> alloc (VString text)
+    (FR.BBytes, FR.FFIBytes bs) -> alloc (VBytes bs)
+    (FR.BHandle lib n, FR.FFIWord token) -> allocForeignHandle lib n token
+    (FR.BCallback _ _, _) ->
+      rtError "nested foreign callbacks are not supported"
+    _ -> rtError $ T.concat ["internal FFI error: callback argument mismatch for `", opName, "`"]
+  where
+    scalar :: CScalar -> Integer -> Interp Address
+    scalar c i = alloc (VCScalar c (CScalarInteger i))
+
+ffiArgToResult :: Text -> FR.FFIArg -> Either Text FR.FFIResult
+ffiArgToResult _ = \case
+  FR.FFIInt i -> Right (FR.ResultInt i)
+  FR.FFIWord w -> Right (FR.ResultWord w)
+  FR.FFIDouble d -> Right (FR.ResultDouble d)
+  FR.FFIBool b -> Right (FR.ResultWord (if b then 1 else 0))
+  FR.FFIBytes bs -> Right (FR.ResultBytes bs)
+  FR.FFICallback _ -> Left "returning a foreign callback is not supported"
+
+effectiveReleaseType :: ForeignOpRuntime -> Interp (Maybe (Text, Text))
+effectiveReleaseType info = case forReleaseType info of
+  Just key -> pure (Just key)
+  Nothing -> do
+    closers <- gets sForeignClosers
+    pure $ listToMaybe
+      [ key
+      | (key, closer) <- Map.toList closers
+      , forLibrary closer == forLibrary info
+      , forOperation closer == forOperation info
+      , forSymbol closer == forSymbol info
+      ]
+
+resolveForeignSymbol :: ForeignOpRuntime -> Interp FR.ForeignSymbol
+resolveForeignSymbol info = do
+  let lib = forLibrary info
+  policy <- gets sForeignPolicy
+  entry <- case policy of
+    Nothing -> missingManifest lib
+    Just p
+      | not (Set.member lib (fpAllowed p)) -> rtError $ T.concat [
+          "the foreign library `", lib, "` is denied: it is not in `foreign.allow` ",
+          "in marr.av and was not passed with `--allow-foreign=", lib, "`"
+        ]
+      | otherwise -> case Map.lookup lib (fpLibraries p) of
+          Nothing -> missingManifest lib
+          Just e -> pure e
+  loaded <- gets sLoadedForeignLibraries
+  handle <- case Map.lookup lib loaded of
+    Just h -> pure h
+    Nothing -> do
+      path <- liftIO $ Dir.makeAbsolute (flFile entry)
+      r <- liftIO $ FR.loadLibrary path
+      case r of
+        Left msg -> rtError $ T.concat ["foreign library `", lib, "`: ", msg]
+        Right h -> do
+          modify $ \st -> st {sLoadedForeignLibraries = Map.insert lib h st.sLoadedForeignLibraries}
+          pure h
+  syms <- gets sForeignSymbols
+  case Map.lookup (lib, forSymbol info) syms of
+    Just s -> pure s
+    Nothing -> do
+      r <- liftIO $ FR.lookupSymbol handle (T.unpack (forSymbol info))
+      case r of
+        Left msg -> rtError $ T.concat ["foreign library `", lib, "`: ", msg]
+        Right s -> do
+          modify $ \st -> st {sForeignSymbols = Map.insert (lib, forSymbol info) s st.sForeignSymbols}
+          pure s
+  where
+    missingManifest lib = rtError $ T.concat [
+        "the foreign library `", lib, "` is missing from the manifest ",
+        "(`foreign.libs` in marr.av)"
+      ]
+
 callEffect :: ECons -> Text -> [Address] -> Interp Address
 callEffect eff opName args = do
   callCC $ \k -> do
@@ -4300,6 +4964,8 @@ makeResumeCont ::
   -> Interp (Int, Address)        -- ^ the one-shot id and the value to bind
 makeResumeCont handlerId closEnv callEnv k = do
   contId <- nextFrom =<< gets sNextCont
+  snapshot <- map ucId <$> gets sUseCleanups
+  modify $ \s -> s {sContCleanups = IM.insert contId snapshot s.sContCleanups}
   resumeAddr <- alloc $ VClosure closEnv (Just IM.empty) Nothing $ \tAddr -> do
     alive <- gets (any ((== handlerId) . hId) . sKstack)
     unless alive $
@@ -4308,6 +4974,12 @@ makeResumeCont handlerId closEnv callEnv k = do
     when (IS.member contId used) $
       rtError "`resume` was called more than once; a handler continuation is one-shot"
     modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
+    -- Leaving the clause abandons its @using@ scopes, but the scopes of the
+    -- handled computation at the operation call site stay alive.
+    closeOutcome <- unwindToIds snapshot
+    case closeOutcome of
+      Just err -> void (callError (ieMessage err))
+      Nothing -> pure ()
     -- The clause runs in its own environment, but the handled computation
     -- must continue in the environment of the operation call site.  The
     -- handler stack is deliberately left alone: a `store` clause resumes
@@ -4340,6 +5012,11 @@ finishResume contId callEnv value k = do
   -- already resumed must not force its value a second time.
   value' <- force value
   modify $ \s -> s {sUsedConts = IS.insert contId s.sUsedConts}
+  snapshot <- gets (IM.findWithDefault [] contId . sContCleanups)
+  closeOutcome <- unwindToIds snapshot
+  case closeOutcome of
+    Just err -> void (callError (ieMessage err))
+    Nothing -> pure ()
   setCurrentEnv callEnv
   k value'
 
@@ -4783,6 +5460,9 @@ freezeCell a = do
           inner' <- freezeCell inner
           setCell a' (VOpaque m n inner')
           pure a'
+        -- A handle is a reference to a resource; a snapshot copies the reference,
+        -- not the resource, and the identity stays the same (M-1).
+        VForeign _ -> share a
         VVarBox target -> do
           a' <- placeholder
           target' <- freezeCell target
@@ -5699,6 +6379,7 @@ equalValues seen a b
         (VString x, VString y) -> pure $ x == y
         (VBytes x, VBytes y) -> pure $ x == y
         (VCScalar cx x, VCScalar cy y) -> pure $ cx == cy && cScalarValuesEqual x y
+        (VForeign x, VForeign y) -> pure $ x == y
         (VNil, VNil) -> pure True
         (VType x, VType y) -> pure (x == y)
         (VArray xs, VArray ys)
@@ -5798,7 +6479,20 @@ initialInterpState root = do
   sEnumDefs   = Map.empty,
   sFrozen     = False,
   sNetHandles = IM.empty,
-  sNextNetHandle = 0
+  sNextNetHandle = 0,
+  sForeignEntries = IM.empty,
+  sNextForeignEntry = 1,
+  sNextForeignGeneration = 1,
+  sForeignPolicy = Nothing,
+  sOpaqueDefs = Map.empty,
+  sForeignEffectOps = Map.empty,
+  sLoadedForeignLibraries = Map.empty,
+  sForeignSymbols = Map.empty,
+  sForeignClosers = Map.empty,
+  sForeignOpsByLib = Map.empty,
+  sUseCleanups = [],
+  sNextCleanup = 1,
+  sContCleanups = IM.empty
   }
 
 prepareSnapshotBenchmark :: Int -> [(Int, Int)] -> IO (IO (Int, Int, Int))

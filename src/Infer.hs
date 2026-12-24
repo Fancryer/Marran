@@ -397,6 +397,7 @@ countResumeInExpr = \case
     foldl (<>) (maybe NoResume countResumeInExpr e) $ map (countResumeInExpr . eExp) props
   Paren b -> countResumeInBlock b
   Let _ wht whr -> countResumeInExpr wht <> countResumeInExpr whr
+  Using _ acq body -> countResumeInExpr acq <> countResumeInExpr body
   PropAccess e _ -> countResumeInExpr e
   IfElse p t f -> countResumeInExpr p <> countResumeInExpr t <> countResumeInExpr f
   Annot e _ -> countResumeInExpr e
@@ -3038,6 +3039,20 @@ inferApply scope callee0 arg0 = do
     finalFxs
     scope4
   where
+    -- A foreign operation's tuple argument is a grouping of C arguments, not a
+    -- pair value whose pending row promises how its components are evaluated.
+    -- The component expressions may perform effects; they are charged at the
+    -- call site like any other argument, so the pending row of the grouping
+    -- does not restrict them (and neither does a nested grouping).
+    foreignCall = case callee0 of
+      XVar v -> case Scope.findOperations True scope v of
+        [(effLocal, _, _)] ->
+          case Scope.findForeignEffect True scope effLocal of
+            Just _ -> True
+            Nothing -> False
+        _ -> False
+      _ -> False
+
     arrowRow sc ct = do
       t <- applyTypeSubst sc ct
       case t of
@@ -3060,9 +3075,20 @@ inferApply scope callee0 arg0 = do
           -- T-App: the parameter's row names the effects the argument may
           -- perform, so their operations are in scope while it is checked.
           argScope <- withRowOperations sc input
-          InferResult t afxs sc' <- checkExpr argScope input arg
+          input' <- if foreignCall then openTupleRows sc input else pure input
+          InferResult t afxs sc' <- checkExpr argScope input' arg
           (fxs', sc'') <- joinCallRows sc' fxs afxs
           pure (sc'', slots <> [Just t], waiting, fxs')
+
+    openTupleRows sc t = do
+      t' <- applyTypeSubst sc t
+      case t' of
+        TPair l r _ -> do
+          l' <- openTupleRows sc l
+          r' <- openTupleRows sc r
+          pending <- freshMetaRowM
+          pure (TPair l' r' pending)
+        other -> pure other
 
     checkWaiting (sc, slots, fxs) (i, arg, input) = do
       argScope <- withRowOperations sc input
@@ -4161,6 +4187,7 @@ freeOccurs target = go Set.empty
             rhsBound =
               if isRecursiveLet lp then Set.union names bound else bound
         in go rhsBound rhs || go (Set.union names bound) body
+      Using _ acq body -> go bound acq || go bound body
       PropAccess e' _ -> go bound e'
       IfElse p t f -> go bound p || go bound t || go bound f
       Annot e' _ -> go bound e'

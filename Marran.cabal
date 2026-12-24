@@ -17,6 +17,9 @@ license-file:   LICENSE
 build-type:     Simple
 extra-source-files:
     README.md
+    cbits/ffi.h
+    cbits/ffitarget.h
+    test-ffi/mock.c
     CHANGELOG.md
     CITATION.cff
     docs/syntax.md
@@ -98,6 +101,7 @@ library
       Eff
       Elaborator
       ErrorContext
+      FFIRuntime
       ForeignPolicy
       Format
       FormatCli
@@ -164,6 +168,10 @@ library
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints
+  include-dirs:
+      cbits
+  c-sources:
+      cbits/marran_ffi.c
   build-depends:
       QuickCheck
     , SHA
@@ -241,6 +249,44 @@ executable morko-exe
       Paths_Marran
   hs-source-dirs:
       app-morko
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      Marran
+    , QuickCheck
+    , SHA
+    , base >=4.7 && <5
+    , bytestring
+    , comonad
+    , containers
+    , criterion
+    , deepseq
+    , directory
+    , filepath
+    , hspec
+    , lens
+    , megaparsec
+    , mtl
+    , network
+    , numeric-limits
+    , os-string
+    , parser-combinators
+    , process
+    , random
+    , scientific
+    , text
+    , time
+    , vector
+  default-language: Haskell2010
+
+test-suite marran-ffi-test
+  type: exitcode-stdio-1.0
+  main-is: FFISpec.hs
+  other-modules:
+      Paths_Marran
+  autogen-modules:
+      Paths_Marran
+  hs-source-dirs:
+      test-ffi
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wmissing-export-lists -Wmissing-home-modules -Wpartial-fields -Wredundant-constraints -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       Marran

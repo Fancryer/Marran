@@ -9,6 +9,9 @@ copyright:           "2025 Fancryer"
 
 extra-source-files:
 - README.md
+- cbits/ffi.h
+- cbits/ffitarget.h
+- test-ffi/mock.c
 - CHANGELOG.md
 - CITATION.cff
 - docs/syntax.md
@@ -70,6 +73,10 @@ ghc-options:
 
 library:
   source-dirs: src
+  c-sources:
+  - cbits/marran_ffi.c
+  include-dirs:
+  - cbits
   dependencies:
   - template-haskell
 
@@ -193,3 +200,19 @@ tests:
     - deepseq
     - transformers
     - lsp-types
+  marran-ffi-test:
+    main:                FFISpec.hs
+    source-dirs:         test-ffi
+    ghc-options:
+    - -threaded
+    - -rtsopts
+    - -with-rtsopts=-N
+    dependencies:
+    - Marran
+    - hspec
+    - text
+    - bytestring
+    - containers
+    - filepath
+    - directory
+    - process
