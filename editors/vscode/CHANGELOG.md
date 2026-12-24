@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5 - 2026-12-24
+
+- Highlight signed numeric literals such as `-1`, `-3.5` and `-0x10` as part
+  of the literal rather than as an operator followed by a number.
+
 ## 0.1.4 - 2026-12-24
 
 - Highlight `opaque type`, `foreign` effects and types, `using`, and the C

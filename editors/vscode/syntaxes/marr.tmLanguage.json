@@ -52,22 +52,24 @@
     "numbers": {
       "patterns": [
         {
-          "comment": "Hexadecimal float: `0x1.8p3`, `0x1p3` and `0x.8p3`.  The fraction is optional, the `p` exponent is not, and only decimal digits may follow it.",
+          "comment": "Signed or unsigned hexadecimal float: `0x1.8p3`, `0x1p3`, `0x.8p3` and `-0x1.8p3`.  The fraction is optional, the `p` exponent is not, and only decimal digits may follow it.  A leading `-` belongs to the literal only when attached; `- 1` is operator application.",
           "name": "constant.numeric.hex.float.marr",
-          "match": "0[xX](?:[0-9a-fA-F](?:_?[0-9a-fA-F])*(?:\\.[0-9a-fA-F](?:_?[0-9a-fA-F])*)?|\\.[0-9a-fA-F](?:_?[0-9a-fA-F])*)[pP][+-]?\\d(?:_?\\d)*"
+          "match": "-?0[xX](?:[0-9a-fA-F](?:_?[0-9a-fA-F])*(?:\\.[0-9a-fA-F](?:_?[0-9a-fA-F])*)?|\\.[0-9a-fA-F](?:_?[0-9a-fA-F])*)[pP][+-]?\\d(?:_?\\d)*"
         },
         {
-          "comment": "A decimal float needs either a fraction or an exponent; `1e3` is a float, but `1` is not.",
+          "comment": "A signed or unsigned decimal float needs either a fraction or an exponent; `1e3` is a float, but `1` is not.  A leading `-` belongs to the literal only when attached.",
           "name": "constant.numeric.float.marr",
-          "match": "\\d(?:_?\\d)*(?:\\.\\d(?:_?\\d)*(?:[eE][+-]?\\d(?:_?\\d)*)?|[eE][+-]?\\d(?:_?\\d)*)"
+          "match": "-?\\d(?:_?\\d)*(?:\\.\\d(?:_?\\d)*(?:[eE][+-]?\\d(?:_?\\d)*)?|[eE][+-]?\\d(?:_?\\d)*)"
         },
         {
+          "comment": "Signed or unsigned hexadecimal integer.",
           "name": "constant.numeric.hex.integer.marr",
-          "match": "0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*"
+          "match": "-?0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*"
         },
         {
+          "comment": "Signed or unsigned decimal integer.",
           "name": "constant.numeric.integer.marr",
-          "match": "\\d(?:_?\\d)*"
+          "match": "-?\\d(?:_?\\d)*"
         }
       ]
     },
