@@ -173,5 +173,13 @@ Haxe).  These are described below and in the linked design records.
 - [ ] `0.3.x` ships TUI/concurrency, formal semantics and the C runtime/GC
       with compact values.
 
+## Backlog
+
+- **Republish the `std.*` packages for `0.3.0`.**  The source manifests now
+  declare `marr ">=0.2.9.5 <=0.3.0"`, but the published `0.2.9.5` tarballs and
+  index entries are immutable and keep the `<0.3` range.  Publishing new
+  package versions with the updated manifests lets the index check move to
+  `0.3.0` and unify `MORKO_CHECK_RELEASE` with `MORKO_SITE_RELEASE`.
+
 The 0.2 history is in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); the
 released `0.2.9.9` record is also in `CHANGELOG.md` and the reference manual.
