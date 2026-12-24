@@ -48,7 +48,7 @@ mkdir -p "$work/app" "$work/local"
 cat >"$work/local/morko.av" <<'EOF'
 name "local"
 version "0.1.0"
-marr "^0.2.9"
+marr "^0.3.0"
 EOF
 
 cat >"$work/local/widgets.marr" <<'EOF'
@@ -61,7 +61,7 @@ EOF
 cat >"$work/app/morko.av" <<'EOF'
 name "app"
 version "0.1.0"
-marr "^0.2.9"
+marr "^0.3.0"
 
 deps {
   path [ { name "local" path "../local" } ]
@@ -110,7 +110,7 @@ mkdir -p "$work/cold"
 cat >"$work/cold/morko.av" <<'EOF'
 name "cold"
 version "0.1.0"
-marr "^0.2.9"
+marr "^0.3.0"
 
 deps {
   registry { tui "^0.1" }

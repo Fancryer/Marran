@@ -13,10 +13,12 @@ and signed-literal syntax of the `0.3.0` scope.
 
 - `foreign 'library' effect E ... end` declares a library's operations with a
   mandatory C symbol and `as`; `foreign 'library' type Name close` declares an
-  opaque foreign handle with its mandatory release operation.  One block is
-  one logical library; operations have one tuple argument (flattened
-  recursively for C), one boundary result and no implicit `Error` row.  A
-  Mårran `under` handler for a foreign effect is rejected (`E0016`).
+  opaque foreign handle with its mandatory release operation.  A release
+  operation that matches several visible foreign effects of the same logical
+  library is rejected as an ambiguous release operation rather than choosing
+  one.  One block is one logical library; operations have one tuple argument
+  (flattened recursively for C), one boundary result and no implicit `Error`
+  row.  A Mårran `under` handler for a foreign effect is rejected (`E0016`).
 - The fixed boundary ABI crosses C scalars, `Boolean` (`uint8_t`), `String`
   and `Bytes` (by-value `{ const uint8_t *ptr; size_t len; }` with boundary
   copies) and foreign handles (raw `uint64_t` token in the runtime table).
@@ -55,7 +57,8 @@ and signed-literal syntax of the `0.3.0` scope.
   table, and a separate `marran-ffi-test` suite exercises the mock shared
   library (scalars, strings/bytes, handles, callbacks, errors, `using`,
   finalizers, imports and TROLL parity).  Formatter, qualified names, LSP
-  semantic tokens/hover/completions and documentation cover the new surface.
+  semantic tokens/hover/completions, the VS Code extension grammar (including
+  signed numeric literals) and documentation cover the new surface.
 
 ## 0.2.9.9 - 2026-12-21
 

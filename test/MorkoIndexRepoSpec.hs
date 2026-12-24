@@ -166,7 +166,7 @@ morkoIndexRepoSpec = describe "index repository" $ do
       cache <- cacheFor root
       TIO.writeFile
         (cachedTree cache sample </> "morko.av")
-        "name \"tui\"\nversion \"9.9.9\"\nmarr \"^0.2.9\"\n"
+        "name \"tui\"\nversion \"9.9.9\"\nmarr \"^0.3.0\"\n"
       checkIndex (fetcher cache) root False `shouldMention` "is version 9.9.9"
 
   it "refuses a path dependency inside a published tarball" $
@@ -175,7 +175,7 @@ morkoIndexRepoSpec = describe "index repository" $ do
       cache <- cacheFor root
       TIO.writeFile
         (cachedTree cache sample </> "morko.av")
-        "name \"tui\"\nversion \"0.1.0\"\nmarr \"^0.2.9\"\ndeps { path [ { name: \"shared\", path: \"../shared\" } ] }\n"
+        "name \"tui\"\nversion \"0.1.0\"\nmarr \"^0.3.0\"\ndeps { path [ { name: \"shared\", path: \"../shared\" } ] }\n"
       checkIndex (fetcher cache) root False `shouldMention` "may only use the registry"
 
   it "refuses dependencies the entry does not declare" $
@@ -184,7 +184,7 @@ morkoIndexRepoSpec = describe "index repository" $ do
       cache <- cacheFor root
       TIO.writeFile
         (cachedTree cache sample </> "morko.av")
-        "name \"tui\"\nversion \"0.1.0\"\nmarr \"^0.2.9\"\ndeps { registry { map \"^1.0\" } }\n"
+        "name \"tui\"\nversion \"0.1.0\"\nmarr \"^0.3.0\"\ndeps { registry { map \"^1.0\" } }\n"
       checkIndex (fetcher cache) root False `shouldMention` "different registry dependencies"
 
   describe "--build" $ do
@@ -230,7 +230,7 @@ sample =
   IndexEntry
     { entryName = "tui"
     , entryVersion = mkVersion 0 1 0 []
-    , entryMarr = range "^0.2.9"
+    , entryMarr = range "^0.3.0"
     , entryUrl = "https://example.test/tui-0.1.0.tar.gz"
     , entrySha256 = "sha256:" <> T.replicate 64 "a"
     , entryDescription = "Widgets"
@@ -291,7 +291,7 @@ cacheFor root = do
         ( T.concat
             [ "name \"tui\"\nversion \""
             , renderVersion (entryVersion entry)
-            , "\"\nmarr \"^0.2.9\"\n"
+            , "\"\nmarr \"^0.3.0\"\n"
             ]
         )
 
