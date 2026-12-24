@@ -27,8 +27,9 @@ import GitRepository (withTemporary)
 import Loader (LoadError(..), loadProgram)
 import Module (Program(..), Unit(..))
 import Morko.Lock (Lock(..), LockPackage(..), LockSource(..), renderLock)
+import Morko.Manifest (Manifest(..), parseManifest)
 import qualified StdlibSources
-import Version (mkVersion)
+import Version (mkVersion, mkVersion4, renderRange, satisfiesAny)
 
 stdlibPackagesSpec :: Spec
 stdlibPackagesSpec = describe "standard-library packages" $ do
@@ -86,6 +87,19 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
         forM_ deps $ \(_, range) -> do
           T.take 1 range `shouldBe` "="
           range `shouldBe` ("=" <> StdlibSources.version)
+
+    it "declares a compiler range that admits 0.3.0 and stops there" $ do
+      forM_ StdlibSources.builtin $ \(name, _, _) -> do
+        let path = "packages" </> T.unpack name </> "morko.av"
+        source <- TIO.readFile path
+        manifest <- case parseManifest path source of
+          Left err -> do
+            expectationFailure (show err)
+            fail "unreachable"
+          Right parsed -> pure parsed
+        renderRange (manifestMarr manifest) `shouldBe` ">=0.2.9.5 <=0.3.0"
+        manifestMarr manifest `satisfiesAny` mkVersion 0 3 0 [] `shouldBe` True
+        manifestMarr manifest `satisfiesAny` mkVersion4 0 3 0 1 [] `shouldBe` False
 
   describe "a bare import from the built-in set" $ do
     it "spells every path the way the graph does" $
