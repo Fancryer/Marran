@@ -1,7 +1,6 @@
 # Mårran syntax reference
 
-Status: frozen at `0.2.3.2`.  Only the internal AST, semantics, errors and
-warnings may change before `0.3.0`; the surface below does not.
+Status: reference for `0.3.0`.
 
 This document describes the surface syntax that the reference implementation
 accepts.  It is about spelling and shape, not about typing, effects, runtime
@@ -74,14 +73,12 @@ declaration.
 The following words are reserved and cannot be used as names:
 
 ```
-as        effect    else      end       enum
-false     forall    funct     handle    if
-imm       import    in        let       match
-module    pattern   rec       resume    row
-then      to        true      type      under
-unwinds
-val       var       with
-demands   ensures
+as        demands   effect    else      end       enum
+ensures   false     forall    foreign   funct     handle
+if        imm       import    in        let       match
+module    opaque    pattern   rec       resume    row
+then      to        true      type      under     unwinds
+using     val       var       with
 ```
 
 The Unicode spellings are aliases:
@@ -208,7 +205,8 @@ imports the whole native scope.
 
 ## 3. Declarations
 
-Declarations are top-level only.  There are five forms.
+Declarations are top-level only.  The type alias, opaque type, enumeration,
+effect, foreign, row alias and function forms are described below.
 
 ### 3.1 Type alias
 
@@ -257,6 +255,30 @@ effect Math
 end
 ```
 
+### 3.3.1 Foreign effect and type
+
+```marr-ebnf
+foreign-effect-def ::= 'foreign' string 'effect' name
+                         { foreign-op [ ';' ] }
+                       'end'
+foreign-op ::= string 'as' name ':' op-type
+foreign-type-def ::= 'foreign' string 'type' name name
+```
+
+A foreign effect block declares one logical library, at least one operation,
+and no type parameters; each operation has a mandatory C symbol string and
+`as`.  A foreign type declares an opaque handle type and its mandatory close
+operation; it has no `end` and no representation.
+
+```marr
+foreign 'sqlite' effect Sqlite
+  'sqlite3_open'  as open  : String -> Db;
+  'sqlite3_close' as close : Db -> CInt32
+end
+
+foreign 'sqlite' type Db close
+```
+
 ### 3.4 Row alias
 
 ```marr-ebnf
@@ -267,7 +289,15 @@ row-def ::= 'row' name [ type-params ] '=' effect-row
 row Console = {Output; Input}
 ```
 
-### 3.5 Function
+### 3.5 Opaque type
+
+```marr-ebnf
+opaque-def ::= 'opaque' 'type' name [ type-params ] '=' type
+```
+
+An opaque type hides its representation outside the defining module.
+
+### 3.6 Function
 
 ```marr-ebnf
 funct-def ::= 'funct' name [ type-params ] [ effect-params ]
@@ -330,6 +360,11 @@ The arrow is right-associative.  A comma builds a pair type, and a pair type
 must be parenthesised when it appears as an expression annotation.  A type
 application uses `#[...]`; a bare `Name[...]` is an error that says the `#` is
 missing.  An array is `[T]` with nothing in front of it.
+
+The built-in type names also include the eleven C scalar names `CInt8`,
+`CInt16`, `CInt32`, `CInt64`, `CUInt8`, `CUInt16`, `CUInt32`, `CUInt64`,
+`CSize`, `CFloat` and `CDouble`; `foreign 'lib' type Name` declares a named
+foreign handle type.
 
 `@` after a type atom attaches a pending effect row:
 
@@ -498,6 +533,7 @@ uses `#[...]`.
 if-expr    ::= 'if' expr 'then' expr 'else' expr
 let-expr   ::= 'let' 'rec' lambda-param '=' expr 'in' expr
              | 'let' let-pattern '=' expr 'in' expr
+using-expr ::= 'using' name '=' expr 'in' expr
 match-expr ::= 'match' block 'to' match-clause { match-clause }
 under-expr ::= 'under' effect-constructor 'to' block 'handle'
                ( handler-clause { handler-clause } [ '|' 'then' name '=>' block ]

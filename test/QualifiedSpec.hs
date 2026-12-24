@@ -378,6 +378,32 @@ qSpec = describe "qualified names" $ do
         pretty m `shouldSatisfy` T.isInfixOf "Lib::T"
         pretty m `shouldSatisfy` T.isInfixOf "Lib::g"
 
+  it "walks qualified names in foreign declarations and using" $ do
+    let src = T.unlines
+          [ "module Demo"
+          , "import @native"
+          , "import lib"
+          , ""
+          , "opaque type Local = Lib::T"
+          , ""
+          , "foreign 'lib' effect Lib"
+          , "  'c' as op : Lib::T -> Lib::T"
+          , "end"
+          , ""
+          , "foreign 'lib' type H close"
+          , ""
+          , "funct f (x Lib::T) : Lib::T ="
+          , "  using h = Lib::make x in Lib::use h"
+          ]
+    case parseFromTextNamed "demo.marr" chunk src of
+      Left e -> expectationFailure e
+      Right m -> sort (nub [(quName u, quKind u) | u <- qualUses m])
+        `shouldBe` sort
+          [ ("Lib::T", UseType)
+          , ("Lib::make", UseValue)
+          , ("Lib::use", UseValue)
+          ]
+
   it "reports each use in the namespace its position implies" $ do
     -- One name may be a type here and a value there; the walk is the single
     -- place that knows every position, so it is asked for all of them at once.

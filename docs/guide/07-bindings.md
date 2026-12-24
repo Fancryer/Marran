@@ -133,6 +133,19 @@ A function parameter, a `match` pattern and a handler argument are bindings
 too, with their own scope.  A local binding shadows a top-level function or a
 built-in of the same spelling inside its block.
 
+## 4.1. `using` bindings
+
+A `using name = acquire in body` expression binds a foreign handle for the
+duration of `body` and releases it on every exit through the handle type's
+`close` operation.  The name is immutable and visible only inside `body`; the
+effect row includes acquisition, body and close.  Nested and sequential
+`using` scopes close innermost first, a runtime close failure on normal exit
+is an ordinary `Error` (a non-zero C return value is discarded), a body error
+wins over a close failure, and handles that
+escape without `using` are released once at shutdown as a safety net.  A
+handle prints as `<handle lib::type #n>`, compares `==` by identity, and an
+`imm` snapshot preserves that identity.
+
 ## 5. Next
 
 Chapter 8, *Functions and closures*, turns blocks into functions and shows how

@@ -1,8 +1,8 @@
 # Known limitations and deprecations
 
-Status: reference for `0.2.9.9`.
+Status: reference for `0.3.0`.
 
-This page consolidates the known limitations of the `0.2.9.9` reference
+This page consolidates the known limitations of the `0.3.0` reference
 implementation, the current discipline the implementation enforces in their
 place, and the deprecation status of the release.  It complements the
 normative rules in the [reference manual](reference-manual.md); a limitation
@@ -17,16 +17,16 @@ outcome is not conforming.
 The exact-label row matcher handles the common cases and rejects arbitrary
 ACUI row equations; it does not solve them.  A non-principal row constraint is
 reported as `E0018` rather than guessed.  This is a limitation of the
-`0.2.9.9` implementation; a general row solver belongs to later work.  See
+`0.3.0` implementation; a general row solver belongs to later work.  See
 [chapter 5](reference-manual/05-types.md) §5.4/§5.8 and
 [chapter 8](reference-manual/08-effects.md) §8.6.
 
 ### P0 residual: a state-bearing record as an enum type argument
 
 The `0.2.3.0` correctness work closed the `Cell` and `freeze` holes and is
-re-checked for `0.2.9.9`.  A state-bearing record used as an enumeration type
+re-checked for `0.3.0`.  A state-bearing record used as an enumeration type
 argument has no effect row of its own, so its type argument may stay an
-unresolved `TAVar` in the checker.  `0.2.9.9` forbids freezing any enumeration
+unresolved `TAVar` in the checker.  `0.3.0` forbids freezing any enumeration
 whose content contains mutable state, including a mutable record reached
 through a type argument or a nested enumeration; the checker rejects the
 visible case as `E0001`, and a value hidden behind polymorphism or a closure
@@ -56,6 +56,24 @@ the transparent shape of a container breaks at `0.3.2`.  See
 [chapter 5](reference-manual/05-types.md) §5.2 and
 [chapter 14](reference-manual/14-compatibility.md) §14.4.
 
+### FFI in `0.3.0`
+
+Foreign interop in `0.3.0` is synchronous and flat.  Only C scalars,
+`Boolean`, `String`, `Bytes`, foreign handles and pure callbacks cross the
+boundary; there is no `repr(C)` record or enum layout, no borrowed slice
+lifetime, no effectful callback or re-entrant request protocol, and no foreign
+thread attach/detach.  A pure callback argument is invoked through a libffi
+closure; a callback returned as an operation result or passed to a nested
+callback is a run-time diagnostic in `0.3.0`.  `String` and `Bytes` are copied in both directions and
+the returned buffer is valid only during the call.  Handle identity is the
+M-1 rule: `==` compares the table entry and generation, `show` prints
+`<handle lib::type #n>`, and an `imm` snapshot shares the handle reference.
+The runtime table retains live entries until an explicit `close`, `using`
+release, or the shutdown finalizer safety net; a mutable foreign object is
+therefore visibly shared.  FFI functions, `using` and opaque boundaries stay
+in the interpreted subset of BAMSE/TROLL and are reached through the import
+fallback rather than compiled; a BAMSE unit with FFI is platform-specific.
+
 ### Polymorphic equality can still observe opaque values
 
 Direct `==` and `!=` on a value whose type contains a hidden opaque type are
@@ -72,7 +90,7 @@ instead.  Until then only the direct and nested visible uses are rejected.
 ### Future surface reserved but not implemented
 
 `pattern`, `demands`, `ensures`, `unwinds`, `${` and `<-` are hard-reserved
-and have no production in `0.2.9.9`.  In particular character literals do not
+and have no production in `0.3.0`.  In particular character literals do not
 exist and are not planned.  The reserved contract spellings belong to
 `0.3.3`; first-class patterns and the general row solver belong to later
 releases.  See [chapter 2](reference-manual/02-lexical.md) §2.3 and
@@ -88,7 +106,7 @@ behaviour in the language.  See [chapter 9](reference-manual/09-evaluation.md).
 ### No interface cache or incremental rebuild
 
 The compiler writes `ilyn` interfaces for `run`, `test`, `check` and `build`,
-but `0.2.9.9` does not read them back as a cache and does not recheck only
+but `0.3.0` does not read them back as a cache and does not recheck only
 changed units: every command checks the sources it is given and rewrites the
 interfaces.  A missing or stale BAMSE index is not rebuilt by scanning unit
 files; it is `E0024` and the message asks for `marran-exe build`.  The format
@@ -98,7 +116,7 @@ incremental checking.  See [chapter 13](reference-manual/13-artifacts.md)
 
 ### Global cells are reserved but unused
 
-The language has no top-level `val` or `var` declaration, so `0.2.9.9` writes
+The language has no top-level `val` or `var` declaration, so `0.3.0` writes
 `GLOB` with `count = 0`.  `LOADGLOBAL` and `STOREGLOBAL` are in the opcode set
 and pass validation, but the generator does not emit them and TROLL has no
 execution case for them.  See [chapter 13](reference-manual/13-artifacts.md)
@@ -115,12 +133,12 @@ conformance manifest.  See [chapter 1](reference-manual/01-scope.md) §1.4.
 
 [Chapter 10](reference-manual/10-standard-library.md) lists the provisional
 names of the standard library.  A provisional name is normative for
-`0.2.9.9`, but a breaking change to it is planned or considered likely in
+`0.3.0`, but a breaking change to it is planned or considered likely in
 `0.3`; every other name is stable and no breaking change to it is planned for
 `0.3`.  The classification is a plan rather than a guarantee: a change to a
 stable name still ships with a migration note in `0.3` per chapter 14 §14.4.
 The eight packages remain at version `0.2.9.5` while the compiler release is
-`0.2.9.9`.
+`0.3.0`.
 
 ### Guide and manual examples
 
@@ -133,7 +151,7 @@ programs remain illustrative; the normative rules are in the prose and tables.
 
 ## Deprecations
 
-The `0.2.9.9` surface contains no names marked deprecated.  The deprecation
+The `0.3.0` surface contains no names marked deprecated.  The deprecation
 policy and support window are in
 [chapter 14](reference-manual/14-compatibility.md) §14.3–§14.4: before `1.0`,
 language and library changes land in minor releases; a name to be removed is

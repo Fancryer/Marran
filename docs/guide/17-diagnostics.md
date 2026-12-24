@@ -180,6 +180,27 @@ A malformed standard-input line is a run-time diagnostic as well, because the
 wants to recover should read a string and parse it itself, where the failure is
 visible in the type.
 
+## 6.1. Foreign declarations and FFI failures
+
+A `foreign` declaration is checked against the project's allowlist and
+manifest before the program runs.  A logical library that is not allowed, has
+no `foreign.libs` entry, or declares an ABI other than the compiler's FFI ABI
+version is rejected with a static diagnostic naming the library.  A foreign
+operation with an unsupported boundary type (`Int`, `Float`, a record, an enum,
+a pair outside the tuple argument or an effectful callback) is rejected at its
+declaration; a Mårran `under` handler for a foreign effect is `E0016`, and
+`using` a non-handle or a type without a valid close is a type error.
+
+At run time a missing library file, a load failure, a missing C symbol, a
+stale or mismatched handle, an invalid UTF-8 `String` result, a malformed
+`{NULL, non-zero}` buffer or a callback boundary error is reported as a
+diagnostic naming the operation/library and symbol; it does not call the
+program's `Error` handler unless a `using` close fails at run time on a normal
+exit, in which case that failure is an ordinary `Error` that `try` or `under
+Error` can catch; a non-zero value returned by close is discarded.  Body errors
+in `using` win over close failures, and all remaining nested/sequential closes
+still run before the chosen error is propagated.
+
 ## 7. Next
 
 Chapter 18 puts the pieces together in one larger program.

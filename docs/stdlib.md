@@ -1,6 +1,6 @@
 # The standard library
 
-Status: reference for `0.2.9.9`.  The normative interface of every native and
+Status: reference for `0.3.0`.  The normative interface of every native and
 Mårran module is [chapter 10](reference-manual/10-standard-library.md) of the
 reference manual; its stability table lists the provisional names, and every
 other name is stable with no breaking change planned for `0.3`.
@@ -27,7 +27,7 @@ binary carries the library with it.  The modules are grouped into eight
 packages — `std.core`, `std.containers`, `std.text`, `std.regex`, `std.math`,
 `std.system`, `std.test` and `std.net` — and the import spelling is flat either
 way (`import list`, never `import std.containers/list`).  This page documents
-the interface of release `0.2.9.9`.
+the interface of release `0.3.0`.
 
 ## Reading a signature
 
@@ -662,6 +662,18 @@ A program that writes a handler with `under Error to ... handle | error msg =>
 `Error` is the only built-in effect with a bottom handler: an uncaught `error`
 becomes diagnostic `E0020` and stops the program.  A program may declare its
 own `effect Error`, which shadows the built-in declaration for its scope.
+
+## FFI
+
+The native module `FFI` converts between Mårran numbers and the C scalars of
+the foreign boundary: `cint8_of_int` through `cint64_of_int`,
+`cuint8_of_int` through `cuint64_of_int`, `csize_of_int` and the matching
+`int_of_c*` names; `cfloat_of_float`/`float_of_cfloat` and
+`cdouble_of_float`/`float_of_cdouble`.  The narrowing direction performs
+`Error` for an out-of-range integer value, while float conversions accept
+every `Float` value and round to the chosen IEEE type; C scalar values
+(`CInt8`..`CInt64`, `CUInt8`..`CUInt64`, `CSize`, `CFloat`, `CDouble`) are
+distinct from `Int` and `Float` and cross only an explicit `foreign` boundary.
 
 ## The Mårran modules
 

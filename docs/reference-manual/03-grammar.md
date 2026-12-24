@@ -1,8 +1,8 @@
 # 3. Grammar
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
-This chapter gives the complete concrete grammar of Mårran in `0.2.9.9` in one
+This chapter gives the complete concrete grammar of Mårran in `0.3.0` in one
 place.  EBNF notation: `[x]` is optional, `{x}` is zero or more repetitions,
 `x | y` is a choice, and quoted text is a literal token.  Where this chapter
 and the reference note [`syntax.md`](../syntax.md) agree they describe the same
@@ -48,10 +48,17 @@ scope; `@native Module` imports one native module.  A path import
 ## 3.2. Declarations
 
 ```marr-ebnf
-declaration ::= type-def | opaque-def | enum-def | effect-def | row-def | funct-def
+declaration ::= type-def | opaque-def | enum-def | effect-def | row-def
+              | foreign-effect-def | foreign-type-def | funct-def
 
 type-def   ::= 'type' name [ type-params ] '=' type
 opaque-def ::= 'opaque' 'type' name [ type-params ] '=' type
+
+foreign-effect-def ::= 'foreign' string 'effect' name
+                         { foreign-op [ ';' ] }
+                       'end'
+foreign-op ::= string 'as' name ':' op-type
+foreign-type-def ::= 'foreign' string 'type' name name
 
 enum-def  ::= 'enum' name [ type-params ] enum-case { enum-case }
 enum-case ::= '|' name { '(' qualifier name [ ':' ] type ')' }
@@ -88,6 +95,16 @@ funct-arg ::= '(' ')'
 - An opaque type declares a nominal type whose representation is visible only
   inside the defining module ([chapter 5](05-types.md) §5.2,
   [chapter 7](07-declarations.md) §7.7).
+- A `foreign` effect block names one logical library and declares at least one
+  operation; each operation has a mandatory C symbol string, a mandatory `as`,
+  and a single tuple argument followed by one boundary result.  A `foreign`
+  type declares an opaque handle type and the release operation used by
+  `using`; it has no `end` and no representation ([chapter 7](07-declarations.md)
+  §7.8).  Foreign declarations carry no type parameters and cannot be handled
+  by an `under` handler ([chapter 8](08-effects.md) §8.2).  The built-in type
+  names `CInt8`, `CInt16`, `CInt32`, `CInt64`, `CUInt8`, `CUInt16`, `CUInt32`,
+  `CUInt64`, `CSize`, `CFloat` and `CDouble` are ordinary type-atom names for
+  the C boundary scalars ([chapter 5](05-types.md) §5.1).
 
 ## 3.3. Types and effects
 
@@ -163,7 +180,7 @@ From loosest to tightest:
 | `with` | `e with [T] {E}` |
 | application | `f x y` (left-associative) |
 | access | `e@field` |
-| prefix forms | `if`, `let`, `under`, `match`, literals, parentheses, names |
+| prefix forms | `if`, `let`, `using`, `under`, `match`, literals, parentheses, names |
 
 `$` is low-precedence application; its right operand takes an annotation first,
 so `sayn $ [] : [Int]` means `sayn ([] : [Int])`.
@@ -198,6 +215,7 @@ rejected in an effect argument.
 if-expr    ::= 'if' expr 'then' expr 'else' expr
 let-expr   ::= 'let' 'rec' lambda-param '=' expr 'in' expr
              | 'let' let-pattern '=' expr 'in' expr
+using-expr ::= 'using' name '=' expr 'in' expr
 match-expr ::= 'match' block 'to' match-clause { match-clause }
 under-expr ::= 'under' effect-constructor 'to' block 'handle'
                ( handler-clause { handler-clause } [ '|' 'then' name '=>' block ]
@@ -208,6 +226,9 @@ handler-clause ::= '|' qualified-name { name } '=>' block
 match-clause ::= '|' pattern-no-as { pattern-no-as } [ 'as' name ] [ 'if' expr ] '=>' block
 ```
 
+`using name = acquire in body` binds `name` to the foreign handle produced by
+`acquire` for the evaluation of `body` and releases it on every exit through
+the handle type's `close` operation ([chapter 6](06-expressions.md) §6.7).
 `if` always has `else`.  `let` binds a `let` pattern.  `match` takes a block as
 its subject and one or more clauses.  In a match clause, patterns before `as`
 are alternatives of one clause: `| 1 2 3 as n => ...` matches any of the three
@@ -332,7 +353,7 @@ expression and is not qualified.
 
 A `let` pattern is a strict subset of a match pattern: names, `_`, `()`,
 parentheses, comma pairs and record patterns.  It does not accept literals,
-constructor patterns or `val` patterns in `0.2.9.9`.  `rec` is accepted only
+constructor patterns or `val` patterns in `0.3.0`.  `rec` is accepted only
 before a single name (`let rec x = e in b`), not before a destructuring or
 record pattern.
 
@@ -350,7 +371,8 @@ accidents:
 5. `effect` allows zero operations syntactically, but handling such an effect is
    rejected by the checker with `E0016`.
 6. `pattern`, `demands`, `ensures`, `unwinds`, `${` and `<-` are hard-reserved
-   and produce no program in `0.2.9.9`.
+   and produce no program in `0.3.0`; `foreign`, `opaque` and `using` are
+   keywords with the productions above.
 7. `//` is not a comment; only `//|` is.
 8. Type parameters are whitespace-separated; type arguments are
    semicolon-separated.

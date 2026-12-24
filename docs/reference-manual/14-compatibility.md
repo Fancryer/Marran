@@ -1,6 +1,6 @@
 # 14. Compatibility and versioning
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter states what a release may change, how deprecations work, the
 difference between a language change and a library change, and the support
@@ -22,8 +22,8 @@ the `0.2` line.
 
 A patch release within the `0.2` line does not change syntax, static semantics,
 the meaning of a well-typed program, or the value it evaluates to, except to
-fix a defect.  The `0.2.9.9` reference manual describes the whole language and
-the artifacts of the line; the formal small-step semantics is deferred to
+fix a defect.  The `0.3.0` reference manual describes the language and the
+artifacts of this release; the formal small-step semantics is deferred to
 `0.3.x`.
 
 ## 14.2. Language changes and library changes
@@ -63,8 +63,9 @@ name keeps its type, effects and behaviour until it is removed.
 `0.2.9.x` receives only bug fixes and security fixes.  The `0.2` line closes
 after `0.2.9.9` and is no longer supported after that release.
 
-`0.3` does not promise source compatibility with `0.2`.  It ships changelog
-entries and migration notes for every breaking change.  In particular, the
+`0.3` does not promise source compatibility with `0.2`.  `0.3.0` ships the
+FFI and opaque-type surface, `using` and the `rec`/signed-literal changes with
+migration notes for every breaking change.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -75,19 +76,19 @@ that printed or compared a container structurally.
 The language work after `0.2.9.9` is fixed as follows.
 
 - **`0.3.0` — FFI and the opaque declaration form.**  The C ABI, `libffi`,
-  dynamic loading, an explicit `unsafe` boundary and pointer lifetime rules.
-  The native effect handler as the main extension mechanism.  Opaque types
-  land in the same release, because an FFI handle must be opaque from the
-  first release that exposes one: a declaration hides a representation outside
-  its module, keeps handles out of patterns and `show`, and gives the VM a
-  value it does not walk.  `Map`/`Set` stay transparent here, so FFI does not
-  carry a breaking container change.  The criterion is that a handle crosses
-  the boundary, cannot be forged or matched outside its module, and
-  `release`/`with` define its lifetime.  `val rec`/`let rec` replace the
-  `0.2` rule where a type annotation marked a binding recursive, with a
-  one-release migration diagnostic for an annotated self-mention without
-  `rec`; negative numeric literals (`-1`, `-3.5`, `-0x10`) are signed literals
-  while `- 1` remains partial application.
+  dynamic loading, the declaration-level trust boundary (`foreign effect` is
+  the trust marker), the `marr.av` allowlist and manifest, and the C scalar
+  conversions in the native module `FFI`.  The native effect handler is the
+  extension mechanism.  Opaque types land in the same release, because an FFI
+  handle must be opaque from the first release that exposes one: `opaque type`
+  hides a representation outside its module, foreign handles have no Mårran
+  representation and print `<handle lib::type #n>`, `==` compares handle
+  identity, and `using name = acquire in body` defines the lifetime.  `Map`/`Set`
+  stay transparent here, so FFI does not carry a breaking container change.
+  `val rec`/`let rec` replace the `0.2` rule where a type annotation marked a
+  binding recursive, with a one-release migration diagnostic for an annotated
+  self-mention without `rec`; negative numeric literals (`-1`, `-3.5`,
+  `-0x10`) are signed literals while `- 1` remains partial application.
 - **`0.3.0.x` — the command is `marran`.**  The executable is `marran-exe` in
   the `0.2` line only because the build tool names a component
   `<package>-exe` by default; the program itself is `marran`.  The rename
@@ -152,8 +153,8 @@ The interface and archive formats state their supported versions:
 An implementation of this chapter must follow the deprecation window and
 support window stated here, report the version numbers it writes and accepts
 in the formats of [chapter 13](13-artifacts.md), and reject unsupported format
-versions with the specified diagnostic codes.  The `0.3.0` plan is a statement
-of the scheduled work, not a promise that a `0.2.9.9` implementation provides
-it.  A consolidated list of the known limitations and current deprecation
+versions with the specified diagnostic codes.  The `0.3.0` plan is a
+statement of the scheduled work; later milestones are not provided by
+`0.3.0`.  A consolidated list of the known limitations and current deprecation
 status of the release is in
 [Known limitations and deprecations](../limitations.md).

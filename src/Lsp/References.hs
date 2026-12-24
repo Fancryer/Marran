@@ -929,7 +929,7 @@ validName name
 reserved :: [Text]
 reserved =
   [ "as", "demands", "effect", "else", "end", "ensures", "enum", "false"
-  , "forall", "funct", "handle", "if", "import", "imm", "in", "let", "match"
-  , "module", "pattern", "rec", "resume", "row", "then", "to", "true", "type"
-  , "under", "unwinds", "val", "var", "with"
+  , "forall", "foreign", "funct", "handle", "if", "import", "imm", "in", "let"
+  , "match", "module", "opaque", "pattern", "rec", "resume", "row", "then", "to"
+  , "true", "type", "under", "unwinds", "using", "val", "var", "with"
   ]

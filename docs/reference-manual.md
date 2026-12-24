@@ -2,20 +2,20 @@
 ![Mårran](assets/logo/marran-wordmark-light.svg){ .manual-wordmark .manual-wordmark--light }
 ![Mårran](assets/logo/marran-wordmark.svg){ .manual-wordmark .manual-wordmark--dark }
 
-<p class="manual-hero__kicker">Reference manual · Release 0.2.9.9</p>
+<p class="manual-hero__kicker">Reference manual · Release 0.3.0</p>
 </div>
 
 # The Mårran reference manual
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This manual specifies the Mårran language, its standard library, its tools and
-its file formats for release `0.2.9.9`.  Where the manual and a guide
+its file formats for release `0.3.0`.  Where the manual and a guide
 disagree, the manual wins.  The design records under `design/` explain why a
 rule exists, but they are not the specification.
 
 The manual is implementation-bound: every `required` rule holds in the
-`0.2.9.9` reference implementation.  Known limitations are documented as
+`0.3.0` reference implementation.  Known limitations are documented as
 limitations or current discipline, not as future promises.  The only status
 labels are `required` and `recommended`; the language has no `undefined` or
 implementation-defined behaviour.  See [chapter 1](reference-manual/01-scope.md)

@@ -115,6 +115,19 @@ The arrow is right-associative.  An effect row goes before the result type:
 An array of functions, a pair of functions and a function returning a
 function are all ordinary types; chapter 13 adds type variables to them.
 
+## 6.1. Foreign calls and callbacks
+
+A `foreign 'lib' effect E ... end` block declares C-backed operations that are
+called like ordinary functions with one tuple argument: `open 'file'` or
+`exec (db, 'sql')`.  The declaration has no `Error` row; wrappers check C
+statuses and convert values explicitly through the `FFI` module.  A boundary
+parameter or result may be a C scalar, `Boolean`, `String`, `Bytes`, a
+foreign handle, or a pure callback `A -> B` with an empty row.  A callback is
+passed to C as a libffi closure for the duration of the call; an error in a
+callback is reported after the C call and never unwinds through C.  `Int` and
+`Float` do not cross directly; use `cint32_of_int`, `cdouble_of_float` and the
+other conversions in guide chapter 16.
+
 ## 7. Next
 
 Chapter 9, *Mutation, blocks and snapshots*, introduces `var`, assignment and

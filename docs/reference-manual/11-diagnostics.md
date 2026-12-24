@@ -1,6 +1,6 @@
 # 11. Diagnostics
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 Every error the front end reports is rendered in the style of Rust's
 diagnostics: a header line with a stable code, the location, the offending
@@ -309,19 +309,41 @@ went missing, a native signature arrived as a value.
 | `E0013` | lexer, parser | a syntax error |
 | `E0014` | checker | a duplicate definition (a function, an effect, or a handler clause) |
 | `E0015` | checker | a record error (an unknown field, a non-record base, a field whose mutability changes) |
-| `E0016` | checker | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, or an effect declared with no operations) |
+| `E0016` | checker | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, a foreign effect that only the runtime handler provides, or an effect declared with no operations) |
 | `E0017` | checker | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
 | `E0018` | checker | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, or the one-release migration diagnostic for an annotated self-mention without `rec` |
 | `E0019` | runtime | the program exhausted memory (the heap or the stack), reported at the body of `main` |
-| `E0020` | runtime | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, or a `File`/`Net`/`System` failure), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
+| `E0020` | runtime | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, a `File`/`Net`/`System` failure, a C scalar integer conversion out of range, or a runtime `using` close failure on normal exit), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
 | `E0021` | checker | a `match` does not cover every value of its subject's type |
-| `E0022` | configuration, CLI | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, or a value has the wrong type), or the command line names an unknown warning group |
+| `E0022` | configuration, CLI | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, a `foreign` section in the user layer, a duplicate or malformed `foreign.allow`/`foreign.libs` entry, or a value has the wrong type), or the command line names an unknown warning group or malformed `--allow-foreign` |
 | `E0023` | artifacts | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |
 | `E0024` | artifacts, VM | a BAMSE archive is invalid or stale: it cannot be read, its `formatVersion` is not supported, its sections or tables are inconsistent, or it does not match the source or the compiler |
 
-Codes are stable identifiers for the `0.2.9.9` line: a code keeps its meaning
-across `0.2.9.x` releases, and a new condition receives a new code rather than
-reusing an existing one.
+Codes are stable identifiers for the `0.3.0` line: a code keeps its meaning
+across releases, and a new condition receives a new code rather than reusing
+an existing one.
+
+### Foreign and FFI diagnostics
+
+A `foreign` declaration is checked statically against the project allowlist
+and manifest.  The static messages name the logical library: it is denied by
+`foreign.allow` and the command line, missing from `foreign.libs`, or declares
+an ABI different from the compiler's FFI ABI version (1 in `0.3.0`).  A
+foreign operation with a type outside the boundary allowlist (for example
+`Int`, `Float`, a record, an enum, a pair outside the tuple argument or an
+effectful callback) is rejected with a checker type error; `Int`/`Float`
+messages point at the explicit `FFI` conversion.  A `close` that is not an
+operation of a foreign effect of the same library, or does not take exactly
+one parameter of the handle type, is rejected at the declaration.
+
+Run-time FFI failures are diagnostics with the call position: a missing file,
+a load failure, a missing C symbol, a stale or mismatched handle, invalid
+UTF-8 returned as `String`, a null buffer with non-zero length, or a callback
+boundary error.  They are not catchable through the `Error` effect; the one
+exception is a runtime failure of a `using` close on a normal exit, which is
+raised as an ordinary `Error` so a handler can catch it, while a body error
+wins over a close failure and remaining closes still run first.  A non-zero
+value returned by the close operation is discarded, not treated as failure.
 
 ## 11.6. Warnings and uncoded errors
 

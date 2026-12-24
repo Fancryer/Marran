@@ -1,6 +1,6 @@
 # The Av profiles of Mårran
 
-Status: reference for `0.2.9.9`; the configuration and the interfaces are implemented.
+Status: reference for `0.3.0`; the configuration and the interfaces are implemented.
 
 The base grammar is Av `0.2` from `Fancryer/Av`.  Av `0.3` is out of scope.
 Mårran does not use the whole of Av: it uses two strict profiles of it.  The
@@ -95,6 +95,13 @@ includes:
 | `args` | list of strings | arguments passed to the Mårran program |
 | `log` | map | the logging level as `log.level` |
 | `warnings` | map | opt-in unused-binding warnings as `warnings.unused` |
+| `foreign` | map | project allowlist (`allow`) and manifest (`libs`) for `foreign` declarations |
+
+`foreign` has `allow` (a list of logical library names) and `libs` (a map
+from a logical name to `{ file "path" abi N }`); `file` is relative to the
+`marr.av` and `abi` is the compiler's FFI ABI version.  The user layer may not
+set `foreign`, and `--allow-foreign=NAME` adds a name to the allowlist without
+supplying a `libs` entry.
 
 `inputFile` defaults to `main.marr` when neither the configuration nor the
 command line names one.  `modules` defaults to `.` and is resolved relative to
@@ -232,7 +239,7 @@ from module keys and aliases to unit files.
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.9.9"
+  compilerVersion: "0.3.0"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -326,7 +333,7 @@ An index entry:
 ```
 
 The index is the list of units a file set contains.  It is not rebuilt from
-unit files by `0.2.9.9`; a missing or stale index is an error for a consumer
+unit files by `0.3.0`; a missing or stale index is an error for a consumer
 that requires it.
 
 ### 3.4. Hashing and invalidation
@@ -346,7 +353,7 @@ The hash is SHA-256 from a vetted library; Mårran does not implement its own
 cryptography.  Hashes are written as lowercase hexadecimal strings with a
 `sha256:` prefix.
 
-`0.2.9.9` does not implement incremental rechecking: every command that writes
+`0.3.0` does not implement incremental rechecking: every command that writes
 interfaces checks the sources it was given and rewrites them, and no
 `sourceHash` or `publicHash` is consulted to skip a unit.  The hashes and
 `deps` are recorded so a later compiler can decide what to recheck.
@@ -385,7 +392,7 @@ a span.
 - A configuration error is a user error.  The process exits with code `2`.
   Unknown keys, duplicate keys, wrong types and profile violations are
   reported, not ignored.  Configuration errors use `E0022`.
-- A corrupt or stale interface file is not read by the `0.2.9.9` compiler,
+- A corrupt or stale interface file is not read by the `0.3.0` compiler,
   which only writes interface files.  A consumer that reads an envelope
   reports an interface reading error as `E0023`.
 
@@ -396,7 +403,7 @@ a span.
   type tag, and the current writer emits `2`.
 - `compilerVersion` is the package version of the compiler that wrote the
   file.  A consumer treats a different `compilerVersion` as stale; the
-  `0.2.9.9` compiler writes interfaces and does not read them back.
+  `0.3.0` compiler writes interfaces and does not read them back.
 - The envelope reader accepts `formatVersion` 1 and 2 and rejects any other
   value with `E0023`; the writer emits 2.
 - The Av grammar version is `0.2`; a construct from `0.3` is not accepted.
@@ -417,7 +424,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.9.9"
+  compilerVersion: "0.3.0"
   units: [
     {
       key: "src/Base.marr"
@@ -451,7 +458,7 @@ args ["--verbose", "input.dat"]
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.9.9"
+  compilerVersion: "0.3.0"
   index: [
     {
       module: "src/Base.marr"

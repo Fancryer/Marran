@@ -1,6 +1,6 @@
 # 2. Lexical structure
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 A source file is a sequence of Unicode characters encoded as UTF-8 and decoded
 before lexing.  The lexer produces tokens and discards whitespace and comments.
@@ -77,9 +77,9 @@ The Unicode spellings are aliases:
 | `∈` | `in` |
 
 The following tokens are reserved and have no grammar production in
-`0.2.9.9`:
+`0.3.0`:
 
-| Token | Status in `0.2.9.9` |
+| Token | Status in `0.3.0` |
 |---|---|
 | `<-` | reserved token, no production |
 | `${` | reserved token, no production |

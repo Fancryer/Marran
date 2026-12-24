@@ -1,6 +1,6 @@
 # 4. Names, bindings and modules
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter defines what a name denotes, how declarations and imports are
 resolved, how scopes nest, and how the three binding qualifiers behave.  The
@@ -26,7 +26,11 @@ module M [funct f type f]
 The kinds are `funct`, `type`, `effect`, `row` and `enum`.  `enum` and `type`
 name the same type-level namespace; the choice of spelling records how the
 name is declared.  Effects and rows are declarations of their own kind and are
-imported and exported with `effect` and `row`.
+imported and exported with `effect` and `row`.  An opaque type, a foreign type
+and a `type` alias share the type-level namespace; a foreign effect and an
+`effect` declaration share the effect namespace.  A foreign operation is a
+value in the namespace of the effect that declares it, like an ordinary
+effect operation.
 
 Enumeration constructors are values.  A constructor is used as a value by its
 plain name (`Some 5`); a constructor pattern writes `#Some x`.  Naming an
@@ -130,7 +134,7 @@ The project's `marr.av` may set `modules` to a directory (relative to that
 file) whose `*.marr` files join the bare search; the default is `.`.  For a
 package, `morko` copies the package's module directory into `morko.lock`, and
 the loader reads that key rather than the package's own configuration.  A
-package is addressed in `0.2.9.9` by a path prefix:
+package is addressed in `0.3.0` by a path prefix:
 
 ```marr
 import tui/widgets [draw]
@@ -172,7 +176,10 @@ Scopes nest:
 - a match clause binds its pattern variables (including `as` names) in a
   scope around its guard and body;
 - a handler clause binds its operation arguments and `resume` in a scope
-  around its body, and a `then` clause binds its name around its body.
+  around its body, and a `then` clause binds its name around its body;
+- `using name = acquire in body` binds `name` as an immutable binding in the
+  scope of `body` only; the handle is released when that scope exits by any
+  path (normal return, `Error`, an aborting or resumed continuation).
 
 A nested scope may shadow an outer binding of the same spelling.  A local
 binding shadows a top-level function, native name or imported name in its
@@ -294,7 +301,7 @@ a module key and name.
 The hard-reserved spellings of [chapter 2](02-lexical.md) cannot be names.
 `old`, `decreases`, `invariant`, `variant` and `modifies` are not reserved.
 If later releases add contract spellings, they are contextual or annotation
-forms; in `0.2.9.9` they are ordinary names and have no special syntax.
+forms; in `0.3.0` they are ordinary names and have no special syntax.
 
 ## 4.9. Example
 

@@ -48,7 +48,7 @@ marran-exe --version
 ```
 
 `check` is silent when the program is accepted, and `--version` prints
-`marran-exe 0.2.9.9`.
+`marran-exe 0.3.0`.
 
 ## 3. What the compiler did
 

@@ -1,6 +1,6 @@
 # 13. Artifacts and formats
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter specifies the file formats a Mårran compiler writes and reads:
 the Av data profiles, the `ilyn` interface schema, the BAMSE archive and its
@@ -123,7 +123,7 @@ A write failure is `E0023`.
 {
   format: "ilyn"
   formatVersion: 2
-  compilerVersion: "0.2.9.9"
+  compilerVersion: "0.3.0"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -137,7 +137,7 @@ A write failure is `E0023`.
   reader accepts versions 1 and 2 and rejects any other version (`E0023`).
 - `compilerVersion` is the package version of the compiler that wrote the
   file.  A consumer of an interface treats a different `compilerVersion` as a
-  stale file; `0.2.9.9` writes interfaces but does not read them back as a
+  stale file; `0.3.0` writes interfaces but does not read them back as a
   cache, so the field changes no build result.
 
 A unit record:
@@ -216,7 +216,7 @@ An index entry:
 ```
 
 The index is the list of units a built tree contains.  `build` writes it and
-`run`, `test` and `dump bamse` read it.  `0.2.9.9` does not scan unit files or
+`run`, `test` and `dump bamse` read it.  `0.3.0` does not scan unit files or
 rebuild a missing or stale index: such an index is `E0024`, and the message
 asks for `marran-exe build`.
 
@@ -356,7 +356,7 @@ The encoding follows the first-order discipline of [chapter 5](05-types.md):
 full application only, no `forall` in type arguments, non-recursive aliases,
 rows as ACUI sets with a tail, an occurs check across sorts, and structural
 sort checking.  The current exact-equality label matcher is sound but not
-principal; that is an implementation limitation of `0.2.9.9`, not a
+principal; that is an implementation limitation of `0.3.0`, not a
 permission to change the schema.
 
 ### 13.2.4. Canonical form and hashing
@@ -385,11 +385,23 @@ unit's `publicHash` is the hash of its sorted module public hashes.  `deps`
 stores `{ unit, publicHash }` sorted by unit and is excluded from the unit's
 own `publicHash`.
 
-`0.2.9.9` does not implement incremental rechecking.  Every command that
+`0.3.0` does not implement incremental rechecking.  Every command that
 writes interfaces checks the sources it was given and rewrites them; no
 `sourceHash` or `publicHash` is consulted to skip a unit.  The hashes and
 `deps` are recorded so a later compiler can decide what to recheck, but they
 are not a cache in this release.
+
+### 13.2.5. Foreign declarations
+
+The `ilyn` interface carries `foreign` and `opaque` declarations: an opaque
+declaration's name and parameters without its representation, a foreign type's
+logical library and `close` name, and a foreign effect's logical library,
+operations, C symbols and signatures ([the ilyn schema](../ilyn-schema.md)).
+BAMSE code carries only the compiled subset; a function that uses FFI,
+`using` or an opaque boundary stays interpreted and is reached through the
+unit's import table, so the same unit can run on the interpreter and through
+TROLL.  A BAMSE unit that calls FFI is platform specific because it names the
+logical library and target of its `marr.av` manifest.
 
 ## 13.3. BAMSE archives
 
@@ -736,7 +748,7 @@ linker binds the qualified name to the interpreter's declaration and ignores
 missing symbol is `E0024`.  An import may name the importing unit itself.
 
 `GLOB` is the table of top-level mutable cells.  The language has no top-level
-`val` or `var` declaration, so `0.2.9.9` writes `GLOB` with `count = 0`.
+`val` or `var` declaration, so `0.3.0` writes `GLOB` with `count = 0`.
 `LOADGLOBAL` and `STOREGLOBAL` are in the opcode set and pass validation, but
 the generator does not emit them and TROLL has no execution case for them.
 `initBlock` is `0xffffffff` when there is no initializer.
@@ -807,7 +819,7 @@ The loader reads the index, then each unit in dependency order:
    dense ids and patch `ref32` operands.
 5. Resolve imports against the exporting unit's symbols.  An export with the
    not-compiled flag is bound to the interpreter.  The `GLOB` table is empty in
-   `0.2.9.9`, so there are no global cells and no initializer blocks to run.
+   `0.3.0`, so there are no global cells and no initializer blocks to run.
 6. Start TROLL at the root unit's `entryBlock`; a runtime unit is linked
    read-only and is not an entry point.
 
@@ -841,7 +853,7 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.2.9.9"
+  compilerVersion: "0.3.0"
   builtinVersion: 1
   units: [
     {
@@ -1199,4 +1211,4 @@ An implementation must read and write every format in this chapter as
 specified, accept every supported version and reject every unsupported one
 with `E0023`, `E0024` or a package read error as appropriate, and preserve the
 canonical bytes for the same input.  The BAMSE instruction set is closed for
-`0.2.9.9`: an unknown opcode or flag is `E0024`.
+`0.3.0`: an unknown opcode or flag is `E0024`.

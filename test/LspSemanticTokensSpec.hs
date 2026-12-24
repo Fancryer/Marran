@@ -155,6 +155,22 @@ lspSemanticTokensSpec = describe "lsp semantic tokens" $ do
       `shouldBe` [(TokenFunction, [])]
     removePathForcibly dir
 
+  it "colours opaque, foreign and using declarations and leaves keywords alone" $ do
+    analysis <- analysisOfSource foreignSyntaxSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens foreignSyntaxSource "Id"
+      `shouldBe` [(TokenType, [ModifierDeclaration])]
+    tokensOf tokens foreignSyntaxSource "Handle"
+      `shouldSatisfy` (\ts -> not (null ts) && all ((== TokenType) . fst) ts)
+    tokensOf tokens foreignSyntaxSource "Db"
+      `shouldSatisfy` (\ts -> not (null ts) && all ((== TokenType) . fst) ts)
+    tokensOf tokens foreignSyntaxSource "CInt32"
+      `shouldSatisfy` (\ts -> not (null ts) && all ((== [ModifierDefaultLibrary]) . snd) ts)
+    tokensOf tokens foreignSyntaxSource "x"
+      `shouldSatisfy` (\ts -> not (null ts) && all ((== TokenVariable) . fst) ts)
+    map (tokensOf tokens foreignSyntaxSource) ["foreign", "opaque", "using"]
+      `shouldBe` [[], [], []]
+
   it "keeps the names of a file that does not check" $ do
     analysis <- elaboratedAnalysis "main.marr" failingSource
     let tokens = tokensFor analysis "main.marr"
@@ -368,3 +384,19 @@ freshDirectory = do
       if exists then go tmp (n + 1) else do
         createDirectoryIfMissing True dir
         pure dir
+
+
+foreignSyntaxSource :: T.Text
+foreignSyntaxSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "opaque type Id = Int"
+  , "foreign 'db' type Handle close"
+  , "foreign 'db' effect Db"
+  , "  'db_close' as close : Handle -> CInt32"
+  , "end"
+  , ""
+  , "funct run (h Handle) : {Db} CInt32 ="
+  , "  using x = h in close x"
+  ]

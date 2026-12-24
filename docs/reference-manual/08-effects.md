@@ -1,6 +1,6 @@
 # 8. Effects and handlers
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter defines effect identities, effect rows, effect declarations, the
 marker effects of mutable state, and `under` handlers.  The row algebra and
@@ -91,6 +91,23 @@ to that operation use is `E0017`.
 An effect with zero operations is accepted syntactically.  Installing a handler
 for it is `E0016`: a handler intercepts operations, and a declaration with no
 operations provides none.
+
+A **foreign effect** declared by
+
+```marr
+foreign 'example' effect Example
+  'example_put' as put : (String, String) -> CInt32
+end
+```
+
+is a declared effect like any other for rows and operation lookup, but its
+operations are implemented by the runtime's native FFI handler rather than by
+Mårran clauses.  A use of an operation charges `Example` in the caller's row;
+a Mårran `under Example ...` handler is rejected (`E0016`).  The operation
+signature has no effect row of its own and its argument/result types must belong to the
+boundary allowlist of [chapter 5](05-types.md) §5.2.1.  A `using` expression
+charges the effects of acquisition, body and the handle type's close operation;
+its release runs on every exit path ([chapter 6](06-expressions.md) §6.7).
 
 ## 8.3. Handlers
 
@@ -183,7 +200,7 @@ clause runs:
   operation clause).  A clause that calls `resume` must not return afterwards.
 
 The continuation is one-shot by definition; multi-shot resumption is not part
-of `0.2.9.9`.
+of `0.3.0`.
 
 ## 8.5. Marker effects of mutable state
 
@@ -234,7 +251,7 @@ A lambda's parameter has pending row equal to the lambda's latent row; the
 body's evaluation row and mention row must be included in that row.  The
 lambda's own evaluation row is empty; applying it pays the latent row.
 
-Row matching in `0.2.9.9` is sound but not principal for arbitrary ACUI row
+Row matching in `0.3.0` is sound but not principal for arbitrary ACUI row
 equations; an unresolved non-principal row constraint is reported as an
 inference failure (`E0018`) rather than solved by a general row solver.  This
 is the current discipline of the release (see

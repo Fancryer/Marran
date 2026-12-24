@@ -403,12 +403,28 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         sort (map (posLine . rangeStart . renameRange) edits) `shouldBe` [2, 3, 4]
     removePathForcibly dir
 
+  it "hovers and lists opaque and foreign declarations" $ do
+    analysis <- successfulAnalysis foreignSyntaxSource
+    hoverTextOf analysis (positionAfter "opaque type " (T.length "opaque type ") foreignSyntaxSource)
+      `shouldBe` Just "opaque type Id = Int"
+    hoverTextOf analysis (positionAfter "foreign 'db' type " (T.length "foreign 'db' type ") foreignSyntaxSource)
+      `shouldBe` Just "foreign 'db' type Handle close"
+    hoverTextOf analysis (positionAfter "foreign 'db' effect " (T.length "foreign 'db' effect ") foreignSyntaxSource)
+      `shouldSatisfy` \case
+        Just text -> "foreign 'db' effect Db" `T.isInfixOf` text
+        Nothing -> False
+    let labels = maybe [] (map completionLabel) (completionsAt analysis "main.marr")
+    labels `shouldContain` ["Id", "Handle", "Db"]
+    let symbols = map symbolName (documentSymbols analysis "main.marr")
+    symbols `shouldContain` ["Id", "Handle", "Db"]
+
   it "refuses to rename to a reserved word" $ do
     analysis <- successfulAnalysis goodSource
     let position = positionOf "add 1 2" goodSource
-    renameAt analysis "main.marr" position "type" `shouldSatisfy` \case
-      Left _ -> True
-      Right _ -> False
+    forM_ ["type", "foreign", "opaque", "using"] $ \word ->
+      renameAt analysis "main.marr" position word `shouldSatisfy` \case
+        Left _ -> True
+        Right _ -> False
 
   it "refuses a rename the lexer cannot read" $ do
     -- An apostrophe delimits a string; a name may not contain one, so renaming
@@ -660,6 +676,22 @@ librarySource = T.unlines
   , "import @native"
   , ""
   , "funct first (x Int) : Int = x"
+  ]
+
+-- | Declarations from the FFI surface, used by the hover, completion, symbol
+--   and keyword tests.
+foreignSyntaxSource :: T.Text
+foreignSyntaxSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "opaque type Id = Int"
+  , "foreign 'db' type Handle close"
+  , "foreign 'db' effect Db"
+  , "  'db_close' as close : Handle -> CInt32"
+  , "end"
+  , ""
+  , "funct main () : {Output} () = sayn 'ok'"
   ]
 
 -- | A function name mentioned in a comment.

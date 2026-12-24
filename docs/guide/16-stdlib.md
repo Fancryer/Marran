@@ -52,6 +52,7 @@ looks for the native module.
 | `Net` | TCP connect, listen, accept, resolve and the byte operations | `Net`; failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
+| `FFI` | C scalar conversions between `Int`/`Float` and `CInt*`, `CUInt*`, `CSize`, `CFloat`, `CDouble` | conversions may perform `Error` |
 
 A module of operations is named after its effect: importing `Output` brings
 the effect name `Output` (for a row) and the operations `say`, `sayn`, `esay`,
@@ -253,6 +254,22 @@ A TCP stream is a sequence of bytes, not messages.  `recv_bytes n` may return
 fewer than `n` bytes, and a UTF-8 code point may be split across reads;
 `recv_all` reads to the close under a cap and `recv_line` strips the LF (and a
 preceding CR), so a line protocol does not have to frame the bytes by hand.
+
+### 2.6 The FFI values
+
+The `FFI` native module exposes the C scalar boundary types and the explicit
+conversions between them and Mårran's `Int`/`Float`:
+`cint32_of_int : Int -> {Error} CInt32`, `int_of_cint32 : CInt32 -> Int`,
+`cdouble_of_float : Float -> {Error} CDouble`, `float_of_cdouble : CDouble ->
+Float`, and the same pair for every other C scalar (`CInt8`..`CInt64`,
+`CUInt8`..`CUInt64`, `CSize`, `CFloat`).  An integer conversion outside the
+target range performs `Error`; a float conversion accepts every `Float` value
+and rounds to the chosen IEEE type.  A C scalar is not interchangeable with
+`Int` or `Float`.
+Calls through a `foreign` effect perform the library's declared effect rather
+than `Error` themselves; wrappers charge `Error` when they check a C status or
+perform a conversion.  Lifetimes use `using name = acquire in body`, and
+handles print as `<handle lib::type #n>`.
 
 ## 3. A tour through the values
 

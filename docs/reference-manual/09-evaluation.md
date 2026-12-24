@@ -1,6 +1,6 @@
 # 9. Evaluation dynamics
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter defines how a well-typed program runs: delayed evaluation,
 sharing, weak head normal form and deep forcing, the order in which effects are
@@ -362,3 +362,33 @@ funct main () : {Output; Var; Read; Rebind; Cell} () =
   sayn (+ shared shared);
   sayn hits
 ```
+
+## 9.11. Foreign calls, handles and `using`
+
+A foreign operation call is synchronous: its argument expressions are
+evaluated, the boundary conversion copies `String` and `Bytes` in and out,
+and the C function runs before the call returns.  Each foreign handle resource
+receives a runtime table entry with a monotonically fresh entry number and
+generation; the Mårran value carries the library, type, entry and generation,
+while the C side sees only the stored `uint64_t` token.  Passing a live handle
+reuses its stored token; a returned token matching a live entry of the same
+library and type reuses that entry's identity, otherwise a fresh entry is
+created.  A stale, released or mismatched handle is rejected before the C
+call and produces a diagnostic rather than calling C with an invalid token.
+Snapshots copy the handle reference and preserve its identity; `==` compares
+entry and generation.
+
+Pure callback arguments are invoked through libffi closures that exist for
+the duration of the outer call.  A callback that fails (including a malformed
+boundary conversion) stores a diagnostic and causes the outer call to report
+it after returning from C; no exception or continuation unwinds through C.
+The `using name = acquire in body` form pushes a cleanup record before the
+body and removes/closes it on every exit: normal return, catchable `Error`
+handled by an enclosing handler, aborting or returning handler clauses, and
+`resume` leaving the body or a clause.  Nested and sequential scopes close
+innermost first; all remaining closes run before a chosen error propagates.
+A runtime close failure on a normal exit is raised as an ordinary `Error`,
+while an existing body error wins; a non-zero return value from the close
+operation is discarded and is not itself a failure.  At shutdown the runtime closes any still-active
+`using` scope and any leaked live handle once, using its stored token, without
+double-closing handles already released explicitly.

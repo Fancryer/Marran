@@ -30,7 +30,7 @@ manualRoot :: FilePath
 manualRoot = "docs/reference-manual"
 
 statusLine :: T.Text
-statusLine = "Status: normative for release `0.2.9.9`."
+statusLine = "Status: normative for release `0.3.0`."
 
 chapters :: [FilePath]
 chapters =

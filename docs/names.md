@@ -1,6 +1,6 @@
 # Names in Mårran
 
-Status: frozen at `0.2.3.2`.
+Status: reference for `0.3.0`.
 
 This note is about names, not about the grammar of declarations.  `syntax.md`
 is the reference for the forms that introduce and use a name.
@@ -19,7 +19,7 @@ operator characters only.  A lone `|` is the pipe token, not a name.
 
 The following are not names:
 
-- keywords (`funct`, `val`, `match`, `pattern`, ...);
+- keywords (`funct`, `val`, `match`, `foreign`, `opaque`, `using`, `pattern`, ...);
 - reserved tokens with no production (`<-`, `${`);
 - the split-arrow pattern tokens (`|->`, `<-|`);
 - `_`, which is the wildcard;
@@ -45,9 +45,11 @@ type may share a spelling; an export list disambiguates them with a kind:
 module M [funct f type f]
 ```
 
-`enum` and `type` name the same type-level namespace.  An effect and a row are
-declarations of their own kind; they are imported and exported with `effect`
-and `row`.
+`enum`, `type`, `opaque type` and `foreign type` share the type-level
+namespace.  An `effect`, a `foreign effect` and a `row` are imported and
+exported with `effect` and `row` respectively; the operations of either effect
+are values.  `using name = acquire in body` binds `name` as an immutable
+binding in the body's scope only.
 
 Enum constructors are values: `Some 5` builds a value, while `#Some x` is the
 pattern that matches it.  The constructor is imported with its enumeration.

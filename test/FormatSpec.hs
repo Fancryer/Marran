@@ -477,6 +477,29 @@ shapes =
       , "    $ another_function_name one two three"
       ]
     )
+  , ( "foreign and using declarations take their canonical layout"
+    , [ "module M"
+      , "import @native"
+      , "opaque type Box [T]=[T]"
+      , "foreign 'sqlite' effect Db"
+      , " 'sqlite3_open' as open : String -> Db;"
+      , " 'sqlite3_close' as close : Db -> CInt32"
+      , "end"
+      , "foreign 'sqlite' type Db close"
+      , "funct f (x CInt32) : CDouble ="
+      , " using h = open () in x"
+      ]
+    , [ "module M"
+      , "import @native"
+      , "opaque type Box [T] = [T]"
+      , "foreign 'sqlite' effect Db"
+      , "  'sqlite3_open' as open : String -> Db;"
+      , "  'sqlite3_close' as close : Db -> CInt32"
+      , "end"
+      , "foreign 'sqlite' type Db close"
+      , "funct f (x CInt32) : CDouble = using h = open () in x"
+      ]
+    )
   ]
 
 -- ---------------------------------------------------------------------------

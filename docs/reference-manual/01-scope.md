@@ -1,12 +1,12 @@
 # 1. Scope and conformance
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This manual specifies the Mårran language and the parts of its toolchain that
 are part of the language boundary: the source syntax, static and dynamic
 semantics, the standard-library interface, diagnostics, configuration, the
 command line, and the artifact and package formats.  It describes release
-`0.2.9.9` of the reference implementation.
+`0.3.0` of the reference implementation.
 
 ## 1.1. Normative status
 
@@ -25,22 +25,24 @@ Every rule in this manual is one of two kinds:
 | **recommended** | An optimization or other detail that does not change the meaning of a program. |
 
 There are no `undefined` or implementation-defined behaviours in Mårran.
-Where the `0.2.9.9` implementation has a known limitation, the limitation is
+Where the `0.3.0` implementation has a known limitation, the limitation is
 stated as the discipline the implementation enforces in this release; it is not
 left as a permitted arbitrary choice.
 
 ## 1.2. Releases covered
 
-This manual describes release `0.2.9.9` of the language and its reference
-implementation.  The language surface was frozen at `0.2.3.2`; after that
-release, the `0.2` line changes only errors and semantics, not syntax.  The
-`0.3.x` design records and future syntax tokens are outside the `0.2` surface:
-in particular `pattern`, `demands`, `ensures`, `unwinds`, `${` and `<-` are
+This manual describes release `0.3.0` of the language and its reference
+implementation.  The `0.3.0` surface adds `opaque type`, `foreign` effects and
+types, `using`, C scalar types with the `FFI` conversions, `val rec`/`let rec`
+and signed numeric literals to the language described by the `0.2` line.
+Later `0.3.x` milestones (the `marran` command rename, qualified-only imports,
+top-level constants, graphics, contracts, protocols and the rest of the plan
+of [chapter 14](14-compatibility.md) §14.5) are outside this manual.  In
+particular `pattern`, `demands`, `ensures`, `unwinds`, `${` and `<-` remain
 reserved tokens without a production.
 
-The differences between `0.2.9.9` and later releases, the deprecation rules,
-and the support window for the `0.2` line are specified in
-[chapter 14](14-compatibility.md).
+The differences between `0.2.9.9` and `0.3.0`, the deprecation rules, and the
+support window are specified in [chapter 14](14-compatibility.md).
 
 ## 1.3. What a conforming implementation does
 

@@ -1,6 +1,6 @@
 # Diagnostics
 
-Status: reference for `0.2.9.9`.  The normative rules for the diagnostic
+Status: reference for `0.3.0`.  The normative rules for the diagnostic
 format, code table, runtime errors and warnings are in
 [chapter 11](reference-manual/11-diagnostics.md) of the reference manual.
 
@@ -283,8 +283,10 @@ Two kinds are expected of a well-typed program:
 - `E0020` — the program itself failed. An uncaught failure through the effect
   `Error`: `error`, a failed `assert`, a zero divisor of `/` or `%`, `head` or
   `tail` of an empty array, an invalid `chr` or failed `parse`, or a `File`,
-  `Net` or `System` failure reported through `Error`; a failure outside any
-  handler: a zero divisor of the pure `quot` or `rem`, a non-finite `Float`
+  `Net` or `System` failure reported through `Error`; a C scalar integer
+  conversion out of range or a runtime `using` close failure on normal exit;
+  a failure outside any handler: a zero divisor of the pure `quot` or `rem`, a
+  non-finite `Float`
   passed to `to_int`, `floor`, `ceil`, `round` or `trunc`, or reversed bounds
   of the native `random_int`; or a value that needs itself:
   `val y = + x 1; x := + y 1` makes the two cells wait for each other,
@@ -302,6 +304,29 @@ does not parse without a code, and `read_all_lines` reports an input failure
 without a code. Any other uncoded runtime diagnostic is a gap in the
 interpreter: a value of the wrong shape reached a primitive, a handler went
 missing, a native signature arrived as a value.
+
+## Foreign declarations and FFI
+
+A `foreign` declaration names a logical library that must be allowed by
+`foreign.allow` in `marr.av` or by a repeatable `--allow-foreign=NAME`, and must
+have an entry in `foreign.libs` whose `abi` equals the compiler's FFI ABI
+version (1).  The static diagnostic names the library and whether it is
+denied, missing from the manifest, or has the wrong ABI; the logical name is
+never a file path, and the `file` in the manifest is resolved relative to
+`marr.av`.  A foreign operation rejects boundary types outside the allowlist
+(`Int`, `Float`, records, enums, pairs outside the tuple argument and
+effectful callbacks), a recursive/unknown opaque alias, a `close` that is not
+an operation of the foreign effect of the same library, and a Mårran `under`
+handler for a foreign effect (`E0016`).
+
+At run time, a missing library file, load failure, missing C symbol, stale or
+mismatched handle, invalid UTF-8 `String` result, malformed null-buffer result
+or callback conversion error is a diagnostic naming the operation and library;
+it is not caught by `Error`.  A runtime failure of a `using` close on normal exit
+is raised as an ordinary `Error` (catchable by `try` or `under Error`); a
+non-zero return value from the close operation is discarded rather than
+treated as failure.  A body error wins over a close failure, and all remaining
+nested/sequential closes run before the chosen error propagates.
 
 ## Codes
 
@@ -322,13 +347,13 @@ missing, a native signature arrived as a value.
 | E0013 | a syntax error reported by the lexer or the grammar |
 | E0014 | a duplicate definition (a function, an effect, or a handler clause) |
 | E0015 | a record error (an unknown field, a non-record base, a field whose mutability changes) |
-| E0016 | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, or an effect declared with no operations) |
+| E0016 | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, a foreign effect that only the runtime handler provides, or an effect declared with no operations) |
 | E0017 | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
 | E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, or the one-release migration diagnostic for an annotated self-mention without `rec` |
 | E0019 | the program exhausted memory (the heap or the stack), reported at the body of `main` |
-| E0020 | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, or a `File`/`Net`/`System` failure), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
+| E0020 | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, a `File`/`Net`/`System` failure, a C scalar integer conversion out of range, or a runtime `using` close failure on normal exit), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
 | E0021 | a `match` does not cover every value of its subject's type |
-| E0022 | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, or a value has the wrong type), or the command line names an unknown warning group |
+| E0022 | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, a user-layer or malformed `foreign` section, or a value has the wrong type), or the command line names an unknown warning group or malformed `--allow-foreign` |
 | E0023 | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |
 | E0024 | a BAMSE archive is invalid or stale: it cannot be read, its `formatVersion` is not supported, its sections or tables are inconsistent, or it does not match the source or the compiler |
 

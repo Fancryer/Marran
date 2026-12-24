@@ -1,6 +1,6 @@
 # 15. Index
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This index is maintained from the chapters of the reference manual.  A term or
 syntax form links to the chapter that defines it; a diagnostic code links to
@@ -51,6 +51,10 @@ Loader, `morko` and elaborator errors carry no code; see
 | Keywords and reserved tokens | [2](02-lexical.md) §2.3 | — |
 | `type Name [params] = type` | [7](07-declarations.md) §7.2 | [3](03-grammar.md) §3.2 |
 | `opaque type Name [params] = type` | [5](05-types.md) §5.2, [7](07-declarations.md) §7.7 | [3](03-grammar.md) §3.2 |
+| `foreign 'lib' effect E ... end` | [7](07-declarations.md) §7.8, [8](08-effects.md) §8.2 | [3](03-grammar.md) §3.2 |
+| `foreign 'lib' type Name close` | [5](05-types.md) §5.2.1, [7](07-declarations.md) §7.8 | [3](03-grammar.md) §3.2 |
+| `using name = acquire in body` | [6](06-expressions.md) §6.7, [9](09-evaluation.md) §9.11 | [3](03-grammar.md) §3.4 |
+| C scalar types `CInt8`..`CDouble` | [5](05-types.md) §5.1, [10](10-standard-library.md) §10.2.19 | [3](03-grammar.md) §3.3 |
 | `enum Name [params] | Case ...` | [7](07-declarations.md) §7.3 | [3](03-grammar.md) §3.2 |
 | `effect Name ... end` | [7](07-declarations.md) §7.4, [8](08-effects.md) §8.2 | [3](03-grammar.md) §3.2 |
 | `row Name [params] = effect-row` | [7](07-declarations.md) §7.5 | [3](03-grammar.md) §3.2 |
@@ -128,6 +132,9 @@ Loader, `morko` and elaborator errors carry no code; see
 | recursion | [4](04-names.md) §4.6 |
 | reserved token | [2](02-lexical.md) §2.3 |
 | `resume` | [8](08-effects.md) §8.3, §8.4 |
+| foreign handle | [5](05-types.md) §5.2.1, [9](09-evaluation.md) §9.11 |
+| FFI conversions | [10](10-standard-library.md) §10.2.19 |
+| `using` lifetime | [6](06-expressions.md) §6.7, [9](09-evaluation.md) §9.11 |
 | row alias | [7](07-declarations.md) §7.5 |
 | shadowing | [4](04-names.md) §4.4 |
 | snapshot, `imm` | [9](09-evaluation.md) §9.6 |

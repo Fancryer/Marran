@@ -128,6 +128,34 @@ If an operation reaches a handler that does not define it, the program is
 rejected with `E0016`; the row says the effect is handled, so a missing clause
 is a mistake in the handler rather than an unhandled effect.
 
+## 5.1. Foreign effects
+
+A `foreign` effect block declares a set of operations backed by C functions in
+one shared library:
+
+```marr
+foreign 'sqlite' effect Sqlite
+  'sqlite3_open'  as open  : String -> Db;
+  'sqlite3_close' as close : Db -> CInt32
+end
+
+foreign 'sqlite' type Db close
+```
+
+The logical library `'sqlite'` is a manifest key, not a path.  The project's
+`marr.av` must allow it in `foreign.allow` (or the command line must pass
+`--allow-foreign=sqlite`) and map it under `foreign.libs` to a `file` relative
+to `marr.av` and an `abi` matching the compiler's FFI ABI version.  A missing
+library, a denied name or a wrong ABI is a static error.  Calling `open 'file'`
+or `close db` charges `Sqlite` in the row; the operation itself has no
+implicit `Error` row, so a wrapper checks C status codes and charges `Error`
+itself.  A Mårran `under` handler cannot handle a foreign effect: the only
+handler is the runtime's native FFI handler.  `using db = open 'file' in ...`
+uses the type's `close` operation to release the handle on every exit.  A
+boundary parameter or result may also be a pure callback `A -> B` (empty
+effect row), passed to C as a libffi closure for the duration of the call;
+effectful callbacks and records are rejected statically.
+
 ## 6. Next
 
 Chapter 15, *Handlers in depth*, compares resuming, aborting and the `then`

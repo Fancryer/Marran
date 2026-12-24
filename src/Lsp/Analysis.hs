@@ -897,7 +897,7 @@ hoverLocal analysis file name m =
 textForDecl :: Analysis -> FilePath -> Decl -> Text
 textForDecl analysis file decl = case declKind decl of
   KindFunct -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
-  KindType -> "type " <> declName decl
+  KindType -> maybe ("type " <> declName decl) id (prettyDecl file)
   KindEffect -> maybe "effect" id (prettyDecl file)
   KindRow -> maybe "row" id (prettyDecl file)
   KindEnum -> maybe "enum" id (prettyDecl file)
@@ -907,7 +907,11 @@ textForDecl analysis file decl = case declKind decl of
       stat <- find (declares decl) (modDecls m)
       pure (pretty stat)
     declares d stat = case stat of
+      Types.STypeDef _ n _ _ -> n == declName d
+      Types.SForeignTypeDef _ def -> Types.foreignName def == declName d
+      Types.SOpaqueDef _ def -> Types.opaqueName def == declName d
       Types.SEffDef _ e -> Types.effName e == declName d
+      Types.SForeignEffectDef _ def -> Types.foreignEffectName def == declName d
       Types.SRowDef _ (Types.RowDef n _ _) -> n == declName d
       Types.SEnumDef _ e -> Types.enumName e == declName d
       _ -> False

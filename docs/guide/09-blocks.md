@@ -134,6 +134,21 @@ A block in parentheses is an expression.  That makes it possible to use a
 temporary binding inside a larger expression, as in the mutation example, and
 to return a value from a branch without declaring a helper function.
 
+## 4.1. `using` and foreign handles
+
+A `foreign 'lib' type Name close` declaration introduces an opaque handle type
+with a release operation `close`.  `using name = acquire in body` binds the
+acquired handle for the body and releases it through `close` on every exit:
+normal completion, a catchable `Error`, an aborting or resumed continuation.
+The acquisition, body and close effects all belong to the enclosing row.  A
+runtime close failure on a normal exit is raised as an ordinary `Error`, while
+a body error wins over a close failure; a non-zero return value from close is
+discarded, and remaining nested or sequential closes still run first.  A handle that escapes without `using` is closed once at shutdown
+as a safety net, and a handle released explicitly is never closed twice.
+Handles are immutable references: `imm` preserves their identity, `==`
+compares their table entry and generation, and printing shows
+`<handle lib::type #n>`.
+
 ## 5. Next
 
 Chapter 10, *Records and field access*, puts named fields on values and shows

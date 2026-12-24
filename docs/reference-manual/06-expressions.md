@@ -1,6 +1,6 @@
 # 6. Expressions and patterns
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter defines the meaning and typing of expressions, blocks and patterns.
 The concrete forms are in [chapter 3](03-grammar.md) §3.4–§3.6; evaluation order
@@ -253,3 +253,39 @@ covering values.  Nested patterns are not analysed recursively; only the
 top-level pattern shape and the irrefutability of its immediate components
 matter.  Aliases and casts are stripped when deciding coverage.  An
 enumeration with a missing definition in scope falls back to the wildcard hint.
+
+## 6.7. `using` lifetimes
+
+`using name = acquire in body` evaluates `acquire`, checks that its type is a
+declared foreign handle type, and binds `name` as an immutable binding in the
+scope of `body`.  The static effect row is the union of the acquisition row,
+the body row and the close operation's effect.  At run time the acquired
+handle is released through the handle type's declared `close` operation on
+every exit from `body`: normal completion, a catchable `Error` handled by an
+outer handler, an aborting or returning handler clause, and a `resume` that
+leaves the body or the clause.  A close runs exactly once per `using`; nested
+and sequential `using` scopes close innermost first, and every remaining close
+runs before a chosen error is propagated.  If the close call itself fails at run time on a
+normal exit (for example a missing symbol, stale handle or callback error),
+that failure is raised as an ordinary `Error`; the close operation's returned
+value is discarded, so a non-zero C status is not treated as a failure unless
+a wrapper checks it.  If the body already exits with an error, the body error
+wins.  A handle that escapes without `using` is
+closed once at shutdown as the finalizer safety net, unless it was already
+released, so a handle is never closed twice.
+
+## 6.8. Foreign operation calls
+
+An operation of a `foreign effect` is called like a curried function with its
+single tuple argument: `open 'file'` for a single parameter and
+`exec (db, 'sql')` for a tuple.  The operation has no implicit `Error` row and
+returns the declared raw boundary result.  The logical library name in the
+`foreign` declaration is resolved through the project's `marr.av` manifest and
+allowlist; a missing, denied or wrong-ABI library is rejected statically, and
+a missing file, load failure or missing C symbol is a run-time diagnostic that
+names the library and symbol.  A stale or mismatched handle is rejected before
+the C call.  A returned handle token is matched to a live table entry of the
+same library and type (reusing its identity) or creates a fresh entry with a
+fresh generation.  Callback arguments are pure Mårran functions invoked through
+libffi closures for the duration of the call; an error in a callback is
+returned as a diagnostic after the C call rather than unwinding through C.

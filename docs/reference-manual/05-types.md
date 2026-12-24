@@ -1,6 +1,6 @@
 # 5. Types
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 This chapter defines the type language, which types are transparent or opaque,
 the binder and instantiation discipline, and the `with` form.  The grammar of
@@ -18,6 +18,9 @@ The primitive and built-in types are:
 | `Boolean` | `true` or `false` |
 | `String` | Unicode text |
 | `Bytes` | opaque built-in byte buffer |
+| `CInt8` .. `CInt64`, `CUInt8` .. `CUInt64`, `CSize` | C boundary integer scalars |
+| `CFloat`, `CDouble` | C boundary IEEE floating scalars |
+| `foreign 'lib' type Name` | opaque foreign handle type |
 | `()` | unit type and unit value |
 | `[T]` | array of elements of type `T` with a pending row |
 | `(A, B)` | pair of `A` and `B` with a pending row |
@@ -72,7 +75,43 @@ module that declares it:
 The native built-in `Bytes` remains opaque and is inspected only through its
 operations.  A declared foreign handle type is also opaque and has no Mårran
 representation at all; [chapter 7](07-declarations.md) defines both declaration
-forms.
+forms.  A foreign handle prints as `<handle lib::type #n>` and compares `==`
+by its runtime table entry and generation, not by contents.  `parse with [T]`
+on a foreign type is always a static type error, and an `imm` snapshot of a
+handle preserves its identity.
+
+The eleven C scalar types are distinct from `Int` and `Float` and carry exact
+values in the range of their C type.  They cross the FFI boundary directly;
+converting to and from Mårran `Int`/`Float` is explicit through the `FFI`
+module (`cint32_of_int`, `int_of_cint32`, `cdouble_of_float`,
+`float_of_cdouble`, and the analogous names for every C scalar).
+[Chapter 7](07-declarations.md) §7.8 and [chapter 10](10-standard-library.md)
+§10.2.19 list the declarations and conversions.
+
+### 5.2.1. Foreign boundary types
+
+A `foreign effect` operation takes one tuple argument and returns one value.
+The allowed boundary types on both sides are:
+
+- any C scalar, `Boolean`, `String` or `Bytes`;
+- a named foreign handle type;
+- an `opaque type` whose representation resolves to an allowed boundary type
+  (the opaque wrapper is removed or re-sealed at the boundary);
+- a pure callback `A -> B` whose effect row is empty, where `A` and `B` are
+  themselves allowed boundary types.
+
+`Int`, `Float`, records, enumerations, arrays, `()`, pairs outside the
+operation's tuple argument, polymorphic types and callbacks with a non-empty
+row are rejected with a static type error.  A tuple argument may be nested;
+its leaf components become the C arguments in order.  `String` and `Bytes`
+cross as `{ const uint8_t *ptr; size_t len; }` with a boundary copy in each
+direction, `Boolean` as `uint8_t`, each C scalar as its corresponding C type,
+and a foreign handle as a `uint64_t` token from the runtime table.  Pure
+callbacks cross as libffi closures valid only for the duration of the call;
+a callback error is reported after the C call returns and is never allowed to
+unwind through C.  A callback returned as an operation result, or a callback
+passed to another callback, is reported as a run-time diagnostic in `0.3.0`.
+Calls are synchronous.
 
 ## 5.3. Type applications and arguments
 
@@ -134,7 +173,7 @@ row is empty and the parameter's row variable occurs nowhere else, it is
 solved to the empty row, so the function accepts only a pure callback and an
 effectful callback is reported at the call site.
 
-**Current limitation (required discipline in `0.2.9.9`):** unification of
+**Current limitation (required discipline in `0.3.0`):** unification of
 rows uses an exact-label matcher and is sound but not principal (it does not
 solve arbitrary ACUI row equations).  A non-principal row constraint is
 reported as an inference error rather than solved by a principal row unifier.
@@ -239,7 +278,7 @@ Binders in a declaration signature are introduced explicitly or implicitly:
   effect, row).  A count mismatch is `E0017`.
 
 A `forall` in an annotation is accepted and binds its type, effect and row
-groups.  In `0.2.9.9`, a `val` annotated with a `forall` cannot be inferred
+groups.  In `0.3.0`, a `val` annotated with a `forall` cannot be inferred
 from an ordinary lambda and `forall` does not type an ordinary higher-rank
 lambda/application; higher-rank values arise from `with`/schemes in the
 documented ways.  This is the current typing discipline, not a guarantee that
@@ -260,7 +299,7 @@ The type checker is predicative and first-order:
 - an opaque type expands to its representation only inside its defining
   module; outside it unifies only with the same opaque type and arguments;
 - effect-row subsumption checks that a body's row does not exceed its declared
-  row.  The row matcher is sound but not principal in `0.2.9.9` (see §5.4).
+  row.  The row matcher is sound but not principal in `0.3.0` (see §5.4).
 
 An inference failure that is an occurs-check failure, an escaping rigid
 variable, a failed instantiation, a forbidden effect in a constrained row, or

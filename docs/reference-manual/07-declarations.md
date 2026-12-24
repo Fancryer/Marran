@@ -1,10 +1,11 @@
 # 7. Declarations
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
-This chapter defines top-level declarations: type aliases, enumerations, effect
-declarations, row aliases and functions.  The module header and export/import
-lists are in [chapter 4](04-names.md); the declaration grammar is in
+This chapter defines top-level declarations: type aliases, enumerations,
+effect declarations, foreign effects and handle types, row aliases and
+functions.  The module header and export/import lists are in
+[chapter 4](04-names.md); the declaration grammar is in
 [chapter 3](03-grammar.md) §3.2.  A file consists of a module header, imports,
 then declarations; declarations are top-level only.
 
@@ -184,12 +185,51 @@ module.  Opaque types cannot be recursive through the representation when
 `parse with [T]` is asked to build them; recursive declarations are otherwise
 accepted, and `parse with` rejects them explicitly.
 
-## 7.8. Declarations and effect-checking summary
+## 7.8. Foreign effects and handle types
+
+A foreign effect block names the logical library and maps Mårran operation
+names to C symbols:
+
+```marr
+foreign 'sqlite' effect Sqlite
+  'sqlite3_open'  as open  : String -> Db;
+  'sqlite3_close' as close : Db -> CInt32
+end
+
+foreign 'sqlite' type Db close
+```
+
+The logical library name is a string and is a manifest key, never a file path.
+One block declares one library, with no type parameters and at least one
+operation; operation names and C symbols are unique within the block.  Each
+operation has one tuple argument (flattened recursively into the C arguments)
+and one boundary result, with no effect row of its own; wrappers charge their
+own effects.  The boundary types are those of [chapter 5](05-types.md)
+§5.2.1.  A foreign operation is called as an ordinary function and is
+performed as the effect named by the block; a Mårran `under` handler for a
+foreign effect is rejected (`E0016`), because the only handler is the
+runtime's native one.
+
+A `foreign 'lib' type Name close` declaration introduces an opaque foreign
+handle type `Name`; it has no representation and no `end`.  The mandatory
+`close` name must be an operation of a `foreign effect` of the same logical
+library whose single parameter is exactly `Name` and whose result is any
+boundary type.  `using` uses that operation to release the handle on every
+exit; a handle that escapes is released at shutdown by the finalizer safety
+net.  A missing/denied library or an ABI mismatch is a static error; the
+logical library is allowed by `foreign.allow` in `marr.av` or repeatable
+`--allow-foreign=NAME`, and mapped by `foreign.libs` to a library file relative
+to `marr.av` and an `abi` equal to the compiler's FFI ABI version (1 in
+`0.3.0`).
+
+## 7.9. Declarations and effect-checking summary
 
 | Declaration | Namespace | Parameters | Recursive? | Checked duplicate |
 |---|---|---|---|---|
 | `type N [...] = T` | type-level | type | no | elaborator duplicate/cycle |
 | `opaque type N [...] = T` | type-level | type | representation otherwise free | elaborator duplicate |
+| `foreign 'lib' type N close` | type-level | none | no representation | elaborator duplicate |
+| `foreign 'lib' effect E ... end` | type-level, operations value | none | no | one block per library per module; `E0014` for duplicate operation/C symbol/shadowing |
 | `enum N [...] | C ...` | type-level, constructors value | type | yes (nominal) | `E0014` for colliding constructors |
 | `effect E [...] ... end` | type-level, operations value | type | nominal | `E0014` for duplicate effect |
 | `row R [...] = row` | type-level | type | no | elaborator duplicate/cycle |

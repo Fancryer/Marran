@@ -395,7 +395,7 @@ The writer is deterministic and platform-independent, as in
   module key is not part of it; the unit key is recorded in `deps` and the
   index.
 - An index entry carries the module key, its names, its unit file and its
-  `publicHash`.  `0.2.9.9` does not read interfaces back as a cache and does
+  `publicHash`.  `0.3.0` does not read interfaces back as a cache and does
   not rebuild a missing or stale index from the unit files.
 - `deps` stores `{ unit, publicHash }` sorted by unit.  It records the unit
   hashes used to check this unit, including units reached through a re-export,

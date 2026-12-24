@@ -1,6 +1,6 @@
 # Command line and configuration
 
-Status: reference for `0.2.9.9`.  The Av profile itself is described in
+Status: reference for `0.3.0`.  The Av profile itself is described in
 [`av-profile.md`](av-profile.md); this page is the user-facing reference.
 
 The executable is `marran-exe`.  It accepts an optional configuration, one
@@ -290,6 +290,7 @@ exits 2; the file format and hashing rules are in
 | `--color auto|always|never` | whether diagnostics on standard error carry colour |
 | `--warn unused.<group>` | enable an unused-warning group; `--warn=unused.<group>` is also accepted |
 | `--no-warn unused.<group>` | disable an unused-warning group; `--no-warn=unused.<group>` is also accepted |
+| `--allow-foreign NAME` | add a logical foreign library to the allowlist; repeatable, one name per occurrence |
 | `--help`, `-h` | print the usage and exit 0 |
 
 The configuration, colour and warning options are global and appear before the
@@ -350,6 +351,7 @@ string, integer, list or map; there is no application.
 | `args` | list of strings | `[]` | default arguments for a `run` or `test` program |
 | `log` | map | unset | the `log.level` used by the command line |
 | `warnings` | map | all off | opt-in unused-name warnings under `warnings.unused` |
+| `foreign` | map | empty | project allowlist and manifest for `foreign` declarations; project layer only |
 | `registry` | string | unset | the registry base used by `morko`; user configuration only |
 
 `inputFile` and `modules` must not be empty strings.  `modules` names the
@@ -401,6 +403,27 @@ Every warning leaf defaults to false, so absent leaves are false unless a
 lower layer enables them.  Layers merge per warning leaf, and the command line
 overrides the files.  Unknown keys or groups and non-boolean leaves are
 configuration errors (`E0022`).
+
+`foreign` has two keys, both project-level: `allow` is a list of logical
+library names, and `libs` maps a logical library name to a map with `file` and
+`abi`.  The `file` is resolved relative to the directory containing the
+`marr.av` that declares it, and `abi` must equal the compiler's FFI ABI version
+(1 in `0.3.0`).  The user configuration may not set `foreign`; a package in
+`morko.av` cannot grant permission.  `--allow-foreign=NAME` adds names to the
+allowlist for one run but never supplies a `libs` entry.  Duplicate, unknown or
+malformed keys are `E0022`.
+
+```av
+foreign {
+  allow ["sqlite"]
+  libs {
+    sqlite {
+      file "libsqlite3.so"
+      abi 1
+    }
+  }
+}
+```
 
 Relative paths in a configuration file are resolved against the directory of
 that file, not against the working directory.  A path on the command line is

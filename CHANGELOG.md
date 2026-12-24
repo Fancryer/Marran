@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0 - 2026-12-24
+
+FFI and opaque types, `using` lifetimes, C scalar conversions and the `rec`
+and signed-literal syntax of the `0.3.0` scope.
+
+- `foreign 'library' effect E ... end` declares a library's operations with a
+  mandatory C symbol and `as`; `foreign 'library' type Name close` declares an
+  opaque foreign handle with its mandatory release operation.  One block is
+  one logical library; operations have one tuple argument (flattened
+  recursively for C), one boundary result and no implicit `Error` row.  A
+  Mårran `under` handler for a foreign effect is rejected (`E0016`).
+- The fixed boundary ABI crosses C scalars, `Boolean` (`uint8_t`), `String`
+  and `Bytes` (by-value `{ const uint8_t *ptr; size_t len; }` with boundary
+  copies) and foreign handles (raw `uint64_t` token in the runtime table).
+  `Int` and `Float` remain bignum/decimal values and cross only through the
+  new `FFI` native module conversions (`cint32_of_int`/`int_of_cint32`,
+  `cdouble_of_float`/`float_of_cdouble`, and the analogous names for every C
+  scalar), with out-of-range integer conversions reported through
+  `Error`.
+- The runtime loads shared libraries and resolves symbols through a small C
+  helper and libffi, caching a loaded library per run.  A missing/denied
+  library or wrong ABI is a static error from `marr.av`'s `foreign` section
+  (`allow`, `libs` with `file` and `abi 1`) and repeatable
+  `--allow-foreign=NAME`; a missing file, load failure, missing symbol, stale
+  handle, invalid UTF-8 result, malformed buffer or callback conversion error
+  is a run-time diagnostic naming the operation/library/symbol.
+- Pure callbacks cross as libffi closures valid only during the call; errors
+  are returned after the C call and never unwind through C.
+- `opaque type Name[params] = representation` hides its representation outside
+  the defining module: `show` prints `<Name>` (nesting shows the first hidden
+  wrapper), `==`/`parse with [T]` are static type errors there, and foreign
+  handles print `<handle lib::type #n>` and compare identity by table entry
+  and generation.  `imm` snapshots preserve handle identity.
+- `using name = acquire in body` releases the handle through its type's
+  `close` operation on every exit (normal return, `Error`, aborting/returning
+  clauses, early `resume`), charging acquire, body and close effects.  Nested
+  and sequential scopes close innermost first, all remaining closes run before
+  a chosen error, a runtime close failure on normal exit is an ordinary
+  `Error` (a non-zero C return is discarded), a body error wins, and leaked
+  handles are released once at shutdown as a safety net without
+  double-closing.
+- `val rec`/`let rec` and signed numeric literals (`-1`, `-3.5`, `-0x10`;
+  `- 1` stays partial application) are part of the surface; an annotated
+  self-mention without `rec` keeps the one-release migration diagnostic.
+- The FFI runtime shares the interpreter's store with TROLL: compiled code
+  reaches interpreted FFI/`using`/opaque declarations through the import
+  table, and a separate `marran-ffi-test` suite exercises the mock shared
+  library (scalars, strings/bytes, handles, callbacks, errors, `using`,
+  finalizers, imports and TROLL parity).  Formatter, qualified names, LSP
+  semantic tokens/hover/completions and documentation cover the new surface.
+
 ## 0.2.9.9 - 2026-12-21
 
 Release candidate closing the `0.2` line: the English normative reference

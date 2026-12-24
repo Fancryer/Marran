@@ -21,12 +21,12 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.2.9` release line.  The current release is `0.2.9.9`,
-the release candidate that closes the `0.2` line.  It completes the English
-normative [reference manual](reference-manual.md), records the known
-limitations and deprecation status in
-[Known limitations and deprecations](limitations.md), and brings TROLL and the
-interpreter into parity across the differential suite.  The guide follows the
+The site documents the `0.3.0` release.  It adds `foreign` effects and types,
+`opaque type`, `using` lifetimes, C scalar conversions and the `rec` and
+signed-literal surface to the `0.2` line.  The English normative
+[reference manual](reference-manual.md) specifies the language, its file
+formats and its tools; known limitations and the deprecation status are in
+[Known limitations and deprecations](limitations.md).  The guide follows the
 language of the release.  The release carries two programs of one version:
 `marran-exe`, the compiler, and `morko`, the package manager described in
 [Packages and `morko`](morko.md).

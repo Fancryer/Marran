@@ -1,6 +1,6 @@
 # 10. The standard library
 
-Status: normative for release `0.2.9.9`.
+Status: normative for release `0.3.0`.
 
 The standard library has two layers.  **Native modules** are compiled into the
 interpreter.  A module is imported by name and gives a program the names listed
@@ -24,16 +24,15 @@ The modules are grouped into eight packages — `std.core`, `std.containers`,
 `std.text`, `std.regex`, `std.math`, `std.system`, `std.test` and `std.net` —
 and the import spelling is flat either way (`import list`, never
 `import std.containers/list`).  This chapter specifies the complete interface
-of release `0.2.9.9`.
+of release `0.3.0`.
 
 **Stability classification:** a name marked *provisional* is normative for
-`0.2.9.9`, but a breaking change to it is planned or considered likely in
-`0.3`.  Every other name in this chapter is *stable*: no breaking change is
+`0.3.0`, but a breaking change to it is planned or considered likely in
+later `0.3` releases.  Every other name in this chapter is *stable*: no breaking change is
 planned for `0.3`.  The classification is a plan, not a guarantee: if the plan
 changes, a stable name may still change in `0.3` with a migration note, as
 [chapter 14](14-compatibility.md) §14.4 requires.  No name is deprecated in
-`0.2.9.9`; the deprecation policy of chapter 14 §14.3 applies to the `0.2`
-line.
+`0.3.0`; the deprecation policy of chapter 14 §14.3 applies.
 
 | Module or name | Why it is provisional |
 |---|---|
@@ -684,6 +683,38 @@ A program that writes a handler with `under Error to ... handle | error msg =>
 `Error` is the only built-in effect with a bottom handler: an uncaught `error`
 becomes diagnostic `E0020` and stops the program.  A program may declare its
 own `effect Error`, which shadows the built-in declaration for its scope.
+
+## 10.2.19. FFI
+
+The native module `FFI` holds the explicit conversions between Mårran's
+arbitrary-precision `Int`/exact-decimal `Float` and the C scalar types of a
+foreign boundary.  The C scalar types themselves (`CInt8`, `CInt16`, `CInt32`,
+`CInt64`, `CUInt8`, `CUInt16`, `CUInt32`, `CUInt64`, `CSize`, `CFloat`,
+`CDouble`) are built-in type names.
+
+```marr
+cint8_of_int   : Int -> {Error} CInt8      int_of_cint8   : CInt8 -> Int
+cint16_of_int  : Int -> {Error} CInt16     int_of_cint16  : CInt16 -> Int
+cint32_of_int  : Int -> {Error} CInt32     int_of_cint32  : CInt32 -> Int
+cint64_of_int  : Int -> {Error} CInt64     int_of_cint64  : CInt64 -> Int
+cuint8_of_int  : Int -> {Error} CUInt8     int_of_cuint8  : CUInt8 -> Int
+cuint16_of_int : Int -> {Error} CUInt16    int_of_cuint16 : CUInt16 -> Int
+cuint32_of_int : Int -> {Error} CUInt32    int_of_cuint32 : CUInt32 -> Int
+cuint64_of_int : Int -> {Error} CUInt64    int_of_cuint64 : CUInt64 -> Int
+csize_of_int   : Int -> {Error} CSize      int_of_csize   : CSize -> Int
+cfloat_of_float  : Float -> {Error} CFloat float_of_cfloat  : CFloat -> Float
+cdouble_of_float : Float -> {Error} CDouble float_of_cdouble : CDouble -> Float
+```
+
+The integer converters check the range of the target C type and perform
+`Error` for an out-of-range value.  The float converters accept every
+`Float` value, including `NaN` and the infinities, and round to the chosen
+IEEE type (`CFloat` to single precision); their `Error` row is part of the
+conversion interface and no float value fails it.  A C scalar value is
+distinct from `Int` and `Float`; no implicit conversion happens at a foreign
+call.  A `foreign` declaration maps
+its library to `marr.av`'s `foreign.libs` entry of ABI version `1` and needs
+the logical library name in `foreign.allow` or `--allow-foreign=NAME`.
 
 ## 10.3. Mårran modules
 
@@ -2363,6 +2394,7 @@ Native modules:
 | `Net` | the twelve `net_*` operations | `Net`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
+| `FFI` | C scalar conversions `c*_of_int`/`int_of_c*`, `c*_of_float`/`float_of_c*` | conversions may perform `Error` |
 
 Mårran modules:
 

@@ -36,6 +36,20 @@ implicit conversion between `Int` and `Float`; `+` is integer addition and
 and `\'`; a backslash before any other character stays two characters.  A
 `Boolean` has the aliases `⊤` and `⊥`, but the guide uses `true` and `false`.
 
+### 1.1 C scalar types
+
+The foreign boundary has eleven distinct scalar types: the signed integers
+`CInt8`, `CInt16`, `CInt32`, `CInt64`, the unsigned integers `CUInt8`,
+`CUInt16`, `CUInt32`, `CUInt64`, `CSize`, and the IEEE floats `CFloat` and
+`CDouble`.  They are not `Int` or `Float`: convert explicitly with the `FFI`
+module, for example `cint32_of_int : Int -> {Error} CInt32` and
+`int_of_cint32 : CInt32 -> Int`, `cdouble_of_float : Float -> {Error}
+CDouble` and `float_of_cdouble : CDouble -> Float`, with the analogous names
+for every scalar.  An integer conversion outside the target range performs
+`Error`; float conversions accept every `Float` value and round to the chosen
+IEEE type.  A `foreign` effect uses these types directly at the C boundary;
+`Int` and `Float` cannot cross it without a conversion.
+
 ## 2. The literals in a program
 
 The example prints one value of each base type:
