@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 - 2026-12-24
 
+- Highlight `opaque type`, `foreign` effects and types, `using`, and the C
+  scalar types.
 - Highlight `Bytes` as a built-in type.
 
 ## 0.1.3 - 2026-12-01

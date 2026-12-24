@@ -7,7 +7,8 @@ server.
 ## Features
 
 - Syntax highlighting for modules, declarations, effects, rows, enums,
-  patterns, comments, strings, numbers and built-in types.  Effect and row
+  opaque and foreign declarations, `using`, patterns, comments, strings,
+  numbers, built-in types and the C scalar types.  Effect and row
   constructors and the operation at the head of a handler clause are
   highlighted too.
 - Diagnostics for the open document and the files it imports, reported at the
@@ -94,8 +95,8 @@ Then tag the release commit whose `editors/vscode/package.json` version matches
 the tag:
 
 ```sh
-git tag vscode-v0.1.3
-git push origin vscode-v0.1.3
+git tag vscode-v0.1.4
+git push origin vscode-v0.1.4
 ```
 
 The tag starts the workflow, which verifies the tag against `package.json`,

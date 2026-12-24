@@ -242,13 +242,125 @@
     "declarations": {
       "patterns": [
         {
+          "comment": "A foreign effect block maps C symbols to Mårran operations, `foreign 'lib' effect E ... end`, and ends at `end`.  An operation is a C symbol string followed by `as` and a Mårran operation name.",
+          "begin": "^[ \\t]*(foreign)\\s+('(?:[^'\\\\]|\\\\.)*')\\s+(effect)\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.marr"
+            },
+            "2": {
+              "name": "string.quoted.single.marr"
+            },
+            "3": {
+              "name": "keyword.declaration.effect.marr"
+            },
+            "4": {
+              "name": "entity.name.type.effect.marr"
+            }
+          },
+          "end": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])|(?=^[ \\t]*(?:funct|type|enum|row|effect|foreign|opaque|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+          "endCaptures": {
+            "1": {
+              "name": "keyword.control.marr"
+            }
+          },
+          "patterns": [
+            {
+              "match": "('(?:[^'\\\\]|\\\\.)*')\\s+(as)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)(?=\\s*:)",
+              "captures": {
+                "1": {
+                  "name": "string.quoted.single.marr"
+                },
+                "2": {
+                  "name": "keyword.other.marr"
+                },
+                "3": {
+                  "name": "entity.name.function.operation.marr"
+                }
+              }
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#strings"
+            },
+            {
+              "include": "#keywords"
+            },
+            {
+              "include": "#application"
+            },
+            {
+              "include": "#constructors"
+            },
+            {
+              "include": "#operators"
+            },
+            {
+              "include": "#backtick-name"
+            },
+            {
+              "include": "#meta-variable"
+            },
+            {
+              "include": "#qualified"
+            },
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#type-usage"
+            },
+            {
+              "include": "#names"
+            }
+          ]
+        },
+        {
+          "comment": "A foreign type declares an opaque handle and its release operation, `foreign 'lib' type Name close`.",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(foreign)\\s+('(?:[^'\\\\]|\\\\.)*')\\s+(type)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.marr"
+            },
+            "2": {
+              "name": "string.quoted.single.marr"
+            },
+            "3": {
+              "name": "keyword.declaration.marr"
+            },
+            "4": {
+              "name": "entity.name.type.marr"
+            },
+            "5": {
+              "name": "entity.name.function.operation.marr"
+            }
+          }
+        },
+        {
+          "comment": "An opaque type declaration hides its representation outside the module, `opaque type Name [params] = repr`.",
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(opaque)\\s+(type)\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.marr"
+            },
+            "2": {
+              "name": "keyword.declaration.marr"
+            },
+            "3": {
+              "name": "entity.name.type.marr"
+            }
+          }
+        },
+        {
           "comment": "An effect block declares its operations, `ask : Int -> Int`, and ends at `end`.  An operation is a name a call applies, so it is coloured as a function.",
           "begin": "^[ \\t]*(effect)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)",
           "beginCaptures": {
             "1": { "name": "keyword.declaration.effect.marr" },
             "2": { "name": "entity.name.type.effect.marr" }
           },
-          "end": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])|(?=^[ \\t]*(?:funct|type|enum|row|effect|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+          "end": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])|(?=^[ \\t]*(?:funct|type|enum|row|effect|foreign|opaque|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
           "endCaptures": {
             "1": { "name": "keyword.control.marr" }
           },
@@ -280,7 +392,7 @@
             "1": { "name": "keyword.declaration.enum.marr" },
             "2": { "name": "entity.name.type.enum.marr" }
           },
-          "end": "(?=^[ \\t]*(?:funct|type|enum|row|effect|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+          "end": "(?=^[ \\t]*(?:funct|type|enum|row|effect|foreign|opaque|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
           "patterns": [
             {
               "comment": "A case is `| Name (field : T)`.  The lookahead keeps a row tail, `{A | e}`, from being read as a case: a tail name is followed by `}`, a case by `(`, `|` or the end of its line.",
@@ -332,11 +444,11 @@
       "patterns": [
         {
           "name": "keyword.control.marr",
-          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(if|then|else|match|with|handle|resume|under|to|in|∈|end|let)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(if|then|else|match|with|handle|resume|under|to|in|∈|end|let|using)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
         },
         {
           "name": "keyword.declaration.marr",
-          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(effect|row|funct|type|enum|module|import)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+          "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(effect|row|funct|type|enum|module|import|foreign|opaque)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
         },
         {
           "name": "storage.modifier.marr",
@@ -513,7 +625,7 @@
       "beginCaptures": {
         "1": { "name": "keyword.control.marr" }
       },
-      "end": "(?=;[ \\t]*$)|(?=^[ \\t]*(?:funct|type|enum|row|effect|module|import|end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
+      "end": "(?=;[ \\t]*$)|(?=^[ \\t]*(?:funct|type|enum|row|effect|foreign|opaque|module|import|end)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-]))|\\z",
       "patterns": [
         { "include": "#comments" },
         { "include": "#strings" },
@@ -578,7 +690,7 @@
     "types": {
       "comment": "The type names the language provides.  A program may shadow one with `type`, and then this is the wrong colour, but the declaration is the rarer of the two.",
       "name": "support.type.marr",
-      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(Int|Float|Boolean|String|Bytes|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
+      "match": "(?<![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])(CInt8|CInt16|CInt32|CInt64|CUInt8|CUInt16|CUInt32|CUInt64|CSize|CFloat|CDouble|Int|Float|Boolean|String|Bytes|Nothing)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
     },
 
     "names": {
