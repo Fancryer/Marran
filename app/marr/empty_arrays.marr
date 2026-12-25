@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Arrays [empty]
+import @native Output [sayn]
 
 //| Пустой массив — [Nothing], а Nothing — нижний тип: `[[1], []]` и
 //| `[[], [1]]` типизируются одинаково, в каком бы порядке ни стояли.

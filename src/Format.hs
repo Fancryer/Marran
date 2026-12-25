@@ -34,7 +34,7 @@ import Text.Megaparsec.Pos (sourceColumn, sourceLine, unPos)
 
 import Ast
 import Lexer (Keyword (..), LToken (..), Token (TParenL, TParenR, TBraceL, TBraceR,
-  TSquareL, TSquareR, TSharpBraceL, TSharpSquareL, TSharp, TAssign, TRebind,
+  TSquareL, TSquareR, TSharpBraceL, TSharpSquareL, TSharp, TUnderscore, TAssign, TRebind,
   TPipe, TSemi, TComma, TColon, TColonColon, TAt, TDollar, TEllipsis, TArrow,
   TStartsArrow, TEndsArrow, TMatchArrow, THRPArrow, TKW))
 import Parser (ParseErrorInfo (..), chunk, parseFromTextInfo, parseTokensNamed)
@@ -1927,35 +1927,43 @@ docHeader (ModuleHeader n imports _ _ exports _ _) = do
 
 -- | One @import@ line (D15).
 docImport :: ImportDecl -> R Doc
-docImport (ImportDecl _ native munit) = do
+docImport (ImportDecl _ scope scopeAlias munit) = do
   kw <- takeKind (TKW KWImport)
-  nat <- if native
-    then do
+  scopeD <- case scope of
+    Nothing -> pure Empty
+    Just (ImportNative) -> do
       at <- takeKind TAt
       nm <- atomTok
       pure (txt " " <> txt at <> nm)
-    else pure Empty
+    Just (ImportPackage p) -> do
+      at <- takeKind TAt
+      nm <- docName p
+      pure (txt " " <> txt at <> nm)
+  aliasD <- case scopeAlias of
+    Nothing -> pure Empty
+    Just a -> do
+      asKw <- takeKind (TKW KWAs)
+      nm <- docName a
+      pure (txt " " <> txt asKw <> txt " " <> nm)
   unitD <- case munit of
     Nothing -> pure Empty
     Just u -> (txt " " <>) <$> docImportUnit u
-  pure (txt kw <> nat <> unitD)
+  pure (txt kw <> scopeD <> aliasD <> unitD)
 
 docImportUnit :: ImportUnit -> R Doc
 docImportUnit = \case
-  ImportModule n Nothing -> docName n
-  ImportModule n (Just ds) -> do
+  ImportModule n alias names -> do
     nm <- docName n
-    k <- peekKind
-    case k of
-      Just TSharp -> do
-        sharp <- takeKind TSharp
-        d <- case ds of
-          (x : _) -> docExport x
-          [] -> pure Empty
-        pure (nm <> txt sharp <> d)
-      _ -> do
-        list <- docNameList ds
-        pure (nm <> txt " " <> list)
+    aliasD <- case alias of
+      Nothing -> pure Empty
+      Just a -> do
+        asKw <- takeKind (TKW KWAs)
+        an <- docName a
+        pure (txt " " <> txt asKw <> txt " " <> an)
+    namesD <- case names of
+      Nothing -> pure Empty
+      Just ns -> (txt " " <>) <$> docImportNames ns
+    pure (nm <> aliasD <> namesD)
   ImportDir _ us -> do
     q <- atomTok
     o <- takeKind TSquareL
@@ -1965,3 +1973,14 @@ docImportUnit = \case
     c <- takeKind TSquareR
     pure $ Group $ Base (q <> txt " " <> txt o
       <> Nest 2 (gap <> units) <> cGap <> txt c)
+
+docImportNames :: ImportNames -> R Doc
+docImportNames = \case
+  ImportSelect ds -> docNameList ds
+  ImportWildcard -> do
+    o <- takeKind TSquareL
+    gap1 <- slot False SoftZero
+    u <- takeKind TUnderscore
+    gap2 <- slot False SoftZero
+    c <- takeKind TSquareR
+    pure $ Group $ Base (txt o <> gap1 <> txt u <> gap2 <> txt c)

@@ -68,6 +68,18 @@ error[E0013]: a file must start with a module header: `module Main` for a progra
   |
 ```
 
+The removed `#` import selector is a syntax error with the bracket spelling in
+its message, not a bare `E0013`:
+
+```text
+error[E0013]: `#` is no longer accepted in an import; write `import Base [map]`
+```
+
+The same help rewrites `import Base#map as transform` to
+`import Base [map as transform]` and `import Base#funct map` to
+`import Base [funct map]`.  A wildcard that is mixed with names, kinded, or
+written after a scope alone is rejected with the form it should take.
+
 ## 11.2. Modules and imports
 
 Imports are resolved before the type checker runs, so a mistake about a file is
@@ -105,6 +117,10 @@ The cases the loader reports:
 | an import names a native module that is not there | ``there is no native module `Nosuch` ``, with the list of native modules |
 | two imports bring one name | ``two imports bring `f`: a.marr (a function) and b.marr (a function)``, with the advice to rename one |
 | a file that is run is not `module Main` | ``` `Lib` is a library, not a program: a file that is run must say `module Main` ``` |
+| a package name contains a slash | ``` a package name cannot contain `/`: write `import @tui 'widgets/' [Widgets]` ``` |
+| the old package path prefix is used | ``` `tui/Tui` is not a local module; package modules use `@package` ```, with the `import @tui Tui` hint |
+| a package module is missing | ``` cannot find the module `Tui` in package `tui` ```, with the path tried |
+| two packages provide one module name | ``` `Widgets` names more than one imported module ```, naming the package-qualified alternatives |
 
 A name an import list writes is a claim about another file, so the loader checks
 it at the line that makes it.  Waiting for the checker to say the name is not in
@@ -173,10 +189,9 @@ error[E0007]: `hidden` is not in scope
   = `hidden` is declared in `Numbers` but not exported
 ```
 
-A file without an export list offers what it declares and what it imported from
-another file.  Native names are the exception: `import @native` gives a file
-names for itself, not a promise to pass them on, so a module that wants an
-importer to see one names it in an export list.
+A file without an export list offers its own declarations only; there are no
+implicit re-exports.  A module that wants an importer to see a name it
+imported, native or not, names it in an export list.
 
 The entry point is the only `main` that runs.  A library may declare one; the
 interpreter calls the `main` of the module named on the command line.
@@ -232,6 +247,16 @@ names that spelling instead:
 error[E0007]: `identify` is not in scope
   |
   = write `Lib::identify`: the import renames it
+```
+
+A name that the file imported only into the qualified table is not a typo
+either.  The note names one qualified spelling and the two ways to bring the
+name into the unqualified scope:
+
+```text
+error[E0007]: `one` is not in scope
+  |
+  = `one` is imported qualified only: write `Numbers::one`, add it to an import list, or use `[_]`
 ```
 
 The note is offered only for a name the file actually imports; a name that
@@ -374,7 +399,8 @@ error code and message are checked in CI from
 
 ```marr
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| `+` needs two `Int`s; `'one'` is a `String`.
 funct main () : {Output} () = sayn (+ 1 'one')

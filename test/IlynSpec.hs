@@ -97,14 +97,14 @@ ilynSpec = describe "ilyn writer" $ do
       dir <- freshDirectory
       let numbers = T.unlines
             [ "module Numbers [funct one]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "funct one (x Int) : Int = + x 1"
             ]
           mainSrc = T.unlines
             [ "module Main"
-            , "import @native"
-            , "import Numbers"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+            , "import Numbers [one]"
             , ""
             , "funct main () : {Output} () = sayn (one 1)"
             ]
@@ -133,7 +133,7 @@ ilynSpec = describe "ilyn writer" $ do
       dir <- freshDirectory
       let source = T.unlines
             [ "module Main"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "enum Secret | MkSecret"
             , ""
@@ -157,7 +157,7 @@ ilynSpec = describe "ilyn writer" $ do
       dir <- freshDirectory
       let source = T.unlines
             [ "module Main [funct size]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "funct size (b Bytes) : Int = 0"
             ]
@@ -176,7 +176,7 @@ ilynSpec = describe "ilyn writer" $ do
       dir <- freshDirectory
       let source = T.unlines
             [ "module Main"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "funct id[T] (x T) : T = x"
             ]
@@ -197,13 +197,13 @@ ilynSpec = describe "ilyn writer" $ do
       dir <- freshDirectory
       let lib = T.unlines
             [ "module Lib [type Id]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "opaque type Id = Int"
             ]
           mainSrc = T.unlines
             [ "module Main [funct main]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , "import Lib"
             , ""
             , "funct main () : () = ()"
@@ -226,7 +226,7 @@ ilynSpec = describe "ilyn writer" $ do
       dir <- freshDirectory
       let source = T.unlines
             [ "module Main"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "funct id[T] (x T) : T = x"
             ]

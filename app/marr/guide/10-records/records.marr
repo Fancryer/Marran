@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| Record types, literals, field access, update and a mutable field.
 type Point = #{val x Int; val y Int}

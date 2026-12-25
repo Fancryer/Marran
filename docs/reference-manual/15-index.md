@@ -43,9 +43,10 @@ Loader, `morko` and elaborator errors carry no code; see
 | Form | Where | Grammar or rule |
 |---|---|---|
 | `module Name` and export list | [4](04-names.md) §4.3, [7](07-declarations.md) §7.1 | [3](03-grammar.md) §3.1 |
-| `import name [...]` and `as` | [4](04-names.md) §4.3 | [3](03-grammar.md) §3.1 |
+| `import name [...]`, `as` and `[_]` | [4](04-names.md) §4.3 | [3](03-grammar.md) §3.1 |
 | `import @native` | [4](04-names.md) §4.3, [10](10-standard-library.md) | [3](03-grammar.md) §3.1 |
-| `Module::Name` qualified names | [2](02-lexical.md) §2.2, [4](04-names.md) §4.2 | [3](03-grammar.md) |
+| `import @package Module` and `import @package` | [4](04-names.md) §4.3, [13](13-artifacts.md) §13.5 | [3](03-grammar.md) §3.1 |
+| `Module::Name` and `package::Module::Name` qualified names | [2](02-lexical.md) §2.2, [4](04-names.md) §4.2 | [3](03-grammar.md) |
 | Line comment `//|`, block comment `/| ... |\` | [2](02-lexical.md) §2.1 | [3](03-grammar.md) §3.1 |
 | Integer, float, string literals | [2](02-lexical.md) §2.4 | [3](03-grammar.md) §3.4 |
 | Keywords and reserved tokens | [2](02-lexical.md) §2.3 | — |

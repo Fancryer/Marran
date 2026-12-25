@@ -197,7 +197,7 @@ parametersSpec = describe "function, lambda and handler parameters" $
   it "reports unused parameters and the then-binding" $ do
     let src = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Conv [show] import @native Output [sayn]"
           , ""
           , "effect Ask"
           , "  ask : Int -> Int"
@@ -390,7 +390,7 @@ importsSpec = describe "imported names and modules" $ do
   it "reports an unused explicit import at its local spelling" $ do
     let mainSrc = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [+ ]"
           , "import helper [funct thing as t funct other enum Color Red Blue]"
           , ""
           , "funct main () : Int = + (t 1) (match Red to | #Red => 1 | #Blue => 2)"
@@ -433,10 +433,32 @@ importsSpec = describe "imported names and modules" $ do
   it "accepts a whole-module import used through a qualified name" $ do
     let mainSrc = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [+]"
           , "import helper"
           , ""
           , "funct main () : Int = + (helper::thing 1) 0"
+          ]
+    ds <- warningsInProject allWarningsOff { warnImports = True }
+      [("helper.marr", helperModule)] mainSrc
+    ds `shouldBe` []
+
+  it "accepts a module alias used through the alias" $ do
+    let mainSrc = T.unlines
+          [ "module Main"
+          , "import helper as h"
+          , ""
+          , "funct main () : Int = h::thing 1"
+          ]
+    ds <- warningsInProject allWarningsOff { warnImports = True }
+      [("helper.marr", helperModule)] mainSrc
+    ds `shouldBe` []
+
+  it "accepts a wildcard import used through a qualified name" $ do
+    let mainSrc = T.unlines
+          [ "module Main"
+          , "import helper [_]"
+          , ""
+          , "funct main () : Int = helper::thing 1"
           ]
     ds <- warningsInProject allWarningsOff { warnImports = True }
       [("helper.marr", helperModule)] mainSrc
@@ -537,7 +559,7 @@ fieldsSpec = describe "record fields and record-pattern bindings" $
   it "reports fields unused by access, update or destructuring" $ do
     let src = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Conv [show] import @native Output [sayn]"
           , ""
           , "type P = #{val used Int; val unused Int}"
           , "type Q = #{val onlyType Int}"

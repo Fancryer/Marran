@@ -35,15 +35,23 @@ type-level namespace.
 ### Imports
 
 ```marr-ebnf
-import        ::= 'import' [ '@native' ] [ import-unit ]
+import        ::= 'import' [ scope ] [ import-unit ]
+scope         ::= '@native' | '@' name [ 'as' name ]
 import-unit   ::= string '[' { import-unit } ']'
-                | name [ '#' export | '[' { export } ']' ]
+                | name [ 'as' name ] [ '[' import-names ']' ]
+import-names  ::= export { export } | '_'
 ```
 
-`@native` is a marker, not a keyword.  `@native` alone imports the whole native
-scope; `@native Module` imports one native module.  A path import
-`import 'lib/' [Base Util]` loads `lib/Base.marr` and `lib/Util.marr`.  A plain
-`import Base` loads the module offered under the name `Base`.
+`@native` is a scope marker, not a keyword: `@native` alone puts every native
+module in the qualified table, and `@native Module` names one native module.
+A package marker `@p` names a package; `@p` alone introduces the package
+qualifier for `p::m::d`, and `@p Module` imports a module of the package.  An
+import is qualified-only unless a bracket list adds unqualified names; `[_]`
+is the sole-element wildcard and cannot be mixed or kinded.  `as` after the
+module aliases its qualifier; `as` inside the brackets renames an item.  A
+path import `import 'lib/' [Base Util]` (the trailing slash is optional) loads
+`lib/Base.marr` and `lib/Util.marr`.  A plain `import Base` loads the module
+offered under the name `Base`.  The `#` selector is not part of the grammar.
 
 ## 3.2. Declarations
 
@@ -364,9 +372,10 @@ accidents:
 
 1. The colon before a parameter or field type is optional in function
    arguments, enum fields, bindings and record fields.
-2. `as` serves export/import renaming and pattern aliasing.
+2. `as` serves export/import renaming, module and package aliases, and
+   pattern aliasing.
 3. `@` serves property access, assignment paths, pending rows and the
-   `@native` import marker.
+   `@native` and `@package` import markers.
 4. `under` with operation clauses but no `then` inserts the identity handler.
 5. `effect` allows zero operations syntactically, but handling such an effect is
    rejected by the checker with `E0016`.
@@ -386,7 +395,7 @@ from `app/marr/reference/03-grammar.out`.
 
 ```marr
 module Main [funct main]
-import @native
+import @native Output [sayn]
 
 //| A module header, an enumeration, a function and a match.
 enum Answer | Yes | No

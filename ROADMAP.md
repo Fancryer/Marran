@@ -1,6 +1,6 @@
 # Roadmap: the 0.3 line
 
-State as of 24 December 2026.  Horizon: `0.3.0` to `0.3.5`, then the
+State as of 25 December 2026.  Horizon: `0.3.0` to `0.3.5`, then the
 unnumbered `0.3.x` themes and the lines that follow.  The 0.2 line is complete
 and archived in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); this file
 records the 0.3 themes, ordering, settled scope and exit criteria.  Settled
@@ -166,7 +166,7 @@ Haxe).  These are described below and in the linked design records.
 - [x] The formatter, LSP, VS Code grammar and documentation cover `0.3.0`.
 - [x] The `0.2` line is complete and archived.
 - [x] `0.3.0.1` makes the command `marran` with no alias.
-- [ ] `0.3.0.2` makes imports qualified-only and removes `#`.
+- [x] `0.3.0.2` makes imports qualified-only and removes `#`.
 - [ ] `0.3.0.3` adds `module val` constants and stabilizes the provisional
       standard-library modules.
 - [ ] `0.3.0.4` audits the documentation site and removes or merges

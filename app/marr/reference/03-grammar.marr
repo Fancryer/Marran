@@ -1,5 +1,5 @@
 module Main [funct main]
-import @native
+import @native Output [sayn]
 
 //| A module header, an enumeration, a function and a match.
 enum Answer | Yes | No

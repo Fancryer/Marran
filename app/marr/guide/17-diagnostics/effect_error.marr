@@ -1,5 +1,5 @@
 module Main
-import @native
+import @native Output [sayn]
 
 //| A missing effect: a mutable binding reads and writes state, so `main`
 //| must declare `Read`, `Var` and `Rebind` besides `Output`.

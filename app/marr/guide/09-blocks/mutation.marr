@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [* +]
+import @native Output [sayn]
 
 //| Mutable bindings, assignment and a block as a value.
 funct main () : {Output; Var; Read; Rebind} () =

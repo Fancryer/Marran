@@ -17,7 +17,9 @@ module Module (
   , ModuleHeader(..)
   , ExportDecl(..)
   , ImportDecl(..)
+  , ImportScope(..)
   , ImportUnit(..)
+  , ImportNames(..)
   , Imported(..)
   , ImportOrigin(..)
   , QualifiedAlias(..)
@@ -233,31 +235,55 @@ instance Pretty ExportDecl where
       maybe "" (" as " <>) alias
     ]
 
+-- | The scope marker before an import target.
+data ImportScope =
+    -- | @import @native ...@: the names come from the native modules.
+    ImportNative
+    -- | @import @p ...@: the names come from a package.
+  | ImportPackage Text
+  deriving (Eq, Show, Generic)
+
+-- | What an import does with a module's exports in the unqualified scope.
+data ImportNames =
+    -- | @import m [f g as h]@: these names enter the unqualified scope.
+    ImportSelect [ExportDecl]
+    -- | @import m [_]@: every export enters the unqualified scope.
+  | ImportWildcard
+  deriving (Eq, Show, Generic)
+
 -- | One @import@ line as it was written.
 data ImportDecl = ImportDecl {
-    idSpan   :: Span
-    -- | @import @native ...@: the names come from the native modules, not from
-    --   a file.
-  , idNative :: Bool
-    -- | The target.  'Nothing' is only meaningful for a native import with no
-    --   module: @import @native@ takes the whole native scope.
-  , idUnit   :: Maybe ImportUnit
+    idSpan      :: Span
+    -- | 'Nothing' is a local file; 'Just' names a package or the native scope.
+  , idScope     :: Maybe ImportScope
+    -- | An alias for a package scope: @import @p as T@.
+  , idScopeAlias :: Maybe Text
+    -- | The target.  'Nothing' is only meaningful for a scope without a unit:
+    --   @import @p@ introduces the package qualifier, @import @native@ the
+    --   whole native scope.
+  , idUnit      :: Maybe ImportUnit
   } deriving (Eq, Show, Generic)
 
 instance Sexp ImportDecl where sexp = show
 
 instance Pretty ImportDecl where
-  pretty (ImportDecl _ native unit) = T.concat [
-      "import ", if native then "@native " else "",
-      maybe "" pretty unit
+  pretty (ImportDecl _ scope scopeAlias unit) = T.concat [
+      "import ", scopeText,
+      maybe "" (" as " <>) scopeAlias,
+      maybe "" (\u -> " " <> pretty u) unit
     ]
+    where
+      scopeText = case scope of
+        Nothing -> ""
+        Just ImportNative -> "@native"
+        Just (ImportPackage p) -> "@" <> p
 
 -- | What an @import@ names.
 data ImportUnit =
-    -- | @import a@, @import a#f@, @import a [f g as h]@.  'Nothing' is the
-    --   whole export list of @a@; the list is the same grammar an export list
-    --   uses, so a kind and an alias mean the same thing.
-    ImportModule Text (Maybe [ExportDecl])
+    -- | @import a@, @import a [f g as h]@, @import a as A [f]@.  The names
+    --   are additive to the qualified table; 'Nothing' keeps every export
+    --   qualified only.
+    ImportModule Text (Maybe Text) (Maybe ImportNames)
     -- | @import 'lib/' [a b]@: the units inside are looked up under the
     --   directory.
   | ImportDir Text [ImportUnit]
@@ -267,21 +293,38 @@ instance Sexp ImportUnit where sexp = show
 
 instance Pretty ImportUnit where
   pretty = \case
-    ImportModule n Nothing -> n
-    ImportModule n (Just ds) ->
-      T.concat [n, " [", T.unwords (map pretty ds), "]"]
+    ImportModule n alias names -> T.concat [
+        n,
+        maybe "" (" as " <>) alias,
+        maybe "" (\ns -> " " <> pretty ns) names
+      ]
     ImportDir d us ->
       T.concat ["'", d, "' [", T.unwords (map pretty us), "]"]
 
+instance Pretty ImportNames where
+  pretty = \case
+    ImportWildcard -> "[_]"
+    ImportSelect ds -> T.concat ["[", T.unwords (map pretty ds), "]"]
+
 -- | Every module an import line names, in the order they are written, with the
 --   directory prefix the nesting gave them.
-importUnits :: ImportDecl -> [(Text, Maybe [ExportDecl])]
-importUnits (ImportDecl _ _ Nothing) = []
-importUnits (ImportDecl _ _ (Just u)) = go "" u
+importUnits :: ImportDecl -> [(Text, Maybe Text, Maybe ImportNames)]
+importUnits decl = case idUnit decl of
+  Nothing -> []
+  Just u -> go "" u
   where
     go prefix = \case
-      ImportModule n names -> [(prefix <> n, names)]
-      ImportDir d us -> concatMap (go (prefix <> d)) us
+      ImportModule n alias names -> [(prefix <> n, alias, names)]
+      ImportDir d us -> concatMap (go (joinDir prefix d)) us
+
+-- | Join a directory prefix and a nested path, adding the separator when the
+--   directory spelling has no trailing slash.
+joinDir :: Text -> Text -> Text
+joinDir prefix d
+  | T.null prefix = d
+  | T.null d = prefix
+  | T.last prefix == '/' || T.last prefix == '\\' = T.concat [prefix, d]
+  | otherwise = T.concat [prefix, "/", d]
 
 -- | Where an import's names come from.
 data ImportOrigin =

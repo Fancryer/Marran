@@ -314,7 +314,9 @@ is checked in CI from `app/marr/reference/05-types.out`.
 
 ```marr
 module Main
-import @native
+import @native Numbers [+]
+import @native Conv [parse]
+import @native Output [sayn]
 
 //| A generic enumeration, a record alias, an update and `parse`.
 enum Box [T] | Empty | Full (val value T)

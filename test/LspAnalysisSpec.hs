@@ -15,7 +15,9 @@ import System.FilePath (normalise, takeFileName, (</>))
 import Test.Hspec
 
 import Module (Program(..))
-import Loader (loadText)
+import Loader (diskModulesIn, loadText)
+import Morko.Lock (Lock(..), LockPackage(..), LockSource(..), renderLock)
+import Version (mkVersion)
 import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
 import Lsp.Position
@@ -169,6 +171,10 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     identifierAt "+x" (Position 0 0) `shouldBe` Just (Nothing, "+")
     identifierAt "+x" (Position 0 1) `shouldBe` Just (Nothing, "x")
     identifierAt "++x" (Position 0 1) `shouldBe` Just (Nothing, "++")
+
+  it "reads a package qualifier as two segments" $ do
+    identifierAt "M::d" (Position 0 3) `shouldBe` Just (Just "M", "d")
+    identifierAt "p::m::d" (Position 0 6) `shouldBe` Just (Just "p::m", "d")
 
   it "selects the name token of a document symbol" $ do
     analysis <- successfulAnalysis goodSource
@@ -347,15 +353,15 @@ lspAnalysisSpec = describe "lsp analysis" $ do
   it "renames across files in the same program" $ do
     let mainFile = T.unlines
           [ "module Main"
-          , "import @native"
-          , "import a"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , "import a [_]"
           , ""
           , "funct main () : Int = helper 1"
           ]
         files =
           [ ("a.marr", T.unlines
               [ "module A"
-              , "import @native"
+              , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
               , ""
               , "funct helper (x Int) : Int = + x 1"
               ])
@@ -379,7 +385,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
   it "renames an explicit import entry with the declaration" $ do
     let mainFile = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import a [helper]"
           , ""
           , "funct main () : Int = helper 1"
@@ -387,7 +393,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         files =
           [ ("a.marr", T.unlines
               [ "module A"
-              , "import @native"
+              , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
               , ""
               , "funct helper (x Int) : Int = + x 1"
               ])
@@ -408,6 +414,106 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         sort (map (takeFileName . renameFile) edits)
           `shouldBe` ["a.marr", "main.marr", "main.marr"]
         sort (map (posLine . rangeStart . renameRange) edits) `shouldBe` [2, 3, 4]
+    removePathForcibly dir
+
+  it "hovers, defines, references and renames a package-qualified name with aliases" $ do
+    let widgetsSrc = T.unlines
+          [ "module Widgets [funct draw]"
+          , "funct draw () : Int = 3"
+          ]
+        mainSrc = T.unlines
+          [ "module Main"
+          , "import @native Output [sayn]"
+          , "import @tui as T Widgets as W"
+          , ""
+          , "funct main () : {Output} () ="
+          , "  sayn (W::draw ());"
+          , "  sayn (T::W::draw ())"
+          ]
+    dir <- freshDirectory
+    writeTuiPackage dir widgetsSrc
+    TIO.writeFile (dir </> "main.marr") mainSrc
+    result <- frontendSource (dir </> "main.marr") mainSrc
+    analysis <- case result of
+      Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
+      Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
+    let mainPath = normalise (dir </> "main.marr")
+        position = positionAfter "T::W::draw" 6 mainSrc
+    hoverAt analysis mainPath position `shouldSatisfy` \case
+      Just hover -> "Int" `T.isInfixOf` hoverText hover
+      Nothing -> False
+    case definitionAt analysis mainPath position of
+      Nothing -> expectationFailure "no definition for a package-qualified name"
+      Just loc -> takeFileName (locationFile loc) `shouldBe` "Widgets.marr"
+    case prepareRenameAt analysis mainPath position of
+      Nothing -> expectationFailure "no rename range for a package-qualified name"
+      Just (range, current) -> do
+        current `shouldBe` "draw"
+        rangeStart range `shouldBe` position
+    case referencesAt analysis mainPath position True of
+      Nothing -> expectationFailure "no references for a package-qualified name"
+      Just refs -> do
+        length refs `shouldBe` 3
+        sort (map (takeFileName . referenceFile) refs)
+          `shouldBe` ["Widgets.marr", "main.marr", "main.marr"]
+        length [ r | r <- refs, referenceIsDefinition r ] `shouldBe` 1
+    case renameAt analysis mainPath position "paint" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        sort (map (takeFileName . renameFile) edits)
+          `shouldBe` ["Widgets.marr", "main.marr", "main.marr"]
+        map renameNewText edits `shouldBe` ["paint", "paint", "paint"]
+    removePathForcibly dir
+
+  it "offers a selective import for a module already imported qualified-only" $ do
+    let mainFile = T.unlines
+          [ "module Main"
+          , "import a"
+          , ""
+          , "funct main () : Int = helper 1"
+          ]
+        files =
+          [ ("a.marr", T.unlines
+              [ "module A"
+              , ""
+              , "funct helper (x Int) : Int = x"
+              ])
+          , ("main.marr", mainFile)
+          ]
+    dir <- freshDirectory
+    forM_ files $ \(name, source) ->
+      TIO.writeFile (dir </> name) source
+    analysis <- elaboratedAnalysis (dir </> "main.marr") mainFile
+    let mainPath = normalise (dir </> "main.marr")
+    case importSuggestions analysis mainPath "helper" of
+      [suggestion] -> do
+        importModuleName suggestion `shouldBe` "a"
+        importText suggestion `shouldBe` "import a [helper]\n"
+      actions -> expectationFailure ("unexpected suggestions: " <> show actions)
+    removePathForcibly dir
+
+  it "offers a package import for a package module already imported qualified-only" $ do
+    let widgetsSrc = T.unlines
+          [ "module Widgets [funct draw]"
+          , "funct draw (x Int) : Int = x"
+          ]
+        mainFile = T.unlines
+          [ "module Main"
+          , "import @tui Widgets"
+          , ""
+          , "funct main () : Int = draw 1"
+          ]
+    dir <- freshDirectory
+    writeTuiPackage dir widgetsSrc
+    TIO.writeFile (dir </> "main.marr") mainFile
+    analysis <- elaboratedAnalysis (dir </> "main.marr") mainFile
+    let mainPath = normalise (dir </> "main.marr")
+    disks <- diskModulesIn [] mainPath
+    case importSuggestions (withDiskModules disks analysis) mainPath "draw" of
+      [suggestion] -> do
+        importModuleName suggestion `shouldBe` "@tui Widgets"
+        importText suggestion `shouldBe` "import @tui Widgets [draw]\n"
+      actions -> expectationFailure ("unexpected suggestions: " <> show actions)
     removePathForcibly dir
 
   it "hovers and lists opaque and foreign declarations" $ do
@@ -455,7 +561,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
   it "offers an import for a name another module declares" $ do
     let mainFile = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import b"
           , ""
           , "funct main () : Int = helper 1"
@@ -463,13 +569,13 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         files =
           [ ("a.marr", T.unlines
               [ "module A"
-              , "import @native"
+              , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
               , ""
               , "funct helper (x Int) : Int = + x 1"
               ])
           , ("b.marr", T.unlines
               [ "module B [bee]"
-              , "import @native"
+              , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
               , "import a"
               , ""
               , "funct bee () : Int = 1"
@@ -498,7 +604,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
 errorSource :: T.Text
 errorSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : Int = + 1 true"
   ]
@@ -506,7 +612,7 @@ errorSource = T.unlines
 goodSource :: T.Text
 goodSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct add (a Int) (b Int) : Int = + a b"
   , ""
@@ -530,7 +636,7 @@ elaboratedAnalysis path src = loadText path src >>= \case
 typoSource :: T.Text
 typoSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct add (a Int) (b Int) : Int = + a b"
   , ""
@@ -540,7 +646,7 @@ typoSource = T.unlines
 shadowSource :: T.Text
 shadowSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct add (a Int) (b Int) : Int = + a b"
   , ""
@@ -552,7 +658,7 @@ shadowSource = T.unlines
 localSource :: T.Text
 localSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct f (x Int) (y Int) : Int = + x x"
   ]
@@ -561,7 +667,7 @@ localSource = T.unlines
 boundLambdaSource :: T.Text
 boundLambdaSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output} () ="
   , "  val h = {x = + x 1};"
@@ -574,7 +680,7 @@ boundLambdaSource = T.unlines
 composeLambdaSource :: T.Text
 composeLambdaSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct compose (f `B -> `C) (g `A -> `B) (x `A) : `C = f (g x)"
   , ""
@@ -586,7 +692,7 @@ composeLambdaSource = T.unlines
 infixSource :: T.Text
 infixSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Ordering | LT | EQ | GT"
   , ""
@@ -598,7 +704,7 @@ infixSource = T.unlines
 handlerSource :: T.Text
 handlerSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "effect Ask"
   , "  ask : String -> Int"
@@ -618,7 +724,7 @@ handlerSource = T.unlines
 unusedBindingSource :: T.Text
 unusedBindingSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : Int ="
   , "  val unused = 7;"
@@ -629,7 +735,7 @@ unusedBindingSource = T.unlines
 polySource :: T.Text
 polySource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct use (x Int) : Int = id x"
   ]
@@ -644,7 +750,7 @@ polymorphicSource = T.unlines
   , "  pick"
   , "]"
   , ""
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Either[L R]"
   , "| Left (val l `L)"
@@ -670,7 +776,7 @@ bytesSource = T.unlines
 shadowBuiltinSource :: T.Text
 shadowBuiltinSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct shadow (pred Int) : Int = pred"
   ]
@@ -680,7 +786,7 @@ shadowBuiltinSource = T.unlines
 librarySource :: T.Text
 librarySource = T.unlines
   [ "module List"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct first (x Int) : Int = x"
   ]
@@ -690,7 +796,7 @@ librarySource = T.unlines
 foreignSyntaxSource :: T.Text
 foreignSyntaxSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "opaque type Id = Int"
   , "foreign 'db' type Handle close"
@@ -705,7 +811,7 @@ foreignSyntaxSource = T.unlines
 commentedSource :: T.Text
 commentedSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "//| add is mentioned in this comment"
   , "funct add (a Int) (b Int) : Int = + a b"
@@ -717,7 +823,7 @@ commentedSource = T.unlines
 completionSource :: T.Text
 completionSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Colour | Red | Green"
   , ""
@@ -728,10 +834,31 @@ completionSource = T.unlines
 syntaxErrorSource :: T.Text
 syntaxErrorSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : Int = + 1 )"
   ]
+
+-- | A temporary package project pinning `tui` and holding one module.
+writeTuiPackage :: FilePath -> T.Text -> IO ()
+writeTuiPackage dir widgets = do
+  let root = dir </> ".marran" </> "packages" </> "tui"
+  createDirectoryIfMissing True root
+  TIO.writeFile (root </> "Widgets.marr") widgets
+  TIO.writeFile (dir </> "morko.lock") (renderLock (Lock [tuiPackage]))
+
+tuiPackage :: LockPackage
+tuiPackage =
+  LockPackage
+    { lockName = "tui"
+    , lockVersion = mkVersion 0 1 0 []
+    , lockSource =
+        RegistryLock
+          "https://example.test/tui.tar.gz"
+          ("sha256:" <> T.replicate 64 "a")
+    , lockModules = "."
+    , lockDeps = []
+    }
 
 -- | A directory of its own, removed by the caller.
 freshDirectory :: IO FilePath
@@ -789,7 +916,7 @@ failureAnalysisFor path src = Analysis
 builtinRowSource :: T.Text
 builtinRowSource = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct mutate () : Mutation () ="
   , "  var x = 0;"

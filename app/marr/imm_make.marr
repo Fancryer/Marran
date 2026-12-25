@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| imm замораживает и код функции make: счётчик становится константой. Ожидается: 0, затем 0
 funct make () : {Cell} () -> {Read; Rebind} Int = var x = 0; {x := + x 1; x}

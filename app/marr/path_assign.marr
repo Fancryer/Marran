@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| Присваивание по пути: `r@a := ...`. Правая часть отложена и видит старое
 //| значение поля, а промежуточные записи пути читаются (их `var`-поля — за Read).

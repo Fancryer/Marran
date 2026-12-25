@@ -10,25 +10,31 @@ layers; this chapter is the map and one worked example.
 
 ## 1. Importing
 
-`import @native` imports every module.  Naming a module imports only that
-module:
+An import is qualified-only by default.  `import @native` puts every native
+module in the qualified table, and naming a module adds only that module:
+`Output::sayn` and `Numbers::+` resolve, while a bare `sayn` does not.  A
+bracketed list adds names to the unqualified scope, and `[_]` adds every
+export of that module:
 
 ```marr
 module Main
-import @native Numbers
-import @native Output
+import @native Numbers [+]
+import @native Output [sayn]
 
 funct main () : {Output} () =
   sayn (+ 1 2)
 ```
 
 A native name resolves like a declared one: `Output::sayn` is the qualified
-spelling, and a local binding may shadow it.  The qualified form is useful in a
-file that imports several modules with a name in common.
+spelling, and a local binding may shadow it.  `import @native Numbers [_]`
+brings every `Numbers` name unqualified; `import @native [_]` is not a form,
+because the scope marker has no module of its own.
 
-`@native` also marks the namespace so it cannot be confused with a user
-module.  `import Numbers` looks for `Numbers.marr`; `import @native Numbers`
-looks for the native module.
+`@native` marks the namespace so it cannot be confused with a user module.
+`import Numbers` looks for `Numbers.marr`; `import @native Numbers` looks for
+the native module.  Native operation names have no module prefix any more:
+`Bytes::empty`, `File::exists`, `Time::ms`, `Net::connect` and `Process::run`
+are the qualified spellings, and a bracket list adds the bare name.
 
 ## 2. The modules
 
@@ -45,10 +51,10 @@ looks for the native module.
 | `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
 | `Input` | `read_*`, `input_eof`, `read_all`, `read_all_lines` | `Input` |
 | `Random` | `random_int`, `random_float`, `random_boolean`, `random_string`, `random_seed` | `Random` |
-| `Time` | `time_ms`, the monotonic and wall clocks, the local offset, `sleep` | `Time` |
+| `Time` | `ms`, the monotonic and wall clocks, the local offset, `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` | text, bytes, directories, rename, size and mtime | `File`; failures also `Error` |
-| `Process` | `process_run`, `process_run_in`, `process_run_with_stdin`, `process_run_bytes`, `process_run_bytes_in` | `Process`; failures also `Error` |
+| `Process` | `run`, `run_in`, `run_with_stdin`, `run_bytes`, `run_bytes_in` | `Process`; failures also `Error` |
 | `Net` | TCP connect, listen, accept, resolve and the byte operations | `Net`; failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
@@ -339,7 +345,7 @@ and RFC 3339 formatting.
 the empty string for a missing variable, `env_has` tells "unset" from "set to
 the empty string", and `set_env` changes the process environment.  The native
 file operations report failures through `Error`; the source `file` module turns
-the same failures into `Left`.  `process_run` starts a child without a shell
+the same failures into `Left`.  `run` starts a child without a shell
 and returns its code and both streams.  `system command` runs a shell command
 and returns only its exit code; `exit n` ends the process with that code
 without running the rest of the program.

@@ -1,5 +1,23 @@
 module Main
-import @native
+import @native Numbers [% * +]
+import @native Arrays [
+  alen
+  at
+  concat
+  drop
+  empty
+  filter
+  foldl
+  foldr
+  head
+  map
+  tail
+  take
+  zip
+]
+import @native Pairs [fst snd]
+import @native Conv [==]
+import @native Output [sayn]
 
 //| Array literals, the array functions, pairs and zip.
 funct main () : {Output; Error} () =

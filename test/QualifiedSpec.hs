@@ -61,7 +61,7 @@ printed = fmap (filter (not . isReport) . lines)
 library :: T.Text
 library = T.unlines
   [ "module Lib [funct identify enum Colour enum Box]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct identify (x Int) : Int = x"
   , ""
@@ -76,7 +76,7 @@ library = T.unlines
 effects :: T.Text
 effects = T.unlines
   [ "module EffLib [effect Writer enum Mode]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Mode | Fast | Slow"
   , ""
@@ -89,7 +89,7 @@ effects = T.unlines
 rows :: T.Text
 rows = T.unlines
   [ "module RowLib [row Chatty]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "row Chatty = {Output}"
   ]
@@ -102,7 +102,7 @@ qSpec = describe "qualified names" $ do
     -- A reader may have either in mind, and both spell the same declaration.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct main () : {Output} () ="
@@ -117,7 +117,7 @@ qSpec = describe "qualified names" $ do
     -- would be the local `sayn`, but this program never asks for it.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct main () : {Output} () ="
@@ -131,7 +131,7 @@ qSpec = describe "qualified names" $ do
       [ "module Main"
       , "import @native"
       , ""
-      , "funct main () : {Output} () = sayn (Lib::identify 1)"
+      , "funct main () : {Output} () = Output::sayn (Lib::identify 1)"
       ]
     case r of
       Left err -> do
@@ -142,7 +142,7 @@ qSpec = describe "qualified names" $ do
   it "suggests the module when its spelling is one edit away" $ do
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct main () : {Output} () = sayn (Libb::identify 1)"
@@ -154,7 +154,7 @@ qSpec = describe "qualified names" $ do
   it "reports a private name, saying it is not exported" $ do
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct main () : {Output} () = sayn (Lib::hidden 1)"
@@ -168,7 +168,7 @@ qSpec = describe "qualified names" $ do
   it "suggests a name when its spelling is one edit away" $ do
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct main () : {Output} () = sayn (Lib::identif 1)"
@@ -180,7 +180,7 @@ qSpec = describe "qualified names" $ do
   it "says which qualified spelling reaches a name the import renamed" $ do
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib [funct identify as inc]"
       , ""
       , "funct main () : {Output} () = sayn (identify 1)"
@@ -190,21 +190,17 @@ qSpec = describe "qualified names" $ do
       Right _ -> expectationFailure
         "an unqualified use of a renamed import must be a diagnostic"
 
-  it "reports an exported name the import list did not bring" $ do
-    -- Qualification is disambiguation, not a way around the module system:
-    -- `identify` is exported, but this file asked only for `Colour`.
+  it "keeps a qualified name outside a selective list" $ do
+    -- A selective list is additive: `import lib [enum Colour]` adds Colour to
+    -- the unqualified scope and leaves the whole qualified table intact.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib [enum Colour]"
       , ""
       , "funct main () : {Output} () = sayn (Lib::identify 3)"
       ]
-    case r of
-      Left err -> do
-        err `shouldSatisfy` ("`identify` is offered by `Lib` but not imported here" `isInfixOf`)
-        err `shouldSatisfy` ("name it in the import list of `Lib`" `isInfixOf`)
-      Right _ -> expectationFailure "an unimported name must be a diagnostic"
+    printed r `shouldBe` Right ["3"]
 
   it "lets a qualified name reach an import a declaration shadows" $ do
     -- A module-level declaration takes the unqualified spelling, but it does
@@ -212,7 +208,7 @@ qSpec = describe "qualified names" $ do
     -- `Lib::identify` is the import.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct identify (x Int) : Int = + x 100"
@@ -226,13 +222,13 @@ qSpec = describe "qualified names" $ do
   it "lets a qualified type reach an import a declaration shadows" $ do
     let aliases = T.unlines
           [ "module Aliases [type Count]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "type Count = Int"
           ]
     r <- runFiles [("aliases.marr", aliases)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import aliases [type Count]"
       , ""
       , "type Count = String"
@@ -248,7 +244,7 @@ qSpec = describe "qualified names" $ do
     -- names the declaration the import brought, under that local name.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib [funct identify as inc]"
       , ""
       , "funct main () : {Output} () ="
@@ -260,7 +256,7 @@ qSpec = describe "qualified names" $ do
   it "reads a qualified type and a qualified type argument" $ do
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct unwrap (b Lib::Box#[Int]) : Int ="
@@ -277,7 +273,7 @@ qSpec = describe "qualified names" $ do
     -- this file imported it under.
     r <- runFiles [("lib.marr", library)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib"
       , ""
       , "funct main () : {Output} () ="
@@ -291,8 +287,8 @@ qSpec = describe "qualified names" $ do
   it "uses a qualified effect and its operation in a handler" $ do
     r <- runFiles [("efflib.marr", effects)] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import efflib"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import efflib [enum Mode]"
       , ""
       , "funct label (m EffLib::Mode) : String ="
       , "  match m to"
@@ -313,7 +309,7 @@ qSpec = describe "qualified names" $ do
   it "uses a qualified row alias" $ do
     r <- runFiles [("rowlib.marr", rows)] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import rowlib"
       , ""
       , "funct talk () : RowLib::Chatty () = sayn 'hi'"
@@ -327,7 +323,7 @@ qSpec = describe "qualified names" $ do
     -- spelling still has to be the module that offers the name.
     r <- runFiles [] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , ""
       , "funct main () : {Output; Error} () ="
       , "  Output::sayn (Conv::parse with [Int] '41');"
@@ -338,7 +334,7 @@ qSpec = describe "qualified names" $ do
   it "does not let a native module answer for another's name" $ do
     r <- runFiles [] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , ""
       , "funct main () : {Output} () = Numbers::sayn 'x'"
       ]
@@ -353,7 +349,7 @@ qSpec = describe "qualified names" $ do
     -- for, so its names are not reachable, qualified or not.
     r <- runFiles [] $ T.unlines
       [ "module Main"
-      , "import @native Output"
+      , "import @native Output [sayn]"
       , ""
       , "funct main () : {Output} () = sayn (Conv::parse with [Int] '1')"
       ]
@@ -361,13 +357,103 @@ qSpec = describe "qualified names" $ do
       Left err -> err `shouldSatisfy` ("the module `Conv` is not imported" `isInfixOf`)
       Right _ -> expectationFailure "a module outside the import must be a diagnostic"
 
+  it "reports a qualified-only import's unqualified use with the spelling that works" $ do
+    let cases =
+          [ ("import lib", "Lib::identify")
+          , ("import lib as L", "L::identify")
+          ]
+    forM_ cases $ \(line, spelling) -> do
+      r <- runFiles [("lib.marr", library)] $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , line
+        , ""
+        , "funct main () : {Output} () = sayn (identify 1)"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("`identify` is imported qualified only" `isInfixOf`)
+          err `shouldSatisfy` (("write `" <> spelling <> "`") `isInfixOf`)
+          err `shouldSatisfy` ("use `[_]`" `isInfixOf`)
+        Right _ -> expectationFailure
+          "an unqualified use of a qualified-only import must be a diagnostic"
+
+  it "renames the module qualifier with `as` and hides the original" $ do
+    r <- runFiles [("lib.marr", library)] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import lib as L"
+      , ""
+      , "funct main () : {Output} () = sayn (L::identify 4)"
+      ]
+    printed r `shouldBe` Right ["4"]
+    r' <- runFiles [("lib.marr", library)] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import lib as L"
+      , ""
+      , "funct main () : {Output} () = sayn (Lib::identify 4)"
+      ]
+    case r' of
+      Left err -> err `shouldSatisfy` ("the module `Lib` is not imported" `isInfixOf`)
+      Right _ -> expectationFailure "a module alias must replace the original qualifier"
+
+  it "combines a module alias with a selective list" $ do
+    r <- runFiles [("lib.marr", library)] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import lib as L [identify]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (identify 1);"
+      , "  sayn (L::identify 2)"
+      ]
+    printed r `shouldBe` Right ["1", "2"]
+
+  it "uses a native module alias with a selective list" $ do
+    r <- runFiles [] $ T.unlines
+      [ "module Main"
+      , "import @native Numbers as N [+]"
+      , "import @native Output [sayn]"
+      , ""
+      , "funct main () : {Output} () = sayn (+ (N::+ 1 2) (+ 3 4))"
+      ]
+    printed r `shouldBe` Right ["10"]
+    r' <- runFiles [] $ T.unlines
+      [ "module Main"
+      , "import @native Numbers as N [+]"
+      , "import @native Output [sayn]"
+      , ""
+      , "funct main () : {Output} () = sayn (Numbers::+ 1 2)"
+      ]
+    case r' of
+      Left err -> err `shouldSatisfy` ("the module `Numbers` is not imported" `isInfixOf`)
+      Right _ -> expectationFailure "a native module alias must replace the module name"
+
+  it "walks a three-segment qualified name" $ do
+    let src = T.unlines
+          [ "module Demo"
+          , ""
+          , "funct f (x P::M::T) : P::M::T = P::M::g x"
+          ]
+    case parseFromTextNamed "demo.marr" chunk src of
+      Left e -> expectationFailure e
+      Right m -> do
+        T.pack (sexp m) `shouldSatisfy` T.isInfixOf "P::M::T"
+        pretty m `shouldSatisfy` T.isInfixOf "P::M::g"
+        sort (nub [(quName u, quKind u) | u <- qualUses m])
+          `shouldBe` sort
+            [ ("P::M::T", UseType)
+            , ("P::M::g", UseValue)
+            ]
+
   it "keeps a qualified spelling through parsing, Pretty and Sexp" $ do
     -- The loader rewrites a spelling to the local name it denotes, but the
     -- parsed tree is what a dump shows before that, and it must carry the
     -- name as written rather than losing the qualification.
     let src = T.unlines
           [ "module Demo"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct f (x Lib::T) : Lib::T = Lib::g x"
           ]
@@ -381,7 +467,7 @@ qSpec = describe "qualified names" $ do
   it "walks qualified names in foreign declarations and using" $ do
     let src = T.unlines
           [ "module Demo"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import lib"
           , ""
           , "opaque type Local = Lib::T"
@@ -409,7 +495,7 @@ qSpec = describe "qualified names" $ do
     -- place that knows every position, so it is asked for all of them at once.
     let src = T.unlines
           [ "module Demo"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import lib"
           , ""
           , "type Alias = Lib::T"

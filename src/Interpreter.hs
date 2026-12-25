@@ -57,7 +57,7 @@ module Interpreter
   -- The dispatcher TROLL shares with the interpreter: an operation performed
   -- by compiled code searches the same handler stack and builds the same
   -- closure the interpreter's own name lookup returns.
-  , findStackOperation, findBindingEnv, makeEffectClosure, builtinOpArity
+  , findStackOperation, findBindingEnv, makeEffectClosure, builtinOpArity, nativeKey
   -- | A fresh identity for a handler the machine installs, from the same
   --   counter the interpreter uses, so a resumed continuation cannot mistake
   --   one engine's handler for the other's.
@@ -399,7 +399,7 @@ data Value
   | VBoolean Bool
   | VString Text
   -- | An immutable, contiguous byte string.  The buffer is shared, never
-  --   copied, by a snapshot; `bytes_to_array` is the only unpacking.
+  --   copied, by a snapshot; `to_array` is the only unpacking.
   | VBytes BS.ByteString
   -- | A value of a C scalar boundary type.  The payload is kept in the range
   --   of the declared type; the constructor makes the type distinct from
@@ -1204,11 +1204,11 @@ evalProgram prog root = do
         -- stay in the checker's scope and are resolved through the handler
         -- stack, so only its functions are copied.
         case imOrigin imp of
-          -- A native name is already bound in the root environment, which is
-          -- this module's parent; only a renamed one needs a local binding.
-          FromNative _
-            | local == imName imp -> pure ()
-            | otherwise -> copyFrom eid root local (imName imp)
+          -- A native declaration lives in the root environment under its
+          -- module-qualified key; the module gets a local binding under the
+          -- spelling it imported.
+          FromNative moduleName ->
+            copyFrom eid root local (nativeKey moduleName (imName imp))
           -- A foreign effect brings its operations as callable bindings: they
           -- are not a table value of their own, so the effect's declared
           -- operation names are copied from the declaring module.
@@ -1487,7 +1487,7 @@ globalOps = [
         args -> \_ -> arityError "random_seed" 1 args)
     ]),
     (Eff.elabel "Time", [
-      ("time_ms", Op 1 $ \_ _ -> do
+      ("ms", Op 1 $ \_ _ -> do
         cpuTime <- liftIO getCPUTime
         alloc $ VInt $ fromInteger $ cpuTime `div` 1_000_000_000),
       ("sleep", Op 1 $ \case
@@ -1498,16 +1498,16 @@ globalOps = [
             _ -> rtError "`sleep` needs an Int as its duration in microseconds"
         args -> \_ -> arityError "sleep" 1 args),
       -- A non-decreasing clock with an arbitrary zero, for measuring durations.
-      ("time_monotonic_ms", Op 1 $ \_ _ -> do
+      ("monotonic_ms", Op 1 $ \_ _ -> do
         ns <- liftIO getMonotonicTimeNSec
         alloc $ VInt $ fromIntegral (ns `div` 1_000_000)),
       -- Wall-clock milliseconds since the Unix epoch.
-      ("time_unix_ms", Op 1 $ \_ _ -> do
+      ("unix_ms", Op 1 $ \_ _ -> do
         t <- liftIO getPOSIXTime
         alloc $ VInt (round (t * 1000) :: Integer)),
       -- The current UTC offset, in minutes east of UTC.  It includes daylight
       -- saving, and it is the offset now, not the offset of a historical date.
-      ("time_local_offset_minutes", Op 1 $ \_ _ -> do
+      ("local_offset_minutes", Op 1 $ \_ _ -> do
         tz <- liftIO getCurrentTimeZone
         alloc $ VInt $ fromIntegral (timeZoneMinutes tz))
     ]),
@@ -1587,7 +1587,7 @@ globalOps = [
           r <- liftIO $ try (BS.appendFile (T.unpack path) (TE.encodeUtf8 text)) :: Interp (Either IOException ())
           either (fileError "append_file" path) (const $ alloc VNil) r
         args -> \_ -> arityError "append_file" 2 args),
-      ("file_exists", Op 1 $ \case
+      ("exists", Op 1 $ \case
         [addr] -> \_ -> do
           v <- forceValue addr
           case v of
@@ -1596,29 +1596,29 @@ globalOps = [
               -- not there, not a failure of the operation.
               there <- liftIO $ Dir.doesPathExist (T.unpack path)
               alloc $ VBoolean there
-            other -> rtError $ "`file_exists` expected a String, but got " <> describe other
-        args -> \_ -> arityError "file_exists" 1 args),
-      ("file_is_file", Op 1 $ \case
-        [addr] -> \_ -> withPath "file_is_file" addr $ \path -> do
+            other -> rtError $ "`exists` expected a String, but got " <> describe other
+        args -> \_ -> arityError "exists" 1 args),
+      ("is_file", Op 1 $ \case
+        [addr] -> \_ -> withPath "is_file" addr $ \path -> do
           -- A path the system rejects is simply not a file.
           there <- liftIO $ Dir.doesFileExist (T.unpack path)
           alloc $ VBoolean there
-        args -> \_ -> arityError "file_is_file" 1 args),
-      ("file_is_dir", Op 1 $ \case
-        [addr] -> \_ -> withPath "file_is_dir" addr $ \path -> do
+        args -> \_ -> arityError "is_file" 1 args),
+      ("is_dir", Op 1 $ \case
+        [addr] -> \_ -> withPath "is_dir" addr $ \path -> do
           there <- liftIO $ Dir.doesDirectoryExist (T.unpack path)
           alloc $ VBoolean there
-        args -> \_ -> arityError "file_is_dir" 1 args),
-      ("file_walk", Op 1 $ \case
-        [addr] -> \_ -> withPath "file_walk" addr $ \path -> do
+        args -> \_ -> arityError "is_dir" 1 args),
+      ("walk", Op 1 $ \case
+        [addr] -> \_ -> withPath "walk" addr $ \path -> do
           r <- liftIO $ try (walkFiles (T.unpack path))
             :: Interp (Either IOException [FilePath])
           case r of
-            Left e -> fileError "file_walk" path e
+            Left e -> fileError "walk" path e
             Right files -> do
               addrs <- mapM (alloc . VString . T.pack) files
               alloc $ vArrayValue addrs
-        args -> \_ -> arityError "file_walk" 1 args),
+        args -> \_ -> arityError "walk" 1 args),
       ("delete_file", Op 1 $ \case
         [addr] -> \_ -> do
           v <- forceValue addr
@@ -1696,19 +1696,19 @@ globalOps = [
           r <- liftIO $ try (Dir.removeDirectory (T.unpack path)) :: Interp (Either IOException ())
           either (fileError "remove_directory" path) (const $ alloc VNil) r
         args -> \_ -> arityError "remove_directory" 1 args),
-      ("file_size", Op 1 $ \case
-        [addr] -> \_ -> withPath "file_size" addr $ \path -> do
+      ("size", Op 1 $ \case
+        [addr] -> \_ -> withPath "size" addr $ \path -> do
           r <- liftIO $ try (Dir.getFileSize (T.unpack path)) :: Interp (Either IOException Integer)
-          either (fileError "file_size" path) (alloc . VInt) r
-        args -> \_ -> arityError "file_size" 1 args),
-      ("file_modified_ms", Op 1 $ \case
-        [addr] -> \_ -> withPath "file_modified_ms" addr $ \path -> do
+          either (fileError "size" path) (alloc . VInt) r
+        args -> \_ -> arityError "size" 1 args),
+      ("modified_ms", Op 1 $ \case
+        [addr] -> \_ -> withPath "modified_ms" addr $ \path -> do
           r <- liftIO $ try (Dir.getModificationTime (T.unpack path))
             :: Interp (Either IOException UTCTime)
           case r of
-            Left e -> fileError "file_modified_ms" path e
+            Left e -> fileError "modified_ms" path e
             Right t -> alloc $ VInt (round (utcTimeToPOSIXSeconds t * 1000) :: Integer)
-        args -> \_ -> arityError "file_modified_ms" 1 args)
+        args -> \_ -> arityError "modified_ms" 1 args)
     ]),
     -- `System`.
     (Eff.elabel "System", [
@@ -1756,63 +1756,63 @@ globalOps = [
     ]),
     -- `Process`: run a child directly, capture its output and wait.
     (Eff.elabel "Process", [
-      ("process_run", Op 2 $ \case
-        [cmdAddr, argsAddr] -> \_ -> runProcessOp "process_run" cmdAddr argsAddr Nothing
-        args -> \_ -> arityError "process_run" 2 args),
-      ("process_run_in", Op 3 $ \case
+      ("run", Op 2 $ \case
+        [cmdAddr, argsAddr] -> \_ -> runProcessOp "run" cmdAddr argsAddr Nothing
+        args -> \_ -> arityError "run" 2 args),
+      ("run_in", Op 3 $ \case
         [cmdAddr, argsAddr, cwdAddr] -> \_ -> do
-          cwd <- forceString "process_run_in" cwdAddr
-          runProcessOp "process_run_in" cmdAddr argsAddr
+          cwd <- forceString "run_in" cwdAddr
+          runProcessOp "run_in" cmdAddr argsAddr
             (if T.null cwd then Nothing else Just (T.unpack cwd))
-        args -> \_ -> arityError "process_run_in" 3 args),
-      ("process_run_with_stdin", Op 3 $ \case
+        args -> \_ -> arityError "run_in" 3 args),
+      ("run_with_stdin", Op 3 $ \case
         [cmdAddr, argsAddr, inputAddr] -> \_ -> do
-          input <- forceString "process_run_with_stdin" inputAddr
-          runProcessOpWithInput "process_run_with_stdin" cmdAddr argsAddr Nothing
+          input <- forceString "run_with_stdin" inputAddr
+          runProcessOpWithInput "run_with_stdin" cmdAddr argsAddr Nothing
             (Just (TE.encodeUtf8 input))
-        args -> \_ -> arityError "process_run_with_stdin" 3 args),
-      ("process_run_bytes", Op 2 $ \case
+        args -> \_ -> arityError "run_with_stdin" 3 args),
+      ("run_bytes", Op 2 $ \case
         [cmdAddr, argsAddr] -> \_ ->
-          runProcessBytesOp "process_run_bytes" cmdAddr argsAddr Nothing
-        args -> \_ -> arityError "process_run_bytes" 2 args),
-      ("process_run_bytes_in", Op 3 $ \case
+          runProcessBytesOp "run_bytes" cmdAddr argsAddr Nothing
+        args -> \_ -> arityError "run_bytes" 2 args),
+      ("run_bytes_in", Op 3 $ \case
         [cmdAddr, argsAddr, cwdAddr] -> \_ -> do
-          cwd <- forceString "process_run_bytes_in" cwdAddr
-          runProcessBytesOp "process_run_bytes_in" cmdAddr argsAddr
+          cwd <- forceString "run_bytes_in" cwdAddr
+          runProcessBytesOp "run_bytes_in" cmdAddr argsAddr
             (if T.null cwd then Nothing else Just (T.unpack cwd))
-        args -> \_ -> arityError "process_run_bytes_in" 3 args)
+        args -> \_ -> arityError "run_bytes_in" 3 args)
     ]),
     -- `Net`: blocking TCP.  A failure is `Error`; the source `net` module
     -- turns it into `Either`.  `close` is total and idempotent.
     (Eff.elabel "Net", [
-      ("net_connect", Op 2 $ \case
+      ("connect", Op 2 $ \case
         [hostAddr, portAddr] -> \_ -> do
-          host <- forceString "net_connect" hostAddr
-          port <- forceInt "net_connect" portAddr
+          host <- forceString "connect" hostAddr
+          port <- forceInt "connect" portAddr
           openConnection host port >>= \case
-            Left msg -> callError ("`net_connect` " <> msg)
+            Left msg -> callError ("`connect` " <> msg)
             Right sock -> do
               h <- registerNetHandle (NetSocket sock)
               alloc $ VInt (fromIntegral h)
-        args -> \_ -> arityError "net_connect" 2 args),
-      ("net_listen", Op 2 $ \case
+        args -> \_ -> arityError "connect" 2 args),
+      ("listen", Op 2 $ \case
         [hostAddr, portAddr] -> \_ -> do
-          host <- forceString "net_listen" hostAddr
-          port <- forceInt "net_listen" portAddr
+          host <- forceString "listen" hostAddr
+          port <- forceInt "listen" portAddr
           openListener host port >>= \case
-            Left msg -> callError ("`net_listen` " <> msg)
+            Left msg -> callError ("`listen` " <> msg)
             Right sock -> do
               h <- registerNetHandle (NetListener sock)
               alloc $ VInt (fromIntegral h)
-        args -> \_ -> arityError "net_listen" 2 args),
-      ("net_accept", Op 1 $ \case
+        args -> \_ -> arityError "listen" 2 args),
+      ("accept", Op 1 $ \case
         [listenerAddr] -> \_ -> do
-          handle <- forceInt "net_accept" listenerAddr
+          handle <- forceInt "accept" listenerAddr
           lookupNetHandle handle >>= \case
             Just (NetListener listener) -> do
               r <- liftIO $ try (NS.accept listener) :: Interp (Either IOException (NS.Socket, NS.SockAddr))
               case r of
-                Left e -> callError $ "`net_accept`: " <> ioMessage e
+                Left e -> callError $ "`accept`: " <> ioMessage e
                 Right (client, peer) -> do
                   h <- registerNetHandle (NetSocket client)
                   let (host, port) = sockAddrHostPort peer
@@ -1822,116 +1822,116 @@ globalOps = [
                   peerAddr <- alloc $ VPair hostAddr' portAddr'
                   alloc $ VPair handleAddr peerAddr
             Just (NetSocket _) ->
-              callError "`net_accept` received a socket, not a listener"
-            Nothing -> callError "`net_accept`: the listener is closed"
-        args -> \_ -> arityError "net_accept" 1 args),
-      ("net_local_port", Op 1 $ \case
+              callError "`accept` received a socket, not a listener"
+            Nothing -> callError "`accept`: the listener is closed"
+        args -> \_ -> arityError "accept" 1 args),
+      ("local_port", Op 1 $ \case
         [listenerAddr] -> \_ -> do
-          handle <- forceInt "net_local_port" listenerAddr
+          handle <- forceInt "local_port" listenerAddr
           lookupNetHandle handle >>= \case
             Just (NetListener listener) -> do
               r <- liftIO $ try (NS.getSocketName listener) :: Interp (Either IOException NS.SockAddr)
               case r of
-                Left e -> callError $ "`net_local_port`: " <> ioMessage e
+                Left e -> callError $ "`local_port`: " <> ioMessage e
                 Right addr -> alloc $ VInt $ fromIntegral (sockAddrPort addr)
             Just (NetSocket _) ->
-              callError "`net_local_port` received a socket, not a listener"
-            Nothing -> callError "`net_local_port`: the listener is closed"
-        args -> \_ -> arityError "net_local_port" 1 args),
-      ("net_resolve", Op 1 $ \case
+              callError "`local_port` received a socket, not a listener"
+            Nothing -> callError "`local_port`: the listener is closed"
+        args -> \_ -> arityError "local_port" 1 args),
+      ("resolve", Op 1 $ \case
         [hostAddr] -> \_ -> do
-          host <- forceString "net_resolve" hostAddr
+          host <- forceString "resolve" hostAddr
           resolveHost host >>= \case
-            Left msg -> callError ("`net_resolve` " <> msg)
+            Left msg -> callError ("`resolve` " <> msg)
             Right hosts -> do
               addrs <- mapM (alloc . VString) hosts
               alloc $ vArrayValue addrs
-        args -> \_ -> arityError "net_resolve" 1 args),
-      ("net_send_bytes", Op 2 $ \case
+        args -> \_ -> arityError "resolve" 1 args),
+      ("send_bytes", Op 2 $ \case
         [sockAddr, bytesAddr] -> \_ -> do
-          handle <- forceInt "net_send_bytes" sockAddr
-          bytes <- forceBytes "net_send_bytes" bytesAddr
+          handle <- forceInt "send_bytes" sockAddr
+          bytes <- forceBytes "send_bytes" bytesAddr
           lookupNetHandle handle >>= \case
             Just (NetSocket sock) -> do
               r <- liftIO $ try (NSB.send sock bytes) :: Interp (Either IOException Int)
               case r of
-                Left e -> callError $ "`net_send_bytes`: " <> ioMessage e
+                Left e -> callError $ "`send_bytes`: " <> ioMessage e
                 Right n -> alloc $ VInt $ fromIntegral n
             Just (NetListener _) ->
-              callError "`net_send_bytes` received a listener, not a socket"
-            Nothing -> callError "`net_send_bytes`: the socket is closed"
-        args -> \_ -> arityError "net_send_bytes" 2 args),
-      ("net_recv_bytes", Op 2 $ \case
+              callError "`send_bytes` received a listener, not a socket"
+            Nothing -> callError "`send_bytes`: the socket is closed"
+        args -> \_ -> arityError "send_bytes" 2 args),
+      ("recv_bytes", Op 2 $ \case
         [sockAddr, countAddr] -> \_ -> do
-          handle <- forceInt "net_recv_bytes" sockAddr
-          count <- forceInt "net_recv_bytes" countAddr
+          handle <- forceInt "recv_bytes" sockAddr
+          count <- forceInt "recv_bytes" countAddr
           lookupNetHandle handle >>= \case
             Just (NetSocket sock)
               | count <= 0 -> bytesAddress BS.empty
               | otherwise -> do
                   r <- liftIO $ try (NSB.recv sock count) :: Interp (Either IOException BS.ByteString)
                   case r of
-                    Left e -> callError $ "`net_recv_bytes`: " <> ioMessage e
+                    Left e -> callError $ "`recv_bytes`: " <> ioMessage e
                     Right bytes -> bytesAddress bytes
             Just (NetListener _) ->
-              callError "`net_recv_bytes` received a listener, not a socket"
-            Nothing -> callError "`net_recv_bytes`: the socket is closed"
-        args -> \_ -> arityError "net_recv_bytes" 2 args),
-      ("net_recv_all", Op 2 $ \case
+              callError "`recv_bytes` received a listener, not a socket"
+            Nothing -> callError "`recv_bytes`: the socket is closed"
+        args -> \_ -> arityError "recv_bytes" 2 args),
+      ("recv_all", Op 2 $ \case
         [sockAddr, capAddr] -> \_ -> do
-          handle <- forceInt "net_recv_all" sockAddr
-          cap <- forceInt "net_recv_all" capAddr
+          handle <- forceInt "recv_all" sockAddr
+          cap <- forceInt "recv_all" capAddr
           lookupNetHandle handle >>= \case
             Just (NetSocket sock) -> do
               r <- liftIO $ try (recvAll sock cap)
                 :: Interp (Either IOException (Either String BS.ByteString))
               case r of
-                Left e -> callError $ "`net_recv_all`: " <> ioMessage e
-                Right (Left msg) -> callError $ "`net_recv_all`: " <> T.pack msg
+                Left e -> callError $ "`recv_all`: " <> ioMessage e
+                Right (Left msg) -> callError $ "`recv_all`: " <> T.pack msg
                 Right (Right bytes) -> bytesAddress bytes
             Just (NetListener _) ->
-              callError "`net_recv_all` received a listener, not a socket"
-            Nothing -> callError "`net_recv_all`: the socket is closed"
-        args -> \_ -> arityError "net_recv_all" 2 args),
-      ("net_recv_line", Op 2 $ \case
+              callError "`recv_all` received a listener, not a socket"
+            Nothing -> callError "`recv_all`: the socket is closed"
+        args -> \_ -> arityError "recv_all" 2 args),
+      ("recv_line", Op 2 $ \case
         [sockAddr, capAddr] -> \_ -> do
-          handle <- forceInt "net_recv_line" sockAddr
-          cap <- forceInt "net_recv_line" capAddr
+          handle <- forceInt "recv_line" sockAddr
+          cap <- forceInt "recv_line" capAddr
           lookupNetHandle handle >>= \case
             Just (NetSocket sock) -> do
               r <- liftIO $ try (recvLine sock cap)
                 :: Interp (Either IOException (Either String BS.ByteString))
               case r of
-                Left e -> callError $ "`net_recv_line`: " <> ioMessage e
-                Right (Left msg) -> callError $ "`net_recv_line`: " <> T.pack msg
+                Left e -> callError $ "`recv_line`: " <> ioMessage e
+                Right (Left msg) -> callError $ "`recv_line`: " <> T.pack msg
                 Right (Right bytes) -> bytesAddress bytes
             Just (NetListener _) ->
-              callError "`net_recv_line` received a listener, not a socket"
-            Nothing -> callError "`net_recv_line`: the socket is closed"
-        args -> \_ -> arityError "net_recv_line" 2 args),
-      ("net_peer_address", Op 1 $ \case
+              callError "`recv_line` received a listener, not a socket"
+            Nothing -> callError "`recv_line`: the socket is closed"
+        args -> \_ -> arityError "recv_line" 2 args),
+      ("peer_address", Op 1 $ \case
         [sockAddr] -> \_ -> do
-          handle <- forceInt "net_peer_address" sockAddr
+          handle <- forceInt "peer_address" sockAddr
           lookupNetHandle handle >>= \case
             Just (NetSocket sock) -> do
               r <- liftIO $ try (NS.getPeerName sock) :: Interp (Either IOException NS.SockAddr)
               case r of
-                Left e -> callError $ "`net_peer_address`: " <> ioMessage e
+                Left e -> callError $ "`peer_address`: " <> ioMessage e
                 Right addr -> do
                   let (host, port) = sockAddrHostPort addr
                   hostAddr' <- alloc $ VString host
                   portAddr' <- alloc $ VInt (fromIntegral port)
                   alloc $ VPair hostAddr' portAddr'
             Just (NetListener _) ->
-              callError "`net_peer_address` received a listener, not a socket"
-            Nothing -> callError "`net_peer_address`: the socket is closed"
-        args -> \_ -> arityError "net_peer_address" 1 args),
-      ("net_close", Op 1 $ \case
-        [sockAddr] -> \_ -> closeHandle "net_close" sockAddr
-        args -> \_ -> arityError "net_close" 1 args),
-      ("net_close_listener", Op 1 $ \case
-        [listenerAddr] -> \_ -> closeHandle "net_close_listener" listenerAddr
-        args -> \_ -> arityError "net_close_listener" 1 args)
+              callError "`peer_address` received a listener, not a socket"
+            Nothing -> callError "`peer_address`: the socket is closed"
+        args -> \_ -> arityError "peer_address" 1 args),
+      ("close", Op 1 $ \case
+        [sockAddr] -> \_ -> closeHandle "close" sockAddr
+        args -> \_ -> arityError "close" 1 args),
+      ("close_listener", Op 1 $ \case
+        [listenerAddr] -> \_ -> closeHandle "close_listener" listenerAddr
+        args -> \_ -> arityError "close_listener" 1 args)
     ])
   ]
 
@@ -2053,6 +2053,11 @@ globalHandlers = [
 --   The command line is not bound here: `args` is an operation of `System`, so
 --   it reads 'sCmdArgs' when the program asks for it.  A constant would make
 --   every program see the name without naming the effect.
+-- | The root environment key of a native declaration.  The key carries the
+--   module because two native modules may offer the same unqualified name.
+nativeKey :: Text -> Text -> Text
+nativeKey m n = T.concat ["$native::", m, "::", n]
+
 buildInitialEnv :: [String] -> Interp EnvId
 buildInitialEnv _cmdArgs = do
   -- замыкания операций строятся из той же таблицы, что и клаузы (арность не дублируется)
@@ -2599,28 +2604,28 @@ buildInitialEnv _cmdArgs = do
   appendAddr <- native2 "append" $ \x a ->
     withArray "append" a $ \xs -> alloc $ VArray (V.snoc xs x)
 
-  -- Byte strings.  The buffer stays contiguous: `bytes_slice` shares it,
-  -- `bytes_concat` and `bytes_repeat` copy, and only `bytes_to_array` builds
+  -- Byte strings.  The buffer stays contiguous: `slice` shares it,
+  -- `concat` and `repeat` copy, and only `to_array` builds
   -- one cell per byte.
-  bytesEmptyAddr <- native1 "bytes_empty" $ \_ -> alloc (VBytes BS.empty)
-  bytesLengthAddr <- native1 "bytes_length" $ \a ->
-    withBytes "bytes_length" a $ \bs ->
+  bytesEmptyAddr <- native1 "empty" $ \_ -> alloc (VBytes BS.empty)
+  bytesLengthAddr <- native1 "length" $ \a ->
+    withBytes "length" a $ \bs ->
       alloc $ VInt (fromIntegral (BS.length bs))
-  bytesAtAddr <- native2 "bytes_at" $ \a i ->
-    withBytes "bytes_at" a $ \bs -> withInt "bytes_at" i $ \n ->
+  bytesAtAddr <- native2 "at" $ \a i ->
+    withBytes "at" a $ \bs -> withInt "at" i $ \n ->
       if n >= 0 && n < fromIntegral (BS.length bs)
         then alloc $ VInt (fromIntegral (BS.index bs (fromIntegral n)))
         else callError $ T.concat [
-            "`bytes_at`: index ", T.pack (show n),
+            "`at`: index ", T.pack (show n),
             " is out of range for a byte string of ",
             T.pack (show (BS.length bs)),
             if BS.length bs == 1 then " byte" else " bytes"
           ]
-  bytesSliceAddr <- nativeN "bytes_slice" 3 $ \case
+  bytesSliceAddr <- nativeN "slice" 3 $ \case
     [startAddr, lenAddr, a] ->
-      withInt "bytes_slice" startAddr $ \s ->
-        withInt "bytes_slice" lenAddr $ \k ->
-          withBytes "bytes_slice" a $ \bs -> do
+      withInt "slice" startAddr $ \s ->
+        withInt "slice" lenAddr $ \k ->
+          withBytes "slice" a $ \bs -> do
             let size = fromIntegral (BS.length bs) :: Integer
                 start = if s <= 0 then 0
                         else if s >= size then size
@@ -2629,56 +2634,56 @@ buildInitialEnv _cmdArgs = do
                       else if k >= size - start then size - start
                       else k
             alloc $ VBytes (BS.take (fromIntegral len) (BS.drop (fromIntegral start) bs))
-    args -> arityError "bytes_slice" 3 args
-  bytesConcatAddr <- native1 "bytes_concat" $ \a ->
-    withArray "bytes_concat" a $ \xs -> do
-      parts <- mapM (\x -> withBytes "bytes_concat" x pure) (V.toList xs)
+    args -> arityError "slice" 3 args
+  bytesConcatAddr <- native1 "concat" $ \a ->
+    withArray "concat" a $ \xs -> do
+      parts <- mapM (\x -> withBytes "concat" x pure) (V.toList xs)
       alloc $ VBytes (BS.concat parts)
-  bytesRepeatAddr <- native2 "bytes_repeat" $ \n a ->
-    withInt "bytes_repeat" n $ \k ->
-      withBytes "bytes_repeat" a $ \bs ->
+  bytesRepeatAddr <- native2 "repeat" $ \n a ->
+    withInt "repeat" n $ \k ->
+      withBytes "repeat" a $ \bs ->
         alloc $ VBytes (BS.concat (replicate (max 0 (fromIntegral k)) bs))
-  bytesOfArrayAddr <- native1 "bytes_of_array" $ \a ->
-    withArray "bytes_of_array" a $ \xs -> do
+  bytesOfArrayAddr <- native1 "of_array" $ \a ->
+    withArray "of_array" a $ \xs -> do
       ws <- forM (V.toList xs) $ \x -> valueOfArg x >>= \case
         VInt n
           | n >= 0 && n <= 255 -> pure (fromIntegral n :: Word8)
           | otherwise -> callError (T.concat [
-              "`bytes_of_array` byte ", T.pack (show n), " is not in 0..255"
+              "`of_array` byte ", T.pack (show n), " is not in 0..255"
             ]) >>= \_ -> pure 0
         other -> rtError $ T.concat [
-            "`bytes_of_array` expected an array of Int, but an element is ",
+            "`of_array` expected an array of Int, but an element is ",
             describe other
           ]
       alloc $ VBytes (BS.pack ws)
-  bytesToArrayAddr <- native1 "bytes_to_array" $ \a ->
-    withBytes "bytes_to_array" a $ \bs -> do
+  bytesToArrayAddr <- native1 "to_array" $ \a ->
+    withBytes "to_array" a $ \bs -> do
       addrs <- mapM (alloc . VInt . fromIntegral) (BS.unpack bs)
       alloc $ vArrayValue addrs
-  bytesCompareAddr <- native2 "bytes_compare" $ \a b ->
-    withBytes "bytes_compare" a $ \x ->
-      withBytes "bytes_compare" b $ \y ->
+  bytesCompareAddr <- native2 "compare" $ \a b ->
+    withBytes "compare" a $ \x ->
+      withBytes "compare" b $ \y ->
         alloc $ VInt (orderingToInt (compare x y))
-  bytesAppendAddr <- native2 "bytes_append" $ \a b ->
-    withBytes "bytes_append" a $ \x ->
-      withBytes "bytes_append" b $ \y ->
+  bytesAppendAddr <- native2 "append" $ \a b ->
+    withBytes "append" a $ \x ->
+      withBytes "append" b $ \y ->
         alloc $ VBytes (x <> y)
-  bytesFindAddr <- native2 "bytes_find" $ \a b ->
-    withBytes "bytes_find" a $ \needle ->
-      withBytes "bytes_find" b $ \hay ->
+  bytesFindAddr <- native2 "find" $ \a b ->
+    withBytes "find" a $ \needle ->
+      withBytes "find" b $ \hay ->
         alloc $ VInt $ fromIntegral $
           if BS.null needle then 0
           else
             let (prefix, found) = BS.breakSubstring needle hay
             in if BS.null found then -1 else BS.length prefix
-  bytesSplitAddr <- native2 "bytes_split" $ \a b ->
-    withBytes "bytes_split" a $ \sep ->
-      withBytes "bytes_split" b $ \hay -> do
+  bytesSplitAddr <- native2 "split" $ \a b ->
+    withBytes "split" a $ \sep ->
+      withBytes "split" b $ \hay -> do
         xs <- mapM (alloc . VBytes) (splitBytesOn sep hay)
         alloc $ vArrayValue xs
-  bytesStartsWithAddr <- native2 "bytes_starts_with" $ \a b ->
-    withBytes "bytes_starts_with" a $ \prefix ->
-      withBytes "bytes_starts_with" b $ \hay ->
+  bytesStartsWithAddr <- native2 "starts_with" $ \a b ->
+    withBytes "starts_with" a $ \prefix ->
+      withBytes "starts_with" b $ \hay ->
         alloc $ VBoolean (prefix `BS.isPrefixOf` hay)
 
   -- C scalar conversions.  The integer targets check the range and report an
@@ -2712,7 +2717,7 @@ buildInitialEnv _cmdArgs = do
         other -> rtError $ T.concat [
             "`", fromName, "` expected ", pretty c, ", but got ", describe other
           ]
-    pure [(toName, toAddr), (fromName, fromAddr)]
+    pure [("FFI", toName, toAddr), ("FFI", fromName, fromAddr)]
 
   fstAddr <- native1 "fst" $ \p -> do
     p' <- whnfShape p
@@ -2798,147 +2803,165 @@ buildInitialEnv _cmdArgs = do
       finishWithThen result
 
   let natives = [
-          ("+", plusAddr),
-          ("-", minusAddr),
-          ("*", timesAddr),
-          ("/", divAddr),
-          ("%", remAddr),
-          ("quot", quotAddr),
-          ("rem", pureRemAddr),
-          ("neg", negAddr),
-          ("abs", absAddr),
-          ("max", maxAddr),
-          ("min", minAddr),
-          ("ieq", ieqAddr),
-          ("ineq", ineqAddr),
-          (">", igtAddr),
-          ("<", iltAddr),
-          ("<=", ileAddr),
-          (">=", igeAddr),
-          ("+.", fplusAddr),
-          ("-.", fminusAddr),
-          ("*.", ftimesAddr),
-          ("/.", fdivAddr),
-          ("%.", fremAddr),
-          ("fneg", fnegAddr),
-          ("fabs", fabsAddr),
-          ("fmax", fmaxAddr),
-          ("fmin", fminAddr),
-          ("feq", feqAddr),
-          ("fneq", fneqAddr),
-          ("<.", fltAddr),
-          (">.", fgtAddr),
-          ("<=.", fleAddr),
-          (">=.", fgeAddr),
-          ("to_int", toIntAddr),
-          ("to_float", toFloatAddr),
-          ("compare_float_total", fcompareAddr),
-          ("sqrt", sqrtAddr),
-          ("cbrt", cbrtAddr),
-          ("pow", powAddr),
-          ("exp", expAddr),
-          ("log", logAddr),
-          ("log2", log2Addr),
-          ("log10", log10Addr),
-          ("sin", sinAddr),
-          ("cos", cosAddr),
-          ("tan", tanAddr),
-          ("asin", asinAddr),
-          ("acos", acosAddr),
-          ("atan", atanAddr),
-          ("atan2", atan2Addr),
-          ("floor", floorAddr),
-          ("ceil", ceilAddr),
-          ("round", roundAddr),
-          ("trunc", truncAddr),
-          ("++", concatAddr),
-          ("slen", slenAddr),
-          ("is_empty", isEmptyAddr),
-          ("starts_with", startsWithAddr),
-          ("ends_with", endsWithAddr),
-          ("index_of", indexOfAddr),
-          ("sub", subAddr),
-          ("split", splitAddr),
-          ("join", joinAddr),
-          ("trim", trimAddr),
-          ("upper", upperAddr),
-          ("lower", lowerAddr),
-          ("contains", containsAddr),
-          ("replace", replaceAddr),
-          ("seq", seqAddr),
-          ("sneq", sneqAddr),
-          ("compare", compareAddr),
-          ("chars", charsAddr),
-          ("ord", ordAddr),
-          ("chr", chrAddr),
-          ("not", notAddr),
-          ("||", orAddr),
-          ("&&", andAddr),
-          ("^", xorAddr),
-          ("nor", norAddr),
-          ("nand", nandAddr),
-          ("and", legacyAndAddr),
-          ("force", forceAddr),
-          ("whnf", whnfBuiltinAddr),
-          ("pred", predAddr),
-          ("assert", assertAddr),
-          ("id", idAddr),
-          ("const", constAddr),
-          ("flip", flipAddr),
-          ("compose", composeAddr),
-          ("apply", applyAddr),
-          ("curry", curryAddr),
-          ("uncurry", uncurryAddr),
-          ("head", headAddr),
-          ("tail", tailAddr),
-          ("empty", emptyAddr),
-          ("alen", alenAddr),
-          ("map", mapAddr),
-          ("filter", filterAddr),
-          ("any", anyAddr),
-          ("all", allAddr),
-          ("foldl", foldlAddr),
-          ("foldr", foldrAddr),
-          ("concat", concatAddr'),
-          ("zip", zipAddr),
-          ("at", atAddr),
-          ("take", takeAddr),
-          ("drop", dropAddr),
-          ("prepend", prependAddr),
-          ("append", appendAddr),
-          ("bytes_empty", bytesEmptyAddr),
-          ("bytes_length", bytesLengthAddr),
-          ("bytes_at", bytesAtAddr),
-          ("bytes_slice", bytesSliceAddr),
-          ("bytes_concat", bytesConcatAddr),
-          ("bytes_repeat", bytesRepeatAddr),
-          ("bytes_of_array", bytesOfArrayAddr),
-          ("bytes_to_array", bytesToArrayAddr),
-          ("bytes_compare", bytesCompareAddr),
-          ("bytes_append", bytesAppendAddr),
-          ("bytes_find", bytesFindAddr),
-          ("bytes_split", bytesSplitAddr),
-          ("bytes_starts_with", bytesStartsWithAddr),
-          ("fst", fstAddr),
-          ("snd", sndAddr),
-          ("show", showAddr),
-          ("parse", parseAddr),
-          ("==", eqAddr),
-          ("!=", neqAddr),
-          ("===", refEqAddr),
-          ("!==", refNeqAddr),
-          ("try", tryAddr)
-        ] <> cScalarAddrs
+          ("Numbers", "+", plusAddr),
+          ("Numbers", "-", minusAddr),
+          ("Numbers", "*", timesAddr),
+          ("Numbers", "/", divAddr),
+          ("Numbers", "%", remAddr),
+          ("Numbers", "quot", quotAddr),
+          ("Numbers", "rem", pureRemAddr),
+          ("Numbers", "neg", negAddr),
+          ("Numbers", "abs", absAddr),
+          ("Numbers", "max", maxAddr),
+          ("Numbers", "min", minAddr),
+          ("Numbers", "ieq", ieqAddr),
+          ("Numbers", "ineq", ineqAddr),
+          ("Numbers", ">", igtAddr),
+          ("Numbers", "<", iltAddr),
+          ("Numbers", "<=", ileAddr),
+          ("Numbers", ">=", igeAddr),
+          ("Numbers", "+.", fplusAddr),
+          ("Numbers", "-.", fminusAddr),
+          ("Numbers", "*.", ftimesAddr),
+          ("Numbers", "/.", fdivAddr),
+          ("Numbers", "%.", fremAddr),
+          ("Numbers", "fneg", fnegAddr),
+          ("Numbers", "fabs", fabsAddr),
+          ("Numbers", "fmax", fmaxAddr),
+          ("Numbers", "fmin", fminAddr),
+          ("Numbers", "feq", feqAddr),
+          ("Numbers", "fneq", fneqAddr),
+          ("Numbers", "<.", fltAddr),
+          ("Numbers", ">.", fgtAddr),
+          ("Numbers", "<=.", fleAddr),
+          ("Numbers", ">=.", fgeAddr),
+          ("Numbers", "to_int", toIntAddr),
+          ("Numbers", "to_float", toFloatAddr),
+          ("Numbers", "compare_float_total", fcompareAddr),
+          ("Numbers", "sqrt", sqrtAddr),
+          ("Numbers", "cbrt", cbrtAddr),
+          ("Numbers", "pow", powAddr),
+          ("Numbers", "exp", expAddr),
+          ("Numbers", "log", logAddr),
+          ("Numbers", "log2", log2Addr),
+          ("Numbers", "log10", log10Addr),
+          ("Numbers", "sin", sinAddr),
+          ("Numbers", "cos", cosAddr),
+          ("Numbers", "tan", tanAddr),
+          ("Numbers", "asin", asinAddr),
+          ("Numbers", "acos", acosAddr),
+          ("Numbers", "atan", atanAddr),
+          ("Numbers", "atan2", atan2Addr),
+          ("Numbers", "floor", floorAddr),
+          ("Numbers", "ceil", ceilAddr),
+          ("Numbers", "round", roundAddr),
+          ("Numbers", "trunc", truncAddr),
+          ("Strings", "++", concatAddr),
+          ("Strings", "slen", slenAddr),
+          ("Strings", "is_empty", isEmptyAddr),
+          ("Strings", "starts_with", startsWithAddr),
+          ("Strings", "ends_with", endsWithAddr),
+          ("Strings", "index_of", indexOfAddr),
+          ("Strings", "sub", subAddr),
+          ("Strings", "split", splitAddr),
+          ("Strings", "join", joinAddr),
+          ("Strings", "trim", trimAddr),
+          ("Strings", "upper", upperAddr),
+          ("Strings", "lower", lowerAddr),
+          ("Strings", "contains", containsAddr),
+          ("Strings", "replace", replaceAddr),
+          ("Strings", "seq", seqAddr),
+          ("Strings", "sneq", sneqAddr),
+          ("Strings", "compare", compareAddr),
+          ("Strings", "chars", charsAddr),
+          ("Strings", "ord", ordAddr),
+          ("Strings", "chr", chrAddr),
+          ("Booleans", "not", notAddr),
+          ("Booleans", "||", orAddr),
+          ("Booleans", "&&", andAddr),
+          ("Booleans", "^", xorAddr),
+          ("Booleans", "nor", norAddr),
+          ("Booleans", "nand", nandAddr),
+          ("Booleans", "and", legacyAndAddr),
+          ("Memory", "force", forceAddr),
+          ("Memory", "whnf", whnfBuiltinAddr),
+          ("Numbers", "pred", predAddr),
+          ("Error", "assert", assertAddr),
+          ("Functions", "id", idAddr),
+          ("Functions", "const", constAddr),
+          ("Functions", "flip", flipAddr),
+          ("Functions", "compose", composeAddr),
+          ("Functions", "apply", applyAddr),
+          ("Functions", "curry", curryAddr),
+          ("Functions", "uncurry", uncurryAddr),
+          ("Arrays", "head", headAddr),
+          ("Arrays", "tail", tailAddr),
+          ("Arrays", "empty", emptyAddr),
+          ("Arrays", "alen", alenAddr),
+          ("Arrays", "map", mapAddr),
+          ("Arrays", "filter", filterAddr),
+          ("Arrays", "any", anyAddr),
+          ("Arrays", "all", allAddr),
+          ("Arrays", "foldl", foldlAddr),
+          ("Arrays", "foldr", foldrAddr),
+          ("Arrays", "concat", concatAddr'),
+          ("Arrays", "zip", zipAddr),
+          ("Arrays", "at", atAddr),
+          ("Arrays", "take", takeAddr),
+          ("Arrays", "drop", dropAddr),
+          ("Arrays", "prepend", prependAddr),
+          ("Arrays", "append", appendAddr),
+          ("Bytes", "empty", bytesEmptyAddr),
+          ("Bytes", "length", bytesLengthAddr),
+          ("Bytes", "at", bytesAtAddr),
+          ("Bytes", "slice", bytesSliceAddr),
+          ("Bytes", "concat", bytesConcatAddr),
+          ("Bytes", "repeat", bytesRepeatAddr),
+          ("Bytes", "of_array", bytesOfArrayAddr),
+          ("Bytes", "to_array", bytesToArrayAddr),
+          ("Bytes", "compare", bytesCompareAddr),
+          ("Bytes", "append", bytesAppendAddr),
+          ("Bytes", "find", bytesFindAddr),
+          ("Bytes", "split", bytesSplitAddr),
+          ("Bytes", "starts_with", bytesStartsWithAddr),
+          ("Pairs", "fst", fstAddr),
+          ("Pairs", "snd", sndAddr),
+          ("Conv", "show", showAddr),
+          ("Conv", "parse", parseAddr),
+          ("Conv", "==", eqAddr),
+          ("Conv", "!=", neqAddr),
+          ("Conv", "===", refEqAddr),
+          ("Conv", "!==", refNeqAddr),
+          ("Error", "try", tryAddr)        ] <> cScalarAddrs
 
-  let justNatives = Map.fromList $ map (\(n, a) -> (n, (Val, a))) natives
+  let nativeBindings = Map.fromList
+        [ (nativeKey m n, (Val, a))
+        | (m, n, a) <- natives
+        ]
+      operationBindings = Map.fromList
+        [ (nativeKey m op, binding)
+        | Builtins.Builtin m op (Builtins.Op _) <- Builtins.builtins
+        , Just binding <- [Map.lookup op operations]
+        ]
+      justNatives = nativeBindings <> operationBindings
 
       allBindings = operations <> justNatives
 
-      -- The checker and the interpreter must offer the same names: a name the
-      -- program can call but the interpreter cannot run would crash, and a
-      -- name the interpreter can run but the checker rejects is dead code.
-      missing = [n | n <- Builtins.names, not (Map.member n allBindings)]
-      extra = [n | n <- Map.keys allBindings, n `notElem` Builtins.names]
+      -- The checker and the interpreter must offer the same declarations.
+      -- Native values and operations are keyed by their module too, because
+      -- two modules may offer the same unqualified name with different types.
+      missing =
+        [ m <> "::" <> n
+        | Builtins.Builtin m n _ <- Builtins.builtins
+        , not (Map.member (nativeKey m n) allBindings)
+        ]
+      extra =
+        [ k
+        | k <- Map.keys allBindings
+        , not (Map.member k operationBindings)
+        , not (Map.member k nativeBindings)
+        , not (Map.member k operations)
+        ]
 
   unless (null missing && null extra) $
     rtError $ T.concat [

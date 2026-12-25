@@ -181,7 +181,7 @@ bamseBuildSpec = describe "BAMSE build" $ do
 program :: T.Text
 program = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Colour"
   , "  | Red"
@@ -204,7 +204,7 @@ program = T.unlines
 cycleEven :: T.Text
 cycleEven = T.unlines
   [ "module Even [even]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , "import Odd [odd]"
   , ""
   , "funct even (n Int) : Int ="
@@ -214,7 +214,7 @@ cycleEven = T.unlines
 cycleOdd :: T.Text
 cycleOdd = T.unlines
   [ "module Odd [odd]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , "import Even [even]"
   , ""
   , "funct odd (n Int) : Int ="
@@ -224,7 +224,7 @@ cycleOdd = T.unlines
 cycleMain :: T.Text
 cycleMain = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , "import Even [even]"
   , ""
   , "funct main () : {Output} () ="

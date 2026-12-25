@@ -1,5 +1,7 @@
 module Main
-import @native
+import @native Numbers [+ -]
+import @native Conv [==]
+import @native Output [sayn]
 
 //| Recursive functions, lexical scope and sequential bindings.
 funct count_down (n Int) : {Output} () =

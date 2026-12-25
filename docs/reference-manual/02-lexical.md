@@ -34,14 +34,16 @@ A name is a non-empty token whose characters come from one of two classes:
   and consists only of those operator characters.
 
 A lone `|` is the pipe token, not a name.  A keyword is not a name.  A
-qualified reference has one module part:
+qualified reference has one or two qualifier segments:
 
 ```marr-ebnf
-qualified-name ::= name [ '::' name ]
+qualified-name ::= name { '::' name }
 ```
 
-There is exactly one `::`; `A::B::c` is not a name.  Only uses are qualified:
-a declaration, parameter, field and type parameter is a plain name.
+The parser reads any chain of `::` segments.  The resolver accepts two
+segments (`M::map`) or three (`p::M::map`, where `p` is an imported package)
+and rejects a longer chain.  Only uses are qualified: a declaration,
+parameter, field and type parameter is a plain name.
 
 A backtick has two purposes:
 

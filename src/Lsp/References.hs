@@ -55,8 +55,9 @@ import Text.Megaparsec (SourcePos(..), unPos)
 import qualified Ast
 import Lexer (LToken(..), Token(..))
 import Module (
-    DeclKind(..), ExportDecl(..), ImportDecl(..), ImportUnit(..), Imported(..),
-    ImportOrigin(..), ModuleHeader(..), QualifiedAlias(..), namespaceOf
+    DeclKind(..), ExportDecl(..), ImportDecl(..), ImportNames(..),
+    ImportScope(..), ImportUnit(..), Imported(..), ImportOrigin(..),
+    ModuleHeader(..), QualifiedAlias(..), namespaceOf
   )
 import Parser (chunk, parseTokNamed, parseTokensNamed)
 import Span (Span(..), isNoSpan)
@@ -191,28 +192,50 @@ nameTokenFrom file pos = \case
         line' = unPos line
         column' = unPos column
 
--- | The module name of every import, including the units inside an
---   @import 'dir/' [...]@.  The tokens are found in source order, so two
---   modules of one name in one import still get their own token.
+-- | The names an import introduces into the namespace table: a package scope
+--   name and its alias, and every module name and module alias in the units.
+--   The tokens are found in source order, so two modules of one name in one
+--   import still get their own token.
 importModuleTokens :: FilePath -> Text -> ModuleHeader -> [NameToken]
 importModuleTokens file source header =
   case parseTokensNamed file source of
     Left _ -> []
     Right toks ->
       let names = nameTokensOf file toks
-      in concat
-           [ snd (unitTokens names (spanStartOf (idSpan import'))
-                  (idSpan import') unit)
-           | import' <- mhImports header
-           , Just unit <- [idUnit import']
-           ]
+      in concatMap (importTokens names) (mhImports header)
   where
-    unitTokens names cursor region = \case
-      ImportModule name _ -> case findAfter names cursor region name of
+    importTokens names import' =
+      let region = idSpan import'
+          start = (spanStartLine region, spanStartColumn region)
+          (cursor0, tokens0) = case idScope import' of
+            Just (ImportPackage pkg) ->
+              let (cursor, pkgTokens) = takeName names start region pkg
+                  (cursor', aliasTokens) = case idScopeAlias import' of
+                    Nothing -> (cursor, [])
+                    Just alias -> takeAlias names cursor region alias
+              in (cursor', pkgTokens <> aliasTokens)
+            _ -> (start, [])
+          (_, tokens1) = case idUnit import' of
+            Nothing -> (cursor0, [])
+            Just unit -> unitTokens names cursor0 region unit
+      in tokens0 <> tokens1
+
+    takeAlias names cursor region alias = takeName names cursor region alias
+
+    takeName names cursor region name =
+      case findAfter names cursor region name of
         Just token ->
           ((spanEndLine (nameTokenSpan token), spanEndColumn (nameTokenSpan token))
           , [token])
         Nothing -> (cursor, [])
+
+    unitTokens names cursor region = \case
+      ImportModule name alias _names ->
+        let (cursor', nameTokens') = takeName names cursor region name
+            (cursor'', aliasTokens) = case alias of
+              Nothing -> (cursor', [])
+              Just a -> takeAlias names cursor' region a
+        in (cursor'', nameTokens' <> aliasTokens)
       ImportDir _ units -> foldl step (cursor, []) units
         where
           step (cursor', acc) unit =
@@ -227,8 +250,6 @@ importModuleTokens file source header =
           >= cursor
       , within region (nameTokenSpan token)
       ]
-
-    spanStartOf sp = (spanStartLine sp, spanStartColumn sp)
 
 -- | The qualifier of a qualified name: a name token immediately followed by
 --   @::@.  It has no declaration of its own, so it is a lexical token rather
@@ -602,8 +623,10 @@ importEntries declaration = case idUnit declaration of
 
 unitEntries :: ImportUnit -> [ExportDecl]
 unitEntries = \case
-  ImportModule _ Nothing -> []
-  ImportModule _ (Just entries) -> entries
+  ImportModule _ _ names -> case names of
+    Nothing -> []
+    Just ImportWildcard -> []
+    Just (ImportSelect entries) -> entries
   ImportDir _ units -> concatMap unitEntries units
 
 collectDecl :: Ast.TopLevelStat -> Collect ()

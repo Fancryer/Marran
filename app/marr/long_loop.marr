@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+ - ieq pred]
+import @native Output [sayn]
 
 //| Сборка мусора: куча — это куча Haskell, поэтому построенная и забытая
 //| структура освобождается, а длинный хвостовой цикл не упирается в память.

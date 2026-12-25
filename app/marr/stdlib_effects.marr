@@ -1,8 +1,15 @@
 module Main
-import @native
+import @native Numbers [+ > neg]
+import @native Strings [seq slen]
+import @native Arrays [alen]
+import @native Output [sayn]
+import @native Env [get_env set_env]
+import @native File [append_file delete_file exists read_file write_file]
+import @native System [args hostname system]
+import @native Error [error try]
 
 //| Эффекты стандартной библиотеки, кроме `Output`/`Input`: `Env` (`get_env`,
-//| `set_env`), `File` (`write_file`, `append_file`, `read_file`, `file_exists`,
+//| `set_env`), `File` (`write_file`, `append_file`, `read_file`, `exists`,
 //| `delete_file`, `list_directory`), `System` (`args`, `hostname`, `system`) и
 //| `try` — обработчик `Error` внутри языка.
 //|
@@ -42,4 +49,4 @@ funct main () : {Output; Error; Env; File; System} () =
   sayn (system 'echo hi');
   //| файл существует до удаления и нет после
   delete_file path;
-  sayn (file_exists path)
+  sayn (exists path)

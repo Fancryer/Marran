@@ -137,8 +137,10 @@ names of the standard library.  A provisional name is normative for
 `0.3`; every other name is stable and no breaking change to it is planned for
 `0.3`.  The classification is a plan rather than a guarantee: a change to a
 stable name still ships with a migration note in `0.3` per chapter 14 §14.4.
-The eight packages remain at version `0.2.9.5` while the compiler release is
-`0.3.0`.
+The native `Bytes`, `File`, `Net`, `Process` and `Time` modules are provisional
+for the rest of `0.3` because their operation prefixes were removed in
+`0.3.0.2`; the unprefixed names are normative for `0.3.0.2`.  The eight
+packages remain at version `0.2.9.5` while the compiler release is `0.3.0`.
 
 ### Guide and manual examples
 
@@ -148,6 +150,17 @@ CI by `GuideSpec`.  The reference-manual examples live under
 `ReferenceManualSpec`, which also requires each example to appear verbatim in
 its chapter of the manual.  Snippets that are fragments rather than complete
 programs remain illustrative; the normative rules are in the prose and tables.
+
+### Migration from the 0.2 import surface
+
+`0.3.0.2` makes imports qualified-only, removes the `#` import selector,
+replaces the package path prefix with `@package`, and removes the native
+`bytes_`, `file_`, `net_`, `process_` and `time_` operation prefixes.  The old
+`#` spelling is a syntax error naming the bracket form; the old package path
+prefix is a loader error naming the `@package` form.  An unqualified use of a
+qualified-only import is reported with the qualified spelling and the
+bracket-list or `[_]` fix.  There is no compatibility alias for these old
+spellings in the `0.3` line.
 
 ## Deprecations
 

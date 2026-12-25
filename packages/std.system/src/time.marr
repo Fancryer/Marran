@@ -16,7 +16,7 @@ module Time [
 
 //| Clocks and civil dates.
 //|
-//|   Three clocks are native: CPU time (`cpu_ms`, the old `time_ms`),
+//|   Three clocks are native: CPU time (`cpu_ms`),
 //|   a non-decreasing monotonic clock, and wall-clock milliseconds since the
 //|   Unix epoch.  Everything that turns a millisecond count into a date is
 //|   ordinary Mårran, so the rules are the same on every host and a test can
@@ -26,11 +26,11 @@ module Time [
 //|   offset, not the offset of a historical or future date.
 
 import @native Time [
-  time_ms as native_time_ms
+  ms as native_ms
   sleep as native_sleep
-  time_monotonic_ms
-  time_unix_ms
-  time_local_offset_minutes
+  monotonic_ms as native_monotonic_ms
+  unix_ms as native_unix_ms
+  local_offset_minutes as native_local_offset_minutes
 ]
 import @native Strings [++]
 import @native Conv [show == !=]
@@ -47,19 +47,19 @@ type Clock = #{val hour Int; val minute Int; val second Int; val millisecond Int
 
 type DateTime = #{val date Date; val clock Clock; val offset_minutes Int}
 
-funct cpu_ms () : {Time} Int = native_time_ms ()
+funct cpu_ms () : {Time} Int = native_ms ()
 
-funct monotonic_ms () : {Time} Int = time_monotonic_ms ()
+funct monotonic_ms () : {Time} Int = native_monotonic_ms ()
 
-funct unix_ms () : {Time} Int = time_unix_ms ()
+funct unix_ms () : {Time} Int = native_unix_ms ()
 
 funct sleep_ms (n Int) : {Time} () = if n `<=` 0 then () else native_sleep $ n `*` 1000
 
-funct local_offset_minutes () : {Time} Int = time_local_offset_minutes ()
+funct local_offset_minutes () : {Time} Int = native_local_offset_minutes ()
 
 funct now () : {Time} DateTime =
-  val offset = time_local_offset_minutes ();
-  val utc = time_unix_ms ();
+  val offset = native_local_offset_minutes ();
+  val utc = native_unix_ms ();
   val local = from_unix_ms $ utc `+` (offset `*` 60000);
   with_offset local offset
 

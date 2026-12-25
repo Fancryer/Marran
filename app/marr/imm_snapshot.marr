@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| imm берёт снимок x в момент объявления. Ожидается: 6
 funct main () : {Output; Var; Rebind; Read} () =

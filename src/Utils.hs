@@ -15,6 +15,7 @@ module Utils (
   Pretty(..),
   TextMap,
   splitQualified,
+  splitQualifiedParts,
   qualifyName,
   isQualified,
   simpleModuleName
@@ -79,16 +80,26 @@ class Pretty a where
 
 type TextMap a = Data.Map Data.Text a
 
+-- | Split a qualified name into its qualifier segments and its final name.
+--
+--   @m::d@ has one qualifier segment and @p::m::d@ has two; a longer chain is
+--   returned as well, and the loader decides whether it is allowed.  A name
+--   without @::@ is unqualified, and an empty segment is malformed.
+splitQualifiedParts :: Text -> Maybe ([Text], Text)
+splitQualifiedParts t = case T.splitOn "::" t of
+  parts
+    | length parts >= 2 && all (not . T.null) parts ->
+        Just (init parts, last parts)
+    | otherwise -> Nothing
+
 -- | Split a qualified name at its separator.
 --
---   A name may not contain @::@: the lexer ends a name before a colon, so the
---   first separator is the only one, and a name without one is unqualified.
---   The module part is never empty.
+--   The qualifier may itself be a package-qualified module (@p::m::d@), so
+--   the left side is everything before the last separator.
 splitQualified :: Text -> Maybe (Text, Text)
-splitQualified t = case T.breakOn "::" t of
-  (m, rest)
-    | T.null m || T.null rest -> Nothing
-    | otherwise -> Just (m, T.drop 2 rest)
+splitQualified t = case splitQualifiedParts t of
+  Just (segs, n) -> Just (T.intercalate "::" segs, n)
+  Nothing -> Nothing
 
 -- | Write a qualified name.
 qualifyName :: Text -> Text -> Text

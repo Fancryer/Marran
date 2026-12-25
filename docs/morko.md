@@ -403,10 +403,12 @@ The loader looks for a module next to the importer, in the project, in the
 roots the lock names, in the bundled directories and finally in the standard
 library compiled into the executable.
 
-- A registry package is found under its own name: `import tui/widgets` is
-  `<root of tui>/<modules>/widgets.marr`, where `modules` comes from the lock.
-  A bare name is never a package path, so a package's own imports stay
-  relative to it.
+- A package module is named with `@package`: `import @tui Widgets` is
+  `<root of tui>/<modules>/Widgets.marr`, where `modules` comes from the lock.
+  `import @tui 'widgets/buttons/' [Buttons]` is
+  `<root of tui>/<modules>/widgets/buttons/Buttons.marr`.  A bare name is never
+  a package path, so a package's own imports stay relative to it; `import @tui`
+  alone provides the package qualifier `tui::Module::name` on demand.
 - `modules` is declared in the package's `marr.av` (`modules "src"`), and
   `morko` records it in the lock so the loader reads no package configuration.
   Absent means `.`, which is what every package written before `0.2.9.5`
@@ -422,8 +424,9 @@ library compiled into the executable.
   that resolves outside are errors — including a package's own imports, so a
   dependency cannot read the consumer's files with `import '../../secret'`.
 
-`0.3.0` replaces the prefix with a marker (`import @tui Widgets`); until then
-the prefix is the whole of the surface.
+The `@package` marker is the surface: a package name never contains a slash,
+and `@tui/widgets` is rejected with the directory spelling
+`import @tui 'widgets/' [Widgets]`.
 
 ## 8. Package names
 

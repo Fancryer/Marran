@@ -31,15 +31,18 @@ left as a permitted arbitrary choice.
 
 ## 1.2. Releases covered
 
-This manual describes release `0.3.0` of the language and its reference
+This manual describes the `0.3.0` line of the language and its reference
 implementation.  The `0.3.0` surface adds `opaque type`, `foreign` effects and
 types, `using`, C scalar types with the `FFI` conversions, `val rec`/`let rec`
 and signed numeric literals to the language described by the `0.2` line.
-Later `0.3.x` milestones (the `marran` command rename, qualified-only imports,
-top-level constants, graphics, contracts, protocols and the rest of the plan
-of [chapter 14](14-compatibility.md) §14.5) are outside this manual.  In
-particular `pattern`, `demands`, `ensures`, `unwinds`, `${` and `<-` remain
-reserved tokens without a production.
+`0.3.0.1` names the command `marran`, and `0.3.0.2` makes imports
+qualified-only by default, adds module and package aliases, `@package` imports
+and three-segment `p::m::d` names, removes `#` import selectors and the native
+operation prefixes, and makes `Mutation`, `Io` and `Main` built-in row aliases.
+Later `0.3.x` milestones (top-level constants, graphics, contracts, protocols
+and the rest of the plan of [chapter 14](14-compatibility.md) §14.5) are
+outside this manual.  In particular `pattern`, `demands`, `ensures`, `unwinds`,
+`${` and `<-` remain reserved tokens without a production.
 
 The differences between `0.2.9.9` and `0.3.0`, the deprecation rules, and the
 support window are specified in [chapter 14](14-compatibility.md).

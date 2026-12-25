@@ -17,7 +17,7 @@ The four lines carry the whole program:
 | Part | Meaning |
 |---|---|
 | `module Main` | names the module.  `run` requires the entry module to be called `Main`. |
-| `import @native` | imports the native library: the effect `Output` and its operation `sayn`.  Without this line both names are out of scope. |
+| `import @native Output [sayn]` | imports the `Output` module and adds its operation `sayn` to the unqualified scope.  Without this line `sayn` is out of scope. |
 | `funct main () : {Output} () = ...` | declares `main`: no parameters, the effect row `{Output}`, and the result type `()` (unit).  `run` needs a `main` of exactly this shape. |
 | `sayn 'Hello, world!'` | writes the text and a newline and returns `()`.  Text literals use single quotes. |
 
@@ -48,7 +48,7 @@ marran --version
 ```
 
 `check` is silent when the program is accepted, and `--version` prints
-`marran 0.3.0.1`.
+`marran 0.3.0.2`.
 
 ## 3. What the compiler did
 
@@ -67,8 +67,8 @@ control ignores it.
 
 ## 4. When something is wrong
 
-Delete the `import @native` line and run the program again.  The compiler
-reports the first name it cannot resolve:
+Delete the `import @native Output [sayn]` line and run the program again.
+The compiler reports the first name it cannot resolve:
 
 ```text
 error[E0007]: `sayn` is not in scope

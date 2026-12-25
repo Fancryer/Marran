@@ -41,21 +41,24 @@ module Loader (
   , moduleNamesIn
   ) where
 
+import Control.Exception (IOException, try)
 import Control.Monad (when)
 import qualified Data.ByteString as BS
 import qualified Data.Map as Map
 import Data.Map (Map)
+import qualified Data.Set as Set
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Data.Text (Text)
-import Data.List (find, nub)
-import Data.Maybe (fromMaybe)
+import Data.List (find, nub, nubBy)
+import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Graph as Graph
 import Data.Graph (SCC(..))
-import System.Directory (doesFileExist, doesDirectoryExist, listDirectory)
+import System.Directory (canonicalizePath, doesFileExist, doesDirectoryExist, listDirectory)
 import System.FilePath
   ( dropExtension
   , isAbsolute
+  , makeRelative
   , normalise
   , pathSeparator
   , takeDirectory
@@ -72,7 +75,7 @@ import Module
 import Parser (chunk, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn, sourceMapFor)
 import Qualified (UseKind(..), QualUse(..), qualUses, mapQualified)
 import Span (Span, noSpan)
-import Utils (splitQualified, qualifyName, simpleModuleName)
+import Utils (splitQualifiedParts, qualifyName, simpleModuleName)
 import qualified Morko.Lock as Lock
 import qualified StdlibSources
 import qualified Suggest
@@ -97,21 +100,39 @@ data Source =
 
 -- | One import after the file it names was found.
 data Import = Import {
-    iSpan   :: Span
-  , iSource :: Source
-  , iNames  :: Maybe [ExportDecl]
+    iSpan        :: Span
+  , iSource      :: Source
+    -- | The unqualified selection: 'Nothing' is qualified-only, 'Just' is the
+    --   additive list or wildcard.
+  , iNames       :: Maybe ImportNames
+    -- | An alias that replaces the module qualifier.
+  , iModuleAlias :: Maybe Text
+    -- | For a package import: the package name and the qualifier in use
+    --   (the package alias, or the package name itself).
+  , iPackage     :: Maybe (Text, Text)
+    -- | Whether the bare module qualifier is available.  A package scope
+    --   loaded on demand provides only the package-qualified spelling.
+  , iBareModule  :: Bool
   } deriving (Show)
+
+-- | A package scope import: @import @p@ or @import @p as T@.
+data PackageScope = PackageScope {
+    psPackage   :: Text
+  , psQualifier :: Text
+  , psSpan      :: Span
+  } deriving (Eq, Show)
 
 -- | One module of the graph while the loader works on it.
 data Node = Node {
-    nPath      :: FilePath
-  , nSource    :: Text
-  , nChunk     :: Chunk
-  , nImports   :: [Import]
+    nPath         :: FilePath
+  , nSource       :: Text
+  , nChunk        :: Chunk
+  , nImports      :: [Import]
+  , nPackageScopes :: [PackageScope]
     -- | The names this module offers to an importer.
-  , nPublished :: Table
+  , nPublished    :: Table
     -- | The names this module sees.
-  , nVisible   :: Table
+  , nVisible      :: Table
   } deriving (Show)
 
 -- ---------------------------------------------------------------------------
@@ -146,6 +167,10 @@ loadProgramIn dirs path = do
 data DiskModule = DiskModule {
     dmPath   :: FilePath
   , dmName   :: Text
+    -- | The import target that names this module: a local module is its
+    --   plain name; a package module is `@pkg Module` or
+    --   `@pkg 'dir/' [Module]`.
+  , dmImportTarget :: Text
   , dmValues :: [(Text, DeclKind)]
 } deriving (Eq, Show)
 
@@ -165,24 +190,65 @@ diskModulesIn dirs entry = do
         | otherwise = map snd (layoutStdDirs layout)
       roots = nub (dirs <> [takeDirectory entry] <> stdDirs)
   paths <- marrFilesIn roots
-  concat <$> mapM readDiskModule paths
+  local <- concat <$> mapM (readDiskModule (\_ -> Nothing)) paths
+  packaged <- concat <$> mapM scanPackage (layoutPackages layout)
+  pure (dedupeOn (normalise . dmPath) (local <> packaged))
   where
-    readDiskModule path = readSourceFile path >>= \case
+    readDiskModule targetOf path = readSourceFile path >>= \case
       Left _ -> pure []
       Right src -> pure $ case parseFromTextInfo path chunk src of
         Left _ -> []
-        Right c -> diskModule path src c
+        Right c -> diskModule targetOf path src c
 
-    diskModule path src c
+    diskModule targetOf path src c
       | not (simpleModuleName moduleName) = []
       | otherwise =
-          [ DiskModule path moduleName
+          [ DiskModule path moduleName target
               [ (name, imKind imp) | (name, imp) <- tableEntries published ]
           ]
       where
         moduleName = T.pack (dropExtension (takeFileName path))
-        node = Node path src c [] Map.empty Map.empty
+        target = fromMaybe moduleName (targetOf path)
+        node = Node path src c [] [] Map.empty Map.empty
         published = publishOf (Map.singleton path node) Map.empty path
+
+    scanPackage (pkg, root) = do
+      paths <- marrFilesBelow root
+      concat <$> mapM (packageModule pkg root) paths
+
+    packageModule pkg root path
+      | not (insideRoot root path) = pure []
+      | otherwise = do
+          let rel = makeRelative root path
+              dirsInPackage = init (splitDirectories rel)
+              target
+                | null dirsInPackage = "@" <> pkg <> " " <> moduleName
+                | otherwise = T.concat [
+                    "@", pkg, " '",
+                    T.intercalate "/" (map T.pack dirsInPackage), "/' [",
+                    moduleName, "]"
+                  ]
+              moduleName = T.pack (dropExtension (takeFileName path))
+          if not (simpleModuleName moduleName)
+            then pure []
+            else readDiskModule (const (Just target)) path
+
+-- | Every @*.marr@ file below a directory, skipping dot-directories.
+marrFilesBelow :: FilePath -> IO [FilePath]
+marrFilesBelow root = do
+  exists <- doesDirectoryExist root
+  if not exists then pure [] else go root
+  where
+    go dir = do
+      names <- listDirectory dir
+      concat <$> mapM (visit dir) names
+
+    visit dir name = do
+      let path = dir </> name
+      isDir <- doesDirectoryExist path
+      if isDir
+        then if take 1 name == "." then pure [] else go path
+        else if takeExtension name == ".marr" then pure [path] else pure []
 
 -- | Every @*.marr@ file directly inside one of these directories.  A
 --   directory that does not exist contributes nothing.
@@ -337,6 +403,20 @@ insideRoot root candidate =
     [] -> False
     parts -> take (length parts) (canonical candidate) == parts
 
+-- | 'insideRoot' after resolving symlinks for a path that exists.  A lexical
+--   check alone lets a symlink inside a package point at a file outside it;
+--   canonicalising both paths catches that.  A path that does not exist yet
+--   falls back to the lexical answer.
+insideRootResolved :: FilePath -> FilePath -> IO Bool
+insideRootResolved root candidate
+  | not (insideRoot root candidate) = pure False
+  | otherwise = do
+      rootReal <- try (canonicalizePath root) :: IO (Either IOException FilePath)
+      candidateReal <- try (canonicalizePath candidate) :: IO (Either IOException FilePath)
+      pure $ case (rootReal, candidateReal) of
+        (Right r, Right c) -> insideRoot r c
+        _ -> True
+
 canonical :: FilePath -> [FilePath]
 canonical = go [] . splitDirectories . normalise
   where
@@ -370,28 +450,53 @@ embeddedSource p = case Map.lookup p StdlibSources.sources of
 slash :: FilePath -> FilePath
 slash = map (\c -> if c == pathSeparator then '/' else c)
 
--- | The imports of a chunk, with the directory nesting already pushed into the
---   module names.
-writtenImports :: Chunk -> [(Span, Bool, [(Text, Maybe [ExportDecl])])]
-writtenImports c =
-  [ (idSpan i, idNative i, unitsOf i)
-  | i <- mhImports (Ast.modHeader c)
-  ]
-  where
-    unitsOf i = case idUnit i of
-      -- `import @native` alone: one nameless unit, which the source lookup
-      -- reads as the whole native scope.
-      Nothing -> [("", Nothing)]
-      Just u -> importUnitsRaw u
+-- | One module an import line names, after the directory nesting was
+--   flattened into its path.
+data ImportSpec = ImportSpec {
+    isName    :: Text
+  , isAlias   :: Maybe Text
+  , isNames   :: Maybe ImportNames
+  , isNative  :: Bool
+    -- | For a package import: the package name and the effective qualifier.
+  , isPackage :: Maybe (Text, Text)
+  } deriving (Show)
 
-importUnitsRaw :: ImportUnit -> [(Text, Maybe [ExportDecl])]
-importUnitsRaw = \case
-  ImportModule n names -> [(n, names)]
-  ImportDir d us -> concatMap (map (\(n, names) -> (d <> n, names)) . importUnitsRaw) us
+-- | The written imports of one module header, as flattened module specs plus
+--   package scopes that name no module.
+importSpecs :: ImportDecl -> (Maybe PackageScope, [ImportSpec])
+importSpecs decl = case idScope decl of
+  Nothing ->
+    (Nothing, flattenUnit "" False Nothing (idUnit decl))
+  Just ImportNative -> case idUnit decl of
+    Nothing -> (Nothing, [ImportSpec "" Nothing Nothing True Nothing])
+    Just u -> (Nothing, flattenUnit "" True Nothing (Just u))
+  Just (ImportPackage pkg) ->
+    let qualifier = fromMaybe pkg (idScopeAlias decl)
+    in case idUnit decl of
+         Nothing -> (Just (PackageScope pkg qualifier (idSpan decl)), [])
+         Just u ->
+           (Nothing, flattenUnit "" False (Just (pkg, qualifier)) (Just u))
+  where
+    flattenUnit prefix native pkg = \case
+      Nothing -> []
+      Just u -> go prefix u
+      where
+        go pre = \case
+          ImportModule n alias names ->
+            [ ImportSpec (joinImportPath pre n) alias names native pkg ]
+          ImportDir d us ->
+            concatMap (go (joinImportPath pre d)) us
+
+joinImportPath :: Text -> Text -> Text
+joinImportPath prefix d
+  | T.null prefix = d
+  | T.null d = prefix
+  | T.last prefix == '/' || T.last prefix == '\\' = T.concat [prefix, d]
+  | otherwise = T.concat [prefix, "/", d]
 
 readGraph :: [FilePath] -> PackageLayout -> FilePath -> Text -> Chunk -> IO (Either LoadError (Map FilePath Node))
 readGraph dirs layout mainPath mainSource mainChunk =
-  go (Map.singleton mainPath (Node mainPath mainSource mainChunk [] Map.empty Map.empty)) [mainPath]
+  go (Map.singleton mainPath (Node mainPath mainSource mainChunk [] [] Map.empty Map.empty)) [mainPath]
   where
     packages = layoutPackages layout
 
@@ -405,71 +510,217 @@ readGraph dirs layout mainPath mainSource mainChunk =
     go nodes (p : rest) = case Map.lookup p nodes of
       Nothing -> go nodes rest
       Just n -> do
-        step <- readImports nodes (nPath n) (writtenImports (nChunk n))
+        step <- readNodeImports nodes (nPath n) (nChunk n)
         case step of
           Left e -> pure $ Left e
-          Right (nodes', planned, added) ->
-            go (Map.insert p (n {nImports = planned}) nodes') (rest <> added)
+          Right (nodes', planned, scopes, added) ->
+            go (Map.insert p (n {nImports = planned, nPackageScopes = scopes}) nodes')
+               (rest <> added)
 
-    readImports nodes _ [] = pure $ Right (nodes, [], [])
-    readImports nodes importer ((sp, native, units) : rest) =
-      readImportsAt nodes importer sp native units rest
-
-    readImportsAt nodes importer sp native units rest = do
-      sources <- traverse (sourceOf importer sp native) units
-      case sequence sources of
+    readNodeImports nodes importer modChunk = do
+      step <- readWritten nodes importer (mhImports (Ast.modHeader modChunk))
+      case step of
         Left e -> pure $ Left e
-        Right srcs -> do
-          loaded <- loadAll nodes [ p | SrcModule p <- srcs ]
-          case loaded of
-            Left e -> pure $ Left e
-            Right (nodes', added) -> do
-              step <- readImports nodes' importer rest
-              case step of
+        Right (nodes', planned, scopes, added) ->
+          case scopeConflict scopes of
+            Just sc -> pure $ Left $ LoadError (psSpan sc) (T.concat [
+                "the package qualifier `", psQualifier sc,
+                "` is used by more than one package import"
+              ]) ["alias one of the imports with `as`"]
+            Nothing -> do
+              onDemand <- readOnDemand nodes' modChunk scopes
+              case onDemand of
                 Left e -> pure $ Left e
-                Right (nodes'', planned, more) ->
+                Right (nodes'', synthetic, added') ->
                   pure $ Right
-                    ( nodes''
-                    , [ Import sp src names | (src, (_, names)) <- zip srcs units ] <> planned
-                    , nub (added <> more)
-                    )
+                    ( nodes'', planned <> synthetic, scopes
+                    , nub (added <> added') )
 
-    -- A native import names no file.
-    sourceOf _ _ True (name, _) = pure $ Right $ SrcNative name
-    -- An import that names no module and is not native cannot happen: the
-    -- parser only allows a bare import after `@native`.
-    sourceOf _ _ False ("", _) = pure $ Right $ SrcNative ""
-    sourceOf importer sp False (name, _) = do
+    readWritten nodes _ [] = pure $ Right (nodes, [], [], [])
+    readWritten nodes importer (decl : rest) = do
+      let (mScope, specs) = importSpecs decl
+      scopeOk <- case mScope of
+        Nothing -> pure $ Right ()
+        Just sc -> packageScopeExists (psSpan sc) (psPackage sc)
+      case scopeOk of
+        Left e -> pure $ Left e
+        Right () -> do
+          resolved <- traverse (resolveSpec importer (idSpan decl)) specs
+          case sequence resolved of
+            Left e -> pure $ Left e
+            Right pairs -> do
+              let paths = [ p | (_, SrcModule p) <- pairs ]
+              loaded <- loadAll nodes paths
+              case loaded of
+                Left e -> pure $ Left e
+                Right (nodes', addedHere) -> do
+                  more <- readWritten nodes' importer rest
+                  case more of
+                    Left e -> pure $ Left e
+                    Right (nodes'', plannedRest, scopesRest, addedRest) -> do
+                      let plannedHere =
+                            [ Import sp src names alias pkg True
+                            | (spec, src) <- pairs
+                            , let sp = idSpan decl
+                                  names = isNames spec
+                                  alias = isAlias spec
+                                  pkg = isPackage spec
+                            ]
+                      pure $ Right
+                        ( nodes''
+                        , plannedHere <> plannedRest
+                        , maybe [] (: []) mScope <> scopesRest
+                        , nub (addedHere <> addedRest)
+                        )
+
+    packageScopeExists sp pkg = case lookup pkg packages of
+      Just _ -> pure $ Right ()
+      Nothing -> pure $ Left $ LoadError sp (T.concat [
+          "the project has no package `", pkg, "`"
+        ]) [ case packages of
+               [] -> "`morko.lock` pins no packages"
+               _ -> "`morko.lock` pins: " <> T.intercalate ", " (map fst packages) ]
+
+    scopeConflict scopes =
+      find isConflict (nubBy sameScope scopes)
+      where
+        sameScope a b = psPackage a == psPackage b && psQualifier a == psQualifier b
+        isConflict sc =
+          any (\other -> psQualifier other == psQualifier sc
+                           && psPackage other /= psPackage sc)
+              scopes
+
+    -- Modules of a package scope are selected on demand: only the module
+    -- segment of a three-part qualified name the file actually writes is
+    -- loaded.  No use means no package module is read at all.
+    readOnDemand nodes modChunk scopes
+      | null scopes = pure $ Right (nodes, [], [])
+      | otherwise = do
+          let needed = dedupeOn (\(sc, m) -> (psQualifier sc, m))
+                [ (sc, moduleSeg)
+                | QualUse name _ _ <- qualUses modChunk
+                , Just (segs, _) <- [splitQualifiedParts name]
+                , [pkgSeg, moduleSeg] <- [segs]
+                , Just sc <- [find ((== pkgSeg) . psQualifier) scopes]
+                ]
+          resolved <- traverse one needed
+          case sequence resolved of
+            Left e -> pure $ Left e
+            Right entries -> do
+              let paths = [ p | (_, _, p) <- entries ]
+              loaded <- loadAll nodes paths
+              case loaded of
+                Left e -> pure $ Left e
+                Right (nodes', added) ->
+                  let synthetic =
+                        [ Import (psSpan sc) (SrcModule path) Nothing Nothing
+                            (Just (psPackage sc, psQualifier sc)) False
+                        | (sc, _, path) <- entries
+                        ]
+                  in pure $ Right (nodes', synthetic, added)
+      where
+        one (sc, moduleSeg) = do
+          res <- resolvePackageModule (psSpan sc) (psPackage sc) moduleSeg
+          pure $ fmap (\src -> case src of
+              SrcModule path -> (sc, moduleSeg, path)
+              SrcNative _ -> (sc, moduleSeg, "")) res
+
+    resolveSpec importer sp spec
+      | isNative spec = pure $ Right (spec, SrcNative (isName spec))
+      | Just (pkg, _) <- isPackage spec =
+          fmap (\src -> (spec, src)) <$> resolvePackageModule sp pkg (isName spec)
+      | otherwise = do
+          src <- resolveLocalModule importer sp (isName spec)
+          pure $ fmap (\s -> (spec, s)) src
+
+    resolvePackageModule sp pkg name = case lookup pkg packages of
+      Nothing -> pure $ Left $ LoadError sp (T.concat [
+          "the project has no package `", pkg, "`"
+        ]) [ case packages of
+               [] -> "`morko.lock` pins no packages"
+               _ -> "`morko.lock` pins: " <> T.intercalate ", " (map fst packages) ]
+      Just root -> do
+        let rel = T.unpack name
+            candidate = normalise (root </> (rel <> ".marr"))
+        contained <- insideRootResolved root candidate
+        if isAbsolute rel || not (insideRoot root candidate) || not contained
+          then pure $ Left $ LoadError sp (T.concat [
+              "`", name, "` leaves package `", pkg, "`"
+            ]) [ "a package path stays inside " <> T.pack root ]
+          else do
+            exists <- doesFileExist candidate
+            if exists
+              then pure $ Right $ SrcModule candidate
+              else pure $ Left $ LoadError sp (T.concat [
+                  "cannot find the module `", name, "` in package `", pkg, "`"
+                ]) ["looked for: " <> T.pack candidate]
+
+    resolveLocalModule importer sp name = do
       let candidates = searchCandidatesWith dirs stdDirs importer name
-      case packagePath packages name of
-        Just (packageName, packageFile) ->
-          case lookup packageName packages of
-            Just root
-              -- D18: an import that leaves its package is refused even when
-              -- the file it names does not exist, so a `..` cannot probe the
-              -- project from inside a dependency.
-              | not (insideRoot root packageFile) ->
-                  pure $ Left $ LoadError sp (T.concat [
-                      "`", name, "` leaves package `", packageName, "`"
-                    ]) [ "a package path stays inside " <> T.pack root ]
-            _ -> do
-              exists <- doesFileExist packageFile
-              if not exists
-                then missingModule sp name candidates (Just packageFile)
-                else do
-                  local <- firstExisting candidates
-                  case local of
-                    Just localPath -> pure $ Left $ LoadError sp (T.concat [
-                        "`", name, "` is both a project file and a file of package `", packageName, "`"
-                      ]) [ "a path one root provides must not be provided by another"
-                         , "project: " <> T.pack localPath
-                         , "package: " <> T.pack packageFile ]
-                    Nothing -> pure $ Right $ SrcModule packageFile
+          named = T.unpack name
+          deliberate = isAbsolute named || any (`elem` ("/\\" :: String)) named
+          importerRoot = listToMaybe
+            [ (pkg, root)
+            | (pkg, root) <- packages
+            , insideRoot root (normalise importer)
+            ]
+          hereCandidate = normalise (takeDirectory importer </> (named <> ".marr"))
+      case importerRoot of
+        -- D18: an import from inside a package stays inside that package.
+        -- A written path that leaves the root is refused even when the file
+        -- does not exist; a bare name is searched only inside the root (with
+        -- the embedded standard library as the last resort).
+        Just (pkg, root)
+          | isAbsolute named
+              || (deliberate && not (insideRoot root hereCandidate)) ->
+              pure $ Left $ LoadError sp (T.concat [
+                  "`", name, "` leaves package `", pkg, "`"
+                ]) [ "a package path stays inside " <> T.pack root ]
+          | otherwise -> do
+              let inside = filter (insideRoot root . normalise) candidates
+              local <- firstExisting inside
+              case local of
+                Just localPath -> do
+                  contained <- insideRootResolved root localPath
+                  if contained
+                    then pure $ Right $ SrcModule (normalise localPath)
+                    else pure $ Left $ LoadError sp (T.concat [
+                        "`", name, "` leaves package `", pkg, "`"
+                      ]) [ "a package path stays inside " <> T.pack root ]
+                Nothing -> case (layoutBuiltin layout, embeddedModule name) of
+                  (True, Just path) -> pure $ Right $ SrcModule (normalise path)
+                  _ -> missingModule sp name inside Nothing
         Nothing -> do
           local <- firstExisting candidates
           case local of
             Just localPath -> pure $ Right $ SrcModule (normalise localPath)
-            Nothing -> missingModule sp name candidates Nothing
+            Nothing -> case packagePath packages name of
+              Just (packageName, packageFile) ->
+                case lookup packageName packages of
+                  Just root -> do
+                    -- D18: an import that leaves its package is refused even
+                    -- when the file it names does not exist, so a `..` cannot
+                    -- probe the project; an existing symlink is resolved too.
+                    contained <- insideRootResolved root packageFile
+                    if not (insideRoot root packageFile) || not contained
+                      then pure $ Left $ LoadError sp (T.concat [
+                          "`", name, "` leaves package `", packageName, "`"
+                        ]) [ "a package path stays inside " <> T.pack root ]
+                      else pure $ Left $ LoadError sp (T.concat [
+                          "`", name, "` is not a local module; package modules use `@package`"
+                        ]) [ "write `" <> packageImportSuggestion packageName name <> "`" ]
+                  Nothing -> missingModule sp name candidates Nothing
+              Nothing -> missingModule sp name candidates Nothing
+
+    packageImportSuggestion pkg name =
+      let rest = T.drop (T.length pkg + 1) name
+          parts = filter (not . T.null) (T.splitOn "/" rest)
+      in case reverse parts of
+           [] -> "import @" <> pkg
+           [moduleName] -> T.concat ["import @", pkg, " ", moduleName]
+           (moduleName : revDirs) ->
+             let dir = T.intercalate "/" (reverse revDirs)
+             in T.concat ["import @", pkg, " '", dir, "/' [", moduleName, "]"]
 
     -- The embedded map is the last answer, and only while it is the whole
     -- standard library: a lock that turns the built-in set off means the
@@ -523,8 +774,16 @@ readGraph dirs layout mainPath mainSource mainChunk =
                 Left e -> pure $ Left e
                 Right c -> do
                   let chunkSource = src
-                  step <- loadAll (Map.insert p (Node p chunkSource c [] Map.empty Map.empty) nodes) ps
+                  step <- loadAll (Map.insert p (Node p chunkSource c [] [] Map.empty Map.empty) nodes) ps
                   pure $ fmap (\(ns, added) -> (ns, p : added)) step
+
+dedupeOn :: Eq b => (a -> b) -> [a] -> [a]
+dedupeOn key = go []
+  where
+    go _ [] = []
+    go seen (x : xs)
+      | key x `elem` seen = go seen xs
+      | otherwise = x : go (key x : seen) xs
 
 -- | What the lock beside an entry says about the packages next to the program
 --   (D5, P9, P11).
@@ -664,7 +923,7 @@ resolveGraph requireMain entry nodes = do
   where
     comps = Graph.stronglyConnComp
       [ (p, p, deps n) | (p, n) <- Map.toList nodes ]
-    deps n = [ p | Import _ (SrcModule p) _ <- nImports n ]
+    deps n = [ p | Import _ (SrcModule p) _ _ _ _ <- nImports n ]
 
 members :: SCC a -> [a]
 members = \case
@@ -763,32 +1022,51 @@ data Target =
     --   The operation's own name is the one the use writes.
   | OpTarget Text Imported
 
+-- | One spelling a file may use for an imported module, and where it leads.
+data QualifiedSpelling = QualifiedSpelling {
+    qsSegments :: [Text]
+  , qsSource   :: Source
+  , qsPackage  :: Maybe Text
+  } deriving (Eq, Show)
+
 -- | The spellings a file may use for the modules it imports.
 --
 --   A module answers to its header's name and to the name of its file: the
 --   header is what it calls itself, the file name is what `import` writes, and
---   a reader may have either in mind.
-importedSpellings :: Map FilePath Node -> Node -> [(Text, Source)]
+--   a reader may have either in mind.  A module alias replaces those spellings;
+--   a package import adds the package-qualified spelling beside the module one
+--   (or alone, when the module was loaded on demand by a package scope).
+importedSpellings :: Map FilePath Node -> Node -> [QualifiedSpelling]
 importedSpellings nodes n = nub
-  [ (spelling, src)
+  [ QualifiedSpelling segs src pkgName
   | i <- nImports n
-  , (spelling, src) <- spellings (iSource i)
+  , let src = iSource i
+        names = moduleSpellings i src
+        pkgName = fst <$> iPackage i
+  , segs <- bareSegs i names <> packageSegs i names
   ]
   where
-    spellings = \case
-      -- `import @native` is the whole native scope, so every native module is
-      -- a name it can be asked about.  The source of a spelling is still the
-      -- one module that actually offers the name: `@native` brings `sayn`, but
-      -- `Numbers::sayn` must be told that `Numbers` does not offer it.
-      SrcNative m | T.null m -> [ (x, SrcNative x) | x <- moduleNames ]
-      SrcNative m -> [(m, SrcNative m)]
-      SrcModule p -> case Map.lookup p nodes of
-        Nothing -> []
-        Just src -> [ (s, SrcModule p)
-                    | s <- nub
-                        [ Ast.mhName (Ast.modHeader (nChunk src))
-                        , T.pack (dropExtension (baseName p))
-                        ] ]
+    bareSegs i names = [ [m] | iBareModule i, m <- names ]
+    packageSegs i names = case iPackage i of
+      Just (_, q) -> [ [q, m] | m <- names ]
+      Nothing -> []
+
+    moduleSpellings i src = case iModuleAlias i of
+      Just a -> [a]
+      Nothing -> case src of
+        -- `import @native` is the whole native scope, so every native module
+        -- is a name it can be asked about.  The source of a spelling is still
+        -- the one module that actually offers the name: `@native` brings
+        -- `sayn`, but `Numbers::sayn` must be told that `Numbers` does not
+        -- offer it.
+        SrcNative m | T.null m -> moduleNames
+        SrcNative m -> [m]
+        SrcModule p -> case Map.lookup p nodes of
+          Nothing -> []
+          Just srcNode -> nub
+            [ Ast.mhName (Ast.modHeader (nChunk srcNode))
+            , T.pack (dropExtension (baseName p))
+            ]
 
 -- | Resolve every qualified name in one module and record what it found.
 qualifyNode :: ModuleInfo -> Table -> Node -> Either LoadError Chunk
@@ -817,6 +1095,7 @@ qualifyNode info visible n = do
             && qaKind a == qaKind b
             && qaOrigin a == qaOrigin b
             && qaName a == qaName b
+            && qaOp a == qaOp b
     thisChunk = nChunk n
     sources = importedSpellings (miNodes info) n
 
@@ -831,23 +1110,28 @@ resolveUse ::
      ModuleInfo
   -> Table
   -> [Import]
-  -> [(Text, Source)]
+  -> [QualifiedSpelling]
   -> Span
   -> UseKind
   -> Text
   -> Either LoadError Decision
 resolveUse info visible imports sources sp kind q = do
-  (m, x) <- case splitQualified q of
+  (segs, x) <- case splitQualifiedParts q of
     Just pair -> pure pair
     Nothing -> qualError sp (T.concat ["`", q, "` is not a qualified name"]) []
-  src <- findSource m
+  when (length segs > 2) $
+    qualError sp (T.concat [
+        "`", q, "` has more than three segments; a qualified name is `m::d` or `p::m::d`"
+      ]) []
+  let m = T.intercalate "::" segs
+  src <- findSource segs x
   offer <- offeredTable src
   target <- findTarget m x src offer
   case target of
     TableTarget imp
       | kind == UseValue -> do
           local <- localSpelling visible sp m x imp
-          pure $ Decision Nothing (Just $ alias local Nothing imp)
+          pure $ Decision Nothing (Just $ alias local Nothing imp Nothing)
       | kind == UseCtor -> do
           local <- localSpelling visible sp m x imp
           en <- constructorEnum info visible sp m x imp
@@ -855,23 +1139,56 @@ resolveUse info visible imports sources sp kind q = do
           -- the spelling is rewritten rather than aliased: the tag a value
           -- carries is the declared one, not the one this file imported it
           -- under.
-          pure $ Decision (Just (imName imp)) (Just $ alias local en imp)
+          pure $ Decision (Just (imName imp)) (Just $ alias local en imp Nothing)
       | otherwise -> do
           local <- localSpelling visible sp m x imp
-          pure $ Decision (Just local) Nothing
+          pure $ Decision (Just local) (Just $ alias local Nothing imp Nothing)
     OpTarget offered imp -> do
       -- An operation keeps its name; the effect is what an import brings and
       -- what makes the operation reachable.
-      _ <- localSpelling visible sp m offered imp
-      pure $ Decision (Just x) Nothing
+      local <- localSpelling visible sp m offered imp
+      pure $ Decision (Just x) (Just $ alias local Nothing imp (Just x))
   where
-    findSource m =
-      case nub [s | (spelling, s) <- sources, spelling == m] of
-        [] -> Left $ notImportedModule sp m (writtenNames)
-        [s] -> Right s
-        _ -> qualError sp
-          (T.concat ["`", m, "` names more than one imported module"])
-          ["import the two modules by different paths, or name one with `as`"]
+    findSource segs x =
+      case nubBy sameSource [s | s <- sources, qsSegments s == segs] of
+        [] -> missingSource segs
+        [s] -> pure (qsSource s)
+        matches@(_ : _ : _) -> ambiguous segs x matches
+      where
+        sameSource a b = qsSource a == qsSource b
+
+    missingSource segs = case segs of
+      [pkgSeg, moduleSeg]
+        | packageQualifierImported pkgSeg ->
+            Left $ notImportedModule sp (T.intercalate "::" segs) writtenNames
+        | otherwise -> Left $ LoadError sp (T.concat [
+            "the package `", pkgSeg, "` is not imported"
+          ]) [ T.concat [
+                "write `import @", pkgSeg, "` or `import @", pkgSeg, " ", moduleSeg, "`"
+              ] ]
+      _ -> Left $ notImportedModule sp (T.intercalate "::" segs) writtenNames
+
+    packageQualifierImported pkgSeg =
+      any ((== Just pkgSeg) . fmap snd . iPackage) imports
+
+    ambiguous segs x matches =
+      let moduleSeg = last segs
+          pkgNames = nub [ p | s <- matches, Just p <- [qsPackage s] ]
+          alternatives =
+            [ T.concat [
+                "`", T.intercalate "::" [p, moduleSeg, x],
+                "` names the module of package `", p, "`"
+              ]
+            | p <- pkgNames
+            ]
+      in qualError sp
+           (T.concat [
+               "`", T.intercalate "::" segs,
+               "` names more than one imported module"
+             ])
+           ( if null alternatives
+               then ["import the two modules by different paths, or name one with `as`"]
+               else alternatives <> ["or name one with `as`"] )
 
     -- What the file itself wrote after `import`, for a reader who is told a
     -- module is missing.  The expanded spellings of `@native` would name every
@@ -891,13 +1208,13 @@ resolveUse info visible imports sources sp kind q = do
       SrcNative m' -> nativeTable m'
       SrcModule p -> Right $ Map.findWithDefault Map.empty p (miTables info)
 
-    alias local en imp = QualifiedAlias
+    alias local en imp op = QualifiedAlias
       { qaLocal = local
       , qaKind = imKind imp
       , qaOrigin = imOrigin imp
       , qaName = imName imp
       , qaEnum = en
-      , qaOp = Nothing
+      , qaOp = op
       }
 
     -- The entries of the source's published table, and the operations its
@@ -1176,22 +1493,23 @@ namedEntries t ed =
 --   may not have settled yet, and the strict pass reports the ones that never
 --   appear.
 resolveImport :: Enums -> Map FilePath Table -> Import -> [(Text, Maybe Imported)]
-resolveImport enums tables i = case iSource i of
-  SrcNative m -> case nativeTable m of
-    Left _ -> [ (name, Nothing) | name <- listed ]
-    Right t -> keep t
-  SrcModule p -> keep (Map.findWithDefault Map.empty p tables)
+resolveImport enums tables i = case sourceTablePure of
+  Nothing -> case iNames i of
+    Just (ImportSelect decls) -> [ (edName ed, Nothing) | ed <- decls ]
+    _ -> []
+  Just t -> case iNames i of
+    -- A qualified-only import contributes nothing to the unqualified table.
+    Nothing -> []
+    -- The wildcard brings the source's whole table, which already holds the
+    -- constructors of its enumerations; there is nothing to expand.
+    Just ImportWildcard -> [ (n, Just imp) | (n, imp) <- tableEntries t ]
+    Just (ImportSelect decls) -> withConstructors enums (map edName decls)
+      [ (localOf ed, Just imp)
+      | ed <- decls, imp <- namedEntries t ed ]
   where
-    listed = maybe [] (map edName) (iNames i)
-
-    -- A bare import brings the source's whole table, which already holds the
-    -- constructors of its enumerations; there is nothing to expand.  A list of
-    -- names is where an enumeration turns into its values.
-    keep t = case iNames i of
-      Nothing -> [ (n, Just imp) | (n, imp) <- tableEntries t ]
-      Just decls -> withConstructors enums (map edName decls)
-        [ (localOf ed, Just imp)
-        | ed <- decls, imp <- namedEntries t ed ]
+    sourceTablePure = case iSource i of
+      SrcNative m -> either (const Nothing) Just (nativeTable m)
+      SrcModule p -> Just (Map.findWithDefault Map.empty p tables)
 
 -- | A name list with the constructors of every enumeration in it.
 --
@@ -1239,24 +1557,11 @@ enumValues enums local imp =
 localOf :: ExportDecl -> Text
 localOf ed = fromMaybe (edName ed) (edAlias ed)
 
--- | The table a module without an export list offers: everything it declares
---   and everything it imported from another module.
---
---   A native name is the exception.  `import @native` is how a file gets
---   `sayn` and `map` for itself; it is not a promise to pass them on, and a
---   module that re-exported the whole native scope would make its importers
---   depend on which builtins it happened to use.  A module that wants an
---   importer to see a native name writes an export list and names it there --
---   which is also the moment the rest of its interface becomes explicit.
+-- | The table a module without an export list offers: its own declarations
+--   only.  There are no implicit re-exports; a module that wants an importer to
+--   see an imported name writes an export list and names it there.
 offerByDefault :: Table -> Table -> Table
-offerByDefault own imported = ownOver own (Map.mapMaybe keep imported)
-  where
-    keep imps = case filter (not . native) imps of
-      [] -> Nothing
-      kept -> Just kept
-
-    native (Imported (FromNative _) _ _) = True
-    native _ = False
+offerByDefault own _imported = own
 
 -- | The table a module has of its own declarations and its imports, with a
 --   declaration winning over an import of the same name in the same namespace.
@@ -1331,7 +1636,7 @@ strictPublish nodes tables p = case mhExports (Ast.modHeader (nChunk n)) of
         asked = case edKind ed of
           Nothing -> "a name this module has"
           Just k -> kindName k
-        available = case Map.keys visible of
+        available = case [name | name <- Map.keys visible, not ("$" `T.isPrefixOf` name)] of
           [] -> "this module declares and imports nothing"
           names -> "the module declares or imports: " <> T.intercalate ", " names
         kinds = T.intercalate " and " . map kindName . mapKindNub . map imKind
@@ -1373,26 +1678,58 @@ addEntry local imp acc = case Map.lookup local acc of
 strictVisible :: Map FilePath Node -> Map FilePath Table -> FilePath -> Either LoadError Table
 strictVisible nodes tables p = do
   imported <- foldlM add Map.empty (nImports n)
+  withQualified <- foldlM addQualified imported (nImports n)
   pure $ tableFromList
     [ (reachable name imp, imp)
-    | (name, imps) <- Map.toList imported
+    | (name, imps) <- Map.toList withQualified
     , imp <- imps
     ]
   where
     n = nodes Map.! p
     own = declaredTable nodes p
 
+    hiddenName name = "$" `T.isPrefixOf` name
+
     -- A declaration of the module wins over the unqualified spelling of an
     -- import of the same name -- but only in its own namespace: a file that
     -- declares `funct f` may still import `type f`, because a use tells the two
     -- apart by position.
     reachable name imp
+      | hiddenName name = name
       | shadowedBy own name imp = hiddenImportName imp
       | otherwise = name
 
     add acc i = do
       names <- strictImport nodes tables i
       foldlM (insertImport (iSpan i)) acc names
+
+    -- Every exported declaration of every imported module is reachable under
+    -- its qualified spelling, so a qualified-only import still has a local
+    -- binding for the checker and the interpreter.  The internal spelling
+    -- begins with `$`, which no source can write; a declaration that was also
+    -- imported unqualified already has a real spelling, so it is not repeated.
+    addQualified acc i = do
+      exports <- qualifiedExports nodes tables i
+      let normal = Set.fromList
+            [ imp | (local, imp) <- tableEntries acc, not (hiddenName local) ]
+      pure $ foldl' (\a imp ->
+          if imp `Set.member` normal
+            then a
+            else addEntry (hiddenImportName imp) imp a) acc exports
+
+qualifiedExports :: Map FilePath Node -> Map FilePath Table -> Import -> Either LoadError [Imported]
+qualifiedExports nodes tables i = do
+  t <- sourceTable nodes tables i
+  pure [ imp | (_, imp) <- tableEntries t ]
+
+sourceTable :: Map FilePath Node -> Map FilePath Table -> Import -> Either LoadError Table
+sourceTable _ tables i = case iSource i of
+  SrcNative m
+    | T.null m -> Right (either (const Map.empty) id (nativeTable ""))
+    | otherwise -> case nativeTable m of
+        Left e -> Left e {leSpan = iSpan i}
+        Right t -> Right t
+  SrcModule p -> Right (Map.findWithDefault Map.empty p tables)
 
 -- | The spelling under which an import that a declaration shadows stays
 --   reachable to a qualified use.  `$` cannot begin a source name, so no
@@ -1412,37 +1749,31 @@ hiddenImportName imp = case imOrigin imp of
 --   functions later: the reader is told what the source does offer, and, when
 --   the name exists but is private, that too.
 strictImport :: Map FilePath Node -> Map FilePath Table -> Import -> Either LoadError [(Text, Imported)]
-strictImport nodes tables i = case iSource i of
-  SrcNative m
-    | T.null m -> Right (tableEntries wholeNative)
-    | otherwise -> case nativeTable m of
-        Left e -> Left e {leSpan = iSpan i}
-        Right t -> keep t Nothing
-  SrcModule p -> keep (Map.findWithDefault Map.empty p tables) (Just p)
+strictImport nodes tables i = do
+  t <- sourceTable nodes tables i
+  case iNames i of
+    Nothing -> Right []
+    Just ImportWildcard -> Right (tableEntries t)
+    Just (ImportSelect decls) -> concat <$> traverse (one t) decls
   where
-    wholeNative = either (const Map.empty) id (nativeTable "")
+    spelled = case iNames i of
+      Just (ImportSelect ds) -> map edName ds
+      _ -> []
 
-    keep t src = case iNames i of
-      Nothing -> Right (tableEntries t)
-      Just decls -> concat <$> traverse (one t src) decls
-
-    one t src ed = case namedEntries t ed of
-      [] -> Left $ missing t src ed
+    one t ed = case namedEntries t ed of
+      [] -> Left $ missing t ed
       imps -> Right [ entry
                     | imp <- imps
                     , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp) ]
-      where
-        -- A constructor the list names by itself is left to its own entry, so
-        -- the set has to be the whole list, not this entry.
-        spelled = maybe [] (map edName) (iNames i)
 
-    missing t src ed = LoadError (edSpan ed) (T.concat [
+    missing t ed = LoadError (edSpan ed) (T.concat [
         "`", edName ed, "` is not offered by ", where_
-      ]) (notes t src)
+      ]) (notes t)
       where
-        where_ = case src of
-          Just p -> "the module `" <> T.pack (baseName p) <> "`"
-          Nothing -> "`@native " <> nativeName <> "`"
+        where_ = case iSource i of
+          SrcModule p -> "the module `" <> T.pack (baseName p) <> "`"
+          SrcNative m | T.null m -> "`@native`"
+          SrcNative m -> "`@native " <> m <> "`"
         nativeName = case iSource i of
           SrcNative m -> m
           SrcModule _ -> ""
@@ -1450,27 +1781,28 @@ strictImport nodes tables i = case iSource i of
         -- A name that is there in another namespace is a wrong kind, not a
         -- typo: `import lib [type cell]` in a module whose `cell` is a
         -- function is answered with the kind it actually is.
-        notes offeredBy origin =
+        notes offeredBy =
           case (edKind ed, Map.findWithDefault [] (edName ed) offeredBy) of
           (Just k, others@(_ : _)) ->
             [ T.concat [
-                "`", edName ed, "` is ", kinds others, " in ", named origin,
+                "`", edName ed, "` is ", kinds others, " in ", named,
                 ", not ", kindName k
               ] ]
           -- A name the module declares but does not export is a different
           -- mistake from a name it never had: the first asks for the export
           -- list to change, the second for the spelling.
-          _ -> case origin of
-            Just p | Map.member (edName ed) (declaredTable nodes p) ->
+          _ -> case iSource i of
+            SrcModule p | Map.member (edName ed) (declaredTable nodes p) ->
               [ T.concat [
                   "`", edName ed, "` is declared in ", T.pack (baseName p),
                   " but not exported: a module offers the names its export list names"
                 ] ]
             _ -> [ offered offeredBy ]
 
-        named = \case
-          Just p -> T.pack (baseName p)
-          Nothing -> T.concat ["`@native ", nativeName, "`"]
+        named = case iSource i of
+          SrcModule p -> T.pack (baseName p)
+          SrcNative _ | T.null nativeName -> "@native"
+          SrcNative _ -> T.concat ["`@native ", nativeName, "`"]
 
         kinds = T.intercalate " and " . map kindName . mapKindNub . map imKind
 

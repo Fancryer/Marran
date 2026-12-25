@@ -9,10 +9,10 @@ output operations.
 
 ```marr
 module Main
-import @native             //| every native module
-import @native Numbers     //| or one at a time
-import @native Output
-import maybe [Maybe Some]  //| a Mårran module, by file name
+import @native Numbers [+]    //| add names to the unqualified scope
+import @native Output [sayn]  //| the module stays qualified too
+import @native Bytes          //| qualified only: Bytes::length, Bytes::at
+import maybe [Maybe Some]     //| a Mårran module, by file name
 ```
 
 The native module and name table is part of the implementation; every name
@@ -22,9 +22,8 @@ imported.  **Mårran modules** are ordinary source files under
 imported by file name, so a downloaded binary carries the library with it.
 The modules are grouped into eight packages — `std.core`, `std.containers`,
 `std.text`, `std.regex`, `std.math`, `std.system`, `std.test` and `std.net` —
-and the import spelling is flat either way (`import list`, never
-`import std.containers/list`).  This chapter specifies the complete interface
-of release `0.3.0`.
+and the import spelling is flat (`import list`, not a package path).  This
+chapter specifies the complete interface of release `0.3.0`.
 
 **Stability classification:** a name marked *provisional* is normative for
 `0.3.0`, but a breaking change to it is planned or considered likely in
@@ -44,7 +43,8 @@ changes, a stable name may still change in `0.3` with a migration note, as
 | `process` (whole module) | No streaming, interactive child or process handle; deferred to the `0.3.x` concurrency work. |
 | `time` (whole module) | No IANA time-zone database or historical offsets. |
 | `path` (whole module) | Lexical POSIX subset only; Windows path semantics are absent. |
-| `bytes`, `math` (whole modules); `Bytes` (native module) | Pure nullary constants (`bytes.empty ()`, `math.pi ()`, `math.e ()`, `format.empty ()`, `path.separator ()`, `http.default_limits ()`, native `bytes_empty`) may become top-level constants in `0.3.x`. |
+| `bytes`, `math` (whole modules); `Bytes` (native module) | Pure nullary constants (`bytes.empty ()`, `math.pi ()`, `math.e ()`, `format.empty ()`, `path.separator ()`, `http.default_limits ()`, native `empty`) may become top-level constants in `0.3.x`.  The native `Bytes` operation prefixes were removed in `0.3.0.2`. |
+| `File`, `Net`, `Process`, `Time` (native modules) | The `file_`, `net_`, `process_` and `time_` operation prefixes were removed in `0.3.0.2`; the unprefixed operation names are provisional for the rest of `0.3`. |
 | `Random` (native module) | `random_int` does not check that `low <= high`; the source `random` module exports the checked wrapper under the same name. |
 
 Compatibility and deprecation rules are in
@@ -483,17 +483,17 @@ sequence.  Without a seed the values are not reproducible across runs.
 These are operations of the effect `Time`:
 
 ```marr
-time_ms                  : () -> {Time} Int
-time_monotonic_ms        : () -> {Time} Int
-time_unix_ms             : () -> {Time} Int
-time_local_offset_minutes : () -> {Time} Int
+ms                  : () -> {Time} Int
+monotonic_ms        : () -> {Time} Int
+unix_ms             : () -> {Time} Int
+local_offset_minutes : () -> {Time} Int
 sleep                    : Int -> {Time} ()
 ```
 
-`time_ms` returns CPU time in milliseconds, not wall-clock time.
-`time_monotonic_ms` is a non-decreasing clock with an arbitrary zero, for
-measuring durations.  `time_unix_ms` is wall-clock milliseconds since
-1970-01-01T00:00:00Z.  `time_local_offset_minutes` is the host's current UTC
+`ms` returns CPU time in milliseconds, not wall-clock time.
+`monotonic_ms` is a non-decreasing clock with an arbitrary zero, for
+measuring durations.  `unix_ms` is wall-clock milliseconds since
+1970-01-01T00:00:00Z.  `local_offset_minutes` is the host's current UTC
 offset, including daylight saving, in minutes east of UTC.  `sleep n` pauses
 for `n` microseconds.
 
@@ -523,10 +523,10 @@ These are operations of the effect `File`:
 read_file        : String -> {File; Error} String
 write_file       : String -> String -> {File; Error} ()
 append_file      : String -> String -> {File; Error} ()
-file_exists      : String -> {File} Boolean
-file_is_file     : String -> {File} Boolean
-file_is_dir      : String -> {File} Boolean
-file_walk        : String -> {File; Error} [String]
+exists      : String -> {File} Boolean
+is_file     : String -> {File} Boolean
+is_dir      : String -> {File} Boolean
+walk        : String -> {File; Error} [String]
 delete_file      : String -> {File; Error} ()
 list_directory   : String -> {File; Error} [String]
 
@@ -537,15 +537,15 @@ rename_file      : String -> String -> {File; Error} ()
 make_directory   : String -> {File; Error} ()
 make_directory_all : String -> {File; Error} ()
 remove_directory : String -> {File; Error} ()
-file_size        : String -> {File; Error} Int
-file_modified_ms : String -> {File; Error} Int
+size        : String -> {File; Error} Int
+modified_ms : String -> {File; Error} Int
 ```
 
 Paths are ordinary `String`s and are resolved by the host against the current
 working directory.  `read_file` returns the whole file as text; `write_file`
-replaces it; `append_file` adds to the end.  `file_exists` is total and returns
-`false` for a path the system cannot inspect; `file_is_file` and `file_is_dir`
-are the total tests of the path's kind.  `file_walk root` returns every regular
+replaces it; `append_file` adds to the end.  `exists` is total and returns
+`false` for a path the system cannot inspect; `is_file` and `is_dir`
+are the total tests of the path's kind.  `walk root` returns every regular
 file below `root` recursively, in a stable sorted order, with `root` as the
 path prefix; a symbolic link to a file is reported as a file, a symbolic link
 to a directory is skipped, and the walk never descends into a link, so a link
@@ -557,11 +557,11 @@ integer array whose elements are all in 0–255, performing `Error` otherwise;
 `Bytes.check` reports an out-of-range element as `Left` instead.  `rename_file` moves a file within the
 host.  `make_directory` fails if the directory already exists;
 `make_directory_all` creates the parents and succeeds if it is already there.
-`remove_directory` removes only an empty directory.  `file_size` is in bytes,
-and `file_modified_ms` is milliseconds since the Unix epoch.
+`remove_directory` removes only an empty directory.  `size` is in bytes,
+and `modified_ms` is milliseconds since the Unix epoch.
 
 Every operation that can fail performs `Error` as well as `File`, so a program
-can catch a missing file with `try` or `under Error`.  `file_exists` and `File`
+can catch a missing file with `try` or `under Error`.  `exists` and `File`
 itself stay in the row even when the operation succeeds.
 
 ## 10.2.15. Process
@@ -569,20 +569,20 @@ itself stay in the row even when the operation succeeds.
 These are operations of the effect `Process`:
 
 ```marr
-process_run    : String -> [String] -> {Process; Error} (Int, (String, String))
-process_run_in : String -> [String] -> String -> {Process; Error} (Int, (String, String))
-process_run_with_stdin : String -> [String] -> String -> {Process; Error} (Int, (String, String))
-process_run_bytes    : String -> [String] -> {Process; Error} (Int, (Bytes, Bytes))
-process_run_bytes_in : String -> [String] -> String -> {Process; Error} (Int, (Bytes, Bytes))
+run    : String -> [String] -> {Process; Error} (Int, (String, String))
+run_in : String -> [String] -> String -> {Process; Error} (Int, (String, String))
+run_with_stdin : String -> [String] -> String -> {Process; Error} (Int, (String, String))
+run_bytes    : String -> [String] -> {Process; Error} (Int, (Bytes, Bytes))
+run_bytes_in : String -> [String] -> String -> {Process; Error} (Int, (Bytes, Bytes))
 ```
 
-`process_run command args` runs the command directly, not through a shell, waits
+`run command args` runs the command directly, not through a shell, waits
 for it and captures both streams.  The result is `(code, (stdout, stderr))`;
-code `0` is success.  `process_run_in command args cwd` also sets the working
+code `0` is success.  `run_in command args cwd` also sets the working
 directory; an empty `cwd` inherits the current one.
-`process_run_with_stdin command args input` writes the UTF-8 encoding of
-`input` to the child's standard input and closes it.  `process_run_bytes` and
-`process_run_bytes_in` are the binary versions: they capture `Bytes` and do
+`run_with_stdin command args input` writes the UTF-8 encoding of
+`input` to the child's standard input and closes it.  `run_bytes` and
+`run_bytes_in` are the binary versions: they capture `Bytes` and do
 not assume either stream is UTF-8.  Every child inherits the environment.
 
 A missing executable, a bad working directory or a wait failure performs
@@ -594,35 +594,35 @@ and captures its whole output, so it is not a streaming or interactive API.
 These are operations of the effect `Net`:
 
 ```marr
-net_connect   : String -> Int -> {Net; Error} Int
-net_listen    : String -> Int -> {Net; Error} Int
-net_accept    : Int -> {Net; Error} (Int, (String, Int))
-net_local_port : Int -> {Net; Error} Int
-net_resolve   : String -> {Net; Error} [String]
-net_send_bytes : Int -> Bytes -> {Net; Error} Int
-net_recv_bytes : Int -> Int -> {Net; Error} Bytes
-net_recv_all  : Int -> Int -> {Net; Error} Bytes
-net_recv_line : Int -> Int -> {Net; Error} Bytes
-net_peer_address : Int -> {Net; Error} (String, Int)
-net_close     : Int -> {Net} ()
-net_close_listener : Int -> {Net} ()
+connect   : String -> Int -> {Net; Error} Int
+listen    : String -> Int -> {Net; Error} Int
+accept    : Int -> {Net; Error} (Int, (String, Int))
+local_port : Int -> {Net; Error} Int
+resolve   : String -> {Net; Error} [String]
+send_bytes : Int -> Bytes -> {Net; Error} Int
+recv_bytes : Int -> Int -> {Net; Error} Bytes
+recv_all  : Int -> Int -> {Net; Error} Bytes
+recv_line : Int -> Int -> {Net; Error} Bytes
+peer_address : Int -> {Net; Error} (String, Int)
+close     : Int -> {Net} ()
+close_listener : Int -> {Net} ()
 ```
 
 A handle is a raw `Int`; the Mårran `net` module wraps it in a transparent
 record, and a program should use that module rather than the numbers.
-`net_connect host port` resolves the host and opens a TCP connection;
-`net_listen host port` binds and listens, where port `0` asks the host for an
-ephemeral port that `net_local_port` reports.  `net_accept` blocks until a
-client arrives and returns its handle and `(host, port)`.  `net_resolve`
+`connect host port` resolves the host and opens a TCP connection;
+`listen host port` binds and listens, where port `0` asks the host for an
+ephemeral port that `local_port` reports.  `accept` blocks until a
+client arrives and returns its handle and `(host, port)`.  `resolve`
 returns numeric addresses.
 
-`net_send_bytes` writes as much as the host accepts and returns the count;
-`net_recv_bytes handle n` returns at most `n` bytes as `Bytes`, and an empty
-value means the peer closed the connection.  `net_recv_all limit`
+`send_bytes` writes as much as the host accepts and returns the count;
+`recv_bytes handle n` returns at most `n` bytes as `Bytes`, and an empty
+value means the peer closed the connection.  `recv_all limit`
 reads until the peer closes and performs `Error` when the stream is longer
-than `limit`; `net_recv_line limit` returns one line without its terminating
+than `limit`; `recv_line limit` returns one line without its terminating
 LF (a CR before the LF is dropped) and performs `Error` when the line is
-longer than `limit`.  `net_close` and `net_close_listener` are idempotent.
+longer than `limit`.  `close` and `close_listener` are idempotent.
 Every call except the two closes can perform `Error`; `net` turns that into
 `Left`.  The operations block; there are no timeouts, no UDP and no TLS.
 
@@ -723,9 +723,9 @@ imported by file name, without `@native`, and the header spells the module
 with a capital:
 
 ```marr
-import list                    //| list.marr declares `module List`
+import list [List]             //| list.marr declares `module List`
 import iter [of_array as iter_of_array]
-import prelude                 //| the types and small eliminators
+import prelude [_]             //| the types and small eliminators
 ```
 
 A file next to the importer wins over the bundled copy, so a project can
@@ -877,7 +877,7 @@ or `Right y`.
 ### Prelude
 
 ```marr
-import prelude
+import prelude [_]
 ```
 
 `prelude` re-exports the types, their constructors and the small unambiguous
@@ -919,10 +919,10 @@ there; `find_index` returns its index; `index_of x xs` uses structural `==`.
 The predicate's row is the row of the call, and a match stops the walk, so a
 predicate that performs an effect pays only for the elements it visited.
 
-Importing both `@native Arrays` (or `@native`) and `array` brings `map`,
-`filter`, `foldl` and the rest twice; keep one spelling, or alias the module
-whose names you do not mean.  The same applies to `list` and `iter`, which
-also define `map` and `filter`.
+Importing the unqualified names of both `@native Arrays [_]` and `array [_]`
+brings `map`, `filter`, `foldl` and the rest twice; keep one spelling, or alias
+the module whose names you do not mean.  The same applies to `list` and `iter`,
+which also define `map` and `filter`.
 
 ### List
 
@@ -1329,10 +1329,9 @@ show (of_array [0, 10, 255])   //| [0x00, 0x0a, 0xff]
 show (of_array [])             //| []
 ```
 
-The native `Bytes` module spells the same operations `bytes_empty`,
-`bytes_length`, `bytes_at`, `bytes_slice`, `bytes_concat`, `bytes_repeat`,
-`bytes_of_array`, `bytes_to_array`, `bytes_compare`, `bytes_append`,
-`bytes_find`, `bytes_split` and `bytes_starts_with`; this module is the
+The native `Bytes` module offers the same operations: `empty`, `length`,
+`at`, `slice`, `concat`, `repeat`, `of_array`, `to_array`, `compare`,
+`append`, `find`, `split` and `starts_with`; this module is the
 convenient surface over them.
 
 `parse with [Bytes]` accepts exactly that form: a bracketed, comma-separated
@@ -1839,8 +1838,9 @@ never descends into a link, so a link cycle cannot hang it.
 
 Text is UTF-8: `read_text` and `write_text` decode and encode it strictly, not
 through the host locale.  Use `read_bytes`/`write_bytes` for data that is not
-text.  A program that wants the old native names imports `@native File`
-instead.
+text.  The raw native `File` operations (`read_file`, `write_file`,
+`delete_file`, `list_directory` and the rest) are available under `File::`;
+this module renames and wraps them as total `Either` values.
 
 ### Path
 
@@ -2033,7 +2033,7 @@ to_iso8601   : DateTime -> String
 to_rfc3339   : DateTime -> String
 ```
 
-`cpu_ms` is the native `time_ms`; `monotonic_ms` and `unix_ms` are the new
+`cpu_ms` is the native `ms`; `monotonic_ms` and `unix_ms` are the new
 native clocks.  `sleep_ms n` sleeps for `n` milliseconds and does nothing for
 `n <= 0`.
 
@@ -2380,18 +2380,18 @@ Native modules:
 | `Booleans` | connectives | none |
 | `Functions` | combinators | row-polymorphic |
 | `Arrays` | collection functions | `head`, `tail` and `at` may perform `Error` |
-| `Bytes` | the thirteen `bytes_*` operations on the opaque buffer | `bytes_at` and `bytes_of_array` perform `Error` |
+| `Bytes` (provisional) | the thirteen operations on the opaque buffer | `at` and `of_array` perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
 | `Output` | `say`, `sayn`, `trace`, `esay`, `esayn` | `Output` |
 | `Input` | `read_*`, `input_eof`, `read_all`, `read_all_lines` | `Input` |
 | `Random` | `random_*` | `Random` |
-| `Time` | the clocks, the local offset and `sleep` | `Time` |
+| `Time` (provisional) | the clocks, the local offset and `sleep` | `Time` |
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
-| `File` | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
-| `Process` | `process_run`, `process_run_in`, `process_run_with_stdin`, `process_run_bytes`, `process_run_bytes_in` | `Process`, failures also `Error` |
-| `Net` | the twelve `net_*` operations | `Net`, failures also `Error` |
+| `File` (provisional) | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
+| `Process` (provisional) | `run`, `run_in`, `run_with_stdin`, `run_bytes`, `run_bytes_in` | `Process`, failures also `Error` |
+| `Net` (provisional) | the twelve operations | `Net`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 | `FFI` | C scalar conversions `c*_of_int`/`int_of_c*`, `c*_of_float`/`float_of_c*` | conversions may perform `Error` |
@@ -2433,11 +2433,17 @@ Mårran modules:
 | `http` | HTTP/1.1 client and single-connection server over `net` | `Net`; `serve` and `serve_n` also `Error` |
 
 Importing a module of operations brings its effect name and its operations
-together.  Importing a value module brings only names.  A selective
-`import @native Numbers` is the whole module; `import @native` is every module,
-which is convenient in a small program and hides the interface in a large one.
-A Mårran module is a file: `import map` reads `map.marr`, and `as` keeps a name
-that would otherwise collide with a native or with another module.
+together.  Importing a value module brings only names.  An import is
+qualified-only by default: `import @native Numbers` makes `Numbers::+`
+available and leaves `+` unbound; a bracketed list adds names to the
+unqualified scope (`import @native Numbers [+]`), and `[_]` adds every export
+(`import @native Numbers [_]`).  `import @native` puts every native module in
+the qualified table under its module name; `import @native [_]` is not a
+form.  A Mårran module is a file: `import map` reads `map.marr` and is
+qualified-only; `import map [insert lookup]` adds the listed names, and `as`
+renames the module qualifier (`import map as M`).  A package module is named
+with `@package` (`import @tui Widgets [draw]`); `import @tui` makes `tui` the
+package qualifier for `tui::Widgets::draw`.
 
 ## 10.5. Conformance
 
@@ -2456,7 +2462,8 @@ from `app/marr/reference/10-stdlib.out`.
 
 ```marr
 module Main
-import @native
+import @native Strings [++]
+import @native Output [sayn]
 import text [length words pad_left]
 import json [Json parse_json show_json]
 import either [Either Left Right]

@@ -278,7 +278,8 @@ output is checked in CI from `app/marr/reference/08-effects.out`.
 
 ```marr
 module Main
-import @native
+import @native Numbers [* +]
+import @native Output [sayn]
 
 //| An effect, a row alias and a handler with `resume` and `then`.
 effect Double

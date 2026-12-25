@@ -70,7 +70,7 @@ freshDirectory tmp = go (0 :: Int)
 foreignBase :: T.Text
 foreignBase = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "foreign 'sqlite' effect Sqlite"
   , "  'sqlite3_open' as open : String -> Db;"
@@ -113,7 +113,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "accepts a foreign type declared before its foreign effect" $
       expectOk $ checkSource $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "foreign 'db' type Db close"
         , ""
@@ -127,7 +127,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "more than one foreign effect block declares library `db`" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect First"
           , "  'a' as f : String -> CInt32"
@@ -141,7 +141,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "declares the operation `f` twice" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : String -> CInt32;"
@@ -153,7 +153,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "declares the C symbol `a` twice" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : String -> CInt32;"
@@ -165,7 +165,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "cannot have an effect row" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : String -> {Error} CInt32"
@@ -176,7 +176,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "is not an operation of a foreign effect of library `db`" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as open : String -> CInt32"
@@ -188,7 +188,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "no foreign effect of library `db` is in scope" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'other' effect E"
           , "  'a' as close : String -> CInt32"
@@ -200,7 +200,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "must take exactly one parameter of type `Db`" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as close : String -> CInt32"
@@ -212,7 +212,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "must take exactly one parameter of type `Db`" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as close : (Db, String) -> CInt32"
@@ -223,7 +223,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "rejects an ambiguous release operation from two effects of one library" $ do
       let provider = T.unlines
             [ "module Provider [type H effect First funct make_h]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "foreign 'db' effect First"
             , "  'p_open' as open_h : String -> H;"
@@ -236,7 +236,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
             ]
           second = T.unlines
             [ "module Second [effect Second]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , "import Provider [type H]"
             , ""
             , "foreign 'db' effect Second"
@@ -246,7 +246,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "ambiguous release operation `close`" $
         checkFiles [("Provider.marr", provider), ("Second.marr", second)] $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import Provider [type H effect First funct make_h]"
           , "import Second [effect Second]"
           , ""
@@ -257,7 +257,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "rejects a type parameter on a foreign declaration" $ do
       r1 <- checkSource $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "foreign 'db' effect E[T]"
         , "  'a' as f : String -> CInt32"
@@ -266,7 +266,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       r1 `shouldSatisfy` isLeft
       r2 <- checkSource $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "foreign 'db' type Db[T] close"
         ]
@@ -276,7 +276,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "accepts every C scalar, Boolean, String, Bytes, handles, opaque aliases and pure callbacks" $
       expectOk $ checkSource $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "opaque type Wrapped = CInt32"
         , ""
@@ -308,7 +308,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "`Int`, which cannot cross the foreign boundary; convert it to a C scalar first (for example with `cint32_of_int`)" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : Int -> CInt32"
@@ -317,7 +317,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "`Float`, which cannot cross the foreign boundary; convert it to a C scalar first (for example with `cdouble_of_float`)" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : String -> Float"
@@ -336,7 +336,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       forM_ cases $ \(sig, needle) ->
         expectError needle $ checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Colour | Red | Blue"
           , "foreign 'db' effect E"
@@ -348,7 +348,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "a callback at the foreign boundary must be pure" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : (Int -> {E} Int) -> CInt32"
@@ -359,7 +359,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "names the type `Nope`, which is not a boundary type" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'db' effect E"
           , "  'a' as f : Nope -> CInt32"
@@ -369,7 +369,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "follows an opaque alias to its representation" $ do
       expectOk $ checkSource $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "opaque type Good = String"
         , "foreign 'db' effect E"
@@ -379,7 +379,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "`Int`, which cannot cross the foreign boundary" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "opaque type Bad = Int"
           , "foreign 'db' effect E"
@@ -390,7 +390,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "substitutes the representation of a parameterised opaque alias" $ do
       expectOk $ checkSource $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "opaque type Box [T] = T"
         , "foreign 'db' effect E"
@@ -400,7 +400,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "`Int`, which cannot cross the foreign boundary" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "opaque type Box [T] = T"
           , "foreign 'db' effect E"
@@ -412,7 +412,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "mentions the recursive opaque type `Loop`" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "opaque type Loop = Loop"
           , "foreign 'db' effect E"
@@ -463,7 +463,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
               ]))
           (T.unlines
             [ "module Main"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "foreign 'db' effect Db"
             , "  'db_close' as close : DbHandle -> CInt32"
@@ -535,7 +535,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
   describe "imports and renames" $ do
     let libraryModule = T.unlines
           [ "module Db [type Handle effect Sqlite funct open_db funct use_op]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "foreign 'sqlite' effect Sqlite"
           , "  'sqlite3_open' as open : String -> Handle;"
@@ -552,7 +552,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "imports a foreign effect and type and resolves renamed bindings" $
       expectOk $ checkFiles [("Db.marr", libraryModule)] $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , "import Db [type Handle as Connection effect Sqlite as DB funct open_db]"
         , ""
         , "funct touch (h Connection) : {DB} CInt32 = close h"
@@ -566,7 +566,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "carries a renamed opaque type inside an imported foreign operation" $ do
       let provider = T.unlines
             [ "module Provider [type Wrapped effect Lib funct wrap]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "opaque type Wrapped = String"
             , ""
@@ -578,7 +578,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
             ]
       expectOk $ checkFiles [("Provider.marr", provider)] $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , "import Provider [type Wrapped as W effect Lib as L funct wrap]"
         , ""
         , "funct use (w W) : {L} CInt32 = call w"
@@ -601,7 +601,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "must acquire a foreign handle" $
         checkSource $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct run () : Int ="
           , "  using x = 1 in x"
@@ -627,7 +627,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
     it "charges the local name of a renamed imported effect" $ do
       let libraryModule = T.unlines
             [ "module Db [type Handle effect Sqlite funct open_db]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "foreign 'sqlite' effect Sqlite"
             , "  'sqlite3_open' as open : String -> Handle;"
@@ -641,7 +641,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
       expectError "the body performs effects that the declared row does not allow: DB" $
         checkFiles [("Db.marr", libraryModule)] $ T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import Db [type Handle as Connection effect Sqlite as DB funct open_db]"
           , ""
           , "funct run (n CInt32) : CInt32 ="
@@ -649,7 +649,7 @@ foreignSpec = describe "foreign declarations and boundary typing" $ do
           ]
       expectOk $ checkFiles [("Db.marr", libraryModule)] $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , "import Db [type Handle as Connection effect Sqlite as DB funct open_db]"
         , ""
         , "funct run () : {DB} Connection ="

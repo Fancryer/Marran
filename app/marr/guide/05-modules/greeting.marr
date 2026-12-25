@@ -1,4 +1,4 @@
 module Greeting [greet]
-import @native
+import @native Strings [++]
 
 funct greet (s String) : String = 'Greetings, ' `++` s

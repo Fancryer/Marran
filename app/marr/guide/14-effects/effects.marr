@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [* +]
+import @native Output [sayn]
 
 //| An effect, its operations, a row alias and one handler.
 effect Math

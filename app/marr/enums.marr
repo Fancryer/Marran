@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [ieq]
+import @native Output [sayn]
 
 //| Энумы и `match`: конструктор — обычная функция (`Some 5`), а образец
 //| пишет `#`.  Ожидается 6 строк: Some 5 / None / 5 / none / cdef / two

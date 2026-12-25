@@ -1,5 +1,7 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Functions [apply]
+import @native Output [sayn]
 
 //| Эффектная полиморфность apply: чистая и эффектная функции в одной программе.
 //| Ожидается: hello, затем 42

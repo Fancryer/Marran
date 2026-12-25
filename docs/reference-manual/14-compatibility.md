@@ -65,7 +65,10 @@ after `0.2.9.9` and is no longer supported after that release.
 
 `0.3` does not promise source compatibility with `0.2`.  `0.3.0` ships the
 FFI and opaque-type surface, `using` and the `rec`/signed-literal changes with
-migration notes for every breaking change.  In particular, the
+migration notes for every breaking change.  `0.3.0.2` makes imports
+qualified-only by default, removes the `#` import selector and the native
+operation prefixes, and replaces the package path prefix with `@package`, with
+dedicated migration diagnostics for the old spellings.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -93,6 +96,13 @@ The language work after `0.2.9.9` is fixed as follows.
   in the `0.2` line only because the build tool names a component
   `<package>-exe` by default; the program itself is `marran`.  The rename
   lands in `0.3.0.1`, and `marran-exe` is not kept as an alias.
+- **`0.3.0.2` — imports and packages.**  Imports are qualified-only by
+  default, with additive selective lists and the sole wildcard `[_]`;
+  module and package aliases, `@package` imports, three-segment `p::m::d`
+  names and on-demand package loading are added.  The `#` import selector,
+  the package path prefix and the native `bytes_`, `file_`, `net_`,
+  `process_` and `time_` prefixes are removed with migration diagnostics, and
+  `Mutation`, `Io` and `Main` are built-in row aliases.
 - **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
   of FFI on a real task, and the first package with a native artifact that Mörkö
   distributes.

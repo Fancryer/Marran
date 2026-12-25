@@ -6,6 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.2 - 2026-12-25
+
+Imports and packages: qualified-only imports, selective lists and the `[_]`
+wildcard, module and package aliases, `@package` imports, on-demand package
+loading, and the removal of `#` import selectors and native operation
+prefixes.
+
+- Imports are qualified-only by default: `import m` makes `m::name` available
+  without unqualified names.  A bracketed list is additive
+  (`import m [f g as h]`), `[_]` is the sole-element wildcard
+  (`import m [_]`), and mixed or kinded wildcards are rejected.  There are no
+  implicit re-exports: a module without an export list offers only its own
+  declarations.
+- Module aliases (`import m as M`, `import @p m as M`, and combined package
+  and module aliases) replace the qualifier or module segment from that
+  import.  A package alias replaces the package qualifier (`import @p as T`).
+- Package imports use `@package`: `import @p` introduces `p::m::d` and loads
+  package modules on demand, while `import @p m` supplies both `m::d` and
+  `p::m::d`.  Two packages exporting one module name report the bare qualifier
+  as ambiguous and name the package-qualified alternatives.  Directory imports
+  join paths without requiring a trailing slash, package paths and package
+  imports are confined to the package root (including symlink resolution), and
+  the old `pkg/module` path prefix is rejected with the `@package` spelling.
+- `@native` is a scope marker: `import @native` puts every native module in
+  the qualified table, `import @native Module` one module, and `[f]`/`[_]`
+  add unqualified names by the same rules as source modules.
+  `import @native [_]` is not a form.
+- `#` import selectors are removed.  `import Base#map` and
+  `import Base#funct map` are syntax errors naming the bracket form, and
+  `import Base#map as transform` points to `import Base [map as transform]`.
+- Native operation prefixes `bytes_`, `file_`, `net_`, `process_` and `time_`
+  are removed: `Bytes::length`, `File::exists`, `Net::connect`,
+  `Process::run` and `Time::ms` are the qualified spellings, with the bare
+  names added through a bracket list.  The native `Bytes`, `File`, `Net`,
+  `Process` and `Time` modules are marked provisional in chapter 10, and the
+  standard-library wrapper modules use the new names.
+- `Mutation`, `Io` and `Main` are built-in row aliases visible in every
+  module.
+- The parser, loader, checker, interpreter, TROLL/BAMSE generation, warnings,
+  formatter, LSP (semantic tokens, hover, completion, references/rename and
+  import suggestions for aliases, package qualifiers and wildcards) and the
+  VS Code grammar cover the new surface.  Qualified-only unqualified uses
+  carry a note naming the qualified spelling and the bracket or `[_]` fix.
+- The examples, standard-library packages, test fixtures, guide, reference
+  manual, companion references and README are migrated; the FFI runtime suite
+  and package-manager smoke test use the new spelling.  The source
+  standard-library manifests accept compiler `0.3.0.2`.
+
 ## 0.3.0.1 - 2026-12-24
 
 The compiler command is `marran`; `marran-exe` is not kept as an alias.

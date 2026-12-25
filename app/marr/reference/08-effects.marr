@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [* +]
+import @native Output [sayn]
 
 //| An effect, a row alias and a handler with `resume` and `then`.
 effect Double

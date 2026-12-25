@@ -36,7 +36,7 @@ with the program is a failure.
 
 ```marr
 module Main
-import @native
+import @native Output [sayn]
 
 funct main () : {Output} () =
   sayn 'Hello, world!'

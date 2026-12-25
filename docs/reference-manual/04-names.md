@@ -46,25 +46,39 @@ and each of its operations in the value namespace.
 
 ## 4.2. Names and qualification
 
-A qualified reference has exactly one module part:
+A qualified reference has two or three segments:
 
 ```marr
 M::map
+tui::Widgets::draw
 ```
 
 The module part is the imported module's header name or the base name of its
-file.  If `lib.marr` has header `module Library`, both `Library::name` and
-`lib::name` name its exported declarations.  Keeping the header name and the
-file base name equal is a convention, not a requirement.  `A::B::c` is not a
-name.
+file, unless an import aliases it (`import Lib as L`).  If `lib.marr` has
+header `module Library`, both `Library::name` and `lib::name` name its exported
+declarations.  Keeping the header name and the file base name equal is a
+convention, not a requirement.  A three-segment name requires a package import
+(`import @tui` or `import @tui Widgets`); a longer chain is rejected.
 
 Qualification is disambiguation, not a way around the module system: the name
-must be exported by the module and brought in by the import.  A local
-declaration of the importing module takes only the unqualified spelling:
+must be exported by the module and imported.  An import is qualified-only by
+default, so `import Lib` makes `Lib::identify` available and leaves the bare
+`identify` out of scope.  A selective list adds unqualified names without
+narrowing the qualified table, and `[_]` adds every export:
+
+```marr
+import Base              //| qualified only
+import Base [map filter as keep]
+import Base [_]
+import Base as B [map]   //| B::map and map
+```
+
+A local declaration of the importing module takes only the unqualified
+spelling:
 
 ```marr
 module Use
-import Lib
+import Lib [identify]
 
 funct identify (x Int) : Int = x
 
@@ -75,28 +89,26 @@ Here `identify` is the local function and `Lib::identify` is the import.  The
 same holds for type, effect, row and constructor names.  A local binding does
 not affect a qualified name either.
 
-An import can rename a name locally:
+An import can rename a name locally with `as` inside the brackets:
 
 ```marr
 import Base [map as transform]
-import Base#map as transform
 ```
 
-The renamed spelling is the one the importing module uses.  The original
-spelling is not available unless another import item or import brings it.  A
-rename reaches the body of the imported declaration: types, rows, effect
-signatures, constructors and operations are rewritten into the importing
-module's local vocabulary, so an importer that writes `Shade` does not receive
-a declaration that still mentions `Colour`.
+The renamed spelling is the one the importing module uses unqualified; the
+qualified spelling `Base::map` still names the declaration.  A rename reaches
+the body of the imported declaration: types, rows, effect signatures,
+constructors and operations are rewritten into the importing module's local
+vocabulary, so an importer that writes `Shade` does not receive a declaration
+that still mentions `Colour`.
 
 ## 4.3. Modules, exports and imports
 
 A file begins with a `module` header and may have an export list.  A module
-without an export list offers its own declarations and the declarations it
-imported from other source files.  Native names are the exception: `import
-@native` is how a file obtains native names for itself, and it does not
-re-export them; a module that wants to offer a native name must name it in an
-export list.
+without an export list offers its own declarations only; there are no implicit
+re-exports.  Re-exporting an imported name requires an explicit export list
+that names it, and the import must have brought the name into the unqualified
+scope (a selective list or `[_]`).  `import B [_]` sees only B's export table.
 
 An export item names a declared or imported name.  If a kind is written, the
 name must exist in that namespace; a wrong kind is reported at the export item
@@ -107,43 +119,58 @@ Import forms:
 
 | Form | Effect |
 |---|---|
-| `import Base` | imports everything `Base` exports unqualified and makes `Base::name` available |
-| `import Base#map` | imports only `map`; other names are unavailable under both spellings |
-| `import Base [map filter as keep]` | imports the listed names, with optional local renames |
-| `import 'lib/' [Base Util]` | loads `lib/Base.marr` and `lib/Util.marr` relative to the importing file |
-| `import @native` | imports every native module |
-| `import @native Numbers` | imports one native module |
+| `import Base` | makes `Base::name` available for every export; no unqualified names |
+| `import Base [map filter as keep]` | adds the listed names to the unqualified scope, with optional renames; the qualified table is unchanged |
+| `import Base [_]` | adds every export to the unqualified scope; the qualified table stays |
+| `import Base as B [map]` | uses `B` as the module qualifier instead of `Base` (or the file name) |
+| `import 'lib/' [Base Util]` | loads `lib/Base.marr` and `lib/Util.marr`; the trailing slash is optional |
+| `import @native` | puts every native module in the qualified table |
+| `import @native Numbers` | puts one native module in the qualified table |
+| `import @native Numbers [f]` / `[_]` | adds the listed names or every export of the named native module unqualified |
+| `import @p` | introduces the package qualifier for `p::m::d`, loading modules on demand |
+| `import @p Module [f]` | loads a package module, giving `Module::name` and `p::Module::name`; the list adds unqualified names |
+| `import @p as T Module as M` | aliases both segments: `M::name` and `T::M::name` |
 
-A selective import limits the module under both spellings: after
-`import Base#map`, `Base::filter` is refused.  Two imports that bring two
-values or two types of the same name are an error, and `as` is the way to
-resolve the clash.  A function and a type of the same name from different
-imports do not clash because they occupy different namespaces.  Two imports
-that bring the same declaration twice are harmless and deduplicated.
+A selective list is additive: after `import Base [map]`, `Base::filter` still
+resolves.  `[_]` must be the only element of its list and cannot take a kind.
+`import @native [_]` and `import @p [_]` are not forms; the wildcard applies to
+a named module.  The old `#` selector is a syntax error with migration help.
+Two imports that bring two values or two types of the same unqualified name
+are an error, and `as` is the way to resolve the clash.  A function and a type
+of the same name from different imports do not clash because they occupy
+different namespaces.  Two imports that bring the same declaration twice are
+harmless and deduplicated.
 
 ### Module search and packages
 
 A bare `import Name` looks for `Name.marr` next to the importing file, in the
-project's configured module directories, in package roots named by
-`morko.lock`, in the bundled example directories, and finally in the standard
-library embedded in the executable.  A module path provided by two roots is an
-error naming both rather than a precedence rule.  A path import is resolved
-against the importing file and must stay inside the project/package root.
+project's configured module directories, in the bundled example directories,
+and finally in the standard library embedded in the executable.  A package
+root is reached only through `@package`.  A module path provided by two roots
+is an error naming both rather than a precedence rule.  A path import is
+resolved against the importing file and must stay inside the project/package
+root; a package's own imports are confined to that package's root.
 
 The project's `marr.av` may set `modules` to a directory (relative to that
 file) whose `*.marr` files join the bare search; the default is `.`.  For a
 package, `morko` copies the package's module directory into `morko.lock`, and
 the loader reads that key rather than the package's own configuration.  A
-package is addressed in `0.3.0` by a path prefix:
+package is addressed with the `@package` marker:
 
 ```marr
-import tui/widgets [draw]
+import @tui Widgets [draw]
+import @tui 'widgets/buttons/' [Buttons]
+import @tui
 ```
 
-This loads `widgets.marr` under the `modules` directory of package `tui`; the
-prefix is a path, not a separate namespace, and a package's own imports stay
-relative to it.  The exact package resolution and containment rules are in
-[chapter 13](13-artifacts.md).
+This loads `Widgets.marr` (or the directory unit) under the `modules`
+directory of package `tui`; the package's own imports stay relative to it, and
+a candidate that leaves the package root is an error.  `import @tui` alone
+provides `tui::Widgets::draw` on demand; two packages with a module of the same
+name make the bare qualifier ambiguous.  The old 0.2 path prefix
+(`import tui/Widgets`) is no longer accepted and is reported with the
+`@package` spelling.  The exact package resolution and containment rules are
+in [chapter 13](13-artifacts.md).
 
 ### Private names and re-exports
 
@@ -156,13 +183,16 @@ through `B`.
 
 ### Native names
 
-`import @native` or `import @native Module` imports names from the built-in
-modules.  A native name keeps the module that declares it:
-`Output::sayn` resolves to the `sayn` of native module `Output`, while
-`Numbers::sayn` is refused because `Numbers` does not declare it.  A plain
-`sayn` is available only when the native module that declares it is imported.
-The native module names and their contents are specified in
-[chapter 10](10-standard-library.md).
+`@native` is a scope marker for the built-in modules.  `import @native` puts
+every native module in the qualified table, `import @native Module` one
+module, and `[f]`/`[_]` add unqualified names by the same rules as source
+modules.  A native name keeps the module that declares it: `Output::sayn`
+resolves to the `sayn` of native module `Output`, while `Numbers::sayn` is
+refused because `Numbers` does not declare it.  A plain `sayn` is available
+only when the native module that declares it is imported unqualified.  Native
+operation names have no module prefix (`Bytes::empty`, `File::exists`,
+`Time::ms`, `Net::connect`, `Process::run`).  The native module names and their
+contents are specified in [chapter 10](10-standard-library.md).
 
 ## 4.4. Scopes and shadowing
 
@@ -311,7 +341,9 @@ shadowing and sequential bindings.  Its expected output is checked in CI from
 
 ```marr
 module Main
-import @native
+import @native Numbers [+ -]
+import @native Conv [==]
+import @native Output [sayn]
 
 //| Recursive functions, lexical scope and sequential bindings.
 funct count_down (n Int) : {Output} () =

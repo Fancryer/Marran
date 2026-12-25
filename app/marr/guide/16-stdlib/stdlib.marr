@@ -1,5 +1,11 @@
 module Main
-import @native
+import @native Numbers [% + +. / > abs max neg to_float to_int]
+import @native Strings [++ contains join lower replace slen split sub trim upper]
+import @native Booleans [not]
+import @native Arrays [any foldl zip]
+import @native Pairs [fst]
+import @native Conv [parse show]
+import @native Output [sayn]
 
 //| The pure part of the standard library: numbers, strings, booleans,
 //| functions, arrays, pairs and conversions.

@@ -1,4 +1,6 @@
 module Main
-import @native
+import @native Numbers [*]
+import @native Output [sayn]
+import @native Input [read_int]
 
 funct main () : {Output; Input} () = sayn $ read_int () `*` 2

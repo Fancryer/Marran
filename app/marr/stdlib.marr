@@ -1,5 +1,8 @@
 module Main
-import @native
+import @native Numbers [% * + +. - / /. abs neg to_float to_int]
+import @native Strings [++ contains join lower replace slen split sub trim upper]
+import @native Booleans [&& and nand nor not ||]
+import @native Output [say sayn]
 
 //| Стандартная библиотека: арифметика, строки и булевы операции. Нативные
 //| модули дают имена без префикса (`+`, `slen`), и `import @native` ввозит их

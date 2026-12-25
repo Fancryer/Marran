@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| Повторные вызовы одной лямбды не должны делить параметр. Ожидается: 3, затем 4, затем 3
 funct main () : {Output} () =

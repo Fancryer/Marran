@@ -1,5 +1,10 @@
 module Main
-import @native
+import @native Numbers [+ < ieq pred]
+import @native Booleans [not]
+import @native Memory [force]
+import @native Output [say sayn]
+import @native Input [read_int]
+import @native Random [random_int]
 
 
 funct while (pred () -> Main Boolean) (do () -> Main ()) : Main () =

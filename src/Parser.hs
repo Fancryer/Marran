@@ -50,6 +50,7 @@ module Parser(
 where
 import Data.Void
 import Data.Text(Text)
+import qualified Data.Char as Char
 
 import Text.Megaparsec(
     Parsec,
@@ -100,7 +101,7 @@ import Span (Span(..), mergeSpan)
 import Ast
 import CScalar (CScalar(..), cScalarName)
 import qualified Data.Text as T
-import Utils (Pretty(pretty), qualifyName)
+import Utils (Pretty(pretty))
 import Data.Foldable (toList)
 
 type Parser = Parsec Void [LToken]
@@ -432,15 +433,16 @@ name = tok test
     test (TName t) = Just t
     test _ = Nothing
 
--- | A name a use may qualify with its module: @Name@ or @Module::Name@.
+-- | A name a use may qualify: @Name@, @Module::Name@ or @Package::Module::Name@.
 --
---   Only a reference is qualified.  A declaration, a parameter, a field and a
---   type variable are plain @name@: a module does not declare names in another
---   module's namespace, and @::@ there would only be a mistake.
+--   The parser reads any chain of @::@ segments; the loader decides how many
+--   segments it accepts and reports a longer chain.  Only a reference is
+--   qualified: a declaration, a parameter, a field and a type variable are
+--   plain @name@.
 qualifiedName = do
-  m <- name
-  n <- optional (try (symbol TColonColon *> name))
-  pure $ maybe m (qualifyName m) n
+  first <- name
+  rest <- many (try (symbol TColonColon *> name))
+  pure $ T.intercalate "::" (first : rest)
 
 infixName = tok test
   where
@@ -560,55 +562,166 @@ exportDecl = do
   sp <- spanUpToHere (spanFromPositions start start)
   pure $ ExportDecl sp kind n alias
 
--- | @import a@, @import a#f@, @import a [f g as h]@, @import 'dir/' [a b]@,
+-- | The next token without consuming it.
+peekToken :: Parser (Maybe Token)
+peekToken = lookAhead (optional (tok Just))
+
+-- | @import m@, @import m [f g as h]@, @import m as M [f]@, @import m [_]@,
+--   @import 'dir/' [a b]@, @import @p m@, @import @p as T m as M@,
 --   @import @native Numbers@.
 --
---   The module part follows the export list's grammar, because both list names
---   of the same five kinds and both allow @as@.  The `#` form is the one-name
---   spelling of the list form: it reads like a selector, which is what a reader
---   looking for a single function wants to write.
---
---   A native import is marked with `@` before the module, so `@native` is read
---   as a marker and a name rather than as a keyword: the grammar has no word
---   for the native scope, and a program that declares a module called `native`
---   would otherwise be ambiguous.
+--   An import with no list brings the module's exports into the qualified
+--   table only; the bracketed list adds unqualified names.  `as` after a
+--   module renames its qualifier, while `as` inside the brackets renames an
+--   imported name.  The old @m#f@ selector is refused with the bracket
+--   spelling in the message.
 importDecl :: Parser ImportDecl
 importDecl = do
   start <- currentPos
   keyword KWImport
-  native <- optional nativeMarker
-  unit <- case native of
-    -- `import @native` alone is the whole native scope.  The next token is
-    -- either the end of the imports or a declaration; `optional` is enough to
-    -- tell them apart, because neither starts with a name of an import unit.
-    Just _ -> optional importUnit
+  (scope, scopeAlias) <- importScopeOrLocal
+  unit <- case scope of
+    -- A local import always names a unit.  A scoped import may stop after the
+    -- marker (`import @p` or `import @native`); the next token then belongs to
+    -- the next import or declaration.
     Nothing -> Just <$> importUnit
+    Just _ -> do
+      u <- optional importUnit
+      case u of
+        Just (ImportDir _ _) | scope == Just ImportNative ->
+          fail "a native import names a native module, not a directory"
+        Just _ -> pure u
+        Nothing -> do
+          t <- peekToken
+          case t of
+            Just TSquareL -> fail $ T.unpack $ scopeWildcardMessage scope
+            Just TUnderscore -> fail $ T.unpack $ scopeWildcardMessage scope
+            _ -> pure Nothing
   sp <- spanUpToHere (spanFromPositions start start)
-  pure $ ImportDecl sp (isJust native) unit
+  pure $ ImportDecl sp scope scopeAlias unit
 
--- | The `@native` of an import: `@` and the word after it.
-nativeMarker :: Parser ()
-nativeMarker = do
-  symbol TAt
-  n <- name
-  if n == "native" then pure () else fail nativeMarkerMessage
+scopeWildcardMessage :: Maybe ImportScope -> Text
+scopeWildcardMessage scope = case scope of
+  Just (ImportPackage p) ->
+    "`[_]` applies to a named module: write `import @" <> p <> " m [_]`"
+  _ -> "`[_]` applies to a named module: write `import @native Numbers [_]`"
 
-nativeMarkerMessage :: String
-nativeMarkerMessage = "an import starts with a module name, or with `@native` for the native modules"
+-- | Read the optional scope marker: `@native`, `@package`, or neither.
+--
+--   `@native` is reserved: a package cannot be named `native`.  A package
+--   name containing `/` is a path written in the wrong place, and the error
+--   shows the directory spelling.
+importScopeOrLocal :: Parser (Maybe ImportScope, Maybe Text)
+importScopeOrLocal = do
+  t <- peekToken
+  case t of
+    Just TAt -> do
+      symbol TAt
+      p <- name
+      if p == "native"
+        then do
+          t2 <- peekToken
+          case t2 of
+            Just (TKW KWAs) ->
+              fail "`@native` cannot have an alias; alias a native module: `import @native Numbers as N`"
+            _ -> pure (Just ImportNative, Nothing)
+        else if "/" `T.isInfixOf` p || "\\" `T.isInfixOf` p
+          then fail $ T.unpack $ packageSlashMessage p
+          else do
+            alias <- optional (keyword KWAs *> name)
+            pure (Just (ImportPackage p), alias)
+    _ -> pure (Nothing, Nothing)
+
+packageSlashMessage :: Text -> Text
+packageSlashMessage p =
+  T.concat [
+      "a package name cannot contain `/`: write `import @", pkg,
+      " '", dir, "' [", modName, "]`"
+    ]
+  where
+    (pkg, rest0) = T.breakOn "/" p
+    rest = T.drop 1 rest0
+    parts = filter (not . T.null) (T.splitOn "/" rest)
+    dir = T.concat [T.intercalate "/" parts, "/"]
+    modName = case reverse parts of
+      (lastPart : _) -> capitalize lastPart
+      [] -> "Module"
+    capitalize t = case T.uncons t of
+      Nothing -> t
+      Just (c, cs) -> T.cons (Char.toUpper c) cs
 
 importUnit :: Parser ImportUnit
 importUnit = choice [
     ImportDir <$> stringLiteral <*> brackets (some importUnit),
-    try importModuleNames,
-    ImportModule <$> name <*> pure Nothing
+    importModule
   ]
 
--- | @a#f@ and @a [f g as h]@.
-importModuleNames :: Parser ImportUnit
-importModuleNames = do
+-- | @m@, @m as M@, @m [f g as h]@, @m as M [_]@.
+importModule :: Parser ImportUnit
+importModule = do
   n <- name
-  names <- (pure <$> (symbol TSharp *> exportDecl)) <|> brackets (some exportDecl)
-  pure $ ImportModule n (Just names)
+  t <- peekToken
+  case t of
+    Just TSharp -> do
+      ed <- lookAhead (symbol TSharp *> exportDecl)
+      fail $ T.unpack $ T.concat [
+          "`#` is no longer accepted in an import; write `import ",
+          n, " [", pretty ed, "]`"
+        ]
+    _ -> pure ()
+  alias <- optional (keyword KWAs *> name)
+  names <- optional importNames
+  t2 <- peekToken
+  case t2 of
+    Just TUnderscore ->
+      fail "`_` is only an import wildcard in brackets: write `[_]`"
+    _ -> pure ()
+  pure $ ImportModule n alias names
+
+-- | @[f g as h]@ or @[_]@.  The wildcard is the sole element and takes no
+--   kind.
+importNames :: Parser ImportNames
+importNames = do
+  symbol TSquareL
+  t <- peekToken
+  case t of
+    Just TUnderscore -> do
+      _ <- lookAhead $ do
+        _ <- symbol TUnderscore
+        t2 <- peekToken
+        case t2 of
+          Just TSquareR -> pure ()
+          _ -> fail "`_` must be the only element of an import list"
+      _ <- symbol TUnderscore
+      _ <- symbol TSquareR
+      pure ImportWildcard
+    _ -> do
+      ds <- some importItem
+      _ <- symbol TSquareR
+      pure (ImportSelect ds)
+
+-- | One item of an import list, with the same kind and alias grammar as an
+--   export item.
+importItem :: Parser ExportDecl
+importItem = do
+  start <- currentPos
+  t <- peekToken
+  case t of
+    Just TUnderscore ->
+      fail "`_` must be the only element of an import list"
+    _ -> pure ()
+  kinded <- optional $ try $ lookAhead $ do
+    _ <- declKind
+    _ <- symbol TUnderscore
+    pure ()
+  case kinded of
+    Just () -> fail "`_` cannot take a kind in an import list; write `[_]` alone"
+    Nothing -> pure ()
+  kind <- optional declKind
+  n <- name
+  alias <- optional (keyword KWAs *> name)
+  sp <- spanUpToHere (spanFromPositions start start)
+  pure $ ExportDecl sp kind n alias
 
 
 declKind :: Parser DeclKind

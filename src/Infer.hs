@@ -167,8 +167,9 @@ import TypedIR (
 import Data.Text (Text)
 import Control.Lens (use, (.=), (%=))
 import ErrorContext (IrFrame (IrFrame), ErrorFrame (..))
-import Suggest (privateNote, qualifiedNote, suggestionNote)
-import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), DeclKind(..), Unit(..), Program(..), tableEntries, QualifiedAlias(..), qualifiedAliases)
+import Suggest (privateNote, qualifiedNote, qualifiedOnlyNote, suggestionNote)
+import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), DeclKind(..), Unit(..), Program(..), tableEntries, QualifiedAlias(..), qualifiedAliases, importUnits)
+import System.FilePath (takeFileName, dropExtension)
 import Span (Span)
 import Data.Set (Set)
 
@@ -871,11 +872,11 @@ matchingReleaseOps scope def =
       _ -> False
 
 ambiguousRelease :: Text -> Text -> Text -> [Types.ForeignEffectDef] -> TypeCheckM a
-ambiguousRelease lib name close effects =
+ambiguousRelease lib name close matches =
   throwTypeCheckError $ TypeError $ T.concat [
       "ambiguous release operation `", close, "` for foreign type `", name
     , "`: library `", lib, "` has several matching operations in scope ("
-    , T.intercalate ", " (nub (map Types.foreignEffectName effects)), ")"
+    , T.intercalate ", " (nub (map Types.foreignEffectName matches)), ")"
     ]
 
 checkForeignOperation :: Scope -> Text -> Funct -> TypeCheckM ()
@@ -1013,7 +1014,11 @@ moduleScope ::
   -> TypeCheckM Scope
 moduleScope args tables path header = do
   let resolved = tableEntries (mhResolved header)
-      natives = [ imName imp | (_, imp) <- resolved, FromNative _ <- [imOrigin imp] ]
+      nativeEntries =
+        [ (moduleName, local, imName imp)
+        | (local, imp) <- resolved
+        , FromNative moduleName <- [imOrigin imp]
+        ]
       -- An import may rename a type-level declaration: the enumeration of
       -- `enum Colour as Shade`, or the effect of `effect Write as Save`.  Every
       -- declaration named beside it mentions those names -- a constructor says
@@ -1025,8 +1030,16 @@ moduleScope args tables path header = do
         | (local, imp) <- resolved
         , imKind imp /= KindFunct
         , local /= imName imp
+        , FromModule _ <- [imOrigin imp]
         ]
-  base0 <- Scope.nativeScope (`elem` natives) args
+  -- The native names are built only under the local spellings this module
+  -- imported: an unqualified import has the declared name, a qualified-only or
+  -- renamed import has an internal or alias spelling, and the declared name is
+  -- not left visible unqualified.
+  base0 <- Scope.nativeScope
+    [ (moduleName, declared, local)
+    | (moduleName, local, declared) <- nativeEntries
+    ] args
   let base = Scope.setCurrentModule (T.pack path) base0
   scoped <- foldM (addImport renames base) base resolved
   -- A qualified spelling is a binding of its own, next to the name the import
@@ -1035,6 +1048,7 @@ moduleScope args tables path header = do
   withAliases <- foldM addAlias scoped (qualifiedAliases header)
   pure withAliases
     { qualifiedHints = qualifiedHintNames tables header
+    , qualifiedOnlyHints = qualifiedOnlyHintNames tables header
     , privateHints = privateHintNames tables header
     }
   where
@@ -1053,10 +1067,39 @@ moduleScope args tables path header = do
       [ inName face <> "::" <> imName imp
       | (local, imp) <- tableEntries (mhResolved header')
       , local /= imName imp
+      , not ("$" `T.isPrefixOf` local)
       , FromModule modPath <- [imOrigin imp]
       , Just face <- [Map.lookup modPath faces]
       , not (T.null (inName face))
       ]
+
+    -- Names that are reachable only qualified: the loader keeps them under an
+    -- internal `$` spelling, and the note tells the reader both the qualified
+    -- spelling and how to bring the bare name in.
+    qualifiedOnlyHintNames :: Map.Map FilePath Interface -> ModuleHeader -> [(Text, Text)]
+    qualifiedOnlyHintNames faceMap hintHeader = nub
+      [ (imName imp, qualifier <> "::" <> imName imp)
+      | (local, imp) <- tableEntries (mhResolved hintHeader)
+      , "$" `T.isPrefixOf` local
+      , Just qualifier <- [qualifierOf faceMap hintHeader imp]
+      ]
+      where
+        qualifierOf faceTable modHead imp = case imOrigin imp of
+          FromNative moduleName -> Just (writtenAlias modHead moduleName moduleName)
+          FromModule modPath -> do
+            face <- Map.lookup modPath faceTable
+            let headerName = inName face
+            if T.null headerName then Nothing else
+              Just (writtenAlias modHead (T.pack (dropExtension (takeFileName modPath))) headerName)
+
+        writtenAlias modHead pathName fallback =
+          let base = T.pack (dropExtension (takeFileName (T.unpack pathName)))
+          in fromMaybe fallback $ listToMaybe
+               [ a
+               | i <- mhImports modHead
+               , (importPath, Just a, _) <- importUnits i
+               , T.pack (dropExtension (takeFileName (T.unpack importPath))) == base
+               ]
 
     -- A value an imported module declares and its export list leaves out.
     -- Only values are here, because the name a use is missing is a value.
@@ -1070,17 +1113,10 @@ moduleScope args tables path header = do
       , declared `notElem` Map.keys (mhResolved header')
       ]
 
-    addImport renames base sc (local, imp) = case imOrigin imp of
-      FromNative _
-        -- A native name renamed by `as`: the scheme is the declared one, the
-        -- spelling in this file is the alias.  The expression is copied too,
-        -- because it is what marks a type-directed native.
-        | local /= imName imp ->
-            case Scope.findBindingWithRow False base (imName imp) of
-              Just (ValueBinding scheme expr mut row td) ->
-                Scope.addBindingWithTypeDirected local (renameScheme renames scheme) expr mut td row sc
-              Nothing -> pure sc
-        | otherwise -> pure sc
+    addImport renames _base sc (local, imp) = case imOrigin imp of
+      -- Native names were installed under their local spellings when the base
+      -- scope was built.
+      FromNative _ -> pure sc
       FromModule modPath -> case Map.lookup modPath tables of
         Nothing -> pure sc
         Just face -> addFrom face sc
@@ -1451,9 +1487,11 @@ valueNotes :: Scope -> [Text] -> Text -> [Text]
 valueNotes scope extra name =
   case qualifiedNote (Scope.qualifiedNames scope) name of
     Just note -> [note]
-    Nothing -> case privateNote (Scope.privateNames scope) name of
+    Nothing -> case qualifiedOnlyNote (Scope.qualifiedOnlyNames scope) name of
       Just note -> [note]
-      Nothing -> maybe [] pure (suggestionNote (names <> extra) name)
+      Nothing -> case privateNote (Scope.privateNames scope) name of
+        Just note -> [note]
+        Nothing -> maybe [] pure (suggestionNote (names <> extra) name)
   where
     names = Scope.bindingNames scope
 

@@ -333,6 +333,10 @@ data Scope = Scope {
   --   exist so a name that an import renamed can be pointed at the qualified
   --   spelling; they are never added to the table of values.
   qualifiedHints :: [Text],
+  -- | Names imported only in the qualified table, with one qualified spelling
+  --   for each.  A use of the bare name is pointed at that spelling and at the
+  --   selective or wildcard import that would make it unqualified.
+  qualifiedOnlyHints :: [(Text, Text)],
   -- | Names an import did not bring because the module's export list leaves
   --   them out, with the module that declares them.  Like 'qualifiedHints'
   --   these are not bindings: they are how a use is told that the name exists

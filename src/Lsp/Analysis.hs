@@ -306,15 +306,21 @@ identifierAt src (Position line column)
     -- digit or `_` may continue with either.  The maximal run of name
     -- characters is not always one name: in `+x` the `+` and the `x` are two.
     (start, end) = tokenAround at (walkBack (at - 1)) (walkForward (at + 1))
-    before = take start chars
-    qualifier = case reverse before of
-      (':' : ':' : _) ->
-        let qEnd = length before - 2
-            qStart = walkBackFrom qEnd
-        in if qStart < qEnd
-             then Just (T.pack (take (qEnd - qStart) (drop qStart chars)))
-             else Nothing
-      _ -> Nothing
+    -- A qualifier may itself be package-qualified: `p::m::d` has the
+    -- qualifier `p::m`, and `mhQualified` is keyed by the full spelling.
+    qualifier =
+      let qStart = qualifierStart start
+          qEnd = start - 2
+      in if qStart < qEnd
+           then Just (T.pack (take (qEnd - qStart) (drop qStart chars)))
+           else Nothing
+
+    qualifierStart i
+      | i >= 2 && chars !! (i - 2) == ':' && chars !! (i - 1) == ':' =
+          let segEnd = i - 2
+              segStart = walkBackFrom segEnd
+          in if segStart < segEnd then qualifierStart segStart else i
+      | otherwise = i
 
     -- The lexer's name characters: an apostrophe is not part of a Marran name;
     -- it delimits a string.
@@ -1029,6 +1035,7 @@ completionsAt analysis file = do
         [ Completion name (completionKindOf (imKind entry))
             (Just (pretty (imOrigin entry)))
         | (name, entry) <- tableEntries (mhResolved header)
+        , not ("$" `T.isPrefixOf` name)
         ]
       qualified =
         [ Completion spelling (completionKindOf (qaKind alias))
@@ -1373,35 +1380,54 @@ importSuggestions analysis file name =
           , namespaceOf (imKind imported) == "value"
           ]
 
-        -- Any import of the file is enough.  A second line for a module the
-        -- header already names would bring the same declarations twice.
+        -- Only an unqualified entry counts: a qualified-only import keeps its
+        -- exports in the resolved table under an internal `$` spelling, and
+        -- adding a selective import list for one of them is still the fix.
         alreadyImported path =
-          any (\(_, imp) -> originPath (imOrigin imp) == normalise path)
+          any (\(local, imp) ->
+                not ("$" `T.isPrefixOf` local)
+                  && originPath (imOrigin imp) == normalise path)
             (tableEntries (mhResolved header))
           where
             originPath (FromModule p) = normalise p
             originPath (FromNative _) = ""
 
-        suggestion moduleName kind = ImportSuggestion
-          { importModuleName = moduleName
+        diskByPath =
+          Map.fromList
+            [ (normalise (dmPath disk), disk)
+            | disk <- analysisDiskModules analysis
+            ]
+
+        suggestion label target kind = ImportSuggestion
+          { importModuleName = label
           , importPosition = insertAt
-          , importText = "import " <> moduleName <> " [" <> name <> "]\n"
+          , importText = "import " <> target <> " [" <> name <> "]\n"
           , importKind = kind
           }
 
+        -- A module in a package is offered with the package marker and the
+        -- module spelling its path needs; a local module keeps its plain name.
         loaded =
-          [ suggestion moduleName kind
+          [ suggestion (dmImportTarget disk) (dmImportTarget disk) kind
+          | (path, _) <- progSources elaborated
+          , normalise path /= normalise file
+          , Just other <- [moduleAt elaborated path]
+          , kind <- valueKinds other
+          , Just disk <- [Map.lookup (normalise path) diskByPath]
+          , not (alreadyImported path)
+          ] <> [ suggestion moduleName moduleName kind
           | (path, _) <- progSources elaborated
           , normalise path /= normalise file
           , Just other <- [moduleAt elaborated path]
           , kind <- valueKinds other
           , let moduleName = T.pack (dropExtension (makeRelative ownDirectory (normalise path)))
           , simpleModuleName moduleName
+          , Map.notMember (normalise path) diskByPath
           , not (alreadyImported path)
           ]
 
         onDisk =
-          [ suggestion (dmName disk) kind
+          [ suggestion (dmImportTarget disk) (dmImportTarget disk) kind
           | disk <- analysisDiskModules analysis
           , let path = normalise (dmPath disk)
           , path /= normalise file
@@ -1416,13 +1442,14 @@ importSuggestions analysis file name =
           ]
 
         -- Two directories can hold a module of one name; the reader wants one
-        -- line, so the first is offered and the rest are dropped.
+        -- line, so the first is offered and the rest are dropped.  Two
+        -- packages' modules of one name are different targets and both stay.
         firstOfEach = go []
           where
             go _ [] = []
             go seen (s : rest)
-              | importModuleName s `elem` seen = go seen rest
-              | otherwise = s : go (importModuleName s : seen) rest
+              | importText s `elem` seen = go seen rest
+              | otherwise = s : go (importText s : seen) rest
     _ -> []
   where
     elaborated = analysisElaborated analysis

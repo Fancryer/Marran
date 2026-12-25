@@ -1,5 +1,7 @@
 module Main
-import @native
+import @native Strings [++]
+import @native Conv [show]
+import @native Output [sayn]
 import text [length words pad_left]
 import format [format]
 import json [Json parse_json show_json]

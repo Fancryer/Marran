@@ -1,5 +1,7 @@
 module Main
-import @native
+import @native Numbers [+ - ieq]
+import @native Arrays [at]
+import @native Output [sayn]
 
 //| Котировка: imm замораживает и цену, и код, который её читает. Ожидается: 10, 30, 15, 45
 funct line (unit Int) (qty Int) : Int =

@@ -13,9 +13,9 @@ then declarations; declarations are top-level only.
 
 Every file starts with `module Name` (the `Main` spelling marks a program).  An
 explicit export list, when present, limits the module's public table.  Without
-an export list a source module offers its own declarations and the declarations
-it imported from other source files; native names imported with `import
-@native` are not re-exported unless named in an explicit export list.
+an export list a source module offers its own declarations only; there are no
+implicit re-exports.  Re-exporting an imported name, native or source, requires
+an explicit export list that names it.
 
 All top-level declarations of a module are collected before any body is
 checked.  A function may therefore call a function declared later in the same

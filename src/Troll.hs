@@ -52,7 +52,7 @@ import Interpreter
   ( Address, BlockClosure(..), Defer(..), Env(..), EnvId, FloatValue(..), Interp
   , Value(..), alloc, applyValue, deferApply, findBindingEnv, findStackOperation
   , forceValue, forceIntArg, freezeArgument, freezeCapture, freshHandlerId, getEnv
-  , makeEffectClosure, withFreshFreezeMemo, recordFields
+  , makeEffectClosure, nativeKey, withFreshFreezeMemo, recordFields
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
   , atSpan, currentSpan, vArrayValue, whnfShape, writeCell
   , inFrozenIf, checkFrozenEnum, registerEnumDefs
@@ -1448,8 +1448,9 @@ nativeAt rt i
   | fromIntegral i >= V.length (rtNatives rt) = vmError "a native index is out of range"
   | otherwise = do
       let entry = rtNatives rt V.! fromIntegral i
+      moduleName <- stringAt rt (nativeModule entry)
       name <- stringAt rt (nativeName entry)
-      rootBinding rt name
+      rootBinding rt (nativeKey moduleName name)
 
 -- | The name of an operation in the flattened effect table.  @PERFORM@ and
 --   @OPVALUE@ both name the operation this way: only the name is read, because

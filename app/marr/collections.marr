@@ -1,5 +1,27 @@
 module Main
-import @native
+import @native Numbers [* + - >]
+import @native Strings [slen]
+import @native Functions [compose const curry flip id uncurry]
+import @native Arrays [
+  alen
+  all
+  any
+  at
+  concat
+  drop
+  filter
+  foldl
+  foldr
+  head
+  map
+  tail
+  take
+  zip
+]
+import @native Pairs [fst snd]
+import @native Conv [show]
+import @native Output [sayn]
+import @native Error [error]
 
 //| Функции высшего порядка и массивы из стандартной библиотеки: `id`, `const`,
 //| `flip`, `compose`, `curry`, `uncurry`; `head`, `tail`, `empty`, `alen`,

@@ -126,7 +126,7 @@ first (a, _, _) = a
 program :: T.Text
 program = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , "import Numbers [one]"
   , ""
   , "funct main () : {Output} () = sayn (one 1)"
@@ -135,7 +135,7 @@ program = T.unlines
 numbers :: T.Text
 numbers = T.unlines
   [ "module Numbers [one]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct one (x Int) : Int = + x 1"
   ]

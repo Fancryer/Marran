@@ -1171,21 +1171,22 @@ is not a regular file or a directory.  `fetch` copies a package into
 dependency is read where it lives.  The bytes are moved by `curl`, `tar` and
 `git` from `PATH`.
 
-The loader looks for a module next to the importer, in the project, in the
-roots the lock names, in the bundled directories, and finally in the standard
-library compiled into the executable.  A registry package is found under its
-own name: `import tui/widgets` is
-`<root of tui>/<modules>/widgets.marr`.  A bare name is never a package path,
-so a package's own imports stay relative to it.  `modules` comes from the
-lock; absent means `.`.
+The loader looks for a bare module next to the importer, in the project's
+configured module directories, in the bundled directories, and finally in the
+standard library compiled into the executable.  A package root is reached only
+through `@package`: `import @tui Widgets` is
+`<root of tui>/<modules>/Widgets.marr`, and `import @tui` alone provides the
+package qualifier for `tui::Widgets::draw` on demand.  A bare name is never a
+package path, so a package's own imports stay relative to it.  `modules` comes
+from the lock; absent means `.`.
 
 Every file inside a package must stay inside that package after normalization.
 An absolute path, a `..` that leaves the root, and a symlink that resolves
 outside are errors — including a package's own imports, so a dependency cannot
 read the consumer's files with `import '../../secret'`.  A module path two
-roots provide is an error naming both, not a precedence rule.  `0.3.0` replaces
-the package prefix with a marker (`import @tui Widgets`); until then the prefix
-is the whole of the surface.
+roots provide is an error naming both, not a precedence rule.  The `@package` marker
+is the surface: a package name never contains a slash, and `@tui/widgets` is
+rejected with the directory spelling `import @tui 'widgets/' [Widgets]`.
 
 ## 13.6. Package errors
 

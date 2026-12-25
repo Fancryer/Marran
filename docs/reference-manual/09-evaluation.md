@@ -348,7 +348,8 @@ expected output is checked in CI from `app/marr/reference/09-evaluation.out`.
 
 ```marr
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| A snapshot, a mutable cell and a shared delayed computation.
 funct main () : {Output; Var; Read; Rebind; Cell} () =

@@ -75,6 +75,7 @@ import System.IO
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 
 import qualified Ast
+import Builtins (moduleNames)
 import qualified Types
 import qualified TypedIR
 import Cli (Phase(..), OutputFormat(..))
@@ -607,24 +608,6 @@ runSourceWithCaptureOnInWith foreignPolicy dirs backend capture path input args 
     (runSourceWithCaptureKeepingOnInWith foreignPolicy
       dirs backend capture path input args src)
 
--- | 'runSourceWithCaptureOn', keeping the program the front end checked.  The
---   CLI writes the interfaces from it: emitting them is a reader of the
---   elaborated program, and running the front end again to obtain it would
---   parse, elaborate and type-check every imported file a second time.
-runSourceWithCaptureKeepingOnIn ::
-     [FilePath]
-  -> Backend
-  -> Bool
-  -> FilePath
-  -> String
-  -> [String]
-  -> T.Text
-  -> IO (Either Failure (String, Program Types.TopLevelStat))
-runSourceWithCaptureKeepingOnIn dirs backend capture path input args src =
-  fmap (fmap (\(out, elaborated, _, _) -> (out, elaborated)))
-    (runSourceWithCaptureKeepingOnInWithProgram
-      dirs backend capture path input args src)
-
 runSourceWithCaptureKeepingOnInWith ::
      Maybe ForeignPolicy
   -> [FilePath]
@@ -639,20 +622,6 @@ runSourceWithCaptureKeepingOnInWith foreignPolicy dirs backend capture path inpu
   fmap (fmap (\(out, elaborated, _, _) -> (out, elaborated)))
     (runSourceWithCaptureKeepingOnInWithProgramWith foreignPolicy
       dirs backend capture path input args src)
-
-runSourceWithCaptureKeepingOnInWithProgram ::
-     [FilePath]
-  -> Backend
-  -> Bool
-  -> FilePath
-  -> String
-  -> [String]
-  -> T.Text
-  -> IO (Either Failure
-      (String, Program Types.TopLevelStat, Program Ast.TopLevelStat,
-       [(FilePath, T.Text)]))
-runSourceWithCaptureKeepingOnInWithProgram =
-  runSourceWithCaptureKeepingOnInWithProgramWith Nothing
 
 runSourceWithCaptureKeepingOnInWithProgramWith ::
      Maybe ForeignPolicy
@@ -1204,7 +1173,29 @@ runSourceWithInput path input src = runSource path input (withModuleHeader src)
 withModuleHeader :: T.Text -> T.Text
 withModuleHeader src
   | startsWithHeader src = src
-  | otherwise = T.concat ["module Main import @native ", src]
+  | otherwise = T.concat ["module Main ", nativePreamble, src]
+
+-- | The native names every test preamble brings unqualified.  `import @native`
+--   itself is qualified-only now, so the preamble names each native module and
+--   asks for its exports unqualified; the whole preamble stays on the first
+--   line so the test body keeps its own line numbers.
+nativePreamble :: T.Text
+nativePreamble = T.concat
+  [ preambleLine m
+  | m <- moduleNames
+  ]
+  where
+    -- Bytes, File, Net and Process take names that the standard-library
+    -- wrappers also export; a test that uses those native names imports the
+    -- module it means itself.  Time only adds `ms`/`sleep` here, because the
+    -- wrapper exports the other clocks under the same names.
+    preambleLine m = case m of
+      "Bytes" -> ""
+      "File" -> ""
+      "Net" -> ""
+      "Process" -> ""
+      "Time" -> "import @native Time [ms sleep] "
+      _ -> T.concat ["import @native ", m, " [_] "]
 
 -- | Does the source already declare its module?  Leading blank lines and the
 --   @//|@ comments the examples start with are skipped, because the header is

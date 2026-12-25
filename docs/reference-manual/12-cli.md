@@ -202,11 +202,13 @@ This release provides:
   variable, and prepare-rename, which refuses a built-in and an import alias
   spelling that is not the symbol's own name.  Only the name token is edited;
   in an import that renames the name with `as`, the imported spelling is
-  renamed and the local alias is left alone;
+  renamed and the local alias is left alone; a module or package alias is a
+  qualifier, not a declaration, and is left alone;
 - code actions for `E0007`: the did-you-mean replacement the diagnostic carries
   and an `import` of a name another module in the checked program declares.
   A module reached under another directory is not suggested, because its import
-  needs the directory form;
+  needs the directory form; a package module is offered with its `@package`
+  spelling (`import @tui Widgets [name]`);
 - formatting of the whole document in the canonical layout of `fmt`, which is
   what an editor's `format on save` asks for.  A document that does not parse
   is answered with null, so the editor leaves the text alone;

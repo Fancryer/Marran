@@ -20,6 +20,7 @@ module Suggest (
   suggestionNote,
   typoNote,
   qualifiedNote,
+  qualifiedOnlyNote,
   privateNote
 ) where
 
@@ -150,6 +151,17 @@ qualifiedNote names target =
             , Just name <- T.stripPrefix "::" rest
             , not (T.null name) -> Just name
           _ -> Nothing
+
+-- | The note for a name that was imported only into the qualified table.
+--   It quotes one qualified spelling and the two ways to add the bare name.
+qualifiedOnlyNote :: [(Text, Text)] -> Text -> Maybe Text
+qualifiedOnlyNote hints target =
+  case [q | (n, q) <- hints, n == target] of
+    (q : _) -> Just $ T.concat [
+        "`", target, "` is imported qualified only: write `", q,
+        "`, add it to an import list, or use `[_]`"
+      ]
+    [] -> Nothing
 
 -- | The note for a name a module declares but does not export.  This is not a
 --   typo: the import brought the module, and the name is one the export list

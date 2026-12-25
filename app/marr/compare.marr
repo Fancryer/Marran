@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [< > ieq]
+import @native Output [sayn]
 
 //| Проверка сравнений. Ожидается 5 строк: ok ok ok ok ok
 funct main () : {Output} () =

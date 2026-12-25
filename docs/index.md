@@ -21,9 +21,10 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.3.0` release.  It adds `foreign` effects and types,
+The site documents the `0.3.0` line.  It adds `foreign` effects and types,
 `opaque type`, `using` lifetimes, C scalar conversions and the `rec` and
-signed-literal surface to the `0.2` line.  The English normative
+signed-literal surface to the `0.2` line, and `0.3.0.2` adds the qualified-only
+import and package surface.  The English normative
 [reference manual](reference-manual.md) specifies the language, its file
 formats and its tools; known limitations and the deprecation status are in
 [Known limitations and deprecations](limitations.md).  The guide follows the

@@ -1,5 +1,10 @@
 module Main
-import @native
+import @native Numbers [* + /]
+import @native Strings [++]
+import @native Arrays [alen map]
+import @native Conv [show]
+import @native Output [sayn]
+import @native Error [try]
 
 //| A small expression evaluator: an enum, records, arrays, recursion,
 //| `Error`, `try` and the collection functions working together.

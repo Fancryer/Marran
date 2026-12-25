@@ -47,14 +47,14 @@ rules = [
     rule "SYN-002" "an export list is whitespace-separated"
       (T.unlines [
           "module Lib [funct f funct g as h]"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct f () : () = ()"
         , "funct g () : () = ()"
         ])
       (T.unlines [
           "module Lib [funct f, funct g]"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct f () : () = ()"
         ]),
@@ -62,7 +62,7 @@ rules = [
     rule "SYN-003" "an import directory has a bracketed unit list"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = ()"
         ])
@@ -76,7 +76,7 @@ rules = [
     rule "SYN-004" "a type alias has an equals sign and a type"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type PairOf[T] = (T, T)"
         , ""
@@ -84,7 +84,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type PairOf[T]"
         , ""
@@ -94,7 +94,7 @@ rules = [
     rule "SYN-005" "an enum declares at least one case"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "enum Colour | Red | Green"
         , ""
@@ -102,7 +102,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "enum Colour"
         , ""
@@ -112,7 +112,7 @@ rules = [
     rule "SYN-006" "an enum field is parenthesised and qualified"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "enum Maybe[T] | None | Some (val x : T)"
         , ""
@@ -120,7 +120,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "enum Maybe[T] | None | Some val x : T"
         , ""
@@ -130,7 +130,7 @@ rules = [
     rule "SYN-007" "an effect ends with end"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "effect Math"
         , "  add : Int -> Int -> Int;"
@@ -141,7 +141,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "effect Math"
         , "  add : Int -> Int -> Int"
@@ -152,7 +152,7 @@ rules = [
     rule "SYN-008" "an effect may declare no operations"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "effect Empty end"
         , ""
@@ -160,7 +160,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "effect Empty"
         , ""
@@ -170,7 +170,7 @@ rules = [
     rule "SYN-009" "a row alias has an equals sign"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "row Console = {Output; Input}"
         , ""
@@ -178,7 +178,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "row Console {Output; Input}"
         , ""
@@ -188,7 +188,7 @@ rules = [
     rule "SYN-010" "function arguments are separate parenthesised groups"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct add (x Int) (y Int) : Int = + x y"
         , ""
@@ -196,7 +196,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct add (x Int, y Int) : Int = + x y"
         , ""
@@ -206,7 +206,7 @@ rules = [
     rule "SYN-011" "the colon before a parameter type is optional"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct add (x Int) (y : Int) : Int = + x y"
         , ""
@@ -214,7 +214,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct add (x :: Int) : Int = x"
         , ""
@@ -224,7 +224,7 @@ rules = [
     rule "SYN-012" "a result row precedes the result type"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct f () : {Output} Int = 1"
         , ""
@@ -232,7 +232,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct f () : Int {Output} = 1"
         , ""
@@ -242,7 +242,7 @@ rules = [
     rule "SYN-013" "a type application is written with a hash"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type Box[T] = T"
         , ""
@@ -250,7 +250,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type Box[T] = T"
         , ""
@@ -260,13 +260,13 @@ rules = [
     rule "SYN-014" "an array type is a bare bracket"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : [Int] = [1, 2]"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : [Int = [1]"
         ]),
@@ -274,7 +274,7 @@ rules = [
     rule "SYN-015" "type parameters are whitespace-separated"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type Map[K V] = (K, V)"
         , ""
@@ -282,7 +282,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type Map[K, V] = (K, V)"
         , ""
@@ -292,7 +292,7 @@ rules = [
     rule "SYN-016" "effect parameters are braced and whitespace-separated"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct map[T]{E | R} (f T -> {`E | `R} T) (xs [T]) : [T] = xs"
         , ""
@@ -300,7 +300,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct map[T]{E, R} (x T) : T = x"
         , ""
@@ -310,7 +310,7 @@ rules = [
     rule "SYN-017" "forall is followed by a double arrow"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type Id = forall [T] ==> T -> T"
         , ""
@@ -318,7 +318,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type Id = forall [T] -> T"
         , ""
@@ -328,7 +328,7 @@ rules = [
     rule "SYN-018" "a braced row names its tail with a pipe"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct f () : {Output | `R} Int = 1"
         , ""
@@ -336,7 +336,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct f () : {Output |} Int = 1"
         , ""
@@ -346,7 +346,7 @@ rules = [
     rule "SYN-019" "record type fields are semicolon-separated"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type P = #{val x : Int; var y : String;}"
         , ""
@@ -354,7 +354,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "type P = #{val x : Int var y : String}"
         , ""
@@ -364,7 +364,7 @@ rules = [
     rule "SYN-020" "with spells type arguments in square brackets"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct id[T] (x T) : T = x"
         , ""
@@ -372,7 +372,7 @@ rules = [
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct id[T] (x T) : T = x"
         , ""
@@ -382,13 +382,13 @@ rules = [
     rule "SYN-021" "an array literal is comma-separated"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : [Int] = [1, 2, 3,]"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : [Int] = [, 1]"
         ]),
@@ -396,13 +396,13 @@ rules = [
     rule "SYN-022" "record literal fields are semicolon-separated"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = (val r = #{val a = 1; val b = 2;}; ())"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = (val r = #{val a = 1 val b = 2}; ())"
         ]),
@@ -410,13 +410,13 @@ rules = [
     rule "SYN-023" "a lambda head is parameters, an optional type and an equals sign"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (val f = { (x Int) : Int = + x 1 }; f 1)"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (val f = { (x Int) : = 1 }; f 1)"
         ]),
@@ -424,13 +424,13 @@ rules = [
     rule "SYN-024" "a block binding needs a qualifier"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (val x = 1; x)"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (val = 1; 2)"
         ]),
@@ -438,13 +438,13 @@ rules = [
     rule "SYN-025" "assignment uses a colon-equals"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (var x = 1; x := 2; x)"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (var x = 1; x = 2; x)"
         ]),
@@ -453,7 +453,7 @@ rules = [
       (T.unlines [
           "module Main"
         , "//| a line comment"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , "/| a block"
         , "comment |\\"
         , ""
@@ -462,7 +462,7 @@ rules = [
       (T.unlines [
           "module Main"
         , "// not a comment"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = ()"
         ]),
@@ -470,13 +470,13 @@ rules = [
     Rule "SYN-027" "reserved keywords cannot be names"
       [T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = ()"
         ]]
       [T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = let " <> kw <> " = 1 in ()"
         ]
@@ -485,19 +485,19 @@ rules = [
     Rule "SYN-028" "reserved tokens cannot open an expression"
       [T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (val f = { x = + x 1 }; f $ 1)"
         ]]
       [ T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = (val x = ${ 1 }; ())"
         ]
       , T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Int = (val x = 1 <- 2; x)"
         ]
@@ -506,13 +506,13 @@ rules = [
     rule "SYN-029" "an exponent alone makes a float"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : Float = 1e3"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct 1e3 () : () = ()"
         ]),
@@ -520,13 +520,13 @@ rules = [
     rule "SYN-030" "strings have escaped newline, tab and return"
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = sayn 'a\\nb\\tc\\rd'"
         ])
       (T.unlines [
           "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = sayn 'unterminated"
         ])

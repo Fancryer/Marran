@@ -1,5 +1,7 @@
 module Main
-import @native
+import @native Numbers [* +]
+import @native Strings [slen]
+import @native Output [sayn]
 
 //| resume transforms an operation, a clause without resume aborts and `then`
 //| post-processes the value of the handled block.

@@ -2238,7 +2238,7 @@ resolveCall ana name typ
   | Just fd <- Map.lookup name (anOwnFuns ana) =
       pure (TLocal (anModKey ana, name), length (IR.fArgs fd))
   | Just imp <- Map.lookup name (anImports ana) = importTarget ana imp typ
-  | findBuiltin name /= Nothing = builtinTarget name typ
+  | Just b <- findBuiltinAny name = builtinTarget (Builtins.bModule b) name typ
   | Just alias <- Map.lookup name (anQualified ana) = resolveAlias ana alias typ
   | Just entries <- Map.lookup name (anOps ana) =
       -- A name two effects of this unit declare is resolved when it is
@@ -2268,7 +2268,7 @@ importTarget ana imp typ = case M.imOrigin imp of
             (targetKey, publishedName (anPublished ana) targetKey (M.imName imp)), n)
           Nothing -> Left "an imported function of unknown arity"
         Nothing -> Left ("an import from a module that is not built")
-  M.FromNative _ -> builtinTarget (M.imName imp) typ
+  M.FromNative moduleName -> builtinTarget moduleName (M.imName imp) typ
 
 -- | Resolve a qualified spelling through the binding it copies.  The checker
 --   and the interpreter make the spelling a binding of the module: they look
@@ -2289,8 +2289,8 @@ resolveAlias ana alias typ
     local = M.qaLocal alias
 
 -- | A native name, resolved by what the native is.
-builtinTarget :: Text -> Types.Typ -> Either Text (CallTarget, Int)
-builtinTarget n t = case findBuiltin n of
+builtinTarget :: Text -> Text -> Types.Typ -> Either Text (CallTarget, Int)
+builtinTarget moduleName n t = case findBuiltin moduleName n of
   Just b -> case Builtins.bKind b of
     Builtins.Native
       | Set.member n pureNatives || Set.member n impureNatives ->
@@ -2325,8 +2325,17 @@ operationKeyArity entries = case sortOn fst (nub entries) of
   (first : _) -> first
   [] -> error "operationKeyArity: an operation has no key"
 
-findBuiltin :: Text -> Maybe Builtins.Builtin
-findBuiltin n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
+findBuiltin :: Text -> Text -> Maybe Builtins.Builtin
+findBuiltin moduleName n = case
+  [ b | b <- Builtins.builtins
+      , Builtins.bName b == n
+      , Builtins.bModule b == moduleName
+  ] of
+  (b : _) -> Just b
+  [] -> Nothing
+
+findBuiltinAny :: Text -> Maybe Builtins.Builtin
+findBuiltinAny n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
   (b : _) -> Just b
   [] -> Nothing
 
@@ -2363,12 +2372,9 @@ pureNatives = Set.fromList $
   , "++", "slen", "is_empty", "starts_with", "ends_with", "index_of"
   , "sub", "split", "trim", "upper", "lower", "contains", "replace"
   , "seq", "sneq", "compare", "chars"
-  -- Bytes are flat as well.  `bytes_split` and `bytes_to_array` build fresh
-  -- cells of their own, and `bytes_length`/`bytes_slice`/... only read the
-  -- buffer.
-  , "bytes_empty", "bytes_length", "bytes_slice", "bytes_repeat"
-  , "bytes_to_array", "bytes_compare", "bytes_append", "bytes_find"
-  , "bytes_split", "bytes_starts_with"
+  -- Bytes are flat as well.  `split` and `to_array` build fresh cells of
+  -- their own, and `length`/`slice`/... only read the buffer.
+  , "length", "slice", "repeat", "to_array", "find"
   -- An array's length and emptiness do not depend on its elements; `empty`
   -- and `alen` force the array value itself and nothing inside it.
   , "alen", "empty"
@@ -2401,10 +2407,10 @@ pureNatives = Set.fromList $
 impureNatives :: Set Text
 impureNatives = Set.fromList $
   [ "/", "%", "quot", "rem", "to_int", "floor", "ceil", "round", "trunc"
-  , "ord", "chr", "head", "tail", "at", "bytes_at", "bytes_of_array"
+  , "ord", "chr", "head", "tail", "at", "of_array"
   , "parse", "try", "assert"
   , "fst", "snd", "take", "drop", "prepend", "append", "concat", "zip"
-  , "force", "whnf", "join", "bytes_concat", "show", "==", "!=", "===", "!=="
+  , "force", "whnf", "join", "concat", "show", "==", "!=", "===", "!=="
   , "map", "filter", "any", "all", "foldl", "foldr"
   , "flip", "compose", "apply", "curry", "uncurry"
   -- Converting a Mårran number to a C scalar can fail through `Error`.
@@ -2439,31 +2445,32 @@ unclassifiedNatives =
 --   reads the arguments its callee forces at the point of the call, but one
 --   the callee may never look at has to stay a cell, exactly as the
 --   interpreter keeps it: @const (noisy ()) 1@ must not run @noisy@.
-lazyNativeArguments :: Map Text [Int]
+lazyNativeArguments :: Map (Text, Text) [Int]
 lazyNativeArguments = Map.fromList
-  [ ("id", [0])
-  , ("const", [0, 1])
+  [ (("Functions", "id"), [0])
+  , (("Functions", "const"), [0, 1])
   -- A short-circuit connective forces the second argument only when the
   -- first does not decide the result.
-  , ("||", [1]), ("&&", [1]), ("and", [1])
-  , ("bytes_empty", [0])
-  , ("apply", [1])
-  , ("flip", [1, 2])
-  , ("compose", [2])
-  , ("curry", [1, 2])
+  , (("Booleans", "||"), [1]), (("Booleans", "&&"), [1]), (("Booleans", "and"), [1])
+  , (("Bytes", "empty"), [0])
+  , (("Functions", "apply"), [1])
+  , (("Functions", "flip"), [1, 2])
+  , (("Functions", "compose"), [2])
+  , (("Functions", "curry"), [1, 2])
   -- A higher-order native applies the function only when it has an element
   -- to apply it to: `map (make ()) []` never runs `make`.
-  , ("map", [0]), ("filter", [0]), ("any", [0]), ("all", [0])
-  , ("foldl", [0, 1]), ("foldr", [0, 1])
-  , ("prepend", [0]), ("append", [0])
-  , ("try", [1])
-  , ("assert", [1])
+  , (("Arrays", "map"), [0]), (("Arrays", "filter"), [0])
+  , (("Arrays", "any"), [0]), (("Arrays", "all"), [0])
+  , (("Arrays", "foldl"), [0, 1]), (("Arrays", "foldr"), [0, 1])
+  , (("Arrays", "prepend"), [0]), (("Arrays", "append"), [0])
+  , (("Error", "try"), [1])
+  , (("Error", "assert"), [1])
   ]
 
 -- | Whether a native forces the argument at that position.  Every native not
 --   named in 'lazyNativeArguments' reads every argument it receives.
-nativeForces :: Text -> Int -> Bool
-nativeForces n i = maybe True (notElem i) (Map.lookup n lazyNativeArguments)
+nativeForces :: (Text, Text) -> Int -> Bool
+nativeForces key i = maybe True (notElem i) (Map.lookup key lazyNativeArguments)
 
 -- | The built-in operations that force every argument.  A user-declared
 --   operation may ignore one, so its arguments stay delayed; the built-in
@@ -2477,7 +2484,7 @@ forcingOperations = Set.fromList
 -- | Does the callee read this argument when it is applied?
 forcesArgument :: CallTarget -> Int -> Bool
 forcesArgument = \case
-  TNative (_, n) NValue _ -> nativeForces n
+  TNative key NValue _ -> nativeForces key
   TNative key (NOperation _) _ ->
     const (Set.member key forcingOperations)
   _ -> const False

@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Booleans [and]
+import @native Output [sayn]
 
 //| Язык нестрогий, и `and` тоже: если первый аргумент уже решает результат,
 //| второй не трогается.  `spin` не завершается, но `and false (spin 1)` — да.

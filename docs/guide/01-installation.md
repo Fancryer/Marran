@@ -32,7 +32,7 @@ the asset for your platform from the
 Linux x86-64:
 
 ```marr-sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.1/marran-linux-x64.gz
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.2/marran-linux-x64.gz
 gunzip marran-linux-x64.gz
 chmod +x marran-linux-x64
 mv marran-linux-x64 marran
@@ -42,7 +42,7 @@ mv marran-linux-x64 marran
 The last command prints the compiler version:
 
 ```text
-marran 0.3.0.1
+marran 0.3.0.2
 ```
 
 On macOS the commands are the same with `darwin-arm64` or `darwin-x64` in
@@ -67,14 +67,14 @@ per platform next to the compiler's, unpacked the same way.
 `marran`:
 
 ```marr-sh
-curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.1/morko-exe-linux-x64.gz
+curl -fLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.2/morko-exe-linux-x64.gz
 gunzip morko-exe-linux-x64.gz
 chmod +x morko-exe-linux-x64
 mv morko-exe-linux-x64 morko
 morko --version
 ```
 
-This prints `morko 0.3.0.1`: the number is the compiler's, because the two are
+This prints `morko 0.3.0.2`: the number is the compiler's, because the two are
 released together.  The manifest lists the second binary in its `morko`
 section, with the same `url`, `sha256` and `size` fields as `assets`.  What the
 package manager does is described in [Packages and `morko`](../morko.md).
@@ -85,7 +85,7 @@ The manifest contains the SHA-256 of every archive.  The editor extension
 checks it automatically; check it yourself after a manual download:
 
 ```marr-sh
-curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.1/server-manifest.json
+curl -fsSLO https://github.com/Fancryer/Marran/releases/download/v0.3.0.2/server-manifest.json
 sha=$(jq -r '.assets["linux-x64"].sha256' server-manifest.json)
 echo "$sha  marran-linux-x64.gz" | sha256sum -c -
 ```

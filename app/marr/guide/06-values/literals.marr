@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [-]
+import @native Output [sayn]
 
 //| Integers, floats, text, booleans, the unit value and a pair.
 funct main () : {Output} () =

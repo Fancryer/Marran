@@ -58,15 +58,18 @@ position.  An infix name is an operator written infix:
 a `plus` b
 ```
 
-A reference may be qualified with one module part:
+A reference may be qualified with a module part or a package and a module
+part:
 
 ```marr-ebnf
-qualified-name ::= name [ '::' name ]
+qualified-name ::= name { '::' name }
 ```
 
-Only references are qualified.  A declaration, parameter, field and type
-variable are plain names; `M::x` is for a use of an imported name, not for a
-declaration.
+The parser reads a chain of `::` segments; the resolver accepts two segments
+(`M::x`) or three (`p::M::x`, where `p` is an imported package) and rejects a
+longer chain.  Only references are qualified.  A declaration, parameter, field
+and type variable are plain names; `M::x` is for a use of an imported name,
+not for a declaration.
 
 ### 1.3 Keywords
 
@@ -183,25 +186,42 @@ module Collections [funct map funct filter type List]
 ### 2.3 Imports
 
 ```marr-ebnf
-import        ::= 'import' [ '@native' ] [ import-unit ]
+import        ::= 'import' [ scope ] [ import-unit ]
+scope         ::= '@native' | '@' name [ 'as' name ]
 import-unit   ::= string '[' { import-unit } ']'
-                | name [ '#' export | '[' { export } ']' ]
+                | name [ 'as' name ] [ '[' import-names ']' ]
+import-names  ::= export { export } | '_'
 ```
 
 The import list is a header list: imports come after the module header and
-before the first declaration.  The forms are:
+before the first declaration.  An import is qualified-only by default: the
+module's exports enter the qualified table, and the bracketed list adds names
+to the unqualified scope.  `[_]` is the sole-element wildcard that adds every
+export unqualified; it cannot be mixed with names or take a kind.  `as` after a
+module renames its qualifier, while `as` inside the brackets renames an item.
+The old `#` selector is no longer accepted.
 
 ```marr
 import Base
-import Base#map
 import Base [map filter as keep]
+import Base as B [map]
+import Base [_]
 import 'lib/' [Base Util]
 import @native
 import @native Numbers
+import @native Numbers [sayn]
+import @native Numbers [_]
+import @tui Widgets [draw]
+import @tui
+import @tui as T Widgets as W
 ```
 
 `@native` is the marker for the native scope, not a keyword.  `@native` alone
-imports the whole native scope.
+puts every native module in the qualified table; a named native module adds its
+exports to the qualified table, and `[f]` or `[_]` adds unqualified names.
+`import @native [_]` is not a form.  A package marker `@p` names a package;
+`import @p` introduces the package qualifier for `p::m::d` and loads modules on
+demand, while `import @p m` gives both `m::d` and `p::m::d`.
 
 ## 3. Declarations
 
@@ -767,10 +787,10 @@ accepts them explicitly rather than leaving them to accident.
 2. The colon before a parameter or field type is optional in several
    productions, but not everywhere; it is optional in function arguments,
    enum fields, bindings and record fields.
-3. `as` serves export/import renaming and pattern aliasing; the future
-   contract doc string will add a third use.
+3. `as` serves export/import renaming, module and package aliases, and
+   pattern aliasing; the future contract doc string will add another use.
 4. `@` serves property access, assignment paths, pending rows, and the
-   `@native` import marker.
+   `@native` and `@package` import markers.
 5. `under` with operation clauses but no `then` inserts the identity handler.
 6. `effect` allows zero operations syntactically, but handling such an effect
    is rejected later.

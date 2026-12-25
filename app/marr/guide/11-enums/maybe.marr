@@ -1,5 +1,5 @@
 module Main
-import @native
+import @native Output [sayn]
 
 enum Maybe [a] | None | Some (val value a)
 

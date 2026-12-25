@@ -1,5 +1,8 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Functions [apply]
+import @native Conv [parse]
+import @native Output [sayn]
 
 //| Generic functions, a generic enum, row polymorphism and `parse`.
 enum Box [a] | Empty | Full (val value a)

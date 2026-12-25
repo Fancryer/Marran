@@ -75,7 +75,7 @@
     },
 
     "import": {
-      "comment": "`module Main [exports]` and `import a`, `import @native Numbers`, `import a#f`, `import a [funct f type T g as h]`.  The export list gets a block of its own, so a multi-line list is read as names and never opens a declaration that swallows the file.",
+      "comment": "`module Main [exports]` and imports: `import a`, `import a as A [funct f type T g as h]`, `import a [_]`, `import @native Numbers`, `import @tui Widgets`, and `import 'lib/' [Base Util]`.  The export or import list gets a block of its own, so a multi-line list is read as names and never opens a declaration that swallows the file.",
       "patterns": [
         {
           "begin": "^[ \\t]*(module)(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])\\s+([\\p{L}\\p{N}_+/%|&^~<=>.*!?-]+)(?=[ \\t]*\\[)",
@@ -156,6 +156,11 @@
               "name": "variable.language.native.marr",
               "match": "@native(?![\\p{L}\\p{N}_+/%|&^~<=>.*!?-])"
             },
+            {
+              "comment": "A package scope marker: `@tui Widgets` or `@tui 'widgets/' [Buttons]`.",
+              "name": "entity.name.namespace.package.marr",
+              "match": "@[\\p{L}_][\\p{L}\\p{N}_]*"
+            },
             { "include": "#comments" },
             { "include": "#strings" },
             {
@@ -218,20 +223,9 @@
                 }
               ]
             },
+            { "include": "#keywords" },
             {
-              "comment": "`a#f` selects one name; the hash is not a constructor here.",
-              "name": "punctuation.separator.selector.marr",
-              "match": "#"
-            },
-            {
-              "comment": "The name after `#` in `a#f` is the selected name.",
-              "match": "(?<=#)([\\p{L}_][\\p{L}\\p{N}_]*)",
-              "captures": {
-                "1": { "name": "entity.name.function.marr" }
-              }
-            },
-            {
-              "comment": "The module part of an import is a namespace name, not a declaration of this file.",
+              "comment": "The module part of an import, and its alias after `as`, are namespace names, not declarations of this file.",
               "name": "entity.name.namespace.marr",
               "match": "[\\p{L}][\\p{L}\\p{N}_]*"
             },

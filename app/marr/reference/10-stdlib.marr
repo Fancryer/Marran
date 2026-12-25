@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Strings [++]
+import @native Output [sayn]
 import text [length words pad_left]
 import json [Json parse_json show_json]
 import either [Either Left Right]

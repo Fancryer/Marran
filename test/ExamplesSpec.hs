@@ -1778,7 +1778,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
     it "are visible without a local row declaration" $ do
       r <- runSourceWithInput "builtin_rows.marr" "" $ T.unlines
         [ "module Main"
-        , "import @native"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct io () : Io () = sayn 'io'"
         , ""
@@ -2542,8 +2542,8 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       -- nothing else; importing nothing leaves even `+` unbound.
       r <- runSource "native_imports.marr" "" $ T.unlines
         [ "module Main [funct main]"
-        , "import @native Numbers"
-        , "import @native Output"
+        , "import @native Numbers [_]"
+        , "import @native Output [_]"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (+ 1 2);"
@@ -2728,14 +2728,15 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       -- `File` cannot call `write_file`, and `get_env` of a name that was just
       -- set reads the value back.
       r <- runSourceWithInput "env_and_file.marr" "" $ T.unlines
-        [ "funct main () : {Output; Env; File; Error} () ="
+        [ "import @native File [write_file read_file delete_file exists]"
+        , "funct main () : {Output; Env; File; Error} () ="
         , "  set_env 'MARRAN_TEST_VAR' 'v';"
         , "  sayn (get_env 'MARRAN_TEST_VAR');"
         , "  val path = 'marran_spec_probe.tmp';"
         , "  write_file path 'x';"
         , "  sayn (read_file path);"
         , "  delete_file path;"
-        , "  sayn (file_exists path)"
+        , "  sayn (exists path)"
         ]
       case r of
         Left err -> expectationFailure $ "`Env` and `File` must run: " ++ err
@@ -2743,7 +2744,8 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "rejects `write_file` in a function whose row does not name `File`" $ do
       r <- runSourceWithInput "file_without_row.marr" "" $ T.unlines
-        [ "funct main () : {Output} () ="
+        [ "import @native File [write_file]"
+        , "funct main () : {Output} () ="
         , "  write_file 'x' 'y'"
         ]
       case r of

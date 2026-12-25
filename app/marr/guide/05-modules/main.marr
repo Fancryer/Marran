@@ -1,5 +1,5 @@
 module Main
-import @native
-import greeting
+import greeting [greet]
+import @native Output [sayn]
 
-funct main () : {Output; Input} () = sayn $ greeting::greet 'Ada'
+funct main () : {Output} () = sayn (greet 'Ada')

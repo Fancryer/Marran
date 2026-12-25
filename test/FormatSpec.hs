@@ -510,7 +510,28 @@ shapes =
 --   a signature that fits and one that does not, every expression with a fixed
 --   shape (D12, D13, D30), comments in every gap, and blank lines.
 corpus :: [T.Text]
-corpus = [header, decls, newSyntax, expressions, commentsEverywhere, oneLine]
+corpus = [header, decls, newSyntax, importSyntax, expressions, commentsEverywhere, oneLine]
+
+-- | Every import form of the 0.3.0.2 surface, so formatting keeps each one.
+importSyntax :: T.Text
+importSyntax = T.unlines
+  [ "module M"
+  , "import Base"
+  , "import Base [map filter as keep]"
+  , "import Base as B [map]"
+  , "import Base [_]"
+  , "import @native"
+  , "import @native Numbers"
+  , "import @native Numbers [+]"
+  , "import @native Numbers [_]"
+  , "import @tui"
+  , "import @tui Widgets [draw]"
+  , "import @tui as T Widgets as W [_]"
+  , "import @tui 'widgets/buttons/' [Buttons [_] Util]"
+  , "import 'lib' [Base [_] Util]"
+  , ""
+  , "funct main () : Int = 1"
+  ]
 
 header :: T.Text
 header = T.unlines

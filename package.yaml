@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.3.0.1
+version:             0.3.0.2
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -162,6 +162,7 @@ tests:
       MorkoTarSpec
       MorkoPublishSpec
       LoaderPackageSpec
+      EditorGrammarSpec
       StdlibPackagesSpec
       InitSpec
       LspPositionSpec

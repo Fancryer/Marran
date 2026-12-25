@@ -18,6 +18,8 @@ import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTempor
 import System.FilePath (takeDirectory, (</>))
 import Test.Hspec
 
+import Morko.Lock (Lock(..), LockPackage(..), LockSource(..), renderLock)
+import Version (mkVersion)
 import Strict (runSource, runSourceWithInput)
 
 -- | Run a program whose files are given as a map from a relative path to its
@@ -60,7 +62,7 @@ printed = fmap (filter (not . isReport) . lines)
 numbers :: T.Text
 numbers = T.unlines
   [ "module Numbers [funct one]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct hidden (x Int) : Int = + x 100"
   , ""
@@ -73,7 +75,7 @@ numbers = T.unlines
 palette :: T.Text
 palette = T.unlines
   [ "module Palette [enum Colour]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Colour | Red | Green"
   ]
@@ -82,8 +84,8 @@ palette = T.unlines
 doubler :: T.Text
 doubler = T.unlines
   [ "module Doubler [funct two]"
-  , "import @native"
-  , "import numbers"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import numbers [_]"
   , ""
   , "funct two (x Int) : Int = one (one x)"
   ]
@@ -93,8 +95,8 @@ iSpec = describe "imports" $ do
   it "sees a name the imported module exports" $ do
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
@@ -104,7 +106,7 @@ iSpec = describe "imports" $ do
   it "reports a missing module, naming where it looked" $ do
     r <- runFiles [] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import nowhere"
       ]
     case r of
@@ -116,8 +118,8 @@ iSpec = describe "imports" $ do
   it "takes the whole export list when the import lists no names" $ do
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
@@ -129,7 +131,7 @@ iSpec = describe "imports" $ do
     -- paths that were tried would only repeat the spelling that failed.
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import numbrs"
       ]
     case r of
@@ -142,8 +144,8 @@ iSpec = describe "imports" $ do
     -- the reader looking for a typo that is not there.
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [_]"
       , ""
       , "funct main () : {Output} () = sayn (hidden 1)"
       ]
@@ -172,8 +174,8 @@ iSpec = describe "imports" $ do
     -- at a use three functions later would hide the cause.
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers #hidden"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [hidden]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (hidden 1)"
@@ -188,8 +190,8 @@ iSpec = describe "imports" $ do
   it "reports a name the source never had, listing the ones it has" $ do
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers #nosuch"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [nosuch]"
       , ""
       , "funct main () : () = ()"
       ]
@@ -199,11 +201,11 @@ iSpec = describe "imports" $ do
         err `shouldSatisfy` ("it offers: one" `isInfixOf`)
       Right _ -> expectationFailure "a name the source lacks must be a diagnostic"
 
-  it "imports a single name with `#`" $ do
+  it "imports a single name from a bracketed list" $ do
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers #one"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [one]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
@@ -213,7 +215,7 @@ iSpec = describe "imports" $ do
   it "renames an imported name with `as`" $ do
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import numbers [funct one as inc]"
       , ""
       , "funct main () : {Output} () ="
@@ -231,8 +233,8 @@ iSpec = describe "imports" $ do
       , ("doubler.marr", doubler)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import doubler"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import doubler [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (two 1)"
@@ -249,8 +251,8 @@ iSpec = describe "imports" $ do
       , ("middle.marr", middle)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import middle"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import middle [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
@@ -270,8 +272,8 @@ iSpec = describe "imports" $ do
       , ("middle.marr", middle)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import middle #hidden"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import middle [hidden]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (hidden 1)"
@@ -286,7 +288,7 @@ iSpec = describe "imports" $ do
   it "reports two imports that bring one name" $ do
     let other = T.unlines
           [ "module Other [funct one]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct one (x Int) : Int = + x 2"
           ]
@@ -295,9 +297,9 @@ iSpec = describe "imports" $ do
       , ("other.marr", other)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers"
-      , "import other"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [_]"
+      , "import other [_]"
       ]
     case r of
       Left err -> err `shouldSatisfy` ("two imports bring `one`" `isInfixOf`)
@@ -306,7 +308,7 @@ iSpec = describe "imports" $ do
   it "keeps both names when one of them is renamed" $ do
     let other = T.unlines
           [ "module Other [funct one]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct one (x Int) : Int = + x 2"
           ]
@@ -315,8 +317,8 @@ iSpec = describe "imports" $ do
       , ("other.marr", other)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [_]"
       , "import other [funct one as two]"
       , ""
       , "funct main () : {Output} () ="
@@ -328,8 +330,8 @@ iSpec = describe "imports" $ do
   it "lets the module's own declaration win over an import" $ do
     r <- runFiles [ ("numbers.marr", numbers) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import numbers"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import numbers [_]"
       , ""
       , "funct one (x Int) : Int = x"
       , ""
@@ -361,7 +363,7 @@ iSpec = describe "imports" $ do
   it "keeps two private helpers of two modules apart" $ do
     let left = T.unlines
           [ "module Left [funct left]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct helper (x Int) : Int = + x 1"
           , ""
@@ -369,7 +371,7 @@ iSpec = describe "imports" $ do
           ]
         right = T.unlines
           [ "module Right [funct right]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct helper (x Int) : Int = + x 100"
           , ""
@@ -380,9 +382,9 @@ iSpec = describe "imports" $ do
       , ("right.marr", right)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import left"
-      , "import right"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import left [_]"
+      , "import right [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (left 1);"
@@ -393,16 +395,16 @@ iSpec = describe "imports" $ do
   it "checks a cycle as one block and runs it" $ do
     let x = T.unlines
           [ "module X [funct evenX]"
-          , "import @native"
-          , "import y"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , "import y [_]"
           , ""
           , "funct evenX (n Int) : Boolean ="
           , "  if ieq n 0 then true else oddY (- n 1)"
           ]
         y = T.unlines
           [ "module Y [funct oddY]"
-          , "import @native"
-          , "import x"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , "import x [_]"
           , ""
           , "funct oddY (n Int) : Boolean ="
           , "  if ieq n 0 then false else evenX (- n 1)"
@@ -412,9 +414,9 @@ iSpec = describe "imports" $ do
       , ("y.marr", y)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import x"
-      , "import y"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import x [_]"
+      , "import y [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (evenX 4);"
@@ -427,13 +429,74 @@ iSpec = describe "imports" $ do
       [ ("lib/numbers.marr", numbers) ]
       $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import 'lib/' [numbers]"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import 'lib/' [numbers [_]]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
       ]
     printed r `shouldBe` Right ["101"]
+
+  it "accepts a directory import without a trailing slash" $ do
+    r <- runFiles
+      [ ("lib/numbers.marr", numbers) ]
+      $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import 'lib' [numbers [_]]"
+      , ""
+      , "funct main () : {Output} () = sayn (one 1)"
+      ]
+    printed r `shouldBe` Right ["101"]
+
+  it "joins nested directory units with or without a trailing slash" $ do
+    let deeper = T.unlines
+          [ "module Deeper [funct three]"
+          , "import @native Numbers [+]"
+          , ""
+          , "funct three (x Int) : Int = + x 2"
+          ]
+        files = [ ("lib/sub/deeper.marr", deeper) ]
+    forM_ ["'lib/sub/' [deeper [_]]", "'lib/sub' [deeper [_]]"] $ \line -> do
+      r <- runFiles files $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "import " <> line
+        , ""
+        , "funct main () : {Output} () = sayn (three 1)"
+        ]
+      printed r `shouldBe` Right ["3"]
+
+  it "runs a package module through @package, aliases and a wildcard" $ do
+    let lock = renderLock (Lock
+          [ LockPackage
+              { lockName = "tui"
+              , lockVersion = mkVersion 0 1 0 []
+              , lockSource = RegistryLock
+                  "https://example.test/tui.tar.gz"
+                  ("sha256:" <> T.replicate 64 "a")
+              , lockModules = "."
+              , lockDeps = []
+              }
+          ])
+        widgets = T.unlines
+          [ "module Widgets [funct draw]"
+          , "funct draw (x Int) : Int = x"
+          ]
+    r <- runFiles
+      [ ("morko.lock", lock)
+      , (".marran/packages/tui/Widgets.marr", widgets)
+      ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import @tui as T Widgets as W [_]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (draw 3);"
+      , "  sayn (W::draw 4);"
+      , "  sayn (T::W::draw 5)"
+      ]
+    printed r `shouldBe` Right ["3", "4", "5"]
 
   it "names the module after its header, not after its file" $ do
     -- The file is `odd_name.marr` and the header says `Renamed`; an import
@@ -441,14 +504,14 @@ iSpec = describe "imports" $ do
     -- check here is that the two need not agree.
     let renamed = T.unlines
           [ "module Renamed [funct one]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct one (x Int) : Int = + x 1"
           ]
     r <- runFiles [ ("odd_name.marr", renamed) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import odd_name"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import odd_name [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
@@ -459,8 +522,8 @@ iSpec = describe "imports" $ do
     -- A library may have a `main` of its own; importing it must not call it.
     let library = T.unlines
           [ "module Library [funct one]"
-          , "import @native Output"
-          , "import @native Numbers"
+          , "import @native Output [sayn]"
+          , "import @native Numbers [+]"
           , ""
           , "funct main () : {Output} () = sayn 'library main'"
           , ""
@@ -468,8 +531,8 @@ iSpec = describe "imports" $ do
           ]
     r <- runFiles [ ("library.marr", library) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import library"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import library [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn (one 1)"
@@ -479,12 +542,12 @@ iSpec = describe "imports" $ do
   it "reports an export the module does not have" $ do
     let broken = T.unlines
           [ "module Broken [funct missing]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           ]
     r <- runFiles [ ("broken.marr", broken) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import broken"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import broken [_]"
       , ""
       , "funct main () : () = ()"
       ]
@@ -495,14 +558,14 @@ iSpec = describe "imports" $ do
   it "gives a module the native names only of the modules it imported" $ do
     let narrow = T.unlines
           [ "module Narrow [funct run]"
-          , "import @native Output"
+          , "import @native Output [sayn]"
           , ""
           , "funct run () : {Output} () = sayn 'ok'"
           ]
     r <- runFiles [ ("narrow.marr", narrow) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import narrow"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import narrow [_]"
       , ""
       , "funct main () : {Output} () = run ()"
       ]
@@ -515,27 +578,27 @@ iSpec = describe "imports" $ do
     -- `Loud` can have offered it under that spelling.
     let loud = T.unlines
           [ "module Loud [funct run funct map]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct run () : [Int] = map {x = + x 1} [1, 2]"
           ]
     r <- runFiles [ ("loud.marr", loud) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import loud [funct run funct map as m]"
       , ""
       , "funct main () : {Output} () = sayn (m {x = * x 2} (run ()))"
       ]
     printed r `shouldBe` Right ["[4, 6]"]
 
-  it "does not offer the native names it imported for itself" $ do
-    -- A file without an export list passes on what it declares and what it
-    -- imported from another file.  `import @native` is how a file gets `sayn`
+  it "does not re-export native names without an export list" $ do
+    -- There are no implicit re-exports: a file without an export list offers
+    -- only its own declarations.  `import @native` is how a file gets `sayn`
     -- for itself, not a promise to offer it, so an importer that asks for the
     -- name is told the source does not have it.
     let quiet = T.unlines
           [ "module Quiet"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct one () : Int = 1"
           ]
@@ -550,14 +613,40 @@ iSpec = describe "imports" $ do
         ("is not offered by the module `quiet.marr`" `isInfixOf`)
       Right _ -> expectationFailure "a native name must not be re-exported by default"
 
+  it "does not re-export a source import without an export list" $ do
+    -- The same rule for a source module: importing `one` here does not pass
+    -- it on unless the export list names it.
+    let quiet = T.unlines
+          [ "module Quiet"
+          , "import numbers [one]"
+          , ""
+          , "funct two (x Int) : Int = one x"
+          ]
+    r <- runFiles
+      [ ("numbers.marr", numbers)
+      , ("quiet.marr", quiet)
+      ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import quiet [one]"
+      , ""
+      , "funct main () : {Output} () = sayn (one 1)"
+      ]
+    case r of
+      Left err -> do
+        err `shouldSatisfy` ("`one` is not offered by the module `quiet.marr`" `isInfixOf`)
+        err `shouldSatisfy` ("it offers:" `isInfixOf`)
+        err `shouldSatisfy` ("two" `isInfixOf`)
+      Right _ -> expectationFailure "a source import must not be re-exported without an export list"
+
   it "brings the constructors of an enumeration with its name" $ do
     -- `Colour` in a signature and `#Red` in a pattern are not enough: an
     -- expression has to be able to write `Red`, so the export list names the
     -- type and the import receives its values too.
     r <- runFiles [ ("palette.marr", palette) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import palette"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import palette [_]"
       , ""
       , "funct describe (c Colour) : String ="
       , "  match c to"
@@ -574,13 +663,13 @@ iSpec = describe "imports" $ do
     -- belongs to is, and a type arrives with its values.
     let explicit = T.unlines
           [ "module Explicit [enum Colour]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Colour | Red | Green"
           ]
     r <- runFiles [ ("explicit.marr", explicit) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import explicit [enum Colour]"
       , ""
       , "funct main () : {Output} () = sayn Red"
@@ -592,7 +681,7 @@ iSpec = describe "imports" $ do
     -- declared names, because a constructor's name is not a type's.
     r <- runFiles [ ("palette.marr", palette) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import palette [enum Colour as Shade]"
       , ""
       , "funct describe (c Shade) : String ="
@@ -610,7 +699,7 @@ iSpec = describe "imports" $ do
     -- one declaration, not a second declaration.
     r <- runFiles [ ("palette.marr", palette) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import palette [enum Colour funct Red]"
       , ""
       , "funct main () : {Output} () = sayn Red"
@@ -622,14 +711,14 @@ iSpec = describe "imports" $ do
     -- `Crimson` instead, so the list has one spelling per value.
     let renamed = T.unlines
           [ "module Renamed [enum Colour funct Red as Crimson]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Colour | Red | Green"
           ]
     r <- runFiles [ ("renamed.marr", renamed) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import renamed"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import renamed [_]"
       , ""
       , "funct main () : {Output} () ="
       , "  sayn Crimson;"
@@ -642,7 +731,7 @@ iSpec = describe "imports" $ do
     -- `#Red` would name a type the checker cannot decide.
     let other = T.unlines
           [ "module Other [enum Shade]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Shade | Red | Blue"
           ]
@@ -651,9 +740,9 @@ iSpec = describe "imports" $ do
       , ("other.marr", other)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import palette"
-      , "import other"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import palette [_]"
+      , "import other [_]"
       ]
     case r of
       Left err -> err `shouldSatisfy` ("two imports bring `Red`" `isInfixOf`)
@@ -666,7 +755,7 @@ iSpec = describe "imports" $ do
     -- does not.
     let other = T.unlines
           [ "module Other [enum Shade]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Shade | Red | Blue"
           ]
@@ -675,7 +764,7 @@ iSpec = describe "imports" $ do
       , ("other.marr", other)
       ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import palette [enum Colour]"
       , "import other [enum Shade funct Red as Crimson]"
       , ""
@@ -692,7 +781,7 @@ iSpec = describe "imports" $ do
     -- too; otherwise the handler clause would bind a type the file cannot name.
     let lib = T.unlines
           [ "module Lib [effect Writer enum Mode]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Mode | Fast | Slow"
           , ""
@@ -702,7 +791,7 @@ iSpec = describe "imports" $ do
           ]
     r <- runFiles [ ("lib.marr", lib) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib [effect Writer as Save enum Mode as Speed]"
       , ""
       , "funct label (m Speed) : String ="
@@ -722,7 +811,7 @@ iSpec = describe "imports" $ do
   it "renames a type inside an imported type alias" $ do
     let lib = T.unlines
           [ "module Lib [enum Colour type Colours]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "enum Colour | Red | Green"
           , ""
@@ -730,7 +819,7 @@ iSpec = describe "imports" $ do
           ]
     r <- runFiles [ ("lib.marr", lib) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import lib [enum Colour as Shade type Colours as Tones]"
       , ""
       , "funct first (xs Tones) : {Error} Shade = head xs"
@@ -745,8 +834,8 @@ iSpec = describe "imports" $ do
     -- just as a bare import of a file brings everything it declares.
     r <- runFiles [ ("cell.marr", cellModule) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import cell"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import cell [_]"
       , ""
       , "funct pick (x cell) : Int = x"
       , ""
@@ -757,7 +846,7 @@ iSpec = describe "imports" $ do
   it "keeps the namespace a name list writes" $ do
     let prog = T.unlines
           [ "module Main"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , "import cell [type cell]"
           , ""
           , "funct pick (x cell) : Int = x"
@@ -772,13 +861,13 @@ iSpec = describe "imports" $ do
     -- not a typo: the note says which kind it is.
     let source = T.unlines
           [ "module Func [funct cell]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct cell () : Int = 5"
           ]
     r <- runFiles [ ("func.marr", source) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import func [type cell]"
       , ""
       , "funct main () : () = ()"
@@ -792,7 +881,7 @@ iSpec = describe "imports" $ do
   it "reports the kind an export list asked for against the kind the file has" $ do
     r <- runFiles [] $ T.unlines
       [ "module Main [type run]"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , ""
       , "funct run () : () = ()"
       ]
@@ -808,7 +897,7 @@ iSpec = describe "imports" $ do
     -- the run must call the local function.
     r <- runFiles [ ("cell.marr", cellModule) ] $ T.unlines
       [ "module Main"
-      , "import @native"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
       , "import cell [type cell]"
       , ""
       , "funct cell () : Int = 9"
@@ -822,21 +911,21 @@ iSpec = describe "imports" $ do
   it "brings a function from one module and a type from another under one name" $ do
     let fun = T.unlines
           [ "module Fun [funct cell]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "funct cell () : Int = 4"
           ]
         typ = T.unlines
           [ "module Typ [type cell]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "type cell = Int"
           ]
     r <- runFiles [ ("fun.marr", fun), ("typ.marr", typ) ] $ T.unlines
       [ "module Main"
-      , "import @native"
-      , "import fun"
-      , "import typ"
+      , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+      , "import fun [_]"
+      , "import typ [_]"
       , ""
       , "funct pick (x cell) : cell = x"
       , ""
@@ -893,7 +982,7 @@ iSpec = describe "imports" $ do
   describe "opaque types" $ do
     let opaqueModule = T.unlines
           [ "module A [type Id funct make funct in_show funct same funct parsed]"
-          , "import @native"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
           , ""
           , "opaque type Id = Int"
           , ""
@@ -904,8 +993,8 @@ iSpec = describe "imports" $ do
           ]
         consumerModule = T.unlines
           [ "module B [funct report]"
-          , "import @native"
-          , "import a"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , "import a [_]"
           , ""
           , "funct report () : {Output; Error} () ="
           , "  val x = make 5;"
@@ -921,8 +1010,8 @@ iSpec = describe "imports" $ do
     it "prints a placeholder outside its module and the representation inside" $ do
       r <- runFiles [ ("a.marr", opaqueModule), ("b.marr", consumerModule) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import b"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import b [_]"
         , ""
         , "funct main () : {Output; Error} () = report ()"
         ]
@@ -932,8 +1021,8 @@ iSpec = describe "imports" $ do
     it "rejects structural equality on a hidden opaque type outside its module" $ do
       r <- runFiles [ ("a.marr", opaqueModule) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import a"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import a [_]"
         , ""
         , "funct main () : {Output} () = sayn (== (make 1) (make 2))"
         ]
@@ -945,8 +1034,8 @@ iSpec = describe "imports" $ do
     it "rejects equality through a nested opaque alias" $ do
       let wrapper = T.unlines
             [ "module B [type B funct makeB funct eqB]"
-            , "import @native"
-            , "import a"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+            , "import a [_]"
             , ""
             , "opaque type B = Id"
             , "funct makeB (n Int) : B = make n"
@@ -954,8 +1043,8 @@ iSpec = describe "imports" $ do
             ]
       r <- runFiles [ ("a.marr", opaqueModule), ("b.marr", wrapper) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import b"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import b [_]"
         , ""
         , "funct main () : {Output} () = sayn (eqB (makeB 1) (makeB 2))"
         ]
@@ -967,8 +1056,8 @@ iSpec = describe "imports" $ do
     it "rejects `parse with` on an opaque type outside its module" $ do
       r <- runFiles [ ("a.marr", opaqueModule) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import a"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import a [_]"
         , ""
         , "funct main () : {Output; Error} () ="
         , "  sayn (parse with [Id] '5')"
@@ -981,15 +1070,15 @@ iSpec = describe "imports" $ do
     it "rejects `parse with` on a recursive opaque type" $ do
       let recursive = T.unlines
             [ "module Loop [type Loop funct build]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "opaque type Loop = Loop"
             , "funct build () : {Error} Loop = parse with [Loop] '1'"
             ]
       r <- runFiles [ ("loop.marr", recursive) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import loop"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import loop [_]"
         , ""
         , "funct main () : {Output} () = ()"
         ]
@@ -1001,7 +1090,7 @@ iSpec = describe "imports" $ do
     it "keeps type arguments on parameterised opaque types out of placeholders" $ do
       let box = T.unlines
             [ "module Box [type Box funct wrap funct unwrap funct show_inside]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "opaque type Box [T] = [T]"
             , "funct wrap [T] (xs [T]) : Box#[T] = xs"
@@ -1010,8 +1099,8 @@ iSpec = describe "imports" $ do
             ]
           consumer = T.unlines
             [ "module Use [funct report]"
-            , "import @native"
-            , "import box"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+            , "import box [_]"
             , ""
             , "funct report () : {Output} () ="
             , "  sayn (show (wrap [1, 2, 3]));"
@@ -1021,8 +1110,8 @@ iSpec = describe "imports" $ do
             ]
       r <- runFiles [ ("box.marr", box), ("use.marr", consumer) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import use"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import use [_]"
         , ""
         , "funct main () : {Output} () = report ()"
         ]
@@ -1034,7 +1123,7 @@ iSpec = describe "imports" $ do
             [ "module Local [type Wrap type Colour funct make funct get funct extend"
             , "  funct update funct colour funct is_red funct show_wrap funct show_colour"
             , "  funct report]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "opaque type Wrap = #{val x Int}"
             , "enum Raw | Red | Green"
@@ -1059,17 +1148,17 @@ iSpec = describe "imports" $ do
             ]
           use = T.unlines
             [ "module UseLocal [funct report_out]"
-            , "import @native"
-            , "import local"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+            , "import local [_]"
             , ""
             , "funct report_out () : {Output} () ="
             , "  sayn (show (colour ()))"
             ]
       r <- runFiles [ ("local.marr", local), ("use.marr", use) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import local"
-        , "import use"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import local [_]"
+        , "import use [_]"
         , ""
         , "funct main () : {Output} () ="
         , "  report ();"
@@ -1081,7 +1170,7 @@ iSpec = describe "imports" $ do
     it "freezes a snapshot of a local opaque representation" $ do
       let bad = T.unlines
             [ "module Bad [type Id funct make funct bad]"
-            , "import @native"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
             , ""
             , "opaque type Id = #{var x Int}"
             , "funct make (n Int) : {Cell} Id = #{var x = n}"
@@ -1090,8 +1179,8 @@ iSpec = describe "imports" $ do
             ]
       r <- runFiles [ ("bad.marr", bad) ] $ T.unlines
         [ "module Main"
-        , "import @native"
-        , "import bad"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import bad [_]"
         , ""
         , "funct main () : {Output} () = ()"
         ]
@@ -1105,7 +1194,7 @@ iSpec = describe "imports" $ do
 cellModule :: T.Text
 cellModule = T.unlines
   [ "module Cell [type cell funct cell]"
-  , "import @native"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "type cell = Int"
   , ""

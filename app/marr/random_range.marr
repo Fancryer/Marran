@@ -1,5 +1,7 @@
 module Main
-import @native
+import @native Numbers [< >]
+import @native Output [sayn]
+import @native Random [random_int]
 
 //| Секрет должен лежать в [1, 100]. Ожидается: ok (прогоните несколько раз)
 funct main () : {Output; Random} () =

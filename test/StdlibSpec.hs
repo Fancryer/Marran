@@ -217,7 +217,7 @@ stdlibSpec = describe "standard library" $ do
 
   it "Prelude re-exports the types and the unambiguous eliminators" $ do
     r <- run $ T.unlines
-      [ "import prelude"
+      [ "import prelude [_]"
       , "funct main () : {Output} () ="
       , "  sayn (Some 1);"
       , "  sayn None;"
@@ -377,7 +377,7 @@ stdlibSpec = describe "standard library" $ do
       , "[0x00, 0x01, 0x02, 0x03]"
       , "[0x02, 0x03]"
       , "Right 20"
-      , "Left `bytes_at`: index 5 is out of range for a byte string of 2 bytes"
+      , "Left `at`: index 5 is out of range for a byte string of 2 bytes"
       , "[9, 8]"
       , "Left byte at index 2 is not in 0..255"
       , "Right [0x01, 0x02, 0x03]"

@@ -64,6 +64,7 @@ import MorkoJsonSpec (morkoJsonSpec)
 import MorkoTarSpec (morkoTarSpec)
 import MorkoPublishSpec (morkoPublishSpec)
 import LoaderPackageSpec (loaderPackageSpec)
+import EditorGrammarSpec (editorGrammarSpec)
 
 main :: IO ()
 main = hspec $ do
@@ -128,5 +129,6 @@ main = hspec $ do
   morkoTarSpec
   morkoPublishSpec
   loaderPackageSpec
+  editorGrammarSpec
   describe "benchmark graphs" benchSpec
   describe "conformance" conformanceSpec

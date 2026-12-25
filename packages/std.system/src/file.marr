@@ -35,10 +35,10 @@ import @native File [
   read_file as native_read_file
   write_file as native_write_file
   append_file as native_append_file
-  file_exists
-  file_is_file
-  file_is_dir
-  file_walk as native_file_walk
+  exists as native_exists
+  is_file as native_is_file
+  is_dir as native_is_dir
+  walk as native_walk
   delete_file as native_delete_file
   list_directory as native_list_directory
   read_bytes as native_read_bytes
@@ -48,8 +48,8 @@ import @native File [
   make_directory as native_make_directory
   make_directory_all as native_make_directory_all
   remove_directory as native_remove_directory
-  file_size as native_file_size
-  file_modified_ms as native_file_modified_ms
+  size as native_size
+  modified_ms as native_modified_ms
 ]
 
 import @native Error [try]
@@ -85,20 +85,20 @@ funct read_lines (path String) : {File} Either#[String; [String]] =
 funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
   write_text path $ join '\n' lines `++` (if alen lines `==` 0 then '' else '\n')
 
-funct exists (path String) : {File} Boolean = file_exists path
+funct exists (path String) : {File} Boolean = native_exists path
 
 //| A total distinction the system already knows.  Like `exists`, a path it
 //|   cannot inspect is simply not that kind of thing.
-funct is_file (path String) : {File} Boolean = file_is_file path
+funct is_file (path String) : {File} Boolean = native_is_file path
 
-funct is_dir (path String) : {File} Boolean = file_is_dir path
+funct is_dir (path String) : {File} Boolean = native_is_dir path
 
 //| Every regular file below @path@, recursively, in a stable order.  A
 //|   symbolic link to a file is reported as a file, a symbolic link to a
 //|   directory is skipped, and the walk never descends into a link, so a
 //|   link cycle cannot hang it.  The paths include @path@ as a prefix.
 funct walk (path String) : {File} Either#[String; [String]] =
-  try {force $ Right $ native_file_walk path} Left
+  try {force $ Right $ native_walk path} Left
 
 funct delete (path String) : {File} Either#[String; ()] =
   try {native_delete_file path; Right ()} Left
@@ -119,7 +119,7 @@ funct remove_directory (path String) : {File} Either#[String; ()] =
   try {native_remove_directory path; Right ()} Left
 
 funct size (path String) : {File} Either#[String; Int] =
-  try {force $ Right $ native_file_size path} Left
+  try {force $ Right $ native_size path} Left
 
 funct modified_ms (path String) : {File} Either#[String; Int] =
-  try {force $ Right $ native_file_modified_ms path} Left
+  try {force $ Right $ native_modified_ms path} Left

@@ -36,9 +36,10 @@ import ErrorContext (
   )
 import Lexer (LToken(..), Token(..))
 import Module (
-    DeclKind(..), ExportDecl(..), ImportDecl(..), ImportOrigin(..),
-    ImportUnit(..), Imported(..), ModuleHeader(..), Program(..),
-    QualifiedAlias(..), moduleAt, namespaceOf, tableEntries
+    DeclKind(..), ExportDecl(..), ImportDecl(..), ImportNames(..),
+    ImportOrigin(..), ImportScope(..), ImportUnit(..), Imported(..),
+    ModuleHeader(..), Program(..), QualifiedAlias(..), moduleAt,
+    namespaceOf, tableEntries
   )
 import Parser (chunk, parseTokNamed, parseTokensNamed)
 import Span (Span(..), isNoSpan)
@@ -161,8 +162,8 @@ nativeValueEffects =
   , ("tail", "Error")
   , ("ord", "Error")
   , ("chr", "Error")
-  , ("bytes_at", "Error")
-  , ("bytes_of_array", "Error")
+  , ("at", "Error")
+  , ("of_array", "Error")
   , ("assert", "Error")
   , ("parse", "Error")
   ]
@@ -386,11 +387,19 @@ resolveQualifiedEffectKey g c m n =
 -- | The row alias a spelling names in this file, if it is one.
 resolveRowTarget :: Global -> FileCtx -> Text -> Maybe (FilePath, Text)
 resolveRowTarget g c spelling = case splitQualified spelling of
-  Just (m, n) -> listToMaybe
-    [ (p, n)
-    | p <- modulePathsFor g m
-    , Map.member (p, n) (gRowAliases g)
-    ]
+  Just (m, n) ->
+    let aliases = Map.findWithDefault [] spelling (mhQualified (fcHeader c))
+        fromAlias = listToMaybe
+          [ (p, qaName a)
+          | a <- aliases
+          , qaKind a == KindRow
+          , FromModule p <- [qaOrigin a]
+          ]
+    in fromAlias <|> listToMaybe
+         [ (p, n)
+         | p <- modulePathsFor g m
+         , Map.member (p, n) (gRowAliases g)
+         ]
   Nothing ->
     let file = fcPath c
     in if Map.member (file, spelling) (gRowAliases g)
@@ -410,7 +419,20 @@ data OpUse = OpUse
 
 resolveOpUse :: Global -> FileCtx -> Text -> Maybe OpUse
 resolveOpUse g c spelling = case splitQualified spelling of
-  Just (m, op) -> resolveQualifiedOp g m op
+  Just (m, op) ->
+    let aliases = Map.findWithDefault [] spelling (mhQualified (fcHeader c))
+        fromAlias = listToMaybe
+          [ case qaOrigin a of
+              FromModule p -> OpUse (EffectLocal p (qaName a)) Nothing
+              FromNative _ -> OpUse
+                (EffectNative (fromMaybe (qaName a)
+                  (Map.lookup (qaName a) (gBuiltinOpEffect g))))
+                Nothing
+          | a <- aliases
+          , qaOp a == Just op
+            || (qaKind a == KindEffect && isNativeOrigin (qaOrigin a))
+          ]
+    in fromAlias <|> resolveQualifiedOp g m op
   Nothing ->
     let file = fcPath c
         op = spelling
@@ -1807,17 +1829,29 @@ exportedImportUses g c = case mhExports (fcHeader c) of
           localKeys
 
 -- | A module an import names, as written after the directory prefix, with the
---   token that spells it and any explicit names in its brackets.
-data WrittenImportUnit = WrittenImportUnit Text Text (Maybe [ExportDecl])
+--   token that spells it and the unqualified selection it made.
+data WrittenImportUnit = WrittenImportUnit {
+    wiuFullName  :: Text
+  , wiuTokenName :: Text
+  , wiuNames     :: Maybe ImportNames
+  , wiuNative    :: Bool
+  }
 
-flattenImportUnits :: ImportUnit -> [WrittenImportUnit]
-flattenImportUnits = go ""
+flattenImportUnits :: Bool -> ImportUnit -> [WrittenImportUnit]
+flattenImportUnits native = go ""
   where
     go prefix = \case
-      ImportModule n names ->
-        [WrittenImportUnit (prefix <> n) n names]
+      ImportModule n _alias names ->
+        [WrittenImportUnit (joinImportPath prefix n) n names native]
       ImportDir d units ->
-        concatMap (go (prefix <> d)) units
+        concatMap (go (joinImportPath prefix d)) units
+
+joinImportPath :: Text -> Text -> Text
+joinImportPath prefix d
+  | T.null prefix = d
+  | T.null d = prefix
+  | T.last prefix == '/' || T.last prefix == '\\' = T.concat [prefix, d]
+  | otherwise = T.concat [prefix, "/", d]
 
 importDeclExportDecls :: ImportDecl -> [ExportDecl]
 importDeclExportDecls decl = case idUnit decl of
@@ -1825,8 +1859,10 @@ importDeclExportDecls decl = case idUnit decl of
   Just unit -> unitExports unit
   where
     unitExports = \case
-      ImportModule _ names -> fromMaybe [] names
+      ImportModule _ _ names -> maybe [] namesOf names
       ImportDir _ units -> concatMap unitExports units
+    namesOf ImportWildcard = []
+    namesOf (ImportSelect ds) = ds
 
 resolveImportTarget :: Global -> FileCtx -> Text -> Maybe FilePath
 resolveImportTarget g c name =
@@ -1920,9 +1956,10 @@ importDiagnostics
   :: Global -> FileCtx -> Set ImportedIdentity -> Set ImportOrigin
   -> ImportDecl -> [Diagnostic]
 importDiagnostics g c uses origins decl = case idUnit decl of
-  Nothing -> [] -- bare `import @native` is the whole native scope
+  Nothing -> [] -- package scope or bare `import @native`
   Just unit ->
-    let units = flattenImportUnits unit
+    let nativeImport = idScope decl == Just ImportNative
+        units = flattenImportUnits nativeImport unit
         allExportSpans = map edSpan (importDeclExportDecls decl)
         moduleTokens =
           [ token
@@ -1935,32 +1972,21 @@ importDiagnostics g c uses origins decl = case idUnit decl of
             (\token -> ntText token == tokenName
                         && tokenKey token `Set.notMember` used)
             moduleTokens
-        offeredFor fullName
-          | idNative decl = Just (nativeOffered fullName)
+        offeredFor u
+          | wiuNative u = Just (nativeOffered (wiuFullName u))
           | otherwise = do
-              target <- resolveImportTarget g c fullName
+              target <- resolveImportTarget g c (wiuFullName u)
               targetCtx <- Map.lookup target (gContextMap g)
               pure (mhPublished (fcHeader targetCtx))
         go used [] = (used, [])
-        go used (WrittenImportUnit fullName tokenName names : rest) =
-          let (used', diagnostics) = case (offeredFor fullName, names) of
+        go used (u : rest) =
+          let (used', diagnostics) = case (offeredFor u, wiuNames u) of
                 (Nothing, _) -> (used, [])
                 (Just table, Nothing) ->
-                  let identities =
-                        map (identityOfImported . snd) (tableEntries table)
-                      isUsed = (not (null identities)
-                        && any (`Set.member` uses) identities)
-                        || any (`Set.member` origins)
-                             [ imOrigin imp | (_, imp) <- tableEntries table ]
-                  in if isUsed
-                       then (used, [])
-                       else case pickModuleToken used tokenName of
-                         Nothing -> (used, [])
-                         Just token ->
-                           ( Set.insert (tokenKey token) used
-                           , [warningAt (ntSpan token) GImports tokenName]
-                           )
-                (Just table, Just decls) ->
+                  moduleDiagnostic used (wiuTokenName u) table
+                (Just table, Just ImportWildcard) ->
+                  moduleDiagnostic used (wiuTokenName u) table
+                (Just table, Just (ImportSelect decls)) ->
                   let spelled = map edName decls
                       entryDiagnostics =
                         [ case importEntryToken c ed of
@@ -1973,6 +1999,21 @@ importDiagnostics g c uses origins decl = case idUnit decl of
                   in (used, concat entryDiagnostics)
               (used'', diagnostics') = go used' rest
           in (used'', diagnostics <> diagnostics')
+        moduleDiagnostic used tokenName table =
+          let identities =
+                map (identityOfImported . snd) (tableEntries table)
+              isUsed = (not (null identities)
+                && any (`Set.member` uses) identities)
+                || any (`Set.member` origins)
+                     [ imOrigin imp | (_, imp) <- tableEntries table ]
+          in if isUsed
+               then (used, [])
+               else case pickModuleToken used tokenName of
+                 Nothing -> (used, [])
+                 Just token ->
+                   ( Set.insert (tokenKey token) used
+                   , [warningAt (ntSpan token) GImports tokenName]
+                   )
     in snd (go Set.empty units)
 
 -- | Warnings for imports of one file.

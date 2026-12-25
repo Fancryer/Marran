@@ -25,19 +25,19 @@ module Bytes [
 //|   buffer.  `show` prints the canonical hex form `[0x00, 0x0a, 0xff]`.
 
 import @native Bytes [
-  bytes_empty as native_empty
-  bytes_length as native_length
-  bytes_at as native_at
-  bytes_slice as native_slice
-  bytes_concat as native_concat
-  bytes_repeat as native_repeat
-  bytes_of_array as native_of_array
-  bytes_to_array as native_to_array
-  bytes_compare as native_compare
-  bytes_append as native_append
-  bytes_find as native_find
-  bytes_split as native_split
-  bytes_starts_with as native_starts_with
+  empty as native_empty
+  length as native_length
+  at as native_at
+  slice as native_slice
+  concat as native_concat
+  repeat as native_repeat
+  of_array as native_of_array
+  to_array as native_to_array
+  compare as native_compare
+  append as native_append
+  find as native_find
+  split as native_split
+  starts_with as native_starts_with
 ]
 import @native Numbers [+ < <= >]
 import @native Booleans [not &&]

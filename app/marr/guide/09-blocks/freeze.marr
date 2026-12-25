@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| imm snapshots a mutable binding and a closure over one.
 funct main () : {Output; Var; Read; Rebind; Cell} () =

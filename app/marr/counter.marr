@@ -1,5 +1,6 @@
 module Main
-import @native
+import @native Numbers [+]
+import @native Output [sayn]
 
 //| Счётчик без imm. Ожидается: 1, затем 2
 funct make () : {Cell} () -> {Read; Rebind} Int = var x = 0; {x := + x 1; x}

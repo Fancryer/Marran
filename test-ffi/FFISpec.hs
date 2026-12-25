@@ -6,7 +6,7 @@
 --   native calls and machine-dependent behaviour.
 module Main (main) where
 
-import Control.Exception (IOException, SomeException, try)
+import Control.Exception (IOException, try)
 import Control.Monad (forM_)
 import Data.List (isInfixOf, isPrefixOf)
 import qualified Data.Map as Map
@@ -205,7 +205,7 @@ foreignRuntimeSpec mock = do
     it "dispatches imported, renamed and qualified foreign operations" $ do
       let provider = T.unlines
             [ "module Provider [type Handle effect Mock funct open]"
-            , "import @native"
+            , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
             , ""
             , "foreign 'mock' effect Mock"
             , "  'make_handle' as make : CInt32 -> Handle;"
@@ -219,7 +219,7 @@ foreignRuntimeSpec mock = do
             ]
           consumer = T.unlines
             [ "module Main"
-            , "import @native"
+            , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
             , "import Provider [type Handle as H effect Mock as DB funct open]"
             , ""
             , "funct main () : {Output; Error; DB} () ="
@@ -249,7 +249,7 @@ foreignRuntimeSpec mock = do
 scalarsProgram :: T.Text
 scalarsProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'echo_i8' as e8 : CInt8 -> CInt8;"
@@ -290,7 +290,7 @@ scalarsProgram = T.unlines
 stringsProgram :: T.Text
 stringsProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'slice_len' as len : String -> CSize;"
@@ -304,21 +304,21 @@ stringsProgram = T.unlines
   , "funct main () : {Output; Error; Mock} () ="
   , "  imm text = ++ 'a' (++ (chr 0) 'é');"
   , "  sayn (int_of_csize (len text));"
-  , "  sayn (int_of_csize (blen (bytes_of_array [1, 2, 3])));"
+  , "  sayn (int_of_csize (blen (of_array [1, 2, 3])));"
   , "  sayn (int_of_cint32 (first text));"
   , "  sayn (== text (id_str text));"
   , "  sayn (int_of_cint32 (first (id_str text)));"
   , "  sayn (int_of_csize (len ''));"
-  , "  sayn (int_of_csize (blen (bytes_of_array [])));"
+  , "  sayn (int_of_csize (blen (of_array [])));"
   , "  sayn (id_str text);"
   , "  sayn (static_text (cint32_of_int 0));"
-  , "  sayn (bytes_to_array (id_bytes (bytes_of_array [1, 2, 3])))"
+  , "  sayn (to_array (id_bytes (of_array [1, 2, 3])))"
   ]
 
 handleProgram :: T.Text
 handleProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -348,7 +348,7 @@ handleProgram = T.unlines
 staleHandleProgram :: T.Text
 staleHandleProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -367,7 +367,7 @@ staleHandleProgram = T.unlines
 usingProgram :: T.Text
 usingProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -398,7 +398,7 @@ usingProgram = T.unlines
 failedCloseProgram :: T.Text
 failedCloseProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -425,7 +425,7 @@ failedCloseProgram = T.unlines
 bodyErrorWinsProgram :: T.Text
 bodyErrorWinsProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -450,7 +450,7 @@ bodyErrorWinsProgram = T.unlines
 leakedHandleProgram :: T.Text
 leakedHandleProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_noisy' as make : CInt32 -> Noisy;"
@@ -468,7 +468,7 @@ leakedHandleProgram = T.unlines
 callbackProgram :: T.Text
 callbackProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'call_bool' as cbool : ((Boolean -> Boolean), Boolean) -> Boolean;"
@@ -487,7 +487,7 @@ callbackProgram = T.unlines
   , "  sayn (cbool (not, true));"
   , "  sayn (cbool (not, false));"
   , "  sayn (cslice (upper, 'héllo'));"
-  , "  sayn (cbytes (bytes_cb, bytes_of_array [1, 2]));"
+  , "  sayn (cbytes (bytes_cb, of_array [1, 2]));"
   , "  sayn (int_of_cint32 (ci32 ({x = x}, cint32_of_int 7)));"
   , "  sayn (int_of_cint32 (cpair (first_cb, (cint32_of_int 7, cint32_of_int 9))));"
   , "  sayn (float_of_cdouble (cdbl ({x = x}, cdouble_of_float 2.5)))"
@@ -496,7 +496,7 @@ callbackProgram = T.unlines
 badCallbackProgram :: T.Text
 badCallbackProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'call_slice_bad' as cbad : ((String -> String), CInt32) -> String"
@@ -509,7 +509,7 @@ badCallbackProgram = T.unlines
 missingSymbolProgram :: T.Text
 missingSymbolProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'missing_symbol' as missing : CInt32 -> CInt32"
@@ -522,7 +522,7 @@ missingSymbolProgram = T.unlines
 badTextProgram :: T.Text
 badTextProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'bad_text_value' as bad : CInt32 -> String"
@@ -535,7 +535,7 @@ badTextProgram = T.unlines
 nullTextProgram :: T.Text
 nullTextProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'null_text_value' as bad : CInt32 -> String"
@@ -549,7 +549,7 @@ nullTextProgram = T.unlines
 parityProgram :: T.Text
 parityProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -570,7 +570,7 @@ parityProgram = T.unlines
 snapshotProgram :: T.Text
 snapshotProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'make_handle' as make : CInt32 -> Handle;"
@@ -594,7 +594,7 @@ snapshotProgram = T.unlines
 resumeBodyProgram :: T.Text
 resumeBodyProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "effect E"
   , "  ask : () -> Int"
@@ -623,7 +623,7 @@ resumeBodyProgram = T.unlines
 resumeClauseProgram :: T.Text
 resumeClauseProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "effect E"
   , "  ask : () -> Int"
@@ -653,7 +653,7 @@ resumeClauseProgram = T.unlines
 opaqueProgram :: T.Text
 opaqueProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "opaque type Wrapped = CInt32"
   , "opaque type Box [T] = T"
@@ -677,7 +677,7 @@ opaqueProgram = T.unlines
 simpleEchoProgram :: T.Text
 simpleEchoProgram = T.unlines
   [ "module Main"
-  , "import @native"
+  , "import @native Numbers [* + - / % < > <= >=]\nimport @native Strings [++ chr upper]\nimport @native Booleans [not]\nimport @native Conv [==]\nimport @native Pairs [fst snd]\nimport @native Bytes [of_array to_array]\nimport @native Output [sayn]\nimport @native Error [error try]\nimport @native FFI [_]"
   , ""
   , "foreign 'mock' effect Mock"
   , "  'echo_i32' as echo : CInt32 -> CInt32"

@@ -70,7 +70,7 @@ import text [
   chars as text_chars
 ]
 import parse [parse_or]
-import bytes [Bytes empty length at concat as bytes_concat slice append as bytes_append]
+import bytes [Bytes empty length at concat as concat_bytes slice append as append_bytes]
 import encoding [encode_utf8 decode_utf8]
 import net [
   Socket
@@ -80,7 +80,7 @@ import net [
   local_port
   send_all
   recv_bytes
-  close as net_close_socket
+  close as close_socket
   close_listener
   listen
 ]
@@ -459,7 +459,7 @@ funct dechunk_go (limits Limits) (bs Bytes) (acc [Bytes]) (total Int)
                 (byte_at rest 0 `==` 13) `&&`
                 (byte_at rest 1 `==` 10)
               then
-                Right $ bytes_concat acc
+                Right $ concat_bytes acc
               else
                 Left 'a chunked body has bytes after the final chunk'
             else if size `>` (limits@max_body `-` total) then
@@ -636,7 +636,7 @@ funct chunk_body (body Bytes) : Bytes =
   if length body `==` 0 then
     encode_utf8 '0\r\n\r\n'
   else
-    bytes_append (encode_utf8 (hex_of_int (length body) `++` '\r\n')) $ bytes_append body
+    append_bytes (encode_utf8 (hex_of_int (length body) `++` '\r\n')) $ append_bytes body
       $ encode_utf8 '\r\n0\r\n\r\n'
 
 funct show_request (request Request) : Bytes =
@@ -647,7 +647,7 @@ funct show_request (request Request) : Bytes =
       ' HTTP/1.1\r\n' `++`
       render_headers request@headers `++`
       '\r\n';
-  bytes_append (encode_utf8 head) request@body
+  append_bytes (encode_utf8 head) request@body
 
 //| Serialise a response.  A caller that set `Transfer-Encoding: chunked`
 //|   gets one chunk and no `Content-Length`; every other response gets exactly
@@ -673,7 +673,7 @@ funct show_response (response Response) : Bytes =
       '\r\n' `++`
       render_headers (fst framed) `++`
       '\r\n';
-  bytes_append (encode_utf8 head) $ snd framed
+  append_bytes (encode_utf8 head) $ snd framed
 
 //| ---------------------------------------------------------------- client
 
@@ -717,11 +717,11 @@ funct exchange
     val final = ensure_header 'Connection' 'close' withLength;
     val outgoing = show_request (make_request method (target_of url) final body);
     match send_all sock outgoing to
-    | #Left e => net_close_socket sock; Left e
+    | #Left e => close_socket sock; Left e
     | #Right _ =>
       match read_until_close limits sock [] to
-      | #Left e => net_close_socket sock; Left e
-      | #Right bytes => net_close_socket sock; parse_response_with limits bytes
+      | #Left e => close_socket sock; Left e
+      | #Right bytes => close_socket sock; parse_response_with limits bytes
 
 funct read_until_close (limits Limits) (sock Socket) (chunks [Bytes])
   : {Net} Either#[String; Bytes]
@@ -730,7 +730,7 @@ funct read_until_close (limits Limits) (sock Socket) (chunks [Bytes])
     | #Left e => Left e
     | #Right chunk =>
       if length chunk `==` 0 then
-        Right (bytes_concat chunks)
+        Right (concat_bytes chunks)
       else if (total_length chunks `+` length chunk) `>`
         (limits@max_body `+` limits@max_headers)
       then
@@ -759,7 +759,7 @@ funct read_headers (limits Limits) (sock Socket) (acc Bytes)
         if length chunk `==` 0 then
           Left 'the connection closed before the request headers ended'
         else
-          read_headers limits sock $ bytes_concat [acc, chunk]
+          read_headers limits sock $ concat_bytes [acc, chunk]
 
 funct read_more (limits Limits) (sock Socket) (acc Bytes) (wanted Int)
   : {Net} Either#[String; Bytes]
@@ -775,7 +775,7 @@ funct read_more (limits Limits) (sock Socket) (acc Bytes) (wanted Int)
         else if (length acc `+` length chunk) `>` limits@max_body then
           Left 'the request body is larger than the body limit'
         else
-          read_more limits sock (bytes_concat [acc, chunk]) wanted
+          read_more limits sock (concat_bytes [acc, chunk]) wanted
 
 funct request_length (limits Limits) (head String) : Either#[String; Int] =
   match split '\r\n' head to
@@ -820,7 +820,7 @@ funct read_request (limits Limits) (sock Socket) : {Net} Either#[String; Bytes] 
           | #Right wanted =>
             match read_more limits sock bodyStart wanted to
             | #Left e => Left e
-            | #Right bodyBytes => Right $ bytes_concat [headBytes, bodyBytes]
+            | #Right bodyBytes => Right $ concat_bytes [headBytes, bodyBytes]
 
 funct serve_once_with
   {| R}
@@ -834,15 +834,15 @@ funct serve_once_with
     | #Right pair =>
       val sock = fst pair;
       match read_request limits sock to
-      | #Left e => net_close_socket sock; Left e
+      | #Left e => close_socket sock; Left e
       | #Right raw =>
         match parse_request_with limits raw to
-        | #Left e => net_close_socket sock; Left e
+        | #Left e => close_socket sock; Left e
         | #Right request =>
           val response = handler request;
           match send_all sock $ show_response response to
-          | #Left e => net_close_socket sock; Left e
-          | #Right _ => net_close_socket sock; Right ()
+          | #Left e => close_socket sock; Left e
+          | #Right _ => close_socket sock; Right ()
 
 funct serve_once {| R} (listener Listener) (handler Request -> `R Response)
   : {Net | `R} Either#[String; ()]

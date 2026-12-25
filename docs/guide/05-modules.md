@@ -18,11 +18,13 @@ The header has three parts:
 |---|---|
 | `module Greeting` | the module's name.  It is what qualified references use, and it does not have to match the file name. |
 | `[greet]` | the export list: only `greet` is visible to importers.  Everything else in the file is private. |
-| `import @native` | the module's own imports.  They are not re-exported. |
+| `import @native Strings [++]` | the module's own imports.  They are not re-exported. |
 
 The export list is whitespace-separated.  A name can carry its namespace, as
 in `[funct greet type Point]`, and a missing namespace means "the name in
-whichever namespace it lives".  A module without brackets exports everything.
+whichever namespace it lives".  A module without brackets exports its own
+declarations only; imported names are not passed on unless an explicit export
+list names them.
 
 The program lives in `main.marr`:
 
@@ -30,11 +32,11 @@ The program lives in `main.marr`:
 --8<-- "app/marr/guide/05-modules/main.marr"
 ```
 
-`import greeting` names the file, without the `.marr` suffix.  The imported
-names can be used unqualified (`greet 'Ada'`) or qualified
-(`Greeting::greet 'Ada'`).  Qualifying with the file name (`greeting::greet`)
-resolves as well, because the loader registers both names; the header name is
-the one a reader should use.
+`import greeting [greet]` names the file without the `.marr` suffix and adds
+`greet` to the unqualified scope.  Without the bracketed list,
+`import greeting` would be qualified-only: `Greeting::greet 'Ada'` (or
+`greeting::greet 'Ada'`) would work, while the bare `greet` would not.  The
+module alias `import greeting as G` replaces both qualifier spellings with `G`.
 
 Run the program:
 
@@ -59,13 +61,14 @@ imported in the directory form:
 
 ```marr
 import 'lib/' [Base Util]
+import 'lib' [Base Util]
 ```
 
 That imports `lib/Base.marr` and `lib/Util.marr` relative to the importing
-file.  A path is not a package name: the language has no search path to
-configure, so the file name is part of the interface between modules.  A
-dependency's files are found by a rule of their own, and section 5 is about
-that.
+file; the trailing slash is optional.  A path is not a package name: the
+language has no search path to configure, so the file name is part of the
+interface between modules.  A dependency's files are found by a rule of their
+own, and section 5 is about that.
 
 The header name and the file name are separate.  A file `foo.marr` may open
 with `module Bar`; `import foo` loads it, and both `Bar::f` and `foo::f` name
@@ -76,36 +79,46 @@ declaration.  An import that appears later is a syntax error.
 
 ## 3. Importing less
 
-An import can take one name, or a list with renames:
+An import is qualified-only by default.  The bracketed forms add unqualified
+names, and `as` after the module renames its qualifier:
 
 ```marr
-import Base              //| everything Base exports
-import Base#map          //| only map
+import Base              //| qualified only: Base::map
+import Base [map]        //| map and Base::map
 import Base [map filter as keep]
+import Base [_]          //| every export unqualified
+import Base as B [map]   //| B::map and map
 ```
 
-`import Base#map` brings `map` into scope unqualified.  The bracketed form
-takes the same export items as a module header, so `filter as keep` is
-available under the new name.  A rename is local to the importing module.
+The bracket list takes the same export items as a module header, so
+`filter as keep` is available under the new name.  A rename is local to the
+importing module.  The list is additive: `import Base [map]` still lets
+`Base::filter` resolve, because the qualified table holds every export of the
+module.  `[_]` must be the only element of its list and cannot take a kind;
+the old `#` selector (`import Base#map`) is no longer accepted.
 
-A selective import limits the module for both spellings: after
-`import Base#map`, an unqualified `filter` is out of scope and `Base::filter`
-is refused with a message that names the import list.  The whole-module form
-is what brings everything.
+Two imports that bring the same unqualified name in the same namespace are an
+error; `as` in one of the lists resolves the clash.
 
 ## 4. The native scope
 
-`import @native` imports the whole native library.  It can also name one
-native module:
+`@native` is a scope marker, not a package named `native`.  An import is
+qualified-only there too:
 
 ```marr
-import @native Numbers
+import @native               //| every native module, qualified only
+import @native Numbers       //| Numbers::+ and Numbers::pred
+import @native Output [sayn] //| sayn and Output::sayn
+import @native Numbers [_]   //| every Numbers export unqualified
 ```
 
 That is how a program gets `sayn` and `Output` (module `Output`), `args`
 (`System`), `read_int` (`Input`), the arithmetic helpers and the collections.
 Native names resolve like declared names: `Output::sayn` is the qualified
-spelling, and a local `val` can shadow one.  Chapter 16 lists the modules.
+spelling, and a local `val` can shadow one.  `import @native [_]` has no
+shortcut: the wildcard applies to a named module.  Native operation names have
+no module prefix: `Bytes::empty`, `File::exists`, `Time::ms`, `Net::connect`
+and `Process::run` are the qualified spellings.  Chapter 16 lists the modules.
 
 ## 5. Packages
 
@@ -117,7 +130,7 @@ installed by the package manager.  A project declares what it needs in its own
 ```av
 name "app"
 version "0.1.0"
-marr "^0.2.9"
+marr ">=0.2.9.5 <=0.3.0.2"
 
 deps {
   registry { tui "^0.1.0" }
@@ -125,18 +138,27 @@ deps {
 ```
 
 and `morko build` resolves the declaration, writes `morko.lock`, copies the
-package into `.marran/packages/` and then runs the compiler.  In `0.2` a
-package's modules are reached under the package's own name, because that is
-where its tree lives:
+package into `.marran/packages/` and then runs the compiler.  The `@` marker
+names the package explicitly; the unit after it is a module or directory
+relative to the package's module root:
 
 ```marr
-import tui/widgets [draw]
+import @tui Widgets [draw]                  //| draw and Widgets::draw
+import @tui 'widgets/buttons/' [Buttons]    //| Buttons::draw
+import @tui as T Widgets as W               //| W::draw and T::W::draw
 ```
 
-`tui/widgets` means `widgets.marr` inside the tree of `tui`.  The prefix is
-part of the path, not a separate namespace: the module's own header may still
-be `module Widgets`, and `draw` is imported by name exactly as it is from a
-local file.
+`import @tui` alone introduces the package qualifier for `tui::Widgets::draw`
+and loads package modules on demand, when a qualified name needs them.
+`import @tui Widgets` gives both `Widgets::draw` and `tui::Widgets::draw`; if
+two imported packages provide a module of the same name, the bare qualifier is
+ambiguous and the package-qualified spelling disambiguates it.  The package
+name never contains a slash: `@tui/widgets` is a path written in the wrong
+place, and the compiler tells you to write `import @tui 'widgets/' [Widgets]`.
+The 0.2 package path prefix (`import tui/Widgets`) is no longer accepted; the
+compiler names the `@package` spelling instead.  A package's own imports must
+stay inside its root, and `import @tui` alone reads only the modules a
+qualified name actually needs.
 
 Where those trees are comes from `morko.lock` and from nothing else.  The
 chapter's rule stands: there is no search path to configure, no flag and no

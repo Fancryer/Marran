@@ -1,5 +1,8 @@
 module Main
-import @native
+import @native Numbers [+ - <]
+import @native Strings [++]
+import @native Conv [show]
+import @native Output [sayn]
 
 funct describe (n Int) : String =
   match (n) to

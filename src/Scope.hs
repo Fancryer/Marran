@@ -45,6 +45,7 @@ module Scope (
   typeNames,
   effectNames,
   qualifiedNames,
+  qualifiedOnlyNames,
   privateNames,
   globalScope,
   nativeScope
@@ -71,7 +72,7 @@ import Types (
     enumCases, enumCaseName
   )
 import TypedIR (Scope(..), ValueBinding(..), EnumDef(..), EnumCase(..))
-import Control.Monad (foldM, unless)
+import Control.Monad (forM, unless)
 import qualified Data.Text as T
 import qualified Builtins
 import qualified Data.Map as Map
@@ -97,6 +98,7 @@ enterScope scope = Scope
   scope.rowLacks
   scope.effLacks
   (Just scope)
+  []
   []
   []
   Map.empty
@@ -278,6 +280,16 @@ qualifiedNames = go
       let here = scope.qualifiedHints
           outer = maybe [] go scope.parent
       in here <> filter (`notElem` here) outer
+
+-- | The qualified-only imported names, each with one spelling that reaches it.
+qualifiedOnlyNames :: Scope -> [(Text, Text)]
+qualifiedOnlyNames = go
+  where
+    go :: Scope -> [(Text, Text)]
+    go scope =
+      let here = scope.qualifiedOnlyHints
+          outer = maybe [] go scope.parent
+      in here <> filter (\(n, _) -> n `notElem` map fst here) outer
 
 -- | The names an import left out because the module does not export them,
 --   each with the module that declares it, nearest scope first.
@@ -480,18 +492,30 @@ addHandler sig scope =
 --   A program sees only the names of the native modules it imported, so this
 --   is the whole native scope and 'nativeScope' is the filtered one.
 globalScope :: [Text] -> TypeCheckM Scope
-globalScope = buildNativeScope (const True)
+globalScope args = do
+  entries <- allNativeEntries
+  buildNativeScope args entries (dedupeByLocal entries)
 
--- | The native names a module may use, given the modules it imported.
---
---   The filter is over names rather than modules so that a caller does not have
---   to know which module a name belongs to; 'Builtins.moduleOf' answers that
---   for a diagnostic.
-nativeScope :: (Text -> Bool) -> [Text] -> TypeCheckM Scope
-nativeScope = buildNativeScope
+-- | The native names a module may use.  Each spec is
+--   @(module, declared name, local spelling)@; the same declaration can be
+--   imported under more than one local name, and two modules may offer the
+--   same declared name with different types.
+nativeScope :: [(Text, Text, Text)] -> [Text] -> TypeCheckM Scope
+nativeScope specs args = do
+  entries <- allNativeEntries
+  buildNativeScope args entries specs
 
-buildNativeScope :: (Text -> Bool) -> [Text] -> TypeCheckM Scope
-buildNativeScope visible _args = do
+dedupeByLocal :: [(Text, Text, [Taste], [Taste], Typ)] -> [(Text, Text, Text)]
+dedupeByLocal = go []
+  where
+    go _ [] = []
+    go seen ((m, n, _, _, _) : rest)
+      | n `elem` seen = go seen rest
+      | otherwise = (m, n, n) : go (n : seen) rest
+
+-- | Every native declaration with its module and its signature.
+allNativeEntries :: TypeCheckM [(Text, Text, [Taste], [Taste], Typ)]
+allNativeEntries = do
   boundSay <- freshBoundM
   boundSayn <- freshBoundM
   boundEsay <- freshBoundM
@@ -703,13 +727,16 @@ buildNativeScope visible _args = do
 
         convs =
           [ poly "show" [showT] [] $ fn (t showT) TString
-          -- `try` runs its body with an `Error` handler installed and hands a
-          -- caught message to the second function; the row it costs is the row
-          -- of the body without `Error`, which is the same row the handler
-          -- calls.  Both arguments are functions and the result is evaluated,
-          -- so the row sits on the arrow that returns the result:
-          -- `(() -> {Error | R} A) -> (String -> R A) -> R A`.
-          , poly "try" [tryA] [tryR] $
+          ]
+
+        -- `try` runs its body with an `Error` handler installed and hands a
+        -- caught message to the second function; the row it costs is the row
+        -- of the body without `Error`, which is the same row the handler
+        -- calls.  Both arguments are functions and the result is evaluated,
+        -- so the row sits on the arrow that returns the result:
+        -- `(() -> {Error | R} A) -> (String -> R A) -> R A`.
+        errorTry =
+          [ poly "try" [tryA] [tryR] $
               fn (TFunct (Funct TNil (t tryA) (ROpen [Eff.label "Error"] tryR)))
                  (TFunct $ Funct
                     (TFunct (Funct TString (t tryA) (RVar tryR)))
@@ -729,29 +756,16 @@ buildNativeScope visible _args = do
           , poly "!==" [refNeqA] [] $ fn (t refNeqA) (fn (t refNeqA) TBoolean)
           ]
 
-    pure (functions <> arrays <> pairs <> convs <> comparisons)
+    let tag m (n, ts, rs, ty) = (m, n, ts, rs, ty)
+    pure $
+      map (tag "Functions") functions
+      <> map (tag "Arrays") arrays
+      <> map (tag "Pairs") pairs
+      <> map (tag "Conv") convs
+      <> map (tag "Conv") comparisons
+      <> map (tag "Error") errorTry
 
-  let emptyScope = Scope
-        Map.empty
-        Map.empty
-        Map.empty
-        Map.empty
-        Nothing
-        Map.empty
-        Map.empty
-        Map.empty
-        Map.empty
-        Map.empty
-        Map.empty
-        Nothing
-        []
-        []
-        Map.empty
-        Map.empty
-        Map.empty
-        ""
-
-      tSay = TVar boundSay
+  let tSay = TVar boundSay
       tSayn = TVar boundSayn
       tTrace = TVar boundTrace
       tForce = TVar boundForce
@@ -784,7 +798,9 @@ buildNativeScope visible _args = do
 
       -- The arithmetic, the strings and the booleans: monomorphic, so each
       -- entry is one declared type and needs no quantification.
-      fieldTypes =
+      field m xs = [ (m, n, [], [], t) | (n, t) <- xs ]
+
+      numbersFields = field "Numbers"
         [ ("pred", i1i)
         -- `/` and `%` report a zero divisor through `Error`, so their latent
         -- rows name the effect and a caller pays for it.  `quot` and `rem`
@@ -810,7 +826,10 @@ buildNativeScope visible _args = do
         , ("asin", f1f), ("acos", f1f), ("atan", f1f), ("atan2", f2f)
         , ("floor", tfunc TFloat TInt), ("ceil", tfunc TFloat TInt)
         , ("round", tfunc TFloat TInt), ("trunc", tfunc TFloat TInt)
-        , ("++", tfunc TString s2s)
+        ]
+
+      stringsFields = field "Strings"
+        [ ("++", tfunc TString s2s)
         , ("slen", tfunc TString TInt)
         , ("is_empty", tfunc TString TBoolean)
         , ("starts_with", s2b), ("ends_with", s2b)
@@ -827,27 +846,33 @@ buildNativeScope visible _args = do
         , ("chars", tfunc TString strings)
         , ("ord", TFunct $ Funct TString TInt Eff.fxError)
         , ("chr", TFunct $ Funct TInt TString Eff.fxError)
-        , ("not", b2b)
+        ]
+
+      booleanFields = field "Booleans"
+        [ ("not", b2b)
         , ("||", tfunc TBoolean b2b), ("&&", tfunc TBoolean b2b)
         , ("^", tfunc TBoolean b2b), ("nor", tfunc TBoolean b2b)
         , ("nand", tfunc TBoolean b2b)
         , ("and", tfunc TBoolean b2b)
-        -- Byte strings.  The operations work on the opaque `Bytes` type and
-        -- never expose the buffer; `of_array` and `to_array` are the only
-        -- crossings to `[Int]`.
-        , ("bytes_empty", tfunc TNil TBytes)
-        , ("bytes_length", tfunc TBytes TInt)
-        , ("bytes_at", tfunc TBytes (TFunct $ Funct TInt TInt Eff.fxError))
-        , ("bytes_slice", tfunc TInt (tfunc TInt (tfunc TBytes TBytes)))
-        , ("bytes_concat", tfunc (TArray TBytes (RClosed [])) TBytes)
-        , ("bytes_repeat", tfunc TInt (tfunc TBytes TBytes))
-        , ("bytes_of_array", TFunct $ Funct (TArray TInt (RClosed [])) TBytes Eff.fxError)
-        , ("bytes_to_array", tfunc TBytes ints)
-        , ("bytes_compare", tfunc TBytes (tfunc TBytes TInt))
-        , ("bytes_append", tfunc TBytes (tfunc TBytes TBytes))
-        , ("bytes_find", tfunc TBytes (tfunc TBytes TInt))
-        , ("bytes_split", tfunc TBytes (tfunc TBytes (TArray TBytes (RClosed []))))
-        , ("bytes_starts_with", tfunc TBytes (tfunc TBytes TBoolean))
+        ]
+
+      -- Byte strings.  The operations work on the opaque `Bytes` type and
+      -- never expose the buffer; `of_array` and `to_array` are the only
+      -- crossings to `[Int]`.
+      bytesFields = field "Bytes"
+        [ ("empty", tfunc TNil TBytes)
+        , ("length", tfunc TBytes TInt)
+        , ("at", tfunc TBytes (TFunct $ Funct TInt TInt Eff.fxError))
+        , ("slice", tfunc TInt (tfunc TInt (tfunc TBytes TBytes)))
+        , ("concat", tfunc (TArray TBytes (RClosed [])) TBytes)
+        , ("repeat", tfunc TInt (tfunc TBytes TBytes))
+        , ("of_array", TFunct $ Funct (TArray TInt (RClosed [])) TBytes Eff.fxError)
+        , ("to_array", tfunc TBytes ints)
+        , ("compare", tfunc TBytes (tfunc TBytes TInt))
+        , ("append", tfunc TBytes (tfunc TBytes TBytes))
+        , ("find", tfunc TBytes (tfunc TBytes TInt))
+        , ("split", tfunc TBytes (tfunc TBytes (TArray TBytes (RClosed []))))
+        , ("starts_with", tfunc TBytes (tfunc TBytes TBoolean))
         ]
 
       -- C scalar conversions: `Int`/`Float` cross the FFI boundary only
@@ -856,151 +881,152 @@ buildNativeScope visible _args = do
         [ let (toName, fromName) = cScalarConversionNames c
               ctyp = TCScalar c
           in if cScalarIsFloat c
-               then [ (toName, TFunct $ Funct TFloat ctyp Eff.fxError)
-                    , (fromName, tfunc ctyp TFloat)
+               then [ ("FFI", toName, [], [], TFunct $ Funct TFloat ctyp Eff.fxError)
+                    , ("FFI", fromName, [], [], tfunc ctyp TFloat)
                     ]
-               else [ (toName, TFunct $ Funct TInt ctyp Eff.fxError)
-                    , (fromName, tfunc ctyp TInt)
+               else [ ("FFI", toName, [], [], TFunct $ Funct TInt ctyp Eff.fxError)
+                    , ("FFI", fromName, [], [], tfunc ctyp TInt)
                     ]
         | c <- [minBound .. maxBound :: CScalar]
         ]
 
       -- A value the interpreter builds directly.  Its arrows are opened below,
       -- so the row of the argument is charged at the call site.
-      native name typ = (name, [], [], typ)
+      native m name typ = (m, name, [], [], typ)
 
       -- A parameterised builtin: its type variables are quantified by the
       -- scheme, so every instantiation gets fresh ones.
-      quantified name tvs typ = (name, tvs, [], typ)
+      quantified m name tvs typ = (m, name, tvs, [], typ)
 
       -- An operation of a built-in effect.  The program sees it as a function
       -- whose latent row names the effects it may perform.  As with a declared
       -- operation and every curried `funct`, the row belongs on the last
       -- arrow of the spine: applying the operation to a prefix builds a
       -- closure and performs nothing until the final argument arrives.
-      operation name input output fx =
-        (name, [], [], go input output (RClosed (map Eff.label fx)))
+      operation m name input output fx =
+        (m, name, [], [], go input output (RClosed (map Eff.label fx)))
         where
           go i (TFunct (Funct i' o' _)) row = tfunc i (go i' o' row)
           go i o row = TFunct $ Funct i o row
 
       entries =
-        [ native n t | (n, t) <- fieldTypes <> concat cScalarTypes ] <>
-        [ quantified "force" [boundForce] $ TFunct $ Funct tForce tForce Eff.empty
-        , quantified "whnf" [boundWhnf] $ TFunct $ Funct tWhnf tWhnf Eff.empty
-        , quantified "say" [boundSay] $ TFunct $ Funct tSay TNil Eff.fxOutput
-        , quantified "sayn" [boundSayn] $ TFunct $ Funct tSayn TNil Eff.fxOutput
+        numbersFields <> stringsFields <> booleanFields <> bytesFields
+        <> concat cScalarTypes
+        <> [ quantified "Memory" "force" [boundForce] $ TFunct $ Funct tForce tForce Eff.empty
+        , quantified "Memory" "whnf" [boundWhnf] $ TFunct $ Funct tWhnf tWhnf Eff.empty
+        , quantified "Output" "say" [boundSay] $ TFunct $ Funct tSay TNil Eff.fxOutput
+        , quantified "Output" "sayn" [boundSayn] $ TFunct $ Funct tSayn TNil Eff.fxOutput
         -- Standard error has the same rendering as `say`/`sayn`; the effect
         -- is still `Output`.
-        , quantified "esay" [boundEsay] $
+        , quantified "Output" "esay" [boundEsay] $
             TFunct $ Funct (TVar boundEsay) TNil Eff.fxOutput
-        , quantified "esayn" [boundEsayn] $
+        , quantified "Output" "esayn" [boundEsayn] $
             TFunct $ Funct (TVar boundEsayn) TNil Eff.fxOutput
         -- `trace 'label' v`: the label is ordinary text, the value comes back
         -- unchanged, so it reads `String -> `A -> {Output} `A`.
-        , quantified "trace" [boundTrace] $
+        , quantified "Output" "trace" [boundTrace] $
             TFunct $ Funct TString (TFunct $ Funct tTrace tTrace Eff.fxOutput) Eff.empty
-        , operation "read_int" TNil TInt ["Input"]
-        , operation "read_string" TNil TString ["Input"]
-        , operation "read_float" TNil TFloat ["Input"]
-        , operation "read_boolean" TNil TBoolean ["Input"]
+        , operation "Input" "read_int" TNil TInt ["Input"]
+        , operation "Input" "read_string" TNil TString ["Input"]
+        , operation "Input" "read_float" TNil TFloat ["Input"]
+        , operation "Input" "read_boolean" TNil TBoolean ["Input"]
         -- End of input and the rest of it: `read_string` reports EOF through
         -- `Error`, so a loop that must stop cleanly needs a total test.
-        , operation "input_eof" TNil TBoolean ["Input"]
-        , operation "read_all" TNil TString ["Input"]
-        , operation "read_all_lines" TNil (TArray TString (RClosed [])) ["Input"]
-        , ( "random_int"
+        , operation "Input" "input_eof" TNil TBoolean ["Input"]
+        , operation "Input" "read_all" TNil TString ["Input"]
+        , operation "Input" "read_all_lines" TNil (TArray TString (RClosed [])) ["Input"]
+        , ( "Random", "random_int"
           , []
           , []
           , TFunct $ Funct TInt (TFunct $ Funct TInt TInt Eff.fxRandom) Eff.empty
           )
-        , operation "random_float" TNil TFloat ["Random"]
-        , operation "random_boolean" TNil TBoolean ["Random"]
-        , operation "random_string" TInt TString ["Random"]
-        , operation "random_seed" TInt TNil ["Random"]
-        , operation "time_ms" TNil TInt ["Time"]
-        , operation "sleep" TInt TNil ["Time"]
-        , operation "time_monotonic_ms" TNil TInt ["Time"]
-        , operation "time_unix_ms" TNil TInt ["Time"]
-        , operation "time_local_offset_minutes" TNil TInt ["Time"]
+        , operation "Random" "random_float" TNil TFloat ["Random"]
+        , operation "Random" "random_boolean" TNil TBoolean ["Random"]
+        , operation "Random" "random_string" TInt TString ["Random"]
+        , operation "Random" "random_seed" TInt TNil ["Random"]
+        , operation "Time" "ms" TNil TInt ["Time"]
+        , operation "Time" "sleep" TInt TNil ["Time"]
+        , operation "Time" "monotonic_ms" TNil TInt ["Time"]
+        , operation "Time" "unix_ms" TNil TInt ["Time"]
+        , operation "Time" "local_offset_minutes" TNil TInt ["Time"]
         -- `Env`, `File` and `System`.  A file operation that
         -- can fail names `Error` in its row as well, so a handler for it is
         -- optional but a `try` or `under Error` can catch the failure.
-        , operation "get_env" TString TString ["Env"]
-        , operation "set_env" TString (tfunc TString TNil) ["Env"]
-        , operation "env_has" TString TBoolean ["Env"]
-        , operation "unset_env" TString TNil ["Env"]
-        , operation "env_names" TNil strings ["Env"]
-        , operation "read_file" TString TString ["File", "Error"]
-        , operation "write_file" TString (tfunc TString TNil) ["File", "Error"]
-        , operation "append_file" TString (tfunc TString TNil) ["File", "Error"]
-        , operation "file_exists" TString TBoolean ["File"]
-        , operation "file_is_file" TString TBoolean ["File"]
-        , operation "file_is_dir" TString TBoolean ["File"]
-        , operation "file_walk" TString strings ["File", "Error"]
-        , operation "delete_file" TString TNil ["File", "Error"]
-        , operation "list_directory" TString strings ["File", "Error"]
-        , operation "read_bytes" TString TBytes ["File", "Error"]
-        , operation "write_bytes" TString (tfunc TBytes TNil) ["File", "Error"]
-        , operation "append_bytes" TString (tfunc TBytes TNil) ["File", "Error"]
-        , operation "rename_file" TString (tfunc TString TNil) ["File", "Error"]
-        , operation "make_directory" TString TNil ["File", "Error"]
-        , operation "make_directory_all" TString TNil ["File", "Error"]
-        , operation "remove_directory" TString TNil ["File", "Error"]
-        , operation "file_size" TString TInt ["File", "Error"]
-        , operation "file_modified_ms" TString TInt ["File", "Error"]
+        , operation "Env" "get_env" TString TString ["Env"]
+        , operation "Env" "set_env" TString (tfunc TString TNil) ["Env"]
+        , operation "Env" "env_has" TString TBoolean ["Env"]
+        , operation "Env" "unset_env" TString TNil ["Env"]
+        , operation "Env" "env_names" TNil strings ["Env"]
+        , operation "File" "read_file" TString TString ["File", "Error"]
+        , operation "File" "write_file" TString (tfunc TString TNil) ["File", "Error"]
+        , operation "File" "append_file" TString (tfunc TString TNil) ["File", "Error"]
+        , operation "File" "exists" TString TBoolean ["File"]
+        , operation "File" "is_file" TString TBoolean ["File"]
+        , operation "File" "is_dir" TString TBoolean ["File"]
+        , operation "File" "walk" TString strings ["File", "Error"]
+        , operation "File" "delete_file" TString TNil ["File", "Error"]
+        , operation "File" "list_directory" TString strings ["File", "Error"]
+        , operation "File" "read_bytes" TString TBytes ["File", "Error"]
+        , operation "File" "write_bytes" TString (tfunc TBytes TNil) ["File", "Error"]
+        , operation "File" "append_bytes" TString (tfunc TBytes TNil) ["File", "Error"]
+        , operation "File" "rename_file" TString (tfunc TString TNil) ["File", "Error"]
+        , operation "File" "make_directory" TString TNil ["File", "Error"]
+        , operation "File" "make_directory_all" TString TNil ["File", "Error"]
+        , operation "File" "remove_directory" TString TNil ["File", "Error"]
+        , operation "File" "size" TString TInt ["File", "Error"]
+        , operation "File" "modified_ms" TString TInt ["File", "Error"]
         -- `Process`: a child is run directly (no shell) and its output is
         -- captured.  A non-zero exit is an ordinary result, not `Error`.
-        , operation "process_run" TString (tfunc strings processResult) ["Process", "Error"]
-        , operation "process_run_in" TString
+        , operation "Process" "run" TString (tfunc strings processResult) ["Process", "Error"]
+        , operation "Process" "run_in" TString
             (tfunc strings (tfunc TString processResult)) ["Process", "Error"]
-        , operation "process_run_with_stdin" TString
+        , operation "Process" "run_with_stdin" TString
             (tfunc strings (tfunc TString processResult)) ["Process", "Error"]
-        , operation "process_run_bytes" TString
+        , operation "Process" "run_bytes" TString
             (tfunc strings processBytesResult) ["Process", "Error"]
-        , operation "process_run_bytes_in" TString
+        , operation "Process" "run_bytes_in" TString
             (tfunc strings (tfunc TString processBytesResult)) ["Process", "Error"]
         -- `Net`: TCP sockets.  Every failure is `Error`, so the source `net`
         -- module can turn it into `Either`; `close` is total and idempotent.
-        , operation "net_connect" TString (tfunc TInt TInt) ["Net", "Error"]
-        , operation "net_listen" TString (tfunc TInt TInt) ["Net", "Error"]
-        , operation "net_accept" TInt netAccept ["Net", "Error"]
-        , operation "net_local_port" TInt TInt ["Net", "Error"]
-        , operation "net_resolve" TString strings ["Net", "Error"]
-        , operation "net_send_bytes" TInt (tfunc TBytes TInt) ["Net", "Error"]
-        , operation "net_recv_bytes" TInt (tfunc TInt TBytes) ["Net", "Error"]
-        , operation "net_recv_all" TInt (tfunc TInt TBytes) ["Net", "Error"]
-        , operation "net_recv_line" TInt (tfunc TInt TBytes) ["Net", "Error"]
-        , operation "net_peer_address" TInt netPeer ["Net", "Error"]
-        , operation "net_close" TInt TNil ["Net"]
-        , operation "net_close_listener" TInt TNil ["Net"]
+        , operation "Net" "connect" TString (tfunc TInt TInt) ["Net", "Error"]
+        , operation "Net" "listen" TString (tfunc TInt TInt) ["Net", "Error"]
+        , operation "Net" "accept" TInt netAccept ["Net", "Error"]
+        , operation "Net" "local_port" TInt TInt ["Net", "Error"]
+        , operation "Net" "resolve" TString strings ["Net", "Error"]
+        , operation "Net" "send_bytes" TInt (tfunc TBytes TInt) ["Net", "Error"]
+        , operation "Net" "recv_bytes" TInt (tfunc TInt TBytes) ["Net", "Error"]
+        , operation "Net" "recv_all" TInt (tfunc TInt TBytes) ["Net", "Error"]
+        , operation "Net" "recv_line" TInt (tfunc TInt TBytes) ["Net", "Error"]
+        , operation "Net" "peer_address" TInt netPeer ["Net", "Error"]
+        , operation "Net" "close" TInt TNil ["Net"]
+        , operation "Net" "close_listener" TInt TNil ["Net"]
         -- `args` is an operation, not a constant: the command line is read when
         -- the program asks for it, and a program that does not name `System`
         -- cannot see it.
-        , operation "args" TNil strings ["System"]
-        , operation "hostname" TNil TString ["System"]
-        , operation "system" TString TInt ["System"]
+        , operation "System" "args" TNil strings ["System"]
+        , operation "System" "hostname" TNil TString ["System"]
+        , operation "System" "system" TString TInt ["System"]
         -- `exit` never returns, like `error`: its result is the bottom type.
-        , quantified "exit" [boundExit] $
+        , quantified "System" "exit" [boundExit] $
             TFunct $ Funct TInt (TVar boundExit) (Eff.closedOfFlat "System")
         -- `error` never returns, so its result is the bottom of every type: a
         -- use reads as whatever the surrounding expression needs.  It is also
         -- an operation of the built-in effect `Error` below, which is what
         -- makes a use charge `Error` and lets `under Error to ...` catch it.
-        , quantified "error" [boundError] $
+        , quantified "Error" "error" [boundError] $
             TFunct $ Funct TString (TVar boundError) (Eff.closedOfFlat "Error")
         -- `assert` performs `Error` only when the condition fails, which the
         -- type cannot express: the call is charged as if it may, and a program
         -- that asserts inside `under Error to ...` pays for the handler.
-        , native "assert" (TFunct $ Funct TBoolean (TFunct $ Funct TString TNil Eff.fxError) Eff.empty)
+        , native "Error" "assert" (TFunct $ Funct TBoolean (TFunct $ Funct TString TNil Eff.fxError) Eff.empty)
         -- `parse with [T] s`: the type argument is the type of the result.
         -- It is a hidden argument at run time (see `Builtins.TypeDirected`),
         -- so the visible type is a plain `String -> {Error} `T`.
-        , quantified "parse" [boundParse] $
+        , quantified "Conv" "parse" [boundParse] $
             TFunct $ Funct TString (TVar boundParse) Eff.fxError
         ]
 
-      flatNames = map (\(n, _, _, _) -> n) (entries <> polyEntries)
+      flatNames = map (\(_, n, _, _, _) -> n) (entries <> polyEntries)
       undocumented = [ n | n <- flatNames, n `notElem` Builtins.names ]
 
   unless (null undocumented) $
@@ -1009,83 +1035,82 @@ buildNativeScope visible _args = do
         report "the checker binds" undocumented
       ]
 
-  -- `Error` is the one effect a program may name without declaring it: the
-  -- interpreter keeps a bottom handler for it that turns an unhandled `error`
-  -- into a diagnostic, and `/` reports a zero divisor through it.  A program
-  -- that writes `under Error to ... handle | error e => ...` catches it
-  -- instead of letting it reach the bottom.
-  --
-  -- It lives in its own outer scope, so a program is still free to declare
-  -- `effect Error` itself: a declaration shadows a built-in, and `addEffect`
-  -- only looks at the scope it adds to.
-  --
-  -- A name is only bound here if the file imported the native module that
-  -- declares it: the interpreter still has every native value below the
-  -- program's environment, but the checker refuses a name it did not import,
-  -- which is what makes `import @native Numbers` mean anything.
-  let errorScope = emptyScope {effects = Map.singleton "Error" errorEff}
+  pure (polyEntries <> entries)
+
+report :: Text -> [Text] -> Text
+report what ns =
+  if null ns then "" else "; " <> what <> ": " <> T.intercalate ", " ns
+
+-- | Give every arrow of a builtin's curried spine a fresh row tail.
+openArrows :: Typ -> TypeCheckM (Typ, [Taste])
+openArrows = go
+  where
+    go ty = case ty of
+      TFunct (Funct i o fxs) -> do
+        r <- freshMetaM
+        (o', rs) <- go o
+        let (fxs', rs') = case fxs of
+              RClosed cs -> (ROpen cs r, r : rs)
+              _ -> (fxs, rs)
+        pure (TFunct (Funct i o' fxs'), rs')
+      _ -> pure (ty, [])
+
+valueOf :: Text -> TypeScheme -> Expr
+valueOf name scheme = case scheme._a of
+  TFunct (Funct i o fxs) -> NLambda (NativeLambdaSign name i o fxs)
+  t -> NLambda (NativeLambdaSign name t t Eff.empty)
+
+buildNativeScope ::
+     [Text]
+  -> [(Text, Text, [Taste], [Taste], Typ)]
+  -> [(Text, Text, Text)]
+  -> TypeCheckM Scope
+buildNativeScope _args entries specs = do
+  let emptyScope = Scope
+        Map.empty
+        Map.empty
+        Map.empty
+        Map.empty
+        Nothing
+        Map.empty
+        Map.empty
+        Map.empty
+        Map.empty
+        Map.empty
+        Map.empty
+        Nothing
+        []
+        []
+        []
+        Map.empty
+        Map.empty
+        Map.empty
+        ""
+
+      errorEff = EffDef "Error" [] [
+          ("error", Funct TString TNothing Eff.empty)
+        ]
+      errorScope = emptyScope {effects = Map.singleton "Error" errorEff}
       builtinScope = emptyScope {
           parent = Just errorScope
         , types = Map.fromList [(n, TCScalar c) | (n, c) <- cScalarNames]
         }
 
-      errorEff = EffDef "Error" [] [
-          ("error", Funct TString TNothing Eff.empty)
+  bindings <- forM entries $ \(m, n, tvs, rvs, typ) -> do
+    (openedTyp, rowVars) <- openArrows typ
+    let scheme = Scheme tvs [] (rvs <> rowVars) Map.empty Map.empty openedTyp
+    pure ((m, n), ValueBinding scheme (valueOf n scheme) Val Eff.empty False)
+
+  let table = Map.fromList bindings
+      missing = [ (m, n) | (m, n, _) <- specs, not (Map.member (m, n) table) ]
+  unless (null missing) $
+    throwTypeCheckError $ InferenceError $ T.concat [
+        "internal error: the checker asked for a native name the builtin table lacks",
+        report "missing" [ m <> "::" <> n | (m, n) <- missing ]
+      ]
+  let selected =
+        [ (local, binding)
+        | (m, n, local) <- specs
+        , Just binding <- [Map.lookup (m, n) table]
         ]
-
-  foldM
-    (\sc (name, tvs, rvs, typ) -> do
-        (openedTyp, rowVars) <- openArrows typ
-        let scheme = Scheme tvs [] (rvs <> rowVars) Map.empty Map.empty openedTyp
-        addBinding name scheme (valueOf name scheme) Val sc)
-    builtinScope
-    [ (n, tvs, rvs, typ)
-    | (n, tvs, rvs, typ) <- entries <> polyEntries
-    , visible n
-    ]
-
-  where
-    report what ns =
-      if null ns then "" else "; " <> what <> ": " <> T.intercalate ", " ns
-
-    -- | Give every arrow of a builtin's curried spine a fresh row tail.
-    --
-    --   A builtin performs its own effect and nothing else, but its argument
-    --   is a delayed computation whose forcing may cost more (T-App: the row
-    --   of the argument must be included in the latent row of the parameter).
-    --   With a closed latent row the inclusion can never be satisfied, so
-    --   `sayn (f ())` was rejected whenever `f` read state.  The tail makes a
-    --   builtin polymorphic in the effects of its argument, exactly as an
-    --   inferred row has it; the effects are still charged, so a function that
-    --   declares `{Output}` and passes a reading thunk to `sayn` is rejected
-    --   because `Read` ends up in the call row.
-    openArrows :: Typ -> TypeCheckM (Typ, [Taste])
-    openArrows = go
-      where
-        go ty = case ty of
-          TFunct (Funct i o fxs) -> do
-            -- A meta, not a bound variable: 'applyEffRowSubst' resolves metas
-            -- through 'rowSubst', which is how a scheme's row variables are
-            -- freshened on every instantiation.  A bound variable is rigid and
-            -- would stay in the type, so the tail could never be solved.
-            r <- freshMetaM
-            (o', rs) <- go o
-            -- A row that is an explicit variable belongs to the signature and
-            -- must be kept, not replaced: `apply` says its result costs the
-            -- same row as the function it applies, and `try` says it costs the
-            -- row its body may perform.  Replacing such a row with a fresh
-            -- tail would cut the link and let a call claim the argument costs
-            -- nothing.  Only a closed row is opened.
-            let (fxs', rs') = case fxs of
-                  RClosed cs -> (ROpen cs r, r : rs)
-                  _ -> (fxs, rs)
-            pure (TFunct (Funct i o' fxs'), rs')
-          _ -> pure (ty, [])
-
-    -- The scope keeps a value only so that the checker can tell what a name
-    -- refers to; the interpreter has its own table.  A native signature is
-    -- enough to describe it.
-    valueOf :: Text -> TypeScheme -> Expr
-    valueOf name scheme = case scheme._a of
-      TFunct (Funct i o fxs) -> NLambda (NativeLambdaSign name i o fxs)
-      t -> NLambda (NativeLambdaSign name t t Eff.empty)
+  pure builtinScope {values = Map.fromList selected}

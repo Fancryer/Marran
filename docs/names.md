@@ -33,8 +33,10 @@ be qualified:
 M::map
 ```
 
-There is exactly one `::`; `A::B::c` is not a name.  The module part is the
-module's header name or the base name of its file.
+A qualified name has two segments (`M::map`) or three (`p::M::map`, where `p`
+is an imported package); a longer chain is rejected.  The module part is the
+module's header name or the base name of its file, or the alias an import gave
+it.
 
 ## 2. Namespaces
 
@@ -95,9 +97,24 @@ Base::map
 ```
 
 The module part is resolved against the header name of the imported file or
-the base name of its file.  `Lib` and `lib` both name `lib.marr` when that is
-the file's base name.  Qualification is disambiguation, not a way around the
-module system: the name must be exported and brought in by the import list.
+the base name of its file, unless the import gives an alias (`import Base as
+B`), which replaces those spellings for that import.  Qualification is
+disambiguation, not a way around the module system: the name must be exported
+and imported.  `import Base` is qualified-only: `Base::map` works and a bare
+`map` does not.  A selective list adds unqualified names without narrowing the
+qualified table:
+
+```marr
+import Base [map filter as keep]
+import Base [_]
+import Base as B [map]
+```
+
+`import Base [map]` makes both `map` and `Base::map` available; `[_]` adds
+every export unqualified; `as` after the module renames its qualifier, while
+`as` inside the brackets renames an item.  An item rename keeps the original
+spelling reachable qualified (`Base::filter`).  A module without an export list
+exports only its own declarations, not the names it imported.
 
 A declaration of the importing module takes only the unqualified spelling.  If
 `Lib` exports `identify` and the file declares its own `identify`, then
@@ -105,29 +122,23 @@ A declaration of the importing module takes only the unqualified spelling.  If
 The same holds for type, effect, row and constructor names; a local `let` does
 not affect a qualified name either.
 
-An import may rename a name:
-
-```marr
-import Base [map as transform]
-import Base#map as transform
-```
-
-The renamed name is the one the importing module uses.  The original spelling
-is not available unless the import list also brings it.
-
 ## 5. Native names
 
-The native scope is imported with `@native`:
+`@native` is a scope marker, not a package named `native`:
 
 ```marr
 import @native
 import @native Numbers
+import @native Numbers [sayn]
+import @native Numbers [_]
 ```
 
-A native name keeps the module that declares it.  `Output::sayn` resolves to
-the `sayn` of the native `Output` module, and `Numbers::sayn` is refused
-because `Numbers` does not declare it.  A plain `sayn` is available only when
-the native module that declares it is imported.
+`import @native` puts every native module in the qualified table, so
+`Numbers::+`, `Output::sayn` and `Bytes::append` work without unqualified
+names.  Naming a native module imports only that module; a bracketed list or
+`[_]` adds unqualified names by the same rules as a source module.  A native
+name keeps the module that declares it: `Numbers::sayn` is refused because
+`Numbers` does not declare it.  `import @native [_]` has no shortcut.
 
 ## 6. Reserved spellings
 

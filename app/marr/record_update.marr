@@ -1,5 +1,5 @@
 module Main
-import @native
+import @native Output [sayn]
 
 //| `#{ base | ... }` — иммутабельное обновление записи: результат содержит все
 //| поля base, перечисленные поля заменены.  base не меняется.

@@ -1,5 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE LambdaCase #-}
 
 -- | The lexer's treatment of operators and the shape of syntax errors.  Both are
 --   about the surface of the language: an operator is a name, and a failure is
@@ -11,7 +12,7 @@ import Test.Hspec
 
 import qualified Ast
 import Ast (Typ (..), TypeArg (..), TypeApps (..), EffApps (..), pattern EAnnot, pattern EApply, pattern EName, pattern EUsing, pattern EWith)
-import Ast (Module(..), ModuleHeader(..), ExportDecl(..), DeclKind(..), headerExportsAll, TopLevelStat(..), EffRow(..))
+import Ast (Module(..), ModuleHeader(..), ExportDecl(..), ImportDecl(..), ImportScope(..), ImportUnit(..), ImportNames(..), DeclKind(..), headerExportsAll, prettyDeclKind, TopLevelStat(..), EffRow(..))
 import CScalar (CScalar(..))
 import Lexer (Keyword (..), Token (..))
 import Parser (chunk, parseFromTextNamed, parseTokensUnposed)
@@ -362,6 +363,97 @@ pSpec = do
     it "does not accept a keyword as a module name" $ do
       ls <- parseFailureRaw "module funct\n"
       take 1 ls `shouldBe` ["error[E0013]: unexpected `funct`"]
+
+    it "reads every import form of the 0.3.0.2 surface" $ do
+      case parseFromTextNamed "demo.marr" chunk (T.unlines
+        [ "module Demo"
+        , "import Base"
+        , "import Base [map filter as keep]"
+        , "import Base as B [map]"
+        , "import Base [_]"
+        , "import @native"
+        , "import @native Numbers"
+        , "import @native Numbers [+]"
+        , "import @native Numbers [_]"
+        , "import @tui"
+        , "import @tui Widgets [draw]"
+        , "import @tui as T Widgets as W [_]"
+        , "import @tui 'widgets/buttons/' [Buttons [_] Util]"
+        , "import 'lib' [Base [_] Util]"
+        ]) of
+        Left e -> expectationFailure e
+        Right (Module header _) -> do
+          let entry (ExportDecl _ k n a) =
+                T.unwords
+                  [ maybe "" (\kind -> prettyDeclKind kind <> " ") k <> n
+                      <> maybe "" (" as " <>) a
+                  ]
+              namesShape = \case
+                Nothing -> ""
+                Just ImportWildcard -> " [_]"
+                Just (ImportSelect ds) ->
+                  " [" <> T.unwords (map entry ds) <> "]"
+              unitShape = \case
+                ImportModule n alias names ->
+                  n <> maybe "" (" as " <>) alias <> namesShape names
+                ImportDir d us ->
+                  "'" <> d <> "' [" <> T.unwords (map unitShape us) <> "]"
+              shape d =
+                ( idScope d
+                , idScopeAlias d
+                , fmap unitShape (idUnit d)
+                )
+          map shape (mhImports header) `shouldBe`
+            [ (Nothing, Nothing, Just "Base")
+            , (Nothing, Nothing, Just "Base [map filter as keep]")
+            , (Nothing, Nothing, Just "Base as B [map]")
+            , (Nothing, Nothing, Just "Base [_]")
+            , (Just ImportNative, Nothing, Nothing)
+            , (Just ImportNative, Nothing, Just "Numbers")
+            , (Just ImportNative, Nothing, Just "Numbers [+]")
+            , (Just ImportNative, Nothing, Just "Numbers [_]")
+            , (Just (ImportPackage "tui"), Nothing, Nothing)
+            , (Just (ImportPackage "tui"), Nothing, Just "Widgets [draw]")
+            , (Just (ImportPackage "tui"), Just "T", Just "Widgets as W [_]")
+            , (Just (ImportPackage "tui"), Nothing, Just "'widgets/buttons/' [Buttons [_] Util]")
+            , (Nothing, Nothing, Just "'lib' [Base [_] Util]")
+            ]
+
+    it "rejects the removed `#` selector with the bracket spelling" $ do
+      let message src = T.intercalate "\n" <$> parseFailureRaw ("module M\n" <> src <> "\n")
+      msg1 <- message "import Base#map"
+      msg1 `shouldSatisfy` T.isInfixOf
+        "`#` is no longer accepted in an import; write `import Base [map]`"
+      msg2 <- message "import Base#funct map"
+      msg2 `shouldSatisfy` T.isInfixOf
+        "`#` is no longer accepted in an import; write `import Base [funct map]`"
+      msg3 <- message "import Base#map as transform"
+      msg3 `shouldSatisfy` T.isInfixOf
+        "`#` is no longer accepted in an import; write `import Base [map as transform]`"
+
+    it "rejects a mixed or kinded wildcard" $ do
+      let message src = T.intercalate "\n" <$> parseFailureRaw ("module M\n" <> src <> "\n")
+      mixed <- message "import Base [_ map]"
+      mixed `shouldSatisfy` T.isInfixOf "`_` must be the only element of an import list"
+      kinded <- message "import Base [funct _]"
+      kinded `shouldSatisfy` T.isInfixOf
+        "`_` cannot take a kind in an import list; write `[_]` alone"
+      bare <- message "import Base _"
+      bare `shouldSatisfy` T.isInfixOf "`_` is only an import wildcard in brackets: write `[_]`"
+
+    it "rejects a wildcard on a scope with the module spelling" $ do
+      let message src = T.intercalate "\n" <$> parseFailureRaw ("module M\n" <> src <> "\n")
+      native <- message "import @native [_]"
+      native `shouldSatisfy` T.isInfixOf
+        "`[_]` applies to a named module: write `import @native Numbers [_]`"
+      package <- message "import @tui [_]"
+      package `shouldSatisfy` T.isInfixOf
+        "`[_]` applies to a named module: write `import @tui m [_]`"
+
+    it "rejects a slash in a package marker with the directory spelling" $ do
+      ls <- parseFailureRaw "module M\nimport @tui/widgets [Widgets]\n"
+      T.intercalate "\n" ls `shouldSatisfy` T.isInfixOf
+        "a package name cannot contain `/`: write `import @tui 'widgets/' [Widgets]`"
 
   describe "a function's result type" $ do
     it "reads a bare type variable as the result, not as a row" $ do

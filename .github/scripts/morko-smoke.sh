@@ -51,9 +51,9 @@ version "0.1.0"
 marr "^0.3.0"
 EOF
 
-cat >"$work/local/widgets.marr" <<'EOF'
+cat >"$work/local/Widgets.marr" <<'EOF'
 module Widgets [draw]
-import @native
+import @native Strings [++]
 
 funct draw (s String) : String = 'drawn ' `++` s
 EOF
@@ -70,11 +70,11 @@ EOF
 
 cat >"$work/app/main.marr" <<'EOF'
 module Main
-import @native
-import local/widgets [draw]
+import @native Output [sayn]
+import @local Widgets [draw]
 
 funct main () : {Output} () =
-  sayn $ draw 'a line'
+  sayn (draw 'a line')
 EOF
 
 export PATH="$bin:$PATH"
