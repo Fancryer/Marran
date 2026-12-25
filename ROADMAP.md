@@ -182,8 +182,8 @@ Haxe).  These are described below and in the linked design records.
 ## Backlog
 
 - **Republish the `std.*` packages for `0.3.0`.**  The source manifests now
-  declare `marr ">=0.2.9.5 <=0.3.0"`, but the published `0.2.9.5` tarballs and
-  index entries are immutable and keep the `<0.3` range.  Publishing new
+  declare `marr ">=0.2.9.5 <=0.3.0.1"`, but the published `0.2.9.5` tarballs
+  and index entries are immutable and keep the `<0.3` range.  Publishing new
   package versions with the updated manifests lets the index check move to
   `0.3.0` and unify `MORKO_CHECK_RELEASE` with `MORKO_SITE_RELEASE`.
 
