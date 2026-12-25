@@ -261,8 +261,11 @@ gitAddAll directory =
     }
 
 -- | Commit with an identity of the tool's own: a build server has no
---   @user.email@, and the commit should name what made it.  Signing is off so a
---   global @commit.gpgsign@ cannot make a package release depend on a key.
+--   @user.email@, and the commit should name what made it.  The address is
+--   deliberately not a @users.noreply.github.com@ login: GitHub maps that form
+--   to an account with the same name, and a tool must not attribute its
+--   commits to an unrelated person.  Signing is off so a global
+--   @commit.gpgsign@ cannot make a package release depend on a key.
 gitCommit :: FilePath -> Text -> Command
 gitCommit directory message =
   Command
@@ -274,7 +277,7 @@ gitCommit directory message =
         , "-c"
         , "user.name=morko"
         , "-c"
-        , "user.email=morko@users.noreply.github.com"
+        , "user.email=morko@example.invalid"
         , "-c"
         , "commit.gpgsign=false"
         , "commit"

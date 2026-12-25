@@ -66,6 +66,17 @@ morkoToolSpec = describe "tools" $ do
       facts (gitCheckout "/cache/one" "abc123")
         `shouldBe` ("git checkout abc123", ["-C", "/cache/one", "checkout", "--quiet", "--detach", "abc123"])
 
+    it "commits with a tool identity that is not a GitHub account" $
+      facts (gitCommit "/cache/one" "Publish range 0.1.0")
+        `shouldBe` ( "git commit"
+                   , [ "-C", "/cache/one"
+                     , "-c", "user.name=morko"
+                     , "-c", "user.email=morko@example.invalid"
+                     , "-c", "commit.gpgsign=false"
+                     , "commit", "--quiet", "-m", "Publish range 0.1.0"
+                     ]
+                   )
+
   describe "runCommand" $ do
     it "returns the output of a command that succeeds" $ do
       result <- runCommand (Command "true" "true" [])
