@@ -6,8 +6,9 @@ and archived in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); this file
 records the 0.3 themes, ordering, settled scope and exit criteria.  Settled
 decisions for the `0.3.0.x` series are in
 [`design/release-0.3.0.md`](design/release-0.3.0.md); the fine-grained
-implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md)
-and [`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md).
+implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md),
+[`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md) and
+[`design/0.3.0.2-plan.md`](design/0.3.0.2-plan.md).
 
 ## Release overview
 
@@ -17,7 +18,7 @@ and [`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md).
 |---|---|---|---|
 | `0.3.0` | FFI and opaque types | `foreign` effects and types, `opaque type`, `using`, C scalars and `FFI` conversions, libffi runtime, allowlist and manifest, pure callbacks, strict `close` resolution; `rec` and signed literals; formatter, LSP, extension grammar and documentation | released 2026-12-24 |
 | `0.3.0.1` | The command `marran` | executable component `marran`, tools, documentation, release assets, smoke job and VS Code extension; `marran-exe` is not kept as an alias | callers use `marran` |
-| `0.3.0.2` | Imports and packages | qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker and on-demand loading; `@package` imports, the `ImportDir` slash fix and removal of `#`; built-in row aliases `Mutation`, `Io` and `Main`; migration diagnostics and parser/resolver/formatter/LSP/examples/stdlib/guide updates | old import spellings migrate with diagnostics |
+| `0.3.0.2` | Imports and packages | qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker and on-demand loading; `@package` imports, the `ImportDir` slash fix and removal of `#`; built-in row aliases `Mutation`, `Io` and `Main`; migration diagnostics and parser/resolver/formatter/LSP/examples/stdlib/guide updates; `README.md` refresh from the 0.2 line | old import spellings migrate with diagnostics |
 | `0.3.0.3` | Top-level constants and provisional stdlib | `module val` constants and `GLOB` initialization; `Bytes.empty`, `Math.pi`, `Math.e`, `Format.empty`, `Path.separator`, `Http.default_limits`; `Random.random_int`; opaque `net.Socket`/`Listener` and `format.Builder`; `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of 0.3 | no provisional changes left in those modules |
 | `0.3.0.4` | Stabilization and documentation | documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify guide/reference boundaries; optional migration leftovers, removal of old spellings after the warning window, deprecation notes | documentation pages have distinct roles and no near-duplicate pages; optional migration scope may close earlier |
 | `0.3.0.5` | Hover and documentation comments | structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`) | hover shows formatted signature, module/name, description and attached docs; doc comments survive interfaces and re-exports |
