@@ -19,7 +19,8 @@ and [`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md).
 | `0.3.0.1` | The command `marran` | executable component `marran`, tools, documentation, release assets, smoke job and VS Code extension; `marran-exe` is not kept as an alias | callers use `marran` |
 | `0.3.0.2` | Imports and packages | qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker and on-demand loading; `@package` imports, the `ImportDir` slash fix and removal of `#`; built-in row aliases `Mutation`, `Io` and `Main`; migration diagnostics and parser/resolver/formatter/LSP/examples/stdlib/guide updates | old import spellings migrate with diagnostics |
 | `0.3.0.3` | Top-level constants and provisional stdlib | `module val` constants and `GLOB` initialization; `Bytes.empty`, `Math.pi`, `Math.e`, `Format.empty`, `Path.separator`, `Http.default_limits`; `Random.random_int`; opaque `net.Socket`/`Listener` and `format.Builder`; `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of 0.3 | no provisional changes left in those modules |
-| `0.3.0.4` | Stabilization | optional migration leftovers, removal of old spellings after the warning window, deprecation notes | optional; unused if the series closes earlier |
+| `0.3.0.4` | Stabilization and documentation | documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify guide/reference boundaries; optional migration leftovers, removal of old spellings after the warning window, deprecation notes | documentation pages have distinct roles and no near-duplicate pages; optional migration scope may close earlier |
+| `0.3.0.5` | Hover and documentation comments | structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`) | hover shows formatted signature, module/name, description and attached docs; doc comments survive interfaces and re-exports |
 | `0.3.1` | Graphics on FFI | the `graphics` package through SDL2; `morko.av` native tables, target support and native artifacts in package tarballs | first native-artifact package; supported targets resolve |
 | `0.3.2` | Opaque containers | `Map` and `Set` hide their representation; `map::show`/`map::equal` and `set::show`/`set::equal` are the only interface | containers cannot be forged or depended on structurally |
 | `0.3.3` | Contracts (DbC) | `demands`, `ensures`, `unwinds`, pure Boolean clauses, `contracts` configuration; runtime checks, not proofs | a function states and recovers from a failed check |
@@ -167,6 +168,9 @@ Haxe).  These are described below and in the linked design records.
 - [ ] `0.3.0.2` makes imports qualified-only and removes `#`.
 - [ ] `0.3.0.3` adds `module val` constants and stabilizes the provisional
       standard-library modules.
+- [ ] `0.3.0.4` audits the documentation site and removes or merges
+      near-duplicate pages.
+- [ ] `0.3.0.5` ships structured hover and declaration documentation comments.
 - [ ] `0.3.1` ships graphics on FFI and native package artifacts.
 - [ ] `0.3.2` makes `Map` and `Set` opaque.
 - [ ] `0.3.3` ships runtime contracts.

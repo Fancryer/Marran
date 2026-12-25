@@ -23,12 +23,15 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.1` | The command `marran` | Executable component, `tools/marran-exe`, documentation, release assets, smoke job and the VS Code extension; `marran-exe` is not kept as an alias, and all callers use `marran`. |
 | `0.3.0.2` | Imports and packages | `design/morko-0.2.9.1.md` §15 qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker, on-demand loading; §11 `@package` imports, the `ImportDir` slash fix and §13 removal of `#`; migration diagnostics and updates to parser, resolver, formatter, LSP, examples, stdlib and guide. |
 | `0.3.0.3` | Top-level constants and provisional stdlib | Constant form, migration of `Bytes.empty ()`, `Math.pi ()`, `Math.e ()`, `Format.empty ()`, `Path.separator ()`, `Http.default_limits ()` and native `bytes_empty`; the `Random.random_int` check; `net` opaque `Socket`/`Listener` and `format` opaque `Builder`.  `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of `0.3`; larger work (TLS/UDP, HTTP/2, Windows paths) moves beyond `0.3`. |
-| `0.3.0.4` | Stabilization | Optional patch: migration leftovers, removal of old spellings after the warning window, deprecation notes.  The number is unused if the series closes earlier. |
+| `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
+| `0.3.0.5` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`). |
 
 The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
 containers, `0.3.3` contracts, `0.3.4` protocols, `0.3.5` refactorings, then
 `0.3.x` for TUI/concurrency, formal semantics, the C runtime/GC and compact
-values.
+values.  The `0.3.0.4` and `0.3.0.5` scopes were assigned on 2026-12-25: the
+documentation-site review is part of `0.3.0.4`, while structured hover and
+documentation comments are a separate `0.3.0.5` milestone.
 
 ## 3. Settled decisions
 

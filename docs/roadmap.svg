@@ -3,7 +3,7 @@
      viewBox="0 0 1280 1680" role="img" aria-labelledby="roadmap-title roadmap-desc">
   <title id="roadmap-title">Mårran 0.3 release roadmap</title>
   <desc id="roadmap-desc">The 0.3 line: FFI and opaque types at 0.3.0; the marran command,
-    imports, constants and stabilization through 0.3.0.4; graphics, opaque containers,
+    imports, constants, documentation review and hover through 0.3.0.5; graphics, opaque containers,
     contracts, protocols and refactorings from 0.3.1 to 0.3.5; TUI, concurrency,
     formal semantics and the C runtime under 0.3.x; then the Lean prover at 0.4.x,
     first-class patterns at 0.5.0 and the native backend at 0.6 to 0.7.</desc>
@@ -37,7 +37,7 @@
   <!-- Header -->
   <text x="72" y="96" class="eyebrow">MÅRRAN / 0.3</text>
   <text x="72" y="152" class="title">Release roadmap</text>
-  <text x="72" y="190" class="subtitle">FFI first, then the command, imports and constants.
+  <text x="72" y="190" class="subtitle">FFI first, then the command, imports, constants and tooling.
     <tspan class="mono sub-mono">0.3.0 → 0.3.5</tspan></text>
 
   <!-- Legend -->
@@ -90,9 +90,9 @@
   <circle cx="300" cy="490" r="11" fill="#FAFAF7" stroke="#1D4ED8" stroke-opacity="0.25" stroke-width="1.5"/>
   <circle cx="300" cy="490" r="5" fill="#1D4ED8"/>
   <text x="72" y="484" class="mono version">0.3.0.x</text>
-  <text x="72" y="506" class="mono range">0.3.0.1 – 0.3.0.4</text>
-  <text x="340" y="460" class="theme">Tooling, imports &amp; constants</text>
-  <text x="340" y="486" class="desc">The <tspan class="mono inline-mono">marran</tspan> command; qualified-only imports and packages; <tspan class="mono inline-mono">module val</tspan> constants and provisional stdlib.</text>
+  <text x="72" y="506" class="mono range">0.3.0.1 – 0.3.0.5</text>
+  <text x="340" y="460" class="theme">Tooling, imports, constants &amp; hover</text>
+  <text x="340" y="486" class="desc">The <tspan class="mono inline-mono">marran</tspan> command; qualified-only imports and packages; <tspan class="mono inline-mono">module val</tspan> constants and provisional stdlib; documentation review and structured hover.</text>
   <g>
     <rect class="chip" x="340" y="510" width="124" height="22" rx="11"/>
     <text x="350" y="525" class="mono chip-ver">0.3.0.1<tspan class="chip-label" dx="5">marran</tspan></text>
@@ -100,8 +100,10 @@
     <text x="482" y="525" class="mono chip-ver">0.3.0.2<tspan class="chip-label" dx="5">imports</tspan></text>
     <rect class="chip" x="606" y="510" width="142" height="22" rx="11"/>
     <text x="616" y="525" class="mono chip-ver">0.3.0.3<tspan class="chip-label" dx="5">constants</tspan></text>
-    <rect class="chip" x="756" y="510" width="142" height="22" rx="11"/>
-    <text x="766" y="525" class="mono chip-ver">0.3.0.4<tspan class="chip-label" dx="5">stabilize</tspan></text>
+    <rect class="chip" x="756" y="510" width="126" height="22" rx="11"/>
+    <text x="766" y="525" class="mono chip-ver">0.3.0.4<tspan class="chip-label" dx="5">docs</tspan></text>
+    <rect class="chip" x="890" y="510" width="132" height="22" rx="11"/>
+    <text x="900" y="525" class="mono chip-ver">0.3.0.5<tspan class="chip-label" dx="5">hover</tspan></text>
   </g>
 
   <!-- 0.3.1 -->
