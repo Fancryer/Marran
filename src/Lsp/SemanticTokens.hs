@@ -180,7 +180,8 @@ tokensFor analysis file = case A.sourceFor analysis file of
 --   constructor, and a value position must not be painted as a type.
 builtinTypeNames :: Set.Set Text
 builtinTypeNames = Set.fromList
-  (filter (/= "Nil") (BuiltinNames.typeNames <> BuiltinNames.effectNames))
+  (filter (/= "Nil")
+    (BuiltinNames.typeNames <> BuiltinNames.effectNames <> BuiltinNames.rowNames))
 
 kindOfDecl :: DeclKind -> TokenKind
 kindOfDecl = \case

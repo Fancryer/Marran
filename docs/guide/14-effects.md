@@ -52,6 +52,20 @@ funct report (label String) : Console () =
 long signature readable.  Rows are sets: `{Output; Output}` is the same row as
 `{Output}`.
 
+Three row aliases are built in and visible in every module without a
+declaration:
+
+```marr
+row Mutation = {Var; Cell; Read; Rebind}
+row Io = {Input; Output}
+row Main = {... Mutation; ... Io | `R}
+```
+
+`Mutation` names the marker effects of mutable state, and `Io` names the
+standard input and output effects.  `Main` is open: its tail `R` is a fresh
+implicit row variable, so a function declared with `Main` can also perform the
+effects its caller puts in that tail.
+
 ## 3. Handling an effect
 
 `under` runs a block with a handler for one effect:

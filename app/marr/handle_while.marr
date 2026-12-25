@@ -6,9 +6,6 @@ import @native
 //| `break : `T -> `T`, поэтому `break 7` стоит прямо в ветке `if`,
 //| без `(break 7; ...)`. Тело `under` обработчик приводит к WHNF сам,
 //| поэтому `force` вокруг `if` не нужен.
-row Mutation = {Var; Cell; Read; Rebind}
-row Io = {Input; Output}
-row Main = {... Mutation; ... Io | `R}
 
 effect Loop [T]
   continue : () -> ();

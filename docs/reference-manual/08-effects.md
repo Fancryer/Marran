@@ -28,6 +28,19 @@ row variable:
 - a row alias expands to its row;
 - `...Row` in a braced row spreads another row.
 
+Three row aliases are built in and visible in every module:
+
+```marr
+row Mutation = {Var; Cell; Read; Rebind}
+row Io = {Input; Output}
+row Main = {... Mutation; ... Io | `R}
+```
+
+`Mutation` and `Io` are closed; `Main` is open with an implicit row tail `R`
+whose variable is fresh for each declaration and shared by occurrences of `R`
+in that declaration.  A local `row` declaration with one of these names shadows
+the built-in alias.
+
 Rows are sets: order is irrelevant and duplicate effect identities collapse to
 one.  The union of two rows contains every effect identity of either; if either
 row is open, the union is open with the tail of the open row (an implementation

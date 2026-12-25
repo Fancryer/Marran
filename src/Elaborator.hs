@@ -239,9 +239,10 @@ elaborateModule chunks path (Module header stats) = do
   ownTyps <- collectTypEnv path stats
   let imported = importedDecls chunks header
       -- The module's own declarations come first: an alias of the same name
-      -- wins over an imported one, exactly as a value declaration does.
+      -- wins over an imported one, exactly as a value declaration does.  The
+      -- built-in row aliases are the final fallback, visible in every module.
       rowEnv = ownRows {
-          rowAliases = rowAliases ownRows <> importedRows imported
+          rowAliases = rowAliases ownRows <> importedRows imported <> builtinRowAliases
         , declaredEffects = declaredEffects ownRows <> importedEffects imported
         }
       typEnv = ownTyps <> importedTyps imported
@@ -389,6 +390,20 @@ importedTyps ds = [ (T.unpack n, d) | ImportedType (n, d) <- ds ]
 
 importedRows :: [ImportedDecl] -> [(String, [Text], Ast.EffRow)]
 importedRows ds = [ (T.unpack n, ps, r) | ImportedRow (n, ps, r) <- ds ]
+
+-- | Row aliases the language provides by default.  The AST keeps them as
+--   ordinary spread rows, so elaboration expands them through the same path as
+--   a local declaration; @Main@ leaves its implicit tail @R@ open.
+builtinRowAliases :: [(String, [Text], Ast.EffRow)]
+builtinRowAliases =
+  [ ("Mutation", [], sugar (map effect ["Var", "Cell", "Read", "Rebind"]) Nothing)
+  , ("Io", [], sugar (map effect ["Input", "Output"]) Nothing)
+  , ("Main", [], sugar (map spread ["Mutation", "Io"]) (Just "R"))
+  ]
+  where
+    sugar entries tailVar = Ast.ERSugar entries tailVar
+    effect n = Ast.EREEffCons (Ast.EffCons (Ast.ECons n Nothing))
+    spread n = Ast.EREEffRow (Ast.ERAlias n Nothing)
 
 importedEffects :: [ImportedDecl] -> [(String, Int)]
 importedEffects ds = [ (T.unpack n, k) | ImportedEffect n k <- ds ]

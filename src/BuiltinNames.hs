@@ -8,9 +8,11 @@
 module BuiltinNames
   ( typeNames
   , effectNames
+  , rowNames
   , description
   , isTypeName
   , isEffectName
+  , isRowName
   ) where
 
 import Data.Map.Strict (Map)
@@ -34,6 +36,12 @@ effectNames =
   , "Process", "Net"
   , "Var", "Read", "Rebind", "Cell"
   ]
+
+-- | The row aliases the language itself provides.  They are visible in every
+--   module without a declaration; a local @row@ declaration of the same name
+--   wins over the built-in spelling.
+rowNames :: [Text]
+rowNames = ["Mutation", "Io", "Main"]
 
 -- | One short line for a hover.  The wording follows the guide's tables, so
 --   the editor and the guide do not describe a type in two different ways.
@@ -74,6 +82,9 @@ descriptions = Map.fromList
   , ("Read", "a read of a mutable binding")
   , ("Rebind", "a rebind of a mutable binding")
   , ("Cell", "a mutable cell")
+  , ("Mutation", "row alias {Var; Cell; Read; Rebind}")
+  , ("Io", "row alias {Input; Output}")
+  , ("Main", "open row alias {...Mutation; ...Io | `R}")
   ]
 
 isTypeName :: Text -> Bool
@@ -81,3 +92,6 @@ isTypeName name = name `elem` typeNames
 
 isEffectName :: Text -> Bool
 isEffectName name = name `elem` effectNames
+
+isRowName :: Text -> Bool
+isRowName name = name `elem` rowNames

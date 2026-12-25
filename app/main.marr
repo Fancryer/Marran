@@ -1,9 +1,6 @@
 module Main
 import @native
 
-row Mutation = {Var; Cell; Read; Rebind}
-row Io = {Input; Output}
-row Main = {... Mutation; ... Io | `R}
 
 funct while (pred () -> Main Boolean) (do () -> Main ()) : Main () =
   if pred () then (do (); while pred do) else ()

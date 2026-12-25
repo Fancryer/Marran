@@ -93,6 +93,16 @@ lspSemanticTokensSpec = describe "lsp semantic tokens" $ do
     tokensOf tokens effectSource "Console"
       `shouldBe` [(TokenTypeParameter, [ModifierDeclaration])]
 
+  it "colours a built-in row alias as a default-library type" $ do
+    analysis <- analysisOfSource builtinRowSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens builtinRowSource "Mutation"
+      `shouldBe` [(TokenType, [ModifierDefaultLibrary])]
+    tokensOf tokens builtinRowSource "Main"
+      `shouldBe` [ (TokenType, [ModifierDefaultLibrary])
+                 , (TokenType, [ModifierDefaultLibrary])
+                 ]
+
   it "colours a builtin type as a default-library type" $ do
     analysis <- analysisOfSource functionSource
     let tokens = tokensFor analysis "main.marr"
@@ -399,4 +409,19 @@ foreignSyntaxSource = T.unlines
   , ""
   , "funct run (h Handle) : {Db} CInt32 ="
   , "  using x = h in close x"
+  ]
+
+builtinRowSource :: T.Text
+builtinRowSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct mutate () : Mutation () ="
+  , "  var x = 0;"
+  , "  x := 1;"
+  , "  ()"
+  , ""
+  , "funct main () : Main () ="
+  , "  mutate ();"
+  , "  sayn 'ok'"
   ]

@@ -48,6 +48,13 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     hoverTextOf effectAnalysis (positionOf "Output" boundLambdaSource) `shouldBe`
       Just "Output — writes text to the output"
 
+  it "describes a built-in row alias" $ do
+    analysis <- successfulAnalysis builtinRowSource
+    hoverTextOf analysis (positionOf "Mutation" builtinRowSource)
+      `shouldBe` Just "Mutation — row alias {Var; Cell; Read; Rebind}"
+    hoverTextOf analysis (positionAfter ": Main" 2 builtinRowSource)
+      `shouldBe` Just "Main — open row alias {...Mutation; ...Io | `R}"
+
   it "describes an imported Bytes as the native type it is" $ do
     -- `std.text` re-exports `Bytes` as a one-line alias, but the elaborator
     -- reads the spelling as the built-in byte string.  The hover should say
@@ -778,3 +785,18 @@ failureAnalysisFor path src = Analysis
   (Map.singleton path src)
   Map.empty
   []
+
+builtinRowSource :: T.Text
+builtinRowSource = T.unlines
+  [ "module Main"
+  , "import @native"
+  , ""
+  , "funct mutate () : Mutation () ="
+  , "  var x = 0;"
+  , "  x := 1;"
+  , "  ()"
+  , ""
+  , "funct main () : Main () ="
+  , "  mutate ();"
+  , "  sayn 'ok'"
+  ]

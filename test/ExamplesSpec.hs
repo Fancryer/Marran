@@ -1774,6 +1774,24 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> expectationFailure $ "a row alias over an effect must work: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["3"]
 
+  describe "built-in row aliases" $ do
+    it "are visible without a local row declaration" $ do
+      r <- runSourceWithInput "builtin_rows.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native"
+        , ""
+        , "funct io () : Io () = sayn 'io'"
+        , ""
+        , "funct main () : Main () ="
+        , "  io ();"
+        , "  var x = 0;"
+        , "  x := 1;"
+        , "  sayn x"
+        ]
+      case r of
+        Left err -> expectationFailure $ "built-in row aliases must work: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["io", "1"]
+
   describe "an application is written with a hash" $ do
     it "applies a declared type where a bracket alone used to mean a row" $ do
       -- A leading name in a result type is a row, so `Box[Int]` reads as the

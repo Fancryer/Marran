@@ -186,6 +186,12 @@ values.
 - [x] **Removal of `#`.**  Settled 2026-12-22.
   - Decided 2026-12-22: §13 lands in the same `0.3.0.2` release as §15,
     with one migration note and syntax-error help for the old `#` spelling.
+- [x] **Built-in row aliases.**  Settled 2026-12-25.
+  - Decided 2026-12-25: `Mutation`, `Io` and `Main` are row aliases visible
+    by default in every module, with `Main` carrying the open tail `` `R ``:
+    `row Mutation = {Var; Cell; Read; Rebind}`, `row Io = {Input; Output}` and
+    `row Main = {... Mutation; ... Io | `R}`.  A local row declaration with the
+    same name shadows the built-in alias.
 
 ### 3.3 For constants (`0.3.0.3`)
 

@@ -115,6 +115,8 @@ A row alias names an effect row and takes zero or more type parameters in
 braced list or a spread.  A row alias is transparent and expands to its row; it
 is not a new effect.  Row aliases are non-recursive, must be applied to the
 declared number of type parameters, and may be exported/imported under `row`.
+The built-in row aliases `Mutation`, `Io` and `Main` are described in
+[chapter 8](08-effects.md) §8.1.
 A bare declared effect name in row position is an elaboration error (`E` message
 asking for `{Effect}`); a type alias used as a row is also an elaboration
 error.
