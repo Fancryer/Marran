@@ -493,7 +493,7 @@ effectsBlock g sums c locals (Ast.Block stats result) =
     step (acc, scope) st = case Ast.bsNode st of
       Ast.BExpNode e ->
         (acc <> effectsExp g sums c scope e, scope)
-      Ast.BBindDefNode (Ast.BindDef isRec _ (Ast.LambdaParam name _) rhs) ->
+      Ast.BBindDefNode (Ast.BindDef isRec _ (Ast.LambdaParam name _) rhs _) ->
         let rhsScope =
               if isRec then
                 if name == "_" then scope else Set.insert name scope
@@ -599,10 +599,11 @@ valueNameEffects g c locals name
         let file = fcPath c
             localDecls = Map.findWithDefault Set.empty file (gDeclsByFile g)
             localFunc = (name, KindFunct) `Set.member` localDecls
+              || (name, KindVal) `Set.member` localDecls
             importedFuncs =
               [ ()
               | imp <- Map.findWithDefault [] name (mhResolved (fcHeader c))
-              , imKind imp == KindFunct
+              , imKind imp == KindFunct || imKind imp == KindVal
               , FromModule _ <- [imOrigin imp]
               ]
         in if localFunc || not (null importedFuncs)
@@ -614,7 +615,7 @@ valueNameEffects g c locals name
             aliasFuncs =
               [ ()
               | a <- aliases
-              , qaKind a == KindFunct
+              , qaKind a == KindFunct || qaKind a == KindVal
               , FromModule _ <- [qaOrigin a]
               ]
             pathFuncs =
@@ -638,7 +639,7 @@ effectsLiteral g sums c locals = \case
     maybe Set.empty (effectsExp g sums c locals) base
       <> Set.unions
         [ effectsExp g sums c locals e
-        | Ast.BindDef _ _ _ e <- binds
+        | Ast.BindDef _ _ _ e _ <- binds
         ]
 
 callEffects :: Global -> FileCtx -> Map (FilePath, Text) (Set EffectKey)
@@ -999,6 +1000,7 @@ nativeKindOf b = case bKind b of
   Op _ -> KindEffect
   Native -> KindFunct
   TypeDirected -> KindFunct
+  Constant -> KindVal
 
 resolvedEntries :: FileCtx -> Text -> [Imported]
 resolvedEntries c name = Map.findWithDefault [] name (mhResolved (fcHeader c))
@@ -1103,14 +1105,14 @@ useValueGlobal name = do
   case localCtorKey g file name of
     Just key -> markCtorUse key
     Nothing ->
-      case localDeclKind g file name [KindFunct] of
+      case localDeclKind g file name [KindFunct, KindVal] of
         Just kind -> markLocalDecl (name, kind)
         Nothing -> do
           let entries = resolvedEntries c name
               matching =
                 [ imp
                 | imp <- entries
-                , imKind imp == KindFunct
+                , imKind imp == KindFunct || imKind imp == KindVal
                     || (imKind imp == KindEffect && isNativeOrigin (imOrigin imp))
                 ]
           case matching of
@@ -1305,6 +1307,11 @@ walkDecl = \case
           forM_ fields $ \(_, fieldName, fieldTyp) -> do
             _ <- takeTokenWithinNT sp fieldName Nothing
             walkTyp sp fieldTyp
+  Ast.ConstDef sp name typ expr ->
+    withCurrentDecl (name, KindVal) $ do
+      recordDeclToken (name, KindVal) sp name
+      walkTyp sp typ
+      walkExp expr
   Ast.FunctDef sp name tps eps args maybeRow ret body ->
     withCurrentDecl (name, KindFunct) $ do
       recordDeclToken (name, KindFunct) sp name
@@ -1594,7 +1601,7 @@ walkLiteral sp = \case
   Ast.LLambda lambda -> walkLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base walkExp
-    forM_ binds $ \(Ast.BindDef _ _ (Ast.LambdaParam field typ) rhs) -> do
+    forM_ binds $ \(Ast.BindDef _ _ (Ast.LambdaParam field typ) rhs _) -> do
       mt <- takeTokenWithinNT sp field Nothing
       case base of
         Nothing -> forM_ (ntSpan <$> mt) (declareField field)
@@ -1625,7 +1632,7 @@ walkBlock (Ast.Block stats result) = withValueScope $ do
 walkStat :: Ast.BlockStat -> Walk ()
 walkStat (Ast.BlockStat sp node) = case node of
   Ast.BExpNode e -> walkExp e
-  Ast.BBindDefNode (Ast.BindDef isRec _ (Ast.LambdaParam name typ) rhs) -> do
+  Ast.BBindDefNode (Ast.BindDef isRec _ (Ast.LambdaParam name typ) rhs _) -> do
     mid <- declareBinder GBindings name sp
     forM_ typ (walkTyp sp)
     if isRec
@@ -1759,11 +1766,14 @@ visibilityFor g c st =
       exports = mhExports header
       isMain = mhName header == "Main"
       allUsed = isNothing exports && not isMain
+      ownExports = case exports of
+        Nothing -> []
+        Just items -> [ ed | Ast.ExportName ed <- items ]
       roots = case exports of
-        Just ds -> Set.fromList
+        Just _ -> Set.fromList
           [ key
           | key <- keys
-          , ed <- ds
+          , ed <- ownExports
           , exportMatchesDecl ed key
           ]
         Nothing
@@ -1780,19 +1790,19 @@ visibilityFor g c st =
           else declRefClosure (wsDeclRefs st) roots `Set.intersection` keySet
       exportedEnums = case exports of
         Nothing -> Set.empty
-        Just ds -> Set.fromList
+        Just _ -> Set.fromList
           [ name
           | key@(name, kind) <- keys
           , kind == KindEnum
-          , any (\ed -> exportMatchesDecl ed key) ds
+          , any (\ed -> exportMatchesDecl ed key) ownExports
           ]
       exportedCtorNames = case exports of
         Nothing -> Set.empty
-        Just ds -> Set.fromList
+        Just _ -> Set.fromList
           [ ctor
           | (_, _, ctor) <- Map.keys (wsCtorTokens st)
           , any (\ed -> edName ed == ctor
-                         && maybe True (\k -> namespaceOf k == "value") (edKind ed)) ds
+                         && maybe True (\k -> namespaceOf k == "value") (edKind ed)) ownExports
           ]
       exportedCtors = Set.fromList
         [ key
@@ -1811,14 +1821,27 @@ visibilityFor g c st =
 exportedImportUses :: Global -> FileCtx -> Set ImportedIdentity
 exportedImportUses g c = case mhExports (fcHeader c) of
   Nothing -> Set.empty
-  Just ds -> Set.fromList
-    [ identityOfImported imp
-    | ed <- ds
-    , (local, imp) <- tableEntries (mhResolved (fcHeader c))
-    , local == edName ed
-    , maybe True (\k -> namespaceOf (imKind imp) == namespaceOf k) (edKind ed)
-    , not (shadowed ed local imp)
-    ]
+  Just items -> Set.fromList
+    ( [ identityOfImported imp
+      | Ast.ExportName ed <- items
+      , (local, imp) <- tableEntries (mhResolved (fcHeader c))
+      , local == edName ed
+      , maybe True (\k -> namespaceOf (imKind imp) == namespaceOf k) (edKind ed)
+      , not (shadowed ed local imp)
+      ]
+      <> concat
+        [ [ identityOfImported imp
+          | ed <- entries
+          , imp <- Map.findWithDefault [] (edName ed) source
+          , maybe True (\k -> namespaceOf (imKind imp) == namespaceOf k) (edKind ed)
+          ]
+        | Ast.ExportModuleItem _ _ _ entries (Just origin) <- items
+        , let source = case origin of
+                FromNative m -> nativeOffered m
+                FromModule p -> maybe Map.empty (mhPublished . fcHeader)
+                  (Map.lookup p (gContextMap g))
+        ]
+    )
   where
     localKeys = localDeclKeys g c
     shadowed ed local imp =

@@ -86,8 +86,7 @@ funct timsort_by [A] {| R} (cmp A -> A -> `R Ordering) (l List#[A]) : `R List#[A
 
 //| Radix sort.  The digits are decimal, and every pass is stable.
 
-funct idiv (a Int) (b Int) : Int =
-  under Error to a `/` b handle | error e => 0 | then q => q
+funct idiv (a Int) (b Int) : Int = under Error to a `/` b handle | error e => 0
 
 funct pow10 (d Int) : Int = if d `<` 1 then 1 else 10 `*` pow10 (d `-` 1)
 

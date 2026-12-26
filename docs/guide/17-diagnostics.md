@@ -104,9 +104,9 @@ first, then at the operation that introduced the missing label.
 | `E0015` | a record error: unknown field, non-record base, changed mutability |
 | `E0016` | a handler error: unknown or missing operation, marker effect, empty effect |
 | `E0017` | an application or arity error |
-| `E0018` | an inference limitation: occurs check, escaping variable, ambiguous row |
+| `E0018` | an inference limitation: occurs check, escaping variable, ambiguous row, or a non-data `module val` type |
 | `E0019` | the program exhausted memory |
-| `E0020` | the program failed at run time: uncaught `error`, failed `assert`, uncaught zero divisor of `/` or `%`, zero divisor of `quot`/`rem`, unreadable value |
+| `E0020` | the program failed at run time: uncaught `error`, failed `assert`, uncaught zero divisor of `/` or `%`, zero divisor of `quot`/`rem`, unreadable value, or a constant initialization cycle |
 | `E0021` | a `match` does not cover every value of its subject |
 | `E0022` | a configuration file is invalid, or a warning group is unknown |
 | `E0023` | an interface file is invalid or stale |

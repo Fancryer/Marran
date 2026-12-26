@@ -38,6 +38,7 @@ jobs:
         with:
           enable-stack: true
           stack-version: "latest"
+          ghc-version: "9.12.4"
           stack-no-global: true
           stack-setup-ghc: true
 

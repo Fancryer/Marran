@@ -9,7 +9,7 @@ module Args [Spec Parsed parse has_flag option positional]
 //|   occurrence of an option wins.
 
 import @native Strings [++ slen sub]
-import @native Arrays [concat as array_concat any as array_any filter as array_filter]
+import array [concat any filter]
 import @native Conv [==]
 import @native Booleans [not]
 import @native Numbers [- +]
@@ -27,7 +27,7 @@ funct parse (spec Spec) (args [String]) : Either#[String; Parsed] =
   | #Some name => Left $ '`--' `++` name `++` '` is declared as both a flag and an option'
   | #None => go spec args [] [] []
 
-funct has_flag (name String) (parsed Parsed) : Boolean = array_any (== name) parsed@flags
+funct has_flag (name String) (parsed Parsed) : Boolean = any (== name) parsed@flags
 
 funct option (name String) (parsed Parsed) : Maybe#[String] =
   last_option name parsed@options
@@ -57,14 +57,14 @@ funct go
   =
     match tokens to
     | [] => Right (make_parsed flags options positional)
-    | ['--'; rest] => Right (make_parsed flags options (array_concat [positional, rest]))
+    | ['--'; rest] => Right (make_parsed flags options (concat [positional, rest]))
     | [token; rest] =>
       if starts_with '--' token then
         parse_long spec token rest flags options positional
       else if starts_with '-' token then
         Left $ 'unknown option `' `++` token `++` '`'
       else
-        go spec rest flags options $ array_concat [positional, [token]]
+        go spec rest flags options $ concat [positional, [token]]
 
 funct parse_long
   (spec Spec)
@@ -92,7 +92,7 @@ funct parse_long
         if member name spec@options then
           Left $ '`--' `++` name `++` '` is declared as both a flag and an option'
         else
-          go spec rest (array_concat [flags, [name]]) options positional
+          go spec rest (concat [flags, [name]]) options positional
       else if member name spec@options then
         match rest to
         | [value; more] => go spec more flags (put_option name value options) positional
@@ -102,7 +102,7 @@ funct parse_long
 
 funct put_option (name String) (value String) (options [String, String])
   : [String, String]
-  = array_concat [array_filter {not $ fst . `==` name} options, [(name, value)]]
+  = concat [filter {not $ fst . `==` name} options, [(name, value)]]
 
 funct last_option (name String) (entries [String, String]) : Maybe#[String] =
   match entries to
@@ -112,4 +112,4 @@ funct last_option (name String) (entries [String, String]) : Maybe#[String] =
     | #Some value => Some value
     | #None => if fst entry `==` name then Some (snd entry) else None
 
-funct member (name String) (names [String]) : Boolean = array_any (== name) names
+funct member (name String) (names [String]) : Boolean = any (== name) names

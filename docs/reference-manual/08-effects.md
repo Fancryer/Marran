@@ -294,6 +294,6 @@ funct report (s String) : Console () = sayn s
 
 funct main () : {Output} () =
   report 'before';
-  sayn (under Double to calc 4 handle | twice n => resume (* n 2) | then x => x);
+  sayn (under Double to calc 4 handle | twice n => resume (* n 2));
   report 'after'
 ```

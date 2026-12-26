@@ -60,6 +60,7 @@ Loader, `morko` and elaborator errors carry no code; see
 | `effect Name ... end` | [7](07-declarations.md) §7.4, [8](08-effects.md) §8.2 | [3](03-grammar.md) §3.2 |
 | `row Name [params] = effect-row` | [7](07-declarations.md) §7.5 | [3](03-grammar.md) §3.2 |
 | `funct name [T] {| R} (...) : ... = block` | [7](07-declarations.md) §7.6 | [3](03-grammar.md) §3.2 |
+| `module val name : T = expr` | [7](07-declarations.md) §7.9 | [3](03-grammar.md) §3.2 |
 | Type application `Name#[...]` | [5](05-types.md) §5.3 | [3](03-grammar.md) §3.3 |
 | Function type `A -> B`, `A -> {E} B`, ``A -> `R B`` | [5](05-types.md) §5.4 | [3](03-grammar.md) §3.3 |
 | Pending row `@` on an aggregate | [5](05-types.md) §5.5 | [3](03-grammar.md) §3.3 |

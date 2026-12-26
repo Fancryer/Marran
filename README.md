@@ -23,7 +23,8 @@ Mårran investigates whether environment freezing can serve as a semantic altern
 
 The current line is `0.3`: the compiler includes the native backend (TROLL and
 BAMSE), FFI and opaque types, the package manager `morko`, and the
-qualified-only import surface of `0.3.0.2`.  The compiler version is declared in
+qualified-only import surface of `0.3.0.2` and the module constants of
+`0.3.0.3`.  The compiler version is declared in
 `package.yaml` and `Marran.cabal`; the release history is in `CHANGELOG.md`.
 
 ## Documentation

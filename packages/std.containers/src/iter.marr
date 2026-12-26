@@ -23,7 +23,7 @@ module Iter [
 
 import @native Numbers [+ - <]
 import @native Booleans [&& ||]
-import list [List Nil Cons reverse to_array as list_to_array]
+import list [List Nil Cons reverse to_array]
 import maybe [Maybe]
 
 enum Iter [T] | Done | Yield (val item T) (val rest Iter#[T])
@@ -106,5 +106,5 @@ funct to_array [A] (it Iter#[A]) : [A] = to_array_go it Nil
 //|   gigabytes.
 funct to_array_go [A] (it Iter#[A]) (acc List#[A]) : [A] =
   match it to
-  | #Done => list_to_array (reverse acc)
+  | #Done => list::to_array (reverse acc)
   | #Yield x xs => to_array_go xs (Cons x acc)

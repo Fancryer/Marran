@@ -4,12 +4,11 @@ import @native Strings [++ slen sub chars ord]
 import @native Numbers [+ - * < <= > >=]
 import @native Conv [== show]
 import @native Booleans [not && ||]
-import @native Arrays [concat alen map drop]
+import array [concat len map drop]
 import @native Error [error]
 import either [Either Left Right]
 import maybe [Maybe Some None]
 import list [List Nil Cons reverse of_array to_array]
-import text [of_chars]
 
 //| A compiled pattern.  `source` is what the reader wrote; `program` is the
 //| Thompson NFA, a flat array of three-int instructions followed by the
@@ -51,7 +50,7 @@ type Emission = #{val out List#[Int]; val table List#[Int]; val tableLen Int}
 type Span = #{val start Int; val stop Int}
 type Instr = #{val op Int; val a Int; val t Int}
 
-funct code (c String) : Int = under Error to (ord c) handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to (ord c) handle | error e => 0
 
 funct pos_of (n Int) (n0 Int) : Int = n `-` n0
 
@@ -65,7 +64,7 @@ funct pos_of (n Int) (n0 Int) : Int = n `-` n0
 funct codes_of (cs [String]) : [Int] = map code cs
 
 funct regex_err (n Int) (cs [String]) (what String) : String =
-  'at ' `++` show (pos_of n $ alen cs) `++` ': ' `++` what
+  'at ' `++` show (pos_of n $ len cs) `++` ': ' `++` what
 
 //| Small list builders, so the compiler can spell a fragment literally.
 funct l2 [A] (a A) (b A) : List#[A] = Cons a $ Cons b Nil
@@ -216,7 +215,7 @@ funct class_items (n Int) (neg Boolean) (cs [String]) (ranges [Int])
     | [c; rest] =>
       match c to
       | ']' =>
-        if alen ranges `==` 0 then
+        if len ranges `==` 0 then
           Left $ regex_err n cs 'empty character class'
         else
           Right #{val node = NClass neg ranges; val rest = rest}
@@ -444,8 +443,8 @@ funct assemble_go (code List#[Inst]) (labels List#[Int, Int]) (base Int) (acc Em
             val out =
               push3 (if neg then 8 else 2) (base `+` acc@tableLen) (label_pc k labels)
                 acc@out;
-            val table = list_append acc@table $ Cons (alen ranges) $ of_array ranges;
-            val tableLen = acc@tableLen `+` alen ranges `+` 1
+            val table = list_append acc@table $ Cons (len ranges) $ of_array ranges;
+            val tableLen = acc@tableLen `+` len ranges `+` 1
           }
       | #IStart k =>
         assemble_go rest labels base
@@ -482,7 +481,7 @@ funct build_program (node Node) : [Int] =
 //| language, so the standard library spells it `matches`.
 funct compile (src String) : Either#[String; Regex] =
   val cs = chars src;
-  val n = alen cs;
+  val n = len cs;
   match parse_alt n cs to
   | #Left e => Left e
   | #Right p =>
@@ -878,16 +877,16 @@ funct any_match_bool (prog [Int]) (ts List#[Int, Int]) : Boolean =
     | (st, pc) => if nth_int pc prog `==` 5 then true else any_match_bool prog rest
 
 funct matches (r Regex) (s String) : Boolean =
-  val cs = codes_of (chars s); has_match r@program (alen cs) 0 cs Nil
+  val cs = codes_of (chars s); has_match r@program (len cs) 0 cs Nil
 
 funct full_match (r Regex) (s String) : Boolean =
   val cs = codes_of (chars s);
-  val len = alen cs;
+  val len = len cs;
   match run_at r@program 0 len cs to | #Some en => en `==` len | #None => false
 
 funct find (r Regex) (s String) : Maybe#[String] =
   val cs = codes_of (chars s);
-  match search r@program (alen cs) 0 cs Nil None to
+  match search r@program (len cs) 0 cs Nil None to
   | #Some sp => Some $ sub sp@start (sp@stop `-` sp@start) s
   | #None => None
 
@@ -912,7 +911,7 @@ funct find_all_go
 
 funct find_all (r Regex) (s String) : [String] =
   val cs = codes_of (chars s);
-  to_array $ reverse $ find_all_go r@program (alen cs) s cs 0 Nil
+  to_array $ reverse $ find_all_go r@program (len cs) s cs 0 Nil
 
 funct replace_go
   (prog [Int])
@@ -941,4 +940,4 @@ funct replace_go
               ''
 
 funct replace (r Regex) (repl String) (s String) : String =
-  val cs = codes_of $ chars s; replace_go r@program (alen cs) s repl cs 0 ''
+  val cs = codes_of $ chars s; replace_go r@program (len cs) s repl cs 0 ''

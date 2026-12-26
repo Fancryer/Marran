@@ -302,7 +302,7 @@ module's own key; a re-export names the declaring module:
 ```text
 published := {
   name: "map"
-  kind: "funct" | "type" | "enum" | "effect" | "row"
+  kind: "funct" | "val" | "type" | "enum" | "effect" | "row"
   origin: "src/Base.marr"
   target: "map"
   originPublicHash: "sha256:..."?   ; re-exports only
@@ -317,8 +317,9 @@ and `originPublicHash` is the hash of `A` that was used.  Constructors and
 effect operations are derived from the enumeration or effect definition, not
 duplicated in `values`.
 
-`values` holds only top-level `funct` declarations.  Constructors and effect
-operations are derived from their declaration.
+`values` holds top-level `funct` and `module val` declarations; a constant is
+published with kind `val`.  Constructors and effect operations are derived from
+their declaration.
 
 `support` holds the private definitions reachable from the public surface.
 The closure is local and transitive:
@@ -346,7 +347,7 @@ A `span` is:
 
 ```text
 span := {
-  kind: "funct" | "type" | "enum" | "effect" | "row"
+  kind: "funct" | "val" | "type" | "enum" | "effect" | "row"
   name: "map"
   start: [line, column]
   end:   [line, column]

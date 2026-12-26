@@ -56,8 +56,10 @@ It does not change the language or the observable behaviour.
 ```
 
 - `magic` is exactly `42 41 4d 53 45 00 00 00`.
-- `formatVersion` is `2` for this schema.  Version 2 added the instruction flags
-  word (`CALL.delayed`) and the import form of `CLOSURE`.
+- `formatVersion` is `3` for this schema.  Version 2 added the instruction flags
+  word (`CALL.delayed`) and the import form of `CLOSURE`; version 3 adds the
+  module key to `SYM ` exports and imports so two modules of one merged cycle
+  unit can publish the same name.
 - `sectionCount` is at most 64.
 - `offset` is absolute from the start of the file; `length` is the logical
   payload length.  Sections do not overlap and do not include the preamble.
@@ -617,9 +619,9 @@ in particular `CONSTRUCT` allocates the cells of `var` fields, logging one
 ```text
 SYM:
 u32 exportCount
-export { u8 kind; u32 nameString; u32 target; u32 flags }
+export { u8 kind; u32 moduleString; u32 nameString; u32 target; u32 flags }
 u32 importCount
-import { u32 unitString; u8 kind; u32 nameString }
+import { u32 unitString; u8 kind; u32 moduleString; u32 nameString }
 
 GLOB:
 u32 count
@@ -632,29 +634,38 @@ index), 3 type alias (target is a `TYPE` type entry), 4 effect (target is an
 table order, operations in the order stored in the effect entry), 6 native
 (target is a `NAT` index), 7 enum (target is a `TYPE` enum entry), 8 row (a
 checking-only declaration: `target` is `0xffffffff` and the entry always
-carries the not-compiled flag).  A row has no runtime representation; the
+carries the not-compiled flag), 9 `val` (target is a `GLOB` index for an
+immutable module constant).  A row has no runtime representation; the
 entry exists so that `SYM ` mirrors the unit's `ilyn` declarations.  Flags bit
 0 means the declaration is **not compiled**: the linker binds the qualified
 name to the interpreter's declaration through the AB8 adapter and ignores
 `target` (`0xffffffff`).  This is how an alpha unit and a partially compiled later unit
-stay loadable while the fallback is visible to `build` (AO1).  Imports name the
-unit key and the name the target publishes; the linker resolves them, and a
-missing symbol is `E0024`.  The published name differs from the declaration's
-own name when the target's module renamed it in an export list; the run
-translates the published name back to the declaration before it asks the
-interpreter for a fallback (AB8).  An import may name the importing unit itself: a declaration
-mentioned as a value is the binding the interpreter made, and the unit's
-private declarations are not symbols of its export table, so the loader accepts
-the self-import without a symbol and the run binds it by name in the unit's own
-modules.
+stay loadable while the fallback is visible to `build` (AO1).  `moduleString`
+is the normalized module path of the module that publishes the declaration as
+its own; a declaration re-exported from another module or a native module keeps
+its origin and adds no symbol to the re-exporting unit.  Together with the kind
+and the name it identifies an export, so two modules merged into one cycle unit
+may publish the same name.  Imports name the unit key, the kind, the
+module key of the declaration and the name that module publishes; the linker
+resolves the four through the exporter's symbols, and a missing symbol is
+`E0024`.  The published name differs from the declaration's own name when the
+target's module renamed it in an export list; the run translates the published
+name back to the declaration before it asks the interpreter for a fallback
+(AB8).  An import may name the importing unit itself: a declaration mentioned
+as a value is the binding the interpreter made, and the unit's private
+declarations are not symbols of its export table, so the loader accepts the
+self-import without a symbol and the run binds it by name in the module the
+import names.
 
-`GLOB` is the table of top-level mutable cells.  The language has no top-level
-`val` or `var` declaration, so `0.2.9.9` writes `GLOB` with `count = 0`.
-`LOADGLOBAL` and `STOREGLOBAL` are in the opcode set and pass validation, but
-the generator does not emit them and TROLL has no execution case for them.  `initBlock` is `0xffffffff` when there is no
-initializer, otherwise a code block that returns the initial value.  The linker
-creates one shared `Address` per exported `var` symbol, so an imported alias
-points at the same cell (Q36 i).  Initializers run in the interpreter's order:
+`GLOB` is the table of top-level cells.  In `0.3.0.3` every `module val`
+constant is an immutable entry: `initBlock` is `0xffffffff` when there is no
+initializer, otherwise a zero-argument code block that returns the initial
+value, and flags bit 0 marks the cell immutable.  Reads use `LOADGLOBAL`; no
+`STOREGLOBAL` is emitted for a constant.  A `val` export or import symbol
+targets the `GLOB` index, and the linker patches an imported constant to the
+target's merged index.  TROLL initializes every global before the entry block
+and initializes a global on demand when another initializer reads it first;
+a cycle is reported as `E0020`.  Initializers run in the interpreter's order:
 units in dependency order, declarations then imports (Q43 i).
 
 ### 4.10 `EFF ` and `NAT `
@@ -734,10 +745,12 @@ The loader reads the index, then each unit in dependency order:
    dense ids and patch `ref32` operands.  `TYPE` brings its enum declarations
    and `with` argument tuples along: the loader concatenates them with the
    units' own and rewrites every type index a field or a tuple holds.
-5. Resolve imports against the exporting unit's symbols.  An export with the
-   "not compiled" flag is bound to the interpreter through the AB8 adapter
-   instead of a code block.  The `GLOB` table is empty in `0.2.9.9`, so there
-   are no global cells and no initializer blocks to run.
+5. Resolve imports against the exporting unit's symbols by
+   `(unit, kind, module, name)`.  An export with the "not compiled" flag is
+   bound to the interpreter through the AB8 adapter
+   instead of a code block.  Concatenate the `GLOB` tables in dependency order
+   and rebase local and imported constant references; run the initializers in
+   dependency order before the entry block.
 6. Start TROLL at the root unit's `entryBlock`; a runtime unit (Q47) is linked
    read-only and is not an entry point.
 
@@ -838,8 +851,8 @@ The canonical writer fixes every choice that could vary:
 
 - section order as in §3; tables sorted as in §4; strings by UTF-8 bytes;
   constants by canonical bytes; types by canonical text; enums and tuples by
-  their canonical bytes; exports by `(kind, name)`, imports by `(unit, kind,
-  name)`;
+  their canonical bytes; exports by `(kind, module, name)`, imports by
+  `(unit, kind, module, name)`;
 - integers and float coefficients canonical as in §2 and §4.4;
 - zero padding, no timestamps, no absolute paths, no platform-dependent
   newlines;

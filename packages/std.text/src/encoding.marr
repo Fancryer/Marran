@@ -12,38 +12,24 @@ module Encoding [
 import @native Numbers [+ - * / quot rem < <= > >= neg]
 import @native Booleans [not && ||]
 import list [List Nil Cons reverse to_array]
-import @native Strings [
-  ++
-  slen
-  chars
-  join as native_join
-  ord as native_ord
-  chr as native_chr
-  sub as native_sub
-  replace as native_replace
-]
+import @native Strings [++ slen chars join ord chr sub replace]
 import @native Conv [show == !=]
 import bytes [Bytes empty length at of_array]
 import either [Either Left Right]
-import array [reverse as array_reverse]
 import maybe [Maybe Some None]
 
-funct code (c String) : Int =
-  under Error to (native_ord c) handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to ord c handle | error e => 0
 
 //| The inverse; the codepoint has already been checked by the decoder.
-funct char_of (n Int) : String =
-  under Error to (native_chr n) handle | error e => '' | then c => c
+funct char_of (n Int) : String = under Error to chr n handle | error e => ''
 
 //| Build a byte string from checked integers.  The handler is unreachable --
 //| every caller emits 0..255 -- and exists to keep the public rows empty.
-funct pack (xs [Int]) : Bytes =
-  under Error to (of_array xs) handle | error e => empty () | then bs => bs
+funct pack (xs [Int]) : Bytes = under Error to of_array xs handle | error e => empty
 
 //| The byte at `i`, for a loop that has already checked the length.  A total
 //| helper keeps `at`'s `Error` out of the public rows.
-funct byte_at (bs Bytes) (i Int) : Int =
-  under Error to (at bs i) handle | error e => 0 | then b => b
+funct byte_at (bs Bytes) (i Int) : Int = under Error to at bs i handle | error e => 0
 
 funct utf8_of_cp (n Int) : [Int] =
   if n `<` 0x80 then
@@ -64,7 +50,7 @@ funct utf8_of_cp (n Int) : [Int] =
 //| final `reverse`, a tail-recursive loop over the input preserves the order
 //| without copying the accumulator on every step.
 funct prepend_all (xs [Int]) (acc List#[Int]) : List#[Int] =
-  match xs to | [] => acc | [x; rest] => prepend_all rest (Cons x acc)
+  match xs to | [] => acc | [x; rest] => prepend_all rest $ Cons x acc
 
 //| The UTF-8 bytes of the code points, in order.
 //|
@@ -75,10 +61,10 @@ funct encode_chars (cs [String]) : [Int] = encode_chars_go cs Nil
 
 funct encode_chars_go (cs [String]) (acc List#[Int]) : [Int] =
   match cs to
-  | [] => to_array (reverse acc)
-  | [c; rest] => encode_chars_go rest (prepend_all (utf8_of_cp (code c)) acc)
+  | [] => to_array $ reverse acc
+  | [c; rest] => encode_chars_go rest $ prepend_all (utf8_of_cp $ code c) acc
 
-funct encode_utf8 (s String) : Bytes = pack (encode_chars (chars s))
+funct encode_utf8 (s String) : Bytes = pack $ encode_chars $ chars s
 
 funct is_cont (b Int) : Boolean = (0x80 `<=` b) `&&` (b `<=` 0xBF)
 
@@ -86,11 +72,11 @@ funct bad (i Int) : Either#[String; String] = Left ('invalid UTF-8 at byte ' `++
 
 funct decode_go (i Int) (bs Bytes) (n Int) (acc List#[String]) : Either#[String; String] =
   if i `>=` n then
-    Right (native_join '' (to_array (reverse acc)))
+    Right $ join '' $ to_array $ reverse acc
   else
     (val b = byte_at bs i;
      if b `<` 0x80 then
-       decode_go (i `+` 1) bs n (Cons (char_of b) acc)
+       decode_go (i `+` 1) bs n $ Cons (char_of b) acc
      else if b `<` 0xC2 then
        bad i
      else if b `<` 0xE0 then
@@ -143,12 +129,11 @@ funct decode_go (i Int) (bs Bytes) (n Int) (acc List#[String]) : Either#[String;
           else if (b `==` 0xF4) `&&` (b2 `>=` 0x90) then
             bad i
           else
-            decode_go (i `+` 4) bs n
-              (Cons
-                (char_of
-                  (((b `rem` 8) `*` 262144) `+`
-                    (((b2 `rem` 64) `*` 4096) `+`
-                      (((b3 `rem` 64) `*` 64) `+` (b4 `rem` 64))))) acc)
+            decode_go (i `+` 4) bs n $ Cons
+              (char_of
+                $ ((b `rem` 8) `*` 262144) `+`
+                  (((b2 `rem` 64) `*` 4096) `+`
+                    (((b3 `rem` 64) `*` 64) `+` (b4 `rem` 64)))) acc
          )
      else
        bad i
@@ -168,43 +153,41 @@ funct hex_value (c String) : Maybe#[Int] =
 
 funct encode_hex_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
   if i `>=` n then
-    native_join '' (to_array (reverse acc))
+    join '' $ to_array $ reverse acc
   else
     (val b = byte_at bs i;
      val piece =
-       native_sub (quot b 16) 1 '0123456789abcdef' `++`
-         native_sub (b `rem` 16) 1 '0123456789abcdef';
-     encode_hex_go bs (i `+` 1) n (Cons piece acc)
+       sub (quot b 16) 1 '0123456789abcdef' `++` sub (b `rem` 16) 1 '0123456789abcdef';
+     encode_hex_go bs (i `+` 1) n $ Cons piece acc
     )
 
 funct encode_hex (bs Bytes) : String = encode_hex_go bs 0 (length bs) Nil
 
 funct decode_hex_go (i Int) (cs [String]) (acc List#[Int]) : Either#[String; [Int]] =
   match cs to
-  | [] => Right (to_array (reverse acc))
+  | [] => Right $ to_array $ reverse acc
   | [a; rest] =>
     match rest to
-    | [] => Left ('odd number of hex digits at ' `++` show i)
+    | [] => Left $ 'odd number of hex digits at ' `++` show i
     | [b; rest2] =>
       match (hex_value a, hex_value b) to
       | (#Some hi), (#Some lo) =>
-        decode_hex_go (i `+` 2) rest2 (Cons ((hi `*` 16) `+` lo) acc)
-      | _ => Left ('invalid hex digit at ' `++` show i)
+        decode_hex_go (i `+` 2) rest2 $ Cons ((hi `*` 16) `+` lo) acc
+      | _ => Left $ 'invalid hex digit at ' `++` show i
 
 funct decode_hex (s String) : Either#[String; Bytes] =
   match decode_hex_go 0 (chars s) Nil to
   | #Left e => Left e
-  | #Right xs => Right (pack xs)
+  | #Right xs => Right $ pack xs
 
 //| Base64.
 
-funct alphabet () : String =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+module val alphabet : String = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
 //| One character of the alphabet.  The table is a literal, so the call copies
 //| a character rather than building the sixty-four of them on every byte.
 funct b64_char (n Int) : String =
-  native_sub n 1 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  sub n 1 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
 funct b64_chars4 (a Int) (b Int) (c Int) : String =
   b64_char (quot a 4) `++`
@@ -214,11 +197,11 @@ funct b64_chars4 (a Int) (b Int) (c Int) : String =
 
 funct b64_encode_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
   if i `>=` n then
-    native_join '' (to_array (reverse acc))
+    join '' $ to_array $ reverse acc
   else if n `-` i `==` 1 then
     (val a = byte_at bs i;
      val piece = b64_char (quot a 4) `++` b64_char ((a `rem` 4) `*` 16) `++` '==';
-     native_join '' (to_array (reverse (Cons piece acc)))
+     join '' $ to_array $ reverse $ Cons piece acc
     )
   else if n `-` i `==` 2 then
     (val a = byte_at bs i;
@@ -228,7 +211,7 @@ funct b64_encode_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
          b64_char (((a `rem` 4) `*` 16) `+` (quot b 16)) `++`
          b64_char ((b `rem` 16) `*` 4) `++`
          '=';
-     native_join '' (to_array (reverse (Cons piece acc)))
+     join '' $ to_array $ reverse $ Cons piece acc
     )
   else
     (val a = byte_at bs i;
@@ -240,8 +223,7 @@ funct b64_encode_go (bs Bytes) (i Int) (n Int) (acc List#[String]) : String =
 funct encode_base64 (bs Bytes) : String = b64_encode_go bs 0 (length bs) Nil
 
 funct encode_base64url (bs Bytes) : String =
-  native_replace '=' ''
-    (native_replace '/' '_' (native_replace '+' '-' (encode_base64 bs)))
+  replace '=' '' $ replace '/' '_' $ replace '+' '-' $ encode_base64 bs
 
 //| The value of one base64 character.  `url` selects the alphabet: the
 //| standard one uses `+` and `/`, the URL-safe one uses `-` and `_`.
@@ -262,7 +244,7 @@ funct b64_value (url Boolean) (c String) : Maybe#[Int] =
   else if (not url) `&&` (n `==` 47) then Some 63 else None
 
 funct b64_invalid (i Int) : Either#[String; [Int]] =
-  Left ('invalid base64 character at ' `++` show i)
+  Left $ 'invalid base64 character at ' `++` show i
 
 funct three_bytes (a Int) (b Int) (c Int) : [Int] = [a, b, c]
 
@@ -286,7 +268,7 @@ funct b64_group4 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String) (c4 S
           | #None => b64_invalid (i `+` 3)
           | #Some q4 =>
             Right $ three_bytes ((q1 `*` 4) `+` (quot q2 16))
-              (((q2 `rem` 16) `*` 16) `+` (quot q3 4)) (((q3 `rem` 4) `*` 64) `+` q4)
+              (((q2 `rem` 16) `*` 16) `+` (quot q3 4)) $ ((q3 `rem` 4) `*` 64) `+` q4
 
 funct b64_group3 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String)
   : Either#[String; [Int]]
@@ -302,9 +284,9 @@ funct b64_group3 (url Boolean) (i Int) (c1 String) (c2 String) (c3 String)
         | #Some q3 =>
           if (q3 `rem` 4) `==` 0 then
             Right $ two_bytes ((q1 `*` 4) `+` (quot q2 16))
-              (((q2 `rem` 16) `*` 16) `+` (quot q3 4))
+              $ ((q2 `rem` 16) `*` 16) `+` (quot q3 4)
           else
-            Left ('non-zero unused bits at ' `++` show (i `+` 2))
+            Left $ 'non-zero unused bits at ' `++` show (i `+` 2)
 
 funct b64_group2 (url Boolean) (i Int) (c1 String) (c2 String) : Either#[String; [Int]] =
   match b64_value url c1 to
@@ -314,7 +296,7 @@ funct b64_group2 (url Boolean) (i Int) (c1 String) (c2 String) : Either#[String;
     | #None => b64_invalid $ i `+` 1
     | #Some q2 =>
       if (q2 `rem` 16) `==` 0 then
-        Right $ one_byte ((q1 `*` 4) `+` (quot q2 16))
+        Right $ one_byte $ (q1 `*` 4) `+` (quot q2 16)
       else
         Left $ 'non-zero unused bits at ' `++` show (i `+` 1)
 
@@ -342,10 +324,7 @@ funct pad_count (s String) : Int =
   val n = slen s;
   if n `==` 0 then
     0
-  else if (native_sub (n `-` 1) 1 s) `==` '=' then
-    1 `+` pad_count (native_sub 0 (n `-` 1) s)
-  else
-    0
+  else if (sub (n `-` 1) 1 s) `==` '=' then 1 `+` pad_count (sub 0 (n `-` 1) s) else 0
 
 funct b64_decode (url Boolean) (s String) : Either#[String; [Int]] =
   val pad = pad_count s;
@@ -355,7 +334,7 @@ funct b64_decode (url Boolean) (s String) : Either#[String; [Int]] =
   else if (pad `>` 0) `&&` ((n `rem` 4) `!=` 0) then
     Left 'base64 padding does not complete a block'
   else
-    (val data = native_sub 0 (n `-` pad) s;
+    (val data = sub 0 (n `-` pad) s;
      if (slen data `rem` 4) `==` 1 then
        Left 'bad base64 length'
      else

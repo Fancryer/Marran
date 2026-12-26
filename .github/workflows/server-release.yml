@@ -40,6 +40,8 @@ jobs:
     # `stack build --copy-bins` for 0.2.9.4, while the two runs before it
     # finished in 46-48 minutes; the timeout cancelled `publish` with it.
     timeout-minutes: 120
+    env:
+      STACK_ROOT: ${{ github.workspace }}/.stack-root
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +84,7 @@ jobs:
         with:
           enable-stack: true
           stack-version: "latest"
+          ghc-version: "9.12.4"
           stack-no-global: true
           stack-setup-ghc: true
 

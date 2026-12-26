@@ -25,19 +25,18 @@ module Bytes [
 //|   buffer.  `show` prints the canonical hex form `[0x00, 0x0a, 0xff]`.
 
 import @native Bytes [
-  empty as native_empty
-  length as native_length
-  at as native_at
-  slice as native_slice
-  concat as native_concat
-  repeat as native_repeat
-  of_array as native_of_array
-  to_array as native_to_array
-  compare as native_compare
-  append as native_append
-  find as native_find
-  split as native_split
-  starts_with as native_starts_with
+  empty
+  length
+  at
+  slice
+  concat
+  repeat
+  of_array
+  to_array
+  append
+  find
+  split
+  starts_with
 ]
 import @native Numbers [+ < <= >]
 import @native Booleans [not &&]
@@ -49,31 +48,6 @@ import maybe [Maybe Some None]
 import ordering [Ordering LT EQ GT]
 
 type Bytes = Bytes
-
-funct empty () : Bytes = native_empty ()
-
-funct length (bs Bytes) : Int = native_length bs
-
-funct at (bs Bytes) (i Int) : {Error} Int = native_at bs i
-
-funct slice (start Int) (len Int) (bs Bytes) : Bytes = native_slice start len bs
-
-funct concat (parts [Bytes]) : Bytes = native_concat parts
-
-funct repeat (n Int) (bs Bytes) : Bytes = native_repeat n bs
-
-funct append (a Bytes) (b Bytes) : Bytes = native_append a b
-
-//| The first byte offset of @needle@ in @hay@, or -1.
-funct find (needle Bytes) (hay Bytes) : Int = native_find needle hay
-
-funct split (sep Bytes) (hay Bytes) : [Bytes] = native_split sep hay
-
-funct starts_with (prefix Bytes) (hay Bytes) : Boolean = native_starts_with prefix hay
-
-funct of_array (xs [Int]) : {Error} Bytes = native_of_array xs
-
-funct to_array (bs Bytes) : [Int] = native_to_array bs
 
 funct is_byte (n Int) : Boolean = (0 `<=` n) `&&` (n `<=` 255)
 
@@ -88,4 +62,4 @@ funct check (xs [Int]) : Either#[String; Bytes] =
   | #None => try {Right $ of_array xs} Left
 
 funct compare (a Bytes) (b Bytes) : Ordering =
-  val n = native_compare a b; if n `<` 0 then LT else if n `>` 0 then GT else EQ
+  val n = Bytes::compare a b; if n `<` 0 then LT else if n `>` 0 then GT else EQ

@@ -29,6 +29,7 @@ module Scope (
   addBindingWithRow,
   addBindingWithTypeDirected,
   setTypeDirected,
+  setConstant,
   bindLocal,
   bindLocalWithRow,
   findOperations,
@@ -129,7 +130,7 @@ isTopLevel canBeGlobal sc = case sc.parent of
 
 findBinding :: Bool -> Scope -> Text -> Maybe (TypeScheme, Expr, Mutability)
 findBinding uptop sc name =
-  (\(ValueBinding scheme expr mut _ _) -> (scheme, expr, mut)) <$>
+  (\(ValueBinding scheme expr mut _ _ _) -> (scheme, expr, mut)) <$>
     findBindingWithRow uptop sc name
 
 -- | Like 'findBinding', but also returns the pending row of the binding.
@@ -334,7 +335,7 @@ addBindingWithTypeDirected name typ expr mut td row scope =
   if hasBinding False scope name then
     throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow a `" <> name <> "` binding in the same scope!"
   else
-    pure $ scope {values = Map.insert name (ValueBinding typ expr mut row td) scope.values}
+    pure $ scope {values = Map.insert name (ValueBinding typ expr mut row td False) scope.values}
 
 -- | Mark an existing binding as type-directed (or not).  The declaration pass
 --   computes the property for every function before any body is checked, so a
@@ -342,6 +343,11 @@ addBindingWithTypeDirected name typ expr mut td row scope =
 setTypeDirected :: Text -> Bool -> Scope -> Scope
 setTypeDirected name td scope =
   scope {values = Map.adjust (\b -> b {vbTypeDirected = td}) name scope.values}
+
+-- | Mark a binding as a @module val@ constant.
+setConstant :: Text -> Scope -> Scope
+setConstant name scope =
+  scope {values = Map.adjust (\b -> b {vbConstant = True}) name scope.values}
 
 -- | Insert a binding, shadowing whatever the current scope already has under
 --   that name.
@@ -352,7 +358,7 @@ setTypeDirected name td scope =
 --   repeats a name in one scope is a mistake 'addBinding' reports.
 bindLocal :: Text -> TypeScheme -> Expr -> Mutability -> Scope -> Scope
 bindLocal name typ expr mut scope =
-  scope {values = Map.insert name (ValueBinding typ expr mut Eff.empty False) scope.values}
+  scope {values = Map.insert name (ValueBinding typ expr mut Eff.empty False False) scope.values}
 
 -- | Like 'bindLocal', but keeps the pending row of the binding.
 --
@@ -361,7 +367,7 @@ bindLocal name typ expr mut scope =
 --   being defined, so it has to carry the same row the final binding will.
 bindLocalWithRow :: Text -> TypeScheme -> Expr -> Mutability -> EffRow -> Scope -> Scope
 bindLocalWithRow name typ expr mut row scope =
-  scope {values = Map.insert name (ValueBinding typ expr mut row False) scope.values}
+  scope {values = Map.insert name (ValueBinding typ expr mut row False False) scope.values}
 
 -- | The operations this name denotes, from the innermost scope that declares
 --   any.
@@ -860,7 +866,7 @@ allNativeEntries = do
       -- never expose the buffer; `of_array` and `to_array` are the only
       -- crossings to `[Int]`.
       bytesFields = field "Bytes"
-        [ ("empty", tfunc TNil TBytes)
+        [ ("empty", TBytes)
         , ("length", tfunc TBytes TInt)
         , ("at", tfunc TBytes (TFunct $ Funct TInt TInt Eff.fxError))
         , ("slice", tfunc TInt (tfunc TInt (tfunc TBytes TBytes)))
@@ -1099,7 +1105,11 @@ buildNativeScope _args entries specs = do
   bindings <- forM entries $ \(m, n, tvs, rvs, typ) -> do
     (openedTyp, rowVars) <- openArrows typ
     let scheme = Scheme tvs [] (rvs <> rowVars) Map.empty Map.empty openedTyp
-    pure ((m, n), ValueBinding scheme (valueOf n scheme) Val Eff.empty False)
+        isConst = any (\b -> Builtins.bModule b == m && Builtins.bName b == n
+                          && case Builtins.bKind b of
+                               Builtins.Constant -> True
+                               _ -> False) Builtins.builtins
+    pure ((m, n), ValueBinding scheme (valueOf n scheme) Val Eff.empty False isConst)
 
   let table = Map.fromList bindings
       missing = [ (m, n) | (m, n, _) <- specs, not (Map.member (m, n) table) ]

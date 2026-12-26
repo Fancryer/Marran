@@ -597,12 +597,18 @@ readGraph dirs layout mainPath mainSource mainChunk =
       | null scopes = pure $ Right (nodes, [], [])
       | otherwise = do
           let needed = dedupeOn (\(sc, m) -> (psQualifier sc, m))
-                [ (sc, moduleSeg)
-                | QualUse name _ _ <- qualUses modChunk
-                , Just (segs, _) <- [splitQualifiedParts name]
-                , [pkgSeg, moduleSeg] <- [segs]
-                , Just sc <- [find ((== pkgSeg) . psQualifier) scopes]
-                ]
+                ( [ (sc, moduleSeg)
+                  | QualUse name _ _ <- qualUses modChunk
+                  , Just (segs, _) <- [splitQualifiedParts name]
+                  , [pkgSeg, moduleSeg] <- [segs]
+                  , Just sc <- [find ((== pkgSeg) . psQualifier) scopes]
+                  ]
+                  <> [ (sc, m)
+                     | ExportModuleItem _ (Just pkgSeg) m _ _ <-
+                         maybe [] id (mhExports (Ast.modHeader modChunk))
+                     , Just sc <- [find ((== pkgSeg) . psQualifier) scopes]
+                     ]
+                )
           resolved <- traverse one needed
           case sequence resolved of
             Left e -> pure $ Left e
@@ -1085,7 +1091,8 @@ qualifyNode info visible n = do
         | ((_, name), d) <- Map.toList decisions
         , Just alias <- [dAlias d]
         ]
-  pure chunk' { Ast.modHeader = header {mhQualified = aliases} }
+  let exports' = fmap (map (resolveItemOrigin info n)) (Ast.mhExports header)
+  pure chunk' { Ast.modHeader = header {mhQualified = aliases, mhExports = exports'} }
   where
     nondescript = foldr keep []
     keep a acc
@@ -1096,6 +1103,15 @@ qualifyNode info visible n = do
             && qaOrigin a == qaOrigin b
             && qaName a == qaName b
             && qaOp a == qaOp b
+    resolveItemOrigin info' n' item@(ExportModuleItem sp mpkg m _ _) =
+      case exportModuleSource (miNodes info') n' sp mpkg m of
+        Right src -> item { emOrigin = Just $ case src of
+            SrcModule path -> FromModule path
+            SrcNative m' -> FromNative m'
+          }
+        Left _ -> item
+    resolveItemOrigin _ _ item = item
+
     thisChunk = nChunk n
     sources = importedSpellings (miNodes info) n
 
@@ -1236,7 +1252,7 @@ resolveUse info visible imports sources sp kind q = do
         [] -> operations
       where
         entries = Map.findWithDefault [] x offer
-        values = [ imp | imp <- entries, imKind imp == KindFunct ]
+        values = [ imp | imp <- entries, imKind imp == KindFunct || imKind imp == KindVal ]
               <> nativeOps
         nativeOps =
           [ imp | imp <- entries
@@ -1473,6 +1489,7 @@ nativeKind b = case bKind b of
   -- A type-directed native is still a function to the checker: it is a value
   -- applied to an argument, and only `with` changes how it is called.
   TypeDirected -> KindFunct
+  Constant -> KindVal
 
 -- | The entries one name of a list asks for.
 --
@@ -1584,22 +1601,172 @@ shadowedBy own name imp =
   any ((== namespaceOf (imKind imp)) . namespaceOf . imKind)
       (Map.findWithDefault [] name own)
 
+-- | The source module a qualified export group names.
+exportModuleSource :: Map FilePath Node -> Node -> Span -> Maybe Text -> Text -> Either LoadError Source
+exportModuleSource nodes n sp mpkg m =
+  case matches of
+    [] -> Left $ LoadError sp (T.concat [
+        "the module `", shown, "` is not imported by a qualified import"
+      ]) [T.concat ["write `", importSpelling, "`"]]
+    [src] -> Right $ case qsSource src of
+      SrcNative "" | Nothing <- mpkg -> SrcNative (last segs)
+      source -> source
+    _ -> Left $ LoadError sp (T.concat [
+        "`", shown, "` names more than one imported module"
+      ]) ["name one with `as` in its import"]
+  where
+    segs = case mpkg of
+      Nothing -> [m]
+      Just p -> [p, m]
+    shown = case mpkg of
+      Nothing -> m
+      Just p -> T.concat ["@", p, " ", m]
+    importSpelling = case mpkg of
+      Nothing -> T.concat ["import ", m]
+      Just p -> T.concat ["import @", p, " ", m]
+    matches = nubBy sameSource
+      [ s
+      | s <- importedSpellings nodes n
+      , qsSegments s == segs
+      ]
+    sameSource a b = qsSource a == qsSource b
+
+-- | The table a qualified export reads from, if the source has settled.
+exportSourceTable :: Map FilePath Table -> Source -> Maybe Table
+exportSourceTable tables = \case
+  SrcModule path -> Just (Map.findWithDefault Map.empty path tables)
+  SrcNative m -> either (const Nothing) Just (nativeTable m)
+
+strictExportSourceTable :: Map FilePath Table -> Span -> Source -> Either LoadError Table
+strictExportSourceTable tables sp = \case
+  SrcModule path -> Right (Map.findWithDefault Map.empty path tables)
+  SrcNative m -> case nativeTable m of
+    Left e -> Left e {leSpan = sp}
+    Right t -> Right t
+
+sourceLabel :: Source -> Text
+sourceLabel = \case
+  SrcModule path -> T.concat ["the module `", T.pack (baseName path), "`"]
+  SrcNative m | T.null m -> "`@native`"
+  SrcNative m -> T.concat ["`@native ", m, "`"]
+
+exportItemPureEntries
+  :: Map FilePath Node
+  -> Map FilePath Table
+  -> Node
+  -> Table
+  -> [Text]
+  -> ExportItem
+  -> [(Span, (Text, Imported))]
+exportItemPureEntries nodes tables n visible spelled = \case
+  ExportName ed ->
+    [ (edSpan ed, entry)
+    | imp <- namedEntries visible ed
+    , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp)
+    ]
+  ExportModuleItem sp mpkg m es _ ->
+    case exportModuleSource nodes n sp mpkg m of
+      Left _ -> []
+      Right src -> case exportSourceTable tables src of
+        Nothing -> []
+        Just t ->
+          [ (edSpan ed, entry)
+          | ed <- es
+          , imp <- namedEntries t ed
+          , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp)
+          ]
+
+exportItemStrictEntries
+  :: Map FilePath Node
+  -> Map FilePath Table
+  -> Node
+  -> Table
+  -> [Text]
+  -> ExportItem
+  -> Either LoadError [(Span, (Text, Imported))]
+exportItemStrictEntries nodes tables n visible spelled = \case
+  ExportName ed -> do
+    imps <- selectVisible ed
+    pure
+      [ (edSpan ed, entry)
+      | imp <- imps
+      , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp)
+      ]
+  ExportModuleItem sp mpkg m es _ -> do
+    src <- exportModuleSource nodes n sp mpkg m
+    t <- strictExportSourceTable tables sp src
+    concat <$> traverse (selectQualified src t) es
+  where
+    selectVisible ed = case namedEntries visible ed of
+      [] | others@(_ : _) <- Map.findWithDefault [] (edName ed) visible ->
+        Left $ LoadError (edSpan ed) (T.concat [
+            "`", edName ed, "` is ", kinds others, " here, not ", asked ed
+          ]) [ "write the kind it is, or drop the kind and rename it with `as`" ]
+      [] -> Left $ LoadError (edSpan ed) (T.concat [
+          "`", edName ed, "` is not declared or imported here, so it cannot be exported"
+        ]) [ availableVisible ]
+      imps -> Right imps
+
+    selectQualified src t ed = case namedEntries t ed of
+      [] | others@(_ : _) <- Map.findWithDefault [] (edName ed) t ->
+        Left $ LoadError (edSpan ed) (T.concat [
+            "`", edName ed, "` in ", sourceLabel src, " is ", kinds others,
+            ", not ", asked ed
+          ]) [ "write the kind it is, or drop the kind and rename it with `as`" ]
+      [] -> Left $ LoadError (edSpan ed) (T.concat [
+          "`", edName ed, "` is not offered by ", sourceLabel src
+        ]) [availableSource src t]
+      imps -> Right
+        [ (edSpan ed, entry)
+        | imp <- imps
+        , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp)
+        ]
+
+    asked ed = case edKind ed of
+      Nothing -> "a name this module has"
+      Just k -> kindName k
+
+    kinds = T.intercalate " and " . map kindName . mapKindNub . map imKind
+
+    availableVisible = case [name | name <- Map.keys visible, not ("$" `T.isPrefixOf` name)] of
+      [] -> "this module declares and imports nothing"
+      names -> "the module declares or imports: " <> T.intercalate ", " names
+
+    availableSource _ t = case Map.keys t of
+      [] -> "it offers nothing"
+      names -> "it offers: " <> T.intercalate ", " names
+
+-- | Detect two exported names that occupy one namespace under one spelling.
+exportConflict :: [(Span, (Text, Imported))] -> Either LoadError ()
+exportConflict = go Map.empty
+  where
+    go _ [] = Right ()
+    go seen ((sp, (local, imp)) : rest) =
+      case Map.lookup key seen of
+        Just prev
+          | prev /= imp ->
+              Left $ LoadError sp (T.concat [
+                  "`", local, "` is exported more than once"
+                ]) ["rename one of them with `as`"]
+        _ -> go (Map.insert key imp seen) rest
+      where
+        key = (local, namespaceOf (imKind imp))
+
 -- | The table a module offers, as far as the tables known so far allow.  A name
 --   its export list asks for and nothing provides is dropped, not reported: the
 --   strict pass does the reporting once the whole component has settled.
 publishOf :: Map FilePath Node -> Map FilePath Table -> FilePath -> Table
 publishOf nodes tables p = case mhExports (Ast.modHeader (nChunk n)) of
     Nothing -> offerByDefault own imported
-    Just decls -> tableFromList
+    Just items -> tableFromList
       [ entry
-      | ed <- decls
-      , imp <- namedEntries visible ed
-      , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp)
+      | item <- items
+      , (_, entry) <- exportItemPureEntries nodes tables n visible spelled item
       ]
   where
     n = nodes Map.! p
     own = declaredTable nodes p
-    spelled = map edName (fromMaybe [] (mhExports (Ast.modHeader (nChunk n))))
+    spelled = map edName (exportItemEntries (fromMaybe [] (mhExports (Ast.modHeader (nChunk n)))))
     visible = ownOver own imported
     imported = importedOf (enumsOf nodes) tables (nImports n)
 
@@ -1608,38 +1775,17 @@ publishOf nodes tables p = case mhExports (Ast.modHeader (nChunk n)) of
 strictPublish :: Map FilePath Node -> Map FilePath Table -> FilePath -> Either LoadError Table
 strictPublish nodes tables p = case mhExports (Ast.modHeader (nChunk n)) of
     Nothing -> pure $ offerByDefault own imported
-    Just decls -> tableFromList . concat <$> traverse select decls
+    Just items -> do
+      entries <- concat <$> traverse
+        (exportItemStrictEntries nodes tables n visible spelled) items
+      exportConflict entries
+      pure $ tableFromList (map snd entries)
   where
     n = nodes Map.! p
     own = declaredTable nodes p
-    spelled = map edName (fromMaybe [] (mhExports (Ast.modHeader (nChunk n))))
+    spelled = map edName (exportItemEntries (fromMaybe [] (mhExports (Ast.modHeader (nChunk n)))))
     visible = ownOver own imported
     imported = importedOf (enumsOf nodes) tables (nImports n)
-
-    select ed = case namedEntries visible ed of
-      -- A name that is here, but in another namespace, is a different mistake
-      -- from a name that is not here at all: `[type cell]` in a module whose
-      -- `cell` is a function is a wrong kind, not a typo.
-      [] | others@(_ : _) <- Map.findWithDefault [] (edName ed) visible ->
-        Left $ LoadError (edSpan ed) (T.concat [
-            "`", edName ed, "` is ", kinds others, " here, not ", asked
-          ]) [ "write the kind it is, or drop the kind and rename it with `as`" ]
-      [] -> Left $ LoadError (edSpan ed) (T.concat [
-          "`", edName ed, "` is not declared or imported here, so it cannot be exported"
-        ]) [ available ]
-      imps -> Right
-        [ entry
-        | imp <- imps
-        , entry <- entriesOf (enumsOf nodes) spelled (localOf ed, imp)
-        ]
-      where
-        asked = case edKind ed of
-          Nothing -> "a name this module has"
-          Just k -> kindName k
-        available = case [name | name <- Map.keys visible, not ("$" `T.isPrefixOf` name)] of
-          [] -> "this module declares and imports nothing"
-          names -> "the module declares or imports: " <> T.intercalate ", " names
-        kinds = T.intercalate " and " . map kindName . mapKindNub . map imKind
 
 -- | One kind per namespace, so a name declared as a function and a type says
 --   both.
@@ -1841,6 +1987,7 @@ baseName = reverse . takeWhile (`notElem` ("/\\" :: String)) . reverse
 kindName :: DeclKind -> Text
 kindName = \case
   KindFunct  -> "a function"
+  KindVal    -> "a constant"
   KindType   -> "a type"
   KindEffect -> "an effect"
   KindRow    -> "a row"

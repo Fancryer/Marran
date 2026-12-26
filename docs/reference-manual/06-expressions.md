@@ -65,7 +65,10 @@ component rows and their mention rows in the same way.  Its expression row is
 the union of the component rows.
 
 A record literal `#{val x = e; ...}` builds a structural record whose field
-names, mutabilities and types are the written ones.  Each field's right-hand
+names, mutabilities and types are the written ones.  A field qualifier may be
+omitted, and an omitted qualifier means `val`.  A field written as just an
+unqualified name is shorthand for `name = name`; it is not accepted in an
+update and takes no type annotation.  Each field's right-hand
 side is checked and the record receives a fresh pending row bounded by the
 field rows and their mention rows.  A field may carry a type annotation; the
 annotation is an upper bound, so a field with a smaller pending row fits it.  A
@@ -73,9 +76,10 @@ record literal with at least one `var` field creates storage and adds `Cell`
 to its expression row.
 
 A record update `#{base | val x = e; ...}` requires `base` to have a record
-type.  Each written field must already exist in the base with the same
-mutability; changing `val` to `var` or `imm` or vice versa is `E0015`.  Fields
-not written are inherited from the base by reading them through the base, and
+type.  An omitted update qualifier also means `val`.  Each written field must
+already exist in the base with the same mutability; changing `val` to `var` or
+`imm` or vice versa is `E0015`.  Fields not written are inherited from the
+base by reading them through the base, and
 the result type has the full field set of the base.  The update's pending row
 is bounded by the written fields' rows, the base's pending row and the mention
 rows.  Adding a field that the base does not have is allowed by the grammar

@@ -313,7 +313,7 @@ Two kinds are expected of a well-typed program:
   a failure outside any handler: a zero divisor of the pure `quot` or `rem`, a
   non-finite `Float`
   passed to `to_int`, `floor`, `ceil`, `round` or `trunc`, or reversed bounds
-  of the native `random_int`; or a value that needs itself:
+  of the native `random_int`; or a value or constant that needs itself (including an initialization cycle):
   `val y = + x 1; x := + y 1` makes the two cells wait for each other,
   because a delayed computation reads a mutable binding as it is when it is
   forced. The model has no rule for such a term — it diverges — so the
@@ -375,9 +375,9 @@ nested/sequential closes run before the chosen error propagates.
 | E0015 | a record error (an unknown field, a non-record base, a field whose mutability changes) |
 | E0016 | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, a foreign effect that only the runtime handler provides, or an effect declared with no operations) |
 | E0017 | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
-| E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, or the one-release migration diagnostic for an annotated self-mention without `rec` |
+| E0018 | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, the one-release migration diagnostic for an annotated self-mention without `rec`, or a `module val` type that is not first-order data |
 | E0019 | the program exhausted memory (the heap or the stack), reported at the body of `main` |
-| E0020 | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, a `File`/`Net`/`System` failure, a C scalar integer conversion out of range, or a runtime `using` close failure on normal exit), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
+| E0020 | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, a `File`/`Net`/`System` failure, a C scalar integer conversion out of range, or a runtime `using` close failure on normal exit), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value or constant that needs itself (including an initialization cycle) |
 | E0021 | a `match` does not cover every value of its subject's type |
 | E0022 | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, a user-layer or malformed `foreign` section, or a value has the wrong type), or the command line names an unknown warning group or malformed `--allow-foreign` |
 | E0023 | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |

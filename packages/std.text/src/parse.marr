@@ -13,4 +13,4 @@ funct parse_boolean (s String) : {Error} Boolean = parse with [Boolean] s
 funct parse_unit (s String) : {Error} () = parse with [()] s
 
 funct parse_or [T] (default T) (s String) : T =
-  under Error to parse with [T] s handle | error e => default | then v => v
+  under Error to parse with [T] s handle | error e => default

@@ -21,7 +21,7 @@ module Either [
   unwrap_right_or
   to_maybe
   to_maybe_left
-  from_maybe
+  of_maybe
 ]
 
 import @native Booleans [not]
@@ -100,5 +100,5 @@ funct to_maybe [L R] (e Either#[L; R]) : Maybe#[R] =
 funct to_maybe_left [L R] (e Either#[L; R]) : Maybe#[L] =
   match e to | #Left l => Some l | _ => None
 
-funct from_maybe [L R] (err L) (m Maybe#[R]) : Either#[L; R] =
+funct of_maybe [L R] (err L) (m Maybe#[R]) : Either#[L; R] =
   match m to | #Some x => Right x | _ => Left err

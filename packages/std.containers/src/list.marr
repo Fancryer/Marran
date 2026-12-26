@@ -24,15 +24,11 @@ module List [
   of_array
 ]
 
-import @native Arrays [
-  append as array_append
-  prepend as array_prepend
-  concat as array_concat
-]
 import @native Numbers [+ - <]
 import @native Conv [==]
 import @native Booleans [&& ||]
 import maybe [Maybe]
+import array [append prepend concat]
 
 enum List [T] | Nil | Cons (val x T) (val l List#[T])
 
@@ -106,21 +102,21 @@ funct elem [A] (x A) (l List#[A]) : Boolean = any (== x) l
 //|   the whole result copies the growing array on every element, so its cost is
 //|   quadratic; a chunk bounds that copying at 64 addresses per element, and
 //|   only the much shorter list of chunks is copied once per chunk.
-funct to_array [T] (l List#[T]) : [T] = array_concat $ chunk_array (chunks l [] Nil 0) []
+funct to_array [T] (l List#[T]) : [T] = array::concat $ chunk_array (chunks l [] Nil 0) []
 
 //| Gather the elements into arrays of at most 64, in reverse order.
 funct chunks [T] (l List#[T]) (chunk [T]) (done List#[[T]]) (n Int) : List#[[T]] =
   match l to
   | #Nil => if n `==` 0 then done else Cons chunk done
   | #Cons x xs =>
-    val grown = array_append x chunk;
+    val grown = array::append x chunk;
     if n `==` 63 then chunks xs [] (Cons grown done) 0 else chunks xs grown done $ n `+` 1
 
 //| Turn the reversed list of chunks into the array `concat` takes.  Each
 //| chunk is prepended, which puts the chunks back in order, so the outer array
 //| is copied once per chunk, not once per element.
 funct chunk_array [T] (gs List#[[T]]) (acc [[T]]) : [[T]] =
-  match gs to | #Nil => acc | #Cons g rest => chunk_array rest $ array_prepend g acc
+  match gs to | #Nil => acc | #Cons g rest => chunk_array rest $ array::prepend g acc
 
 funct of_array [T] (l [T]) : List#[T] =
   match l to | [] => Nil | [x; xs] => Cons x $ of_array xs

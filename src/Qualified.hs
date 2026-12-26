@@ -92,6 +92,8 @@ mapQualified f chunk = runWriter (goChunk chunk)
           <*> traverse (goRow sp) ret
           <*> goTyp sp t
           <*> goBlock body
+      ConstDef sp n t e ->
+        ConstDef sp n <$> goTyp sp t <*> goExp e
 
     goEffectOp sp (EffectOp n funct) = EffectOp n <$> goFunct sp funct
     goForeignOp sp (ForeignOperation symbol n funct) =
@@ -179,7 +181,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
 
     goStatNode sp = \case
       BExpNode e -> BExpNode <$> goExp e
-      BBindDefNode (BindDef isRec q lp e) -> BBindDefNode <$> (BindDef isRec q <$> goParam sp lp <*> goExp e)
+      BBindDefNode (BindDef isRec q lp e short) -> BBindDefNode <$> (BindDef isRec q <$> goParam sp lp <*> goExp e <*> pure short)
       BAssignNode (Assign n path e) -> BAssignNode <$> (Assign n path <$> goExp e)
 
     goExp :: Exp -> Writer [QualUse] Exp
@@ -276,7 +278,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
     goEntry (AEExp e) = AEExp <$> goExp e
 
     goBind :: Span -> BindDef -> Writer [QualUse] BindDef
-    goBind sp (BindDef isRec q p e) = BindDef isRec q <$> goParam sp p <*> goExp e
+    goBind sp (BindDef isRec q p e short) = BindDef isRec q <$> goParam sp p <*> goExp e <*> pure short
 
     goLambda :: LambdaLiteral -> Writer [QualUse] LambdaLiteral
     goLambda (LambdaLiteral tps eps head' body) =

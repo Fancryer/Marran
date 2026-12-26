@@ -19,7 +19,7 @@ import Morko.Lock (Lock(..), LockPackage(..), LockSource(..), renderLock)
 import Version (mkVersion)
 import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
-import Lsp.Position (Position(..), lineText)
+import Lsp.Position (Position(..), lineText, utf16Length)
 import Lsp.SemanticTokens
 
 lspSemanticTokensSpec :: Spec
@@ -241,6 +241,33 @@ lspSemanticTokensSpec = describe "lsp semantic tokens" $ do
           length edits `shouldBe` 3
           map renameNewText edits `shouldBe` ["width", "width", "width"]
 
+  it "expands a renamed shorthand record field and renames the variable half" $ do
+    analysis <- analysisOfSource shorthandSource
+    -- Renaming the field from the literal keeps the variable half.
+    case renameAt analysis "main.marr"
+      (positionAfter "#{foo}" 2 shorthandSource) "bar" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        length edits `shouldBe` 2
+        map renameNewText edits `shouldBe` ["bar = foo", "bar"]
+    -- Renaming the variable keeps the field name and expands the shorthand.
+    case renameAt analysis "main.marr"
+      (positionAfter "val foo" 4 shorthandSource) "qux" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        length edits `shouldBe` 2
+        map renameNewText edits `shouldBe` ["qux", "foo = qux"]
+
+  it "colours a shorthand record field once, as a field" $ do
+    analysis <- analysisOfSource shorthandSource
+    let tokens = tokensFor analysis "main.marr"
+        fooTokens = filter ((== "foo") . tokenText shorthandSource) tokens
+        positions = map positionOfToken fooTokens
+    map semanticTokenKind fooTokens
+      `shouldBe` [TokenVariable, TokenProperty, TokenProperty]
+    positions `shouldBe` sortOn id positions
+    length positions `shouldBe` length (dedupe positions)
+
   it "renames a constructor at its case and its use" $ do
     analysis <- analysisOfSource constructorSource
     let tokens = tokensFor analysis "main.marr"
@@ -299,6 +326,17 @@ constructorSource = T.unlines
   , ""
   , "funct pick (c Colour) : Int ="
   , "  match c to | #Red => 1 | #Green n => n"
+  ]
+
+shorthandSource :: T.Text
+shorthandSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val foo = 1;"
+  , "  val r = #{foo};"
+  , "  sayn r@foo"
   ]
 
 recordSource :: T.Text
@@ -409,6 +447,20 @@ firstToken source wanted = listToMaybe . filter ((== wanted) . tokenText source)
 
 lastToken :: T.Text -> T.Text -> [SemanticToken] -> Maybe SemanticToken
 lastToken source wanted = listToMaybe . reverse . filter ((== wanted) . tokenText source)
+
+positionOf :: T.Text -> T.Text -> Position
+positionOf needle src = go 0 (T.lines src)
+  where
+    go _ [] = Position 0 0
+    go line (l : ls) = case T.breakOn needle l of
+      (prefix, rest)
+        | not (T.null rest) -> Position line (utf16Length prefix)
+        | otherwise -> go (line + 1) ls
+
+positionAfter :: T.Text -> Int -> T.Text -> Position
+positionAfter needle offset src =
+  let Position line column = positionOf needle src
+  in Position line (column + offset)
 
 positionOfToken :: SemanticToken -> (Int, Int)
 positionOfToken token = (semanticTokenLine token, semanticTokenStart token)

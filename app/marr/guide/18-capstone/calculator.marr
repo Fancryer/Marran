@@ -17,14 +17,14 @@ enum Expr
 type Report = #{val source String; val result String}
 
 funct render (e Expr) : String =
-  match (e) to
+  match e to
   | #Lit n => show n
   | #Add l r => '(' `++` render l `++` ' + ' `++` render r `++` ')'
   | #Mul l r => '(' `++` render l `++` ' * ' `++` render r `++` ')'
   | #Div l r => '(' `++` render l `++` ' / ' `++` render r `++` ')'
 
 funct eval (e Expr) : {Error} Int =
-  match (e) to
+  match e to
   | #Lit n => n
   | #Add l r => + (eval l) (eval r)
   | #Mul l r => * (eval l) (eval r)

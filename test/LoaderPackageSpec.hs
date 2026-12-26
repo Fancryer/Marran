@@ -177,6 +177,24 @@ loaderPackageSpec = describe "package roots" $ do
       result <- loadProgram (dir </> "main.marr")
       result `shouldSatisfy` both "cannot find the module `Missing` in package `tui`"
 
+  it "re-exports a package module selected by a package scope" $
+    withProject $ \dir -> do
+      writePackage dir "tui"
+      let middle = T.unlines
+            [ "module Middle [@tui Tui [funct value]]"
+            , "import @tui"
+            ]
+      TIO.writeFile (dir </> "Middle.marr") middle
+      writeMain dir $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "import Middle [value]"
+        , ""
+        , "funct main () : {Output} () = sayn (value ())"
+        ]
+      result <- loadProgram (dir </> "main.marr")
+      either (const Nothing) (Just . length . progUnits) result `shouldBe` Just 3
+
   it "reads a package module under both the module and package qualifiers" $
     withProject $ \dir -> do
       writePackageModule dir "tui" "Widgets.marr" $ T.unlines

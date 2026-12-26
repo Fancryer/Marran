@@ -24,8 +24,8 @@ import @native Booleans [not &&]
 import @native Numbers [- + < > quot]
 import ordering [Ordering]
 import maybe [Maybe Some None]
-import array [filter foldl alen at concat]
-import list [List Nil Cons reverse to_array as list_to_array]
+import array [filter foldl len at concat]
+import list [List Nil Cons reverse]
 import sort [sort_by]
 
 type Set [T] = #{val cmp T -> T -> Ordering; val ts [T]}
@@ -35,11 +35,10 @@ funct empty [T] (cmp T -> T -> Ordering) : Set#[T] = #{val cmp = cmp; val ts = [
 funct singleton [T] (cmp T -> T -> Ordering) (t T) : Set#[T] =
   #{val cmp = cmp; val ts = [t]}
 
-
 //| Internal operations
 
 funct member_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : Boolean =
-  search cmp t ts 0 $ alen ts `-` 1
+  search cmp t ts 0 $ len ts `-` 1
 
 //| The array is sorted by `cmp`, so membership halves the interval.  `at`
 //|   performs `Error` out of range; every index here is inside the array, and
@@ -59,7 +58,7 @@ funct search [T] (cmp T -> T -> Ordering) (t T) (ts [T]) (lo Int) (hi Int) : Boo
     )
 
 funct element_at [T] (ts [T]) (i Int) : Maybe#[T] =
-  under Error to Some $ at ts i handle | error e => None | then value => value
+  under Error to Some $ at ts i handle | error e => None
 
 funct insert_in [T] (cmp T -> T -> Ordering) (t T) (ts [T]) : [T] =
   match ts to
@@ -85,7 +84,7 @@ funct insert [T] (t T) (s Set#[T]) : Set#[T] = #{s | val ts = insert_in s@cmp t 
 
 funct delete [T] (t T) (s Set#[T]) : Set#[T] = #{s | val ts = delete_in s@cmp t s@ts}
 
-funct size [T] (s Set#[T]) : Int = alen s@ts
+funct size [T] (s Set#[T]) : Int = len s@ts
 
 funct to_array [T] (s Set#[T]) : [T] = s@ts
 
@@ -96,7 +95,7 @@ funct of_array [T] (cmp T -> T -> Ordering) (a [T]) : Set#[T] =
 //| `insert`.
 funct dedup_sorted [T] (cmp T -> T -> Ordering) (entries [T]) (acc List#[T]) : [T] =
   match entries to
-  | [] => list_to_array $ reverse acc
+  | [] => list::to_array $ reverse acc
   | [x; rest] =>
     match acc to
     | #Nil => dedup_sorted cmp rest $ Cons x Nil

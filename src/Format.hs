@@ -621,6 +621,15 @@ docName n = case T.splitOn "::" n of
 docQual :: R Doc
 docQual = atomTok
 
+-- | A qualifier that the source may omit.  When it is present the token is
+--   consumed and printed; when it is absent the next token is the name.
+docOptQual :: Maybe ConstantQualifier -> R Doc
+docOptQual = \case
+  Nothing -> pure Empty
+  Just _ -> do
+    q <- docQual
+    pure (q <> txt " ")
+
 -- | Elements separated by a space that may become a line break.
 spaced :: [Doc] -> Doc
 spaced = \case
@@ -756,12 +765,12 @@ docRecordTyp (RecordTyp ps) =
   enclosed TSemi TSharpBraceL TBraceR (map docRecordTProp ps)
 
 docRecordTProp :: RecordTypProp -> R Doc
-docRecordTProp (RecordTypProp _ _ ty) = do
-  q <- docQual
+docRecordTProp (RecordTypProp mq _ ty) = do
+  q <- docOptQual mq
   nm <- atomTok
   sep <- optionalColon
   t <- docTyp ty
-  pure (q <> txt " " <> nm <> sep <> t)
+  pure (q <> nm <> sep <> t)
 
 docTypeApps :: TypeApps -> R Doc
 docTypeApps (TypeApps tas) = case tas of
@@ -794,12 +803,12 @@ docTypeArg = \case
     pure (a <> apps)
 
 docRecordTArgProp :: RecordTypeArgProp -> R Doc
-docRecordTArgProp (RecordTypeArgProp _ _ ty) = do
-  q <- docQual
+docRecordTArgProp (RecordTypeArgProp mq _ ty) = do
+  q <- docOptQual mq
   nm <- atomTok
   sep <- optionalColon
   t <- docTypeArg ty
-  pure (q <> txt " " <> nm <> sep <> t)
+  pure (q <> nm <> sep <> t)
 
 -- | @[T U]@: a parameter list, one space past the name it belongs to (D27).
 docTypeParams :: TypeParams -> R Doc
@@ -1378,19 +1387,22 @@ docStat (BlockStat _ n) = case n of
   BAssignNode a -> docAssign a
 
 docBindDef :: BindDef -> R Doc
-docBindDef (BindDef isRec _ lp e) = do
-  q <- takeTok
+docBindDef (BindDef isRec mq lp e shorthand) = do
+  q <- docOptQual mq
   recDoc <- if isRec
     then do
       r <- takeKind (TKW KWRec)
-      pure (txt " " <> txt r)
+      pure (txt r <> txt " ")
     else pure Empty
   pd <- docParamName lp
-  eq <- takeKind TAssign
-  (vGap, vCommented, _) <- slotB False SoftFill
-  vd <- docExp e
-  pure (placeValueAt vCommented e vGap
-          (txt q <> recDoc <> txt " " <> pd <> txt " " <> txt eq) vd)
+  if shorthand
+    then pure (q <> recDoc <> pd)
+    else do
+      eq <- takeKind TAssign
+      (vGap, vCommented, _) <- slotB False SoftFill
+      vd <- docExp e
+      pure (placeValueAt vCommented e vGap
+              (q <> recDoc <> pd <> txt " " <> txt eq) vd)
 
 docAssign :: Assign -> R Doc
 docAssign (Assign n path e) = do
@@ -1621,6 +1633,34 @@ docNameList ds = do
   c <- takeKind TSquareR
   pure $ Group $ Base (txt o <> Nest 2 (gap <> items) <> cGap <> txt c)
 
+docExportItems :: [ExportItem] -> R Doc
+docExportItems ds = do
+  o <- takeKind TSquareL
+  gap <- slot False SoftZero
+  items <- groupedList ds docExportItem
+  cGap <- slot False SoftZero
+  c <- takeKind TSquareR
+  pure $ Group $ Base (txt o <> Nest 2 (gap <> items) <> cGap <> txt c)
+
+docExportItem :: ExportItem -> R Doc
+docExportItem = \case
+  ExportName ed -> docExport ed
+  ExportModuleItem _ mpkg m es _ -> do
+    pkgD <- case mpkg of
+      Nothing -> pure Empty
+      Just _ -> do
+        at <- takeKind TAt
+        p <- atomTok
+        pure (txt at <> p <> txt " ")
+    nm <- docName m
+    o <- takeKind TSquareL
+    gap <- slot False SoftZero
+    items <- groupedList es docExport
+    cGap <- slot False SoftZero
+    c <- takeKind TSquareR
+    pure $ Group $ pkgD <> nm <> txt " "
+      <> Base (txt o <> Nest 2 (gap <> items) <> cGap <> txt c)
+
 docExport :: ExportDecl -> R Doc
 docExport (ExportDecl _ kind n alias) = do
   kd <- case kind of
@@ -1635,15 +1675,15 @@ docExport (ExportDecl _ kind n alias) = do
       pure (txt " " <> txt kw <> txt " " <> a)
   pure (kd <> nm <> al)
 
-docEnumField :: (ConstantQualifier, Text, Typ) -> R Doc
-docEnumField (_, _, ty) = do
+docEnumField :: (Maybe ConstantQualifier, Text, Typ) -> R Doc
+docEnumField (mq, _, ty) = do
   o <- takeKind TParenL
-  q <- docQual
+  q <- docOptQual mq
   nm <- atomTok
   sep <- optionalColon
   t <- docTyp ty
   c <- takeKind TParenR
-  pure (txt o <> q <> txt " " <> nm <> sep <> t <> txt c)
+  pure (txt o <> q <> nm <> sep <> t <> txt c)
 
 docEnumCase :: EnumCase -> R Doc
 docEnumCase (EnumCase n fields) = do
@@ -1750,6 +1790,17 @@ docDecl = \case
     pure $ Group $ txt kwo <> txt " " <> txt kwt <> txt " " <> nm
       <> beforeParams tps ts <> txt " " <> txt eq <> txt " " <> tyD
   FunctDef _ n tps eps args row ty body -> docFunct n tps eps args row ty body
+  ConstDef _ n ty e -> do
+    modKw <- takeTok
+    valKw <- takeKind (TKW KWVal)
+    nm <- docName n
+    colon <- takeKind TColon
+    tyD <- docTyp ty
+    eq <- takeKind TAssign
+    eD <- docExp e
+    pure $ Group $ txt modKw <> txt " " <> txt valKw <> txt " " <> nm
+      <> txt " " <> txt colon <> txt " " <> tyD
+      <> txt " " <> txt eq <> txt " " <> eD
 
 beforeParams :: TypeParams -> Doc -> Doc
 beforeParams (TypeParams []) _ = Empty
@@ -1858,8 +1909,8 @@ docLetAtom = \case
     enclosed TSemi TSharpBraceL TBraceR (map docLetRecordProp props)
 
 docLetRecordProp :: AtomLetPatternRecordProp -> R Doc
-docLetRecordProp (AtomLetPatternRecordProp _ lp alp) = do
-  q <- docQual
+docLetRecordProp (AtomLetPatternRecordProp mq lp alp) = do
+  q <- docOptQual mq
   pd <- docLetParam lp
   v <- case alp of
     Nothing -> pure Empty
@@ -1867,7 +1918,7 @@ docLetRecordProp (AtomLetPatternRecordProp _ lp alp) = do
       eq <- takeKind TAssign
       d <- docLetAtom a
       pure (txt " " <> txt eq <> txt " " <> d)
-  pure (q <> txt " " <> pd <> v)
+  pure (q <> pd <> v)
 
 -- | @let p = e in body@: the value follows @=@ on the same line when it fits
 --   there, and the body follows @in@ at the base of the @let@ (D30).
@@ -1920,7 +1971,7 @@ docHeader (ModuleHeader n imports _ _ exports _ _) = do
   exD <- case exports of
     Nothing -> pure Empty
     Just ds -> do
-      list <- docNameList ds
+      list <- docExportItems ds
       pure (txt " " <> list)
   imps <- forM imports $ \im -> slotDoc True (Nl 1) (docImport im)
   pure (Group (txt kw <> txt " " <> nm <> exD) <> mconcat imps)

@@ -52,13 +52,10 @@ import @native Booleans [not]
 import ordering [Ordering LT EQ GT]
 
 //| The ratio of a circle's circumference to its diameter.
-//|
-//| The language has no top-level `val` in 0.2.7, so the constants are nullary
-//| functions: write `pi ()` and `e ()`.
-funct pi () : Float = 3.141592653589793
+module val pi : Float = 3.141592653589793
 
-//| The base of the natural logarithm; `e ()`.
-funct e () : Float = 2.718281828459045
+//| The base of the natural logarithm.
+module val e : Float = 2.718281828459045
 
 funct clamp (lo Float) (hi Float) (x Float) : Float =
   if lo `>.` hi then lo else if x `<.` lo then lo else if x `>.` hi then hi else x

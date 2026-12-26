@@ -22,15 +22,25 @@ top-level only.
 ### Export list
 
 ```marr-ebnf
-export-list ::= '[' export { export } ']'
-export      ::= [ kind ] name [ 'as' name ]
-kind        ::= 'funct' | 'type' | 'effect' | 'row' | 'enum'
+export-list  ::= '[' export-item { export-item } ']'
+export-item  ::= export
+               | [ '@' name ] name '[' export { export } ']'
+export       ::= [ kind ] name [ 'as' name ]
+kind         ::= 'funct' | 'val' | 'type' | 'effect' | 'row' | 'enum'
 ```
 
 The list is whitespace-separated, not comma-separated.  At least one export is
 required when brackets are present.  A missing kind imports or exports the
 name in whichever namespace it has.  `enum` and `type` name the same
 type-level namespace.
+
+A qualified export group `M [entries]` or `@P M [entries]` re-exports the
+named declarations of a module imported qualified under `M` (or as package
+`P` module `M`); its entries use the same kind and alias grammar as an import
+list.  The group does not add the names to the exporting module's unqualified
+scope, and a qualified import is required.  Naming an enum re-exports its
+constructors too.  Two exported names in one namespace clash unless one is
+renamed with `as`.
 
 ### Imports
 
@@ -57,7 +67,7 @@ offered under the name `Base`.  The `#` selector is not part of the grammar.
 
 ```marr-ebnf
 declaration ::= type-def | opaque-def | enum-def | effect-def | row-def
-              | foreign-effect-def | foreign-type-def | funct-def
+              | foreign-effect-def | foreign-type-def | funct-def | module-val-def
 
 type-def   ::= 'type' name [ type-params ] '=' type
 opaque-def ::= 'opaque' 'type' name [ type-params ] '=' type
@@ -69,7 +79,7 @@ foreign-op ::= string 'as' name ':' op-type
 foreign-type-def ::= 'foreign' string 'type' name name
 
 enum-def  ::= 'enum' name [ type-params ] enum-case { enum-case }
-enum-case ::= '|' name { '(' qualifier name [ ':' ] type ')' }
+enum-case ::= '|' name { '(' [ qualifier ] name [ ':' ] type ')' }
 qualifier ::= 'val' | 'var' | 'imm'
 
 effect-def ::= 'effect' name [ type-params ]
@@ -85,10 +95,13 @@ funct-def ::= 'funct' name [ type-params ] [ effect-params ]
               ':' [ effect-row ] type '=' block
 funct-arg ::= '(' ')'
             | '(' name [ ':' ] type ')'
+
+module-val-def ::= 'module' 'val' name ':' type '=' expr
 ```
 
-- An enumeration declares at least one case.  Every field is parenthesised and
-  has a qualifier; the colon before its type is optional.
+- An enumeration declares at least one case.  Every field is parenthesised;
+  its qualifier is optional and means `val` when omitted, and the colon before
+  its type is optional.
 - An effect ends with `end`; operations are separated by `;` and a trailing `;`
   is allowed.  An effect with zero operations is syntactically accepted but a
   handler for it is rejected (`E0016`).
@@ -96,6 +109,10 @@ funct-arg ::= '(' ')'
 - A function has one parenthesised group per argument; `()` is the unit
   argument.  There are no commas between argument groups.  The colon before an
   argument's type is optional.
+- A module constant is `module val name : type = expr`.  The type annotation is
+  mandatory, the declaration takes no type parameters, and the initializer is a
+  pure expression whose type is first-order data ([chapter 7](07-declarations.md)
+  §7.9).
 - The return part's effect row and result type may both start with a name.
   A braced row, a backticked row variable or a row alias followed by a type is
   a row and a type; a bare name followed by `=` is the result type.  The empty
@@ -153,7 +170,7 @@ type-arg-atom ::= qualified-name [ type-apps ]
                 | record-type-arg
 
 record-type ::= '#{' record-field { ';' record-field } [ ';' ] '}'
-record-field ::= qualifier name [ ':' ] type
+record-field ::= [ qualifier ] name [ ':' ] type
 ```
 
 - The arrow is right-associative; a comma builds a pair type.  A type
@@ -171,7 +188,8 @@ record-field ::= qualifier name [ ':' ] type
   backticked at a use in a row.
 - A `forall` is not accepted inside a type-argument atom.
 - A record type needs at least one field; fields are `;`-separated with an
-  optional trailing `;`; the colon before the type is optional.
+  optional trailing `;`; the colon before the type is optional.  An omitted
+  field qualifier means `val`.
 
 ## 3.4. Expressions
 
@@ -251,7 +269,9 @@ handler clause.
 
 ```marr-ebnf
 array  ::= '[' [ expr { ',' expr } [ ',' ] ] ']'
-record ::= '#{' [ expr '|' ] bind-def { ';' bind-def } [ ';' ] '}'
+record ::= '#{' [ expr '|' ] record-field-def { ';' record-field-def } [ ';' ] '}'
+record-field-def ::= [ qualifier ] lambda-param '=' expr
+                   | [ qualifier ] name
 lambda ::= '{' [ type-params ] [ effect-params ] [ lambda-head ] block '}'
 lambda-head ::= lambda-params [ ':' type ] '='
 lambda-params ::= { lambda-param }+
@@ -270,7 +290,10 @@ expression used as an array element is written in parentheses:
 
 A record literal starts with `#{`.  The optional part before `|` is the base
 record; every field is a `val`, `var` or `imm` binding, separated by `;` with
-an optional trailing `;`.
+an optional trailing `;`.  An omitted field qualifier means `val`, including
+in an update.  The second field form `#{name}` is shorthand for `name = name`;
+it is allowed only in a literal (not in an update), takes no type annotation,
+and names only a plain unqualified variable.
 
 A lambda starts with `{`.  A head may be absent, in which case the braces hold
 a block and the lambda takes no arguments.  A head is one or more parameters,
@@ -345,7 +368,7 @@ let-atom-base ::= '()'
                 | '(' let-pattern ')'
                 | record-let-pattern
 record-let-pattern ::= '#{' let-record-field { ';' let-record-field } [ ';' ] '}'
-let-record-field ::= qualifier lambda-param [ '=' let-atom ]
+let-record-field ::= [ qualifier ] lambda-param [ '=' let-atom ]
 ```
 
 A block has zero or more statements, each followed by `;`, then one final
@@ -353,8 +376,10 @@ expression without a trailing `;`.  The final expression is the value of the
 block.
 
 `val`, `var` and `imm` are required qualifiers in a block binding.  A type
-annotation is optional and its colon is optional.  `rec` stands immediately
-before the bound name and is accepted only with `val`; `var rec` and `imm rec`
+annotation is optional and its colon is optional.  In a record-pattern field
+the qualifier is optional and means `val` when omitted.  `rec` stands
+immediately before the bound name and is accepted only with `val`; `var rec`
+and `imm rec`
 are rejected, and a record field does not take `rec`.  Assignment targets a
 plain name and an optional field path; the left side is not an arbitrary
 expression and is not qualified.

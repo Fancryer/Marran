@@ -75,9 +75,12 @@ shouldBeCompiledIn declaration unit =
 findUnit :: T.Text -> BuildPlan -> IO BuiltUnit
 findUnit key plan = case [ u | u <- planUnits plan, builtUnitKey u == key ] of
   (u : _) -> pure u
-  [] -> do
-    expectationFailure ("no built unit " <> T.unpack key)
-    fail "unreachable"
+  [] -> case [ u | u <- planUnits plan
+                 , key `elem` T.splitOn "+" (builtUnitKey u) ] of
+    (u : _) -> pure u
+    [] -> do
+      expectationFailure ("no built unit " <> T.unpack key)
+      fail "unreachable"
 
 withoutEventCheck :: IO a -> IO a
 withoutEventCheck action =
@@ -133,7 +136,6 @@ coverageImports =
 --   its export list, and the notice names the declaration rather than the
 --   export it was reached by.
 offered :: T.Text -> T.Text
-offered "checked_random_int" = "random_int"
 offered name = name
 
 coverageDeclarations :: [(T.Text, T.Text)]
@@ -302,10 +304,10 @@ probes =
       , "()"
       ]
 
-  , probe "log" (Just (stdlibUnit "log" "level_from_string"))
+  , probe "log" (Just (stdlibUnit "log" "level_of_string"))
       [ "import log ["
       , "  Level Debug Info Warn Error"
-      , "  level_from_string as log_level default as log_default"
+      , "  level_of_string as log_level default as log_default"
       , "  enabled as log_enabled"
       , "]"
       ]
@@ -415,7 +417,7 @@ probes =
       , "()"
       ]
 
-  , probe "random" (Just (stdlibUnit "random" "checked_random_int"))
+  , probe "random" (Just (stdlibUnit "random" "random_int"))
       [ "import random [seed as rnd_seed random_int as rnd_int]" ]
       [ "sayn (rnd_seed 42);"
       , "sayn (rnd_int 0 1000000);"
@@ -481,7 +483,7 @@ probes =
 
   , probe "time" (Just (stdlibUnit "time" "to_iso8601"))
       [ "import time ["
-      , "  DateTime from_unix_ms as time_from"
+      , "  DateTime of_unix_ms as time_from"
       , "  to_iso8601 as time_iso to_rfc3339 as time_rfc"
       , "]"
       ]

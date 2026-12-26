@@ -140,16 +140,16 @@ example uses `text` for code-point operations, `json` for a document and
   encoders cannot fail and every decoder returns `Either` with an offset.
 - `parse` wraps the type-directed `parse` as `parse_text`, adds the concrete
   parsers and `parse_or`, and writes its type argument with `with`.
-- `format` builds strings from pieces and fills `{}` templates; `printf` and
-  `printfln` add `Output`.
+- `format` builds strings from pieces and fills `{}` templates; `sayf` and
+  `sayfn` add `Output`.  `Builder` is opaque and `empty` is a constant.
 - `json` is the `Json` tree, its RFC 8259 parser, the `field`/`index`
   accessors and the typed `as_*` accessors; errors are `Either`.
 - `csv` reads and writes RFC 4180 rows; a malformed row is `Left` with the
   line and the column.
 - `regex` compiles to a Thompson NFA and offers `matches`, `full_match`,
   `find`, `find_all` and `replace`; `compile` returns `Either`.
-- `math` adds the floating-point functions, `pi ()`, `e ()`, `clamp` and
-  `sign`.
+- `math` adds the floating-point functions, the `pi` and `e` constants,
+  `clamp` and `sign`.
 - `sort` provides stable radix and comparison sorts; `sort` is the radix sort
   for `Int` and `sort_by` is the timsort.
 - `random` adds checked bounds, `choose` and `shuffle` on top of the native
@@ -227,7 +227,7 @@ the field is absent.
 ### 2.5 The network modules
 
 `net` is blocking TCP and `http` is HTTP/1.1 built on top of it, both in
-Mårran.  A socket is a number in a transparent record; the interpreter keeps
+Mårran.  `Socket` and `Listener` are opaque handles; the interpreter keeps
 the host socket and closes anything the program forgets when the program ends.
 A failure is ordinary data: `connect`, `send_all` and `recv_bytes` return
 `Either`, while `close` is total and idempotent.

@@ -50,14 +50,14 @@ module Http [
 //|   A URL may carry a fragment and a bracketed IPv6 host.  Credentials in
 //|   the authority are rejected rather than silently sent in a request line.
 
-import @native Strings [++ slen sub join ord as native_ord]
+import @native Strings [++ slen sub join ord]
 import @native Numbers [+ - * < <= > >= neg quot rem]
 import @native Booleans [not && ||]
 import @native Conv [== show]
-import @native Arrays [concat as array_concat any as array_any]
+import array [concat any]
 import @native Pairs [fst snd]
 import @native Error [try error]
-import either [Either Left Right either from_maybe]
+import either [Either Left Right either of_maybe]
 import maybe [Maybe Some None is_some map_or]
 import text [
   starts_with
@@ -70,7 +70,7 @@ import text [
   chars as text_chars
 ]
 import parse [parse_or]
-import bytes [Bytes empty length at concat as concat_bytes slice append as append_bytes]
+import bytes [Bytes empty length at slice]
 import encoding [encode_utf8 decode_utf8]
 import net [
   Socket
@@ -80,7 +80,6 @@ import net [
   local_port
   send_all
   recv_bytes
-  close as close_socket
   close_listener
   listen
 ]
@@ -112,7 +111,7 @@ type Response = #{
 //|   `max_body` to the body after a transfer encoding has been removed.
 type Limits = #{val max_headers Int; val max_body Int}
 
-funct default_limits () : Limits = #{val max_headers = 65536; val max_body = 8388608}
+module val default_limits : Limits = #{val max_headers = 65536; val max_body = 8388608}
 
 //| Record literals carry an open row until something closes it; typed helpers
 //|   keep every branch at the same type.
@@ -273,7 +272,7 @@ funct has_header (name String) (headers [String, String]) : Boolean =
 
 funct ensure_header (name String) (value String) (headers [String, String])
   : [String, String]
-  = if has_header name headers then headers else array_concat [headers, [(name, value)]]
+  = if has_header name headers then headers else array::concat [headers, [(name, value)]]
 
 funct remove_header (name String) (headers [String, String]) : [String, String] =
   val wanted = lower name;
@@ -283,7 +282,7 @@ funct remove_header (name String) (headers [String, String]) : [String, String] 
     if lower (fst entry) `==` wanted then
       remove_header name rest
     else
-      array_concat [[entry], remove_header name rest]
+      array::concat [[entry], remove_header name rest]
 
 funct header (name String) (response Response) : Maybe#[String] =
   lookup_header name response@headers
@@ -367,7 +366,7 @@ funct parse_header_lines (lines [String]) (acc [String, String])
           if name `==` '' then
             Left 'a header line has an empty name'
           else
-            parse_header_lines rest $ array_concat [acc, [(name, value)]]
+            parse_header_lines rest $ array::concat [acc, [(name, value)]]
 
 funct content_length (headers [String, String]) : Either#[String; Maybe#[Int]] =
   match lookup_header 'content-length' headers to
@@ -383,8 +382,7 @@ funct transfer_encoding (headers [String, String]) : Maybe#[String] =
 
 //| The byte at `i`, for a loop that has already checked the length.  A total
 //| helper keeps `at`'s `Error` out of the parser's public rows.
-funct byte_at (bs Bytes) (i Int) : Int =
-  under Error to (at bs i) handle | error e => 0 | then b => b
+funct byte_at (bs Bytes) (i Int) : Int = under Error to (at bs i) handle | error e => 0
 
 funct find_crlf (i Int) (bs Bytes) (n Int) : Int =
   if i `+` 1 `>=` n then
@@ -406,8 +404,7 @@ funct find_sep (i Int) (bs Bytes) (n Int) : Int =
   else
     find_sep (i `+` 1) bs n
 
-funct code (c String) : Int =
-  under Error to (native_ord c) handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to (ord c) handle | error e => 0
 
 funct hex_value (c String) : Maybe#[Int] =
   val n = code c;
@@ -459,7 +456,7 @@ funct dechunk_go (limits Limits) (bs Bytes) (acc [Bytes]) (total Int)
                 (byte_at rest 0 `==` 13) `&&`
                 (byte_at rest 1 `==` 10)
               then
-                Right $ concat_bytes acc
+                Right $ bytes::concat acc
               else
                 Left 'a chunked body has bytes after the final chunk'
             else if size `>` (limits@max_body `-` total) then
@@ -472,7 +469,7 @@ funct dechunk_go (limits Limits) (bs Bytes) (acc [Bytes]) (total Int)
               Left 'a chunk is not followed by CRLF'
             else
               dechunk_go limits (slice (size `+` 2) (length rest `-` (size `+` 2)) rest)
-                (array_concat [acc, [slice 0 size rest]]) $ total `+` size
+                (concat [acc, [slice 0 size rest]]) $ total `+` size
 
 funct dechunk (limits Limits) (bs Bytes) : Either#[String; Bytes] =
   dechunk_go limits bs [] 0
@@ -567,7 +564,7 @@ funct parse_response_with (limits Limits) (raw Bytes) : Either#[String; Response
                 Right $ make_response (fst statusPair) (snd statusPair) headers body
 
 funct parse_response (raw Bytes) : Either#[String; Response] =
-  parse_response_with (default_limits ()) raw
+  parse_response_with default_limits raw
 
 funct parse_response_text (raw String) : Either#[String; Response] =
   parse_response $ encode_utf8 raw
@@ -600,7 +597,7 @@ funct parse_request_with (limits Limits) (raw Bytes) : Either#[String; Request] 
                 Right $ make_request (fst requestPair) (snd requestPair) headers body
 
 funct parse_request (raw Bytes) : Either#[String; Request] =
-  parse_request_with (default_limits ()) raw
+  parse_request_with default_limits raw
 
 funct parse_request_text (raw String) : Either#[String; Request] =
   parse_request $ encode_utf8 raw
@@ -636,8 +633,8 @@ funct chunk_body (body Bytes) : Bytes =
   if length body `==` 0 then
     encode_utf8 '0\r\n\r\n'
   else
-    append_bytes (encode_utf8 (hex_of_int (length body) `++` '\r\n')) $ append_bytes body
-      $ encode_utf8 '\r\n0\r\n\r\n'
+    bytes::append (encode_utf8 (hex_of_int (length body) `++` '\r\n'))
+      $ bytes::append body $ encode_utf8 '\r\n0\r\n\r\n'
 
 funct show_request (request Request) : Bytes =
   val head =
@@ -647,7 +644,7 @@ funct show_request (request Request) : Bytes =
       ' HTTP/1.1\r\n' `++`
       render_headers request@headers `++`
       '\r\n';
-  append_bytes (encode_utf8 head) request@body
+  bytes::append (encode_utf8 head) request@body
 
 //| Serialise a response.  A caller that set `Transfer-Encoding: chunked`
 //|   gets one chunk and no `Content-Length`; every other response gets exactly
@@ -673,12 +670,12 @@ funct show_response (response Response) : Bytes =
       '\r\n' `++`
       render_headers (fst framed) `++`
       '\r\n';
-  append_bytes (encode_utf8 head) $ snd framed
+  bytes::append (encode_utf8 head) $ snd framed
 
 //| ---------------------------------------------------------------- client
 
 funct get (url String) : {Net} Either#[String; Response] =
-  match parse_url url to | #Left e => Left e | #Right u => request 'GET' u (empty ()) []
+  match parse_url url to | #Left e => Left e | #Right u => request 'GET' u empty []
 
 funct post (url String) (body String) (headers [String, String])
   : {Net} Either#[String; Response]
@@ -706,7 +703,7 @@ funct exchange
   (headers [String, String])
   : {Net} Either#[String; Response]
   =
-    val limits = default_limits ();
+    val limits = default_limits;
     val hostValue =
       if url@port `==` 80 then
         bracket_host url@host
@@ -717,11 +714,11 @@ funct exchange
     val final = ensure_header 'Connection' 'close' withLength;
     val outgoing = show_request (make_request method (target_of url) final body);
     match send_all sock outgoing to
-    | #Left e => close_socket sock; Left e
+    | #Left e => net::close sock; Left e
     | #Right _ =>
       match read_until_close limits sock [] to
-      | #Left e => close_socket sock; Left e
-      | #Right bytes => close_socket sock; parse_response_with limits bytes
+      | #Left e => net::close sock; Left e
+      | #Right bytes => net::close sock; parse_response_with limits bytes
 
 funct read_until_close (limits Limits) (sock Socket) (chunks [Bytes])
   : {Net} Either#[String; Bytes]
@@ -730,13 +727,13 @@ funct read_until_close (limits Limits) (sock Socket) (chunks [Bytes])
     | #Left e => Left e
     | #Right chunk =>
       if length chunk `==` 0 then
-        Right (concat_bytes chunks)
+        Right (bytes::concat chunks)
       else if (total_length chunks `+` length chunk) `>`
         (limits@max_body `+` limits@max_headers)
       then
         Left 'the response is larger than the limits'
       else
-        read_until_close limits sock $ array_concat [chunks, [chunk]]
+        read_until_close limits sock $ array::concat [chunks, [chunk]]
 
 funct total_length (chunks [Bytes]) : Int =
   match chunks to | [] => 0 | [chunk; rest] => length chunk `+` total_length rest
@@ -759,7 +756,7 @@ funct read_headers (limits Limits) (sock Socket) (acc Bytes)
         if length chunk `==` 0 then
           Left 'the connection closed before the request headers ended'
         else
-          read_headers limits sock $ concat_bytes [acc, chunk]
+          read_headers limits sock $ bytes::concat [acc, chunk]
 
 funct read_more (limits Limits) (sock Socket) (acc Bytes) (wanted Int)
   : {Net} Either#[String; Bytes]
@@ -775,7 +772,7 @@ funct read_more (limits Limits) (sock Socket) (acc Bytes) (wanted Int)
         else if (length acc `+` length chunk) `>` limits@max_body then
           Left 'the request body is larger than the body limit'
         else
-          read_more limits sock (concat_bytes [acc, chunk]) wanted
+          read_more limits sock (bytes::concat [acc, chunk]) wanted
 
 funct request_length (limits Limits) (head String) : Either#[String; Int] =
   match split '\r\n' head to
@@ -802,7 +799,7 @@ funct request_length (limits Limits) (head String) : Either#[String; Int] =
                 Right n
 
 funct read_request (limits Limits) (sock Socket) : {Net} Either#[String; Bytes] =
-  match read_headers limits sock (empty ()) to
+  match read_headers limits sock empty to
   | #Left e => Left e
   | #Right headers =>
     match find_sep 0 headers (length headers) to
@@ -820,7 +817,7 @@ funct read_request (limits Limits) (sock Socket) : {Net} Either#[String; Bytes] 
           | #Right wanted =>
             match read_more limits sock bodyStart wanted to
             | #Left e => Left e
-            | #Right bodyBytes => Right $ concat_bytes [headBytes, bodyBytes]
+            | #Right bodyBytes => Right $ bytes::concat [headBytes, bodyBytes]
 
 funct serve_once_with
   {| R}
@@ -834,19 +831,19 @@ funct serve_once_with
     | #Right pair =>
       val sock = fst pair;
       match read_request limits sock to
-      | #Left e => close_socket sock; Left e
+      | #Left e => net::close sock; Left e
       | #Right raw =>
         match parse_request_with limits raw to
-        | #Left e => close_socket sock; Left e
+        | #Left e => net::close sock; Left e
         | #Right request =>
           val response = handler request;
           match send_all sock $ show_response response to
-          | #Left e => close_socket sock; Left e
-          | #Right _ => close_socket sock; Right ()
+          | #Left e => net::close sock; Left e
+          | #Right _ => net::close sock; Right ()
 
 funct serve_once {| R} (listener Listener) (handler Request -> `R Response)
   : {Net | `R} Either#[String; ()]
-  = serve_once_with (default_limits ()) listener handler
+  = serve_once_with default_limits listener handler
 
 //| Serve @count@ connections and close the listener.  A non-positive count
 //|   means "until accepting fails", which is what `serve` uses; a positive
@@ -884,7 +881,7 @@ funct serve_loop
           listener handler
 
 funct serve {| R} (port Int) (handler Request -> `R Response) : {Net; Error | `R} () =
-  serve_n (default_limits ()) 0 port handler
+  serve_n default_limits 0 port handler
 
 //| Close a listener.  A second close is a no-op; closing the listener is also
 //|   what makes a blocked `accept` in another process fail.

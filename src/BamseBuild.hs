@@ -47,11 +47,11 @@ import Bamse
   , Meta(..), noEntry, parseArchive, renderArchive
   )
 import BamseGen
-  ( AssembledUnit(..), GenUnit(..), assembleUnit, genUnit )
+  ( AssembledUnit(..), GGlobal(..), GenUnit(..), assembleUnit, genUnit )
 import BamseIndex (Index(..), IndexUnit(..), parseIndex, renderIndexBytes)
 import Ilyn
   ( ModuleIface(..), Pub(..), UnitIface(..), decodeHash, defaultCompilerVersion
-  , hashRaw, hashText, interfaceUnits, list, normalizeSource, obj
+  , hashRaw, hashText, interfaceUnits, list, moduleKeyOf, normalizeSource, obj
   , renderDocument, sha256Hex, sourceHash, text
   )
 import Module
@@ -123,6 +123,11 @@ planBuild root compilerVersion builtinVer program typedProgram = do
         | (unit, iface) <- zip units ifaces
         , p <- unitPaths unit
         ]
+      moduleKeys = Map.fromList
+        [ (p, moduleKeyOf root p)
+        | unit <- units
+        , p <- unitPaths unit
+        ]
       -- Every enumeration of the program and the module that declares it.
       -- A type text may mention an enumeration of another unit, and the
       -- canonical reference has to name it; the archive loader reads the name
@@ -136,7 +141,7 @@ planBuild root compilerVersion builtinVer program typedProgram = do
         ]
   unless (length units == length typedUnits) $
     Left (BamseError Nothing "the typed program has a different number of units")
-  built <- mapM (buildUnit compilerVersion builtinVer program unitKeys enumModules)
+  built <- mapM (buildUnit compilerVersion builtinVer program unitKeys moduleKeys enumModules)
                 (zip3 units typedUnits ifaces)
   pure BuildPlan
     { planCompilerVersion = compilerVersion
@@ -149,11 +154,13 @@ buildUnit ::
   -> Word32
   -> Program Types.TopLevelStat
   -> Map FilePath Text
+  -> Map FilePath Text
+  -- ^ Module key of every module path, the same key @ilyn@ records.
   -> Map Text Text
   -- ^ Every enumeration of the program and the module that declares it.
   -> (Unit Types.TopLevelStat, Unit TypedIR.TopLevelStat, UnitIface)
   -> Either BamseError BuiltUnit
-buildUnit compilerVersion builtinVer program unitKeys enumModules
+buildUnit compilerVersion builtinVer program unitKeys moduleKeys enumModules
           (unit, typedUnit, iface) = do
   interfaceRaw <- case decodeHash (uiUnitHash iface) of
     Just raw -> Right raw
@@ -161,10 +168,12 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       ("unit " <> uiKey iface <> " has an invalid interface hash"))
   let key = uiKey iface
 
+      moduleKeyOfPath path = Map.findWithDefault (T.pack path) path moduleKeys
+
       -- The unit key of every module of the program.  The generator needs it
       -- to tell a module of this unit from a declaration of another one.
       unitOf = Map.fromList
-        [ (T.pack path, k) | (path, k) <- Map.toList unitKeys ]
+        [ (moduleKeyOfPath path, k) | (path, k) <- Map.toList unitKeys ]
 
       -- The unit's files, with the source normalized once.  A @FILE@ entry
       -- names the module a span points at, so the table carries the module's
@@ -190,17 +199,21 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       -- The concatenated blobs and each file's range in them.
       placed = place 0 sources
 
-      -- The symbol table: everything the unit offers, rows included so that
-      -- `SYM ` mirrors `ilyn`; a row is erased at run time and is always
-      -- marked not compiled.
-      pubEntries = dedupOn (\(code, _, name) -> (code, name)) (sortOn order
-        [ (code, pubKind p, pubName p)
+      -- The symbol table: the declarations each module publishes itself,
+      -- rows included so that `SYM ` mirrors `ilyn`; a row is erased at run
+      -- time and is always marked not compiled.  A re-export keeps the origin
+      -- of the declaration, and an importer resolves it to that origin
+      -- module's own export row, so only rows whose origin is the module
+      -- itself are symbols of this unit.
+      pubEntries = dedupOn (\(code, _, modName, name, _, _) -> (code, modName, name)) (sortOn order
+        [ (code, pubKind p, pubOrigin p, pubName p, pubTarget p, pubOriginPath p)
         | m <- uiModules iface
         , p <- miPublished m
+        , pubOrigin p == miKey m
         , Just code <- [exportKindOf (pubKind p)]
         ])
         where
-          order (code, _, name) = (code, name)
+          order (code, _, modName, name, _, _) = (code, modName, name)
 
       -- A module may rename a declaration in its export list, so the name the
       -- importer resolved (the declaration's own name) is not always the name
@@ -208,7 +221,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       -- and the run translates it back to the declaration when it asks the
       -- interpreter for a fallback.
       publishedNames = Map.fromList
-        [ ((targetKey, imName imp), local)
+        [ ((targetKey, moduleKeyOfPath path, imName imp), local)
         | u <- progUnits program
         , (path, Module header _) <- unitModules u
         , Just targetKey <- [Map.lookup path unitKeys]
@@ -216,11 +229,12 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
         , FromModule declarer <- [imOrigin imp]
         , declarer == path
         ]
-      publishedName targetKey name =
-        Map.findWithDefault name (targetKey, name) publishedNames
+      publishedName targetKey moduleKey name =
+        Map.findWithDefault name (targetKey, moduleKey, name) publishedNames
 
       importEntries = dedupOn id (sortOn id
-        [ (targetKey, code, publishedName targetKey (imName imp))
+        [ (targetKey, code, moduleKeyOfPath path,
+            publishedName targetKey (moduleKeyOfPath path) (imName imp))
         | (_, Module header _) <- unitModules unit
         , (_, imp) <- tableEntries (mhResolved header)
         , FromModule path <- [imOrigin imp]
@@ -234,8 +248,8 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       -- symbol table needs.  A call to a declaration of another unit is an
       -- import reference, so the generator is told which unit each module
       -- path belongs to.
-      generated = genUnit unitOf key publishedNames enumModules
-        [ (T.pack path, m) | (path, m) <- unitModules typedUnit ]
+      generated = genUnit unitOf key publishedNames enumModules moduleKeys
+        [ (moduleKeyOfPath path, m) | (path, m) <- unitModules typedUnit ]
 
       -- A declaration of this unit mentioned as a value, or called where the
       -- compiler left its body to the interpreter, is the binding the
@@ -245,17 +259,17 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       -- private helper is as reachable as an exported one and the archive's
       -- exports still mirror the interface.
       selfImports =
-        [ (key, 1, name)
-        | (targetKey, name) <- guImports generated
+        [ (key, 1, moduleKey, name)
+        | (targetKey, moduleKey, name) <- guImports generated
         , targetKey == key
         ]
 
       allImports = dedupOn id (sortOn id (importEntries <> selfImports))
 
       importIndex = Map.fromList
-        [ ((targetKey, name), fromIntegral i)
-        | (i, (targetKey, code, name)) <- zip [0 :: Int ..] allImports
-        , code == 1
+        [ ((targetKey, moduleKey, name), fromIntegral i)
+        | (i, (targetKey, code, moduleKey, name)) <- zip [0 :: Int ..] allImports
+        , code == 1 || code == 9
         ]
 
       missingImports =
@@ -269,8 +283,9 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
 
       strings = dedupOn id (sortOn TE.encodeUtf8
         ( [ tablePath path | (path, _, _, _) <- placed ]
-          <> [ name | (_, _, name) <- pubEntries ]
-          <> concat [ [targetKey, name] | (targetKey, _, name) <- allImports ]
+          <> [ modName | (_, _, modName, _, _, _) <- pubEntries ]
+          <> [ name | (_, _, _, name, _, _) <- pubEntries ]
+          <> concat [ [targetKey, modName, name] | (targetKey, _, modName, name) <- allImports ]
           <> guStrings generated
         ))
 
@@ -295,8 +310,23 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       compiledTarget name = listToMaybe
         [ fromIntegral i
         | (path, _) <- unitModules typedUnit
-        , Just i <- [Map.lookup (T.pack path, name) blockOf]
+        , Just i <- [Map.lookup (moduleKeyOfPath path, name) blockOf]
         ]
+      compiledBlockFor :: Text -> Maybe FilePath -> Maybe Word32
+      compiledBlockFor targetName originPath = case originPath of
+        Just path -> fromIntegral <$> Map.lookup (moduleKeyOfPath path, targetName) blockOf
+        Nothing -> Nothing
+
+      globalTargets :: Map (Text, Text) Word32
+      globalTargets = Map.fromList
+        [ (ggKey g, fromIntegral i)
+        | (i, g) <- zip [0 :: Int ..] (guGlobals generated)
+        , ggInitBlock g /= Nothing
+        ]
+      compiledGlobalFor :: Text -> Maybe FilePath -> Maybe Word32
+      compiledGlobalFor targetName originPath = case originPath of
+        Just path -> Map.lookup (moduleKeyOfPath path, targetName) globalTargets
+        Nothing -> Nothing
 
       isEntry = progEntry program `elem` unitPaths unit
       entryBlock = if isEntry then compiledTarget "main" else Nothing
@@ -318,15 +348,20 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
       unitSourceHash = unitSourceHashOf program unitKeys unit
 
       exports =
-        [ case (code, compiledTarget name) of
-            (1, Just target) -> Export 1 (strIndex name) target 0
-            _ -> Export code (strIndex name) noEntry notCompiled
-        | (code, _, name) <- pubEntries
+        [ case (code, target) of
+            (1, Just target) -> Export 1 (strIndex modName) (strIndex name) target 0
+            (9, Just target) -> Export 9 (strIndex modName) (strIndex name) target 0
+            _ -> Export code (strIndex modName) (strIndex name) noEntry notCompiled
+        | (code, _, modName, name, targetName, originPath) <- pubEntries
+        , let target = case code of
+                1 -> compiledBlockFor targetName originPath
+                9 -> compiledGlobalFor targetName originPath
+                _ -> Nothing
         ]
 
       imported =
-        [ Import (strIndex targetKey) code (strIndex name)
-        | (targetKey, code, name) <- allImports
+        [ Import (strIndex targetKey) code (strIndex modName) (strIndex name)
+        | (targetKey, code, modName, name) <- allImports
         ]
 
       archive = Archive
@@ -351,7 +386,7 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
         , arcInstructions = auInstructions assembled
         , arcExports = exports
         , arcImports = imported
-        , arcGlobals = []
+        , arcGlobals = auGlobals assembled
         , arcEffects = auEffects assembled
         , arcNatives = auNatives assembled
         , arcSpans = auSpans assembled
@@ -363,7 +398,8 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
   when (not (null missingImports)) $
     Left (BamseError Nothing ("internal error: " <> key
       <> " calls an import its symbol table does not carry: "
-      <> T.intercalate ", " [ u <> "::" <> n | (u, n) <- missingImports ]))
+      <> T.intercalate ", " [ u <> " " <> m <> "::" <> n
+                            | (u, m, n) <- missingImports ]))
   payload <- renderArchive archive
   pure BuiltUnit
     { builtUnitKey = key
@@ -374,9 +410,14 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
     , builtUnitArchive = archive
     , builtUnitNotice =
         [ (kind, name)
-        | (code, kind, name) <- pubEntries
-        , case (code, compiledTarget name) of
-            (1, Just _) -> False
+        | (code, kind, _, name, targetName, originPath) <- pubEntries
+        , case code of
+            1 -> case compiledBlockFor targetName originPath of
+                   Just _ -> False
+                   Nothing -> True
+            9 -> case compiledGlobalFor targetName originPath of
+                   Just _ -> False
+                   Nothing -> True
             _ -> True
         ]
     , builtUnitCompiled =
@@ -384,9 +425,14 @@ buildUnit compilerVersion builtinVer program unitKeys enumModules
         -- without adding a declaration.
         length
           [ ()
-          | (code, _, name) <- pubEntries
-          , case (code, compiledTarget name) of
-              (1, Just _) -> True
+          | (code, _, _, _, targetName, originPath) <- pubEntries
+          , case code of
+              1 -> case compiledBlockFor targetName originPath of
+                     Just _ -> True
+                     Nothing -> False
+              9 -> case compiledGlobalFor targetName originPath of
+                     Just _ -> True
+                     Nothing -> False
               _ -> False
           ]
     }
@@ -457,6 +503,7 @@ notCompiled = 1
 exportKindOf :: Text -> Maybe Word8
 exportKindOf = \case
   "funct" -> Just 1
+  "val" -> Just 9
   "type" -> Just 3
   "effect" -> Just 4
   "enum" -> Just 7
@@ -466,6 +513,7 @@ exportKindOf = \case
 importKindOf :: DeclKind -> Maybe Word8
 importKindOf = \case
   KindFunct -> Just 1
+  KindVal -> Just 9
   KindType -> Just 3
   KindEffect -> Just 4
   KindEnum -> Just 7

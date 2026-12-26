@@ -14,7 +14,7 @@ funct pair_of [T] (x T) : (T, T) = (x, x)
 funct apply (f `A -> `R `B) (x `A) : `R `B = f x
 
 funct unwrap_or (b Box#[Int]) (fallback Int) : Int =
-  match (b) to | #Full x => x | #Empty => fallback
+  match b to | #Full x => x | #Empty => fallback
 
 funct main () : {Output; Error} () =
   sayn (identity 5);

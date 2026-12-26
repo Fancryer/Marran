@@ -563,7 +563,7 @@ programs =
       , "  val b = bytes3 ();"
       , "  sayn b;"
       , "  sayn (length b);"
-      , "  sayn (empty ());"
+      , "  sayn empty;"
       , "  sayn (to_array b);"
       , "  sayn (slice 1 1 b);"
       , "  sayn (repeat 2 b);"

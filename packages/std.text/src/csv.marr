@@ -4,7 +4,7 @@ import @native Strings [++ slen sub join contains replace ord chars]
 import @native Numbers [+ - <]
 import @native Conv [== show]
 import @native Booleans [not && ||]
-import @native Arrays [map any]
+import array [map any]
 import @native Error [error]
 import either [Either Left Right]
 import list [List Nil Cons reverse of_array to_array]
@@ -12,7 +12,7 @@ import text [starts_with ends_with]
 
 //| `ord` on a one-character string always succeeds; the `Error` branch keeps
 //| the helper pure.
-funct code (c String) : Int = under Error to ord c handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to ord c handle | error e => 0
 
 funct csv_err (line Int) (col Int) (what String) : String =
   'line ' `++` show line `++` ', column ' `++` show col `++` ': ' `++` what
@@ -137,7 +137,7 @@ funct parse_csv (s String) : Either#[String; [[String]]] =
   csv_go (chars s) 1 1 Nil Nil Nil
 
 funct needs_quotes (s String) : Boolean =
-  Arrays::any {.}
+  array::any {.}
     [
       contains ',' s,
       contains '"' s,

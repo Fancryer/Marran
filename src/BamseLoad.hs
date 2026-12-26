@@ -44,7 +44,7 @@ import Bamse
   ( Archive(..), ArgTuple(..), BamseError(..), Block(..), Constant(..)
   , EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..), Export(..)
-  , FileEntry(..), HandlerClause(..), HandlerEntry(..)
+  , FileEntry(..), Global(..), HandlerClause(..), HandlerEntry(..)
   , Import(..), Instruction(..), Meta(..)
   , NativeEntry(..), Opcode(..), PatternEntry(..), SpanEntry(..)
   , TypeEntry(..), noEntry
@@ -52,17 +52,19 @@ import Bamse
 import BamseBuild
   ( bamseDirectory, readIndexAt, readVerifiedUnitsAt )
 
--- | A symbol the archive exports, keyed by @(unit, kind, name)@.
+-- | A symbol the archive exports, keyed by @(unit, kind, module, name)@.
+--   The module key is the declaration's @ilyn@ module key; it separates two
+--   modules of one merged cycle unit that publish the same name.
 data Symbol = Symbol
   { symbolKey    :: SymbolKey
   , symbolTarget :: Word32
   , symbolFlags  :: Word32
   } deriving (Eq, Show)
 
-type SymbolKey = (Text, Word8, Text)
+type SymbolKey = (Text, Word8, Text, Text)
 
-symbolKeyOf :: Text -> Word8 -> Text -> SymbolKey
-symbolKeyOf = (,,)
+symbolKeyOf :: Text -> Word8 -> Text -> Text -> SymbolKey
+symbolKeyOf = (,,,)
 
 -- | Flag bit 0 is "not compiled": the declaration is bound to the
 --   interpreter through the AB8 adapter.
@@ -137,8 +139,9 @@ addUnit table (key, file, archive)
       ("the index names the unit " <> key <> " more than once"))
   | otherwise = do
       entries <- forM (arcExports archive) $ \e -> do
+        moduleName <- textAt archive (exportModule e)
         name <- textAt archive (exportName e)
-        let sym = Symbol (symbolKeyOf key (exportKind e) name)
+        let sym = Symbol (symbolKeyOf key (exportKind e) moduleName name)
                          (exportTarget e) (exportFlags e)
         pure (symbolKey sym, sym)
       case duplicates (map fst entries) of
@@ -162,23 +165,26 @@ resolveImport table u imp = do
   if target == linkedUnitKey u
     then pure ()
     else do
+      moduleName <- textAt archive (importModule imp)
       name <- textAt archive (importName imp)
       case Map.lookup target table of
         Nothing -> Left (BamseError Nothing
           (linkedUnitKey u <> " imports from " <> target
             <> ", which is not in the index"))
         Just (_, targetSymbols) ->
-          case Map.lookup (symbolKeyOf target (importKind imp) name) targetSymbols of
+          case Map.lookup (symbolKeyOf target (importKind imp) moduleName name) targetSymbols of
             Just _ -> pure ()
             Nothing ->
               let matching = [ s | s <- Map.elems targetSymbols
+                                  , symbolModule s == moduleName
                                   , symbolName s == name ]
               in case matching of
                 [] -> Left (BamseError Nothing
-                  (linkedUnitKey u <> " imports " <> name <> " from " <> target
-                    <> ", which has no such export"))
+                  (linkedUnitKey u <> " imports " <> moduleName <> "::" <> name
+                    <> " from " <> target <> ", which has no such export"))
                 _ -> Left (BamseError Nothing
-                  (linkedUnitKey u <> " imports " <> name <> " from " <> target
+                  (linkedUnitKey u <> " imports " <> moduleName <> "::" <> name
+                    <> " from " <> target
                     <> " as kind " <> T.pack (show (importKind imp))
                     <> ", but it is exported as "
                     <> T.intercalate ", " (map (T.pack . show . symbolKind) matching)))
@@ -206,10 +212,11 @@ data Offsets = Offsets
   , oPattern :: Word32
   , oHandler :: Word32
   , oTuple :: Word32
+  , oGlob   :: Word32
   } deriving (Eq, Show)
 
 noOffsets :: Offsets
-noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0 0 0
+noOffsets = Offsets 0 0 0 0 0 0 0 0 0 0 0 0 0
 
 offsetsOf :: Map Text Archive -> [Text] -> Map Text Offsets
 offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
@@ -229,6 +236,7 @@ offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
             , oPattern = oPattern off + count (arcPatterns arc)
             , oHandler = oHandler off + count (arcHandlers arc)
             , oTuple = oTuple off + count (arcArgTuples arc)
+            , oGlob = oGlob off + count (arcGlobals arc)
             }
       in (next, Map.insert key off acc)
     count = fromIntegral . length
@@ -237,6 +245,8 @@ offsetsOf archives ordered = snd (foldl step (noOffsets, Map.empty) ordered)
 data Resolution
   = CompiledBlock Word32
     -- ^ The callee was compiled; the operand becomes its merged block index.
+  | CompiledGlobal Word32
+    -- ^ The constant was compiled; the operand becomes its merged GLOB index.
   | Boundary
     -- ^ The callee stays interpreted; the operand keeps the import reference.
 
@@ -260,6 +270,7 @@ mergeUnits table ordered offs = do
       handlers = concatMap pHandlers parts
       spans = concatMap pSpans parts
       tuples = concatMap pTuples parts
+      globals = concatMap pGlobals parts
       entry = firstEntry
   pure Archive
     { arcMeta = Meta
@@ -287,7 +298,7 @@ mergeUnits table ordered offs = do
     , arcInstructions = instructions
     , arcExports = []
     , arcImports = imports
-    , arcGlobals = []
+    , arcGlobals = globals
     , arcEffects = effects
     , arcNatives = natives
     , arcSpans = spans
@@ -350,6 +361,7 @@ mergeUnits table ordered offs = do
         , pHandlers = map (rebaseHandler off) (arcHandlers arc)
         , pSpans = map (rebaseSpan off) (arcSpans arc)
         , pTuples = map (rebaseTuple (typeMapOf key)) (arcArgTuples arc)
+        , pGlobals = map (rebaseGlobal off) (arcGlobals arc)
         }
 
 -- | Resolve the unit's import references.  The symbol pass has already
@@ -362,27 +374,33 @@ resolutionsFor ::
   -> Either BamseError (Map Int Resolution)
 resolutionsFor table offs arc = fmap Map.fromList $ forM importsAt $ \(i, imp) -> do
   target <- textAt arc (importUnit imp)
+  moduleName <- textAt arc (importModule imp)
   name <- textAt arc (importName imp)
   case Map.lookup target table of
     Nothing
       | target == ownKey -> pure (i, Boundary)
-      | otherwise -> Left (missing target name)
-    Just (_, syms) -> case Map.lookup (symbolKeyOf target (importKind imp) name) syms of
-      Nothing
-        | target == ownKey -> pure (i, Boundary)
-        | otherwise -> Left (missing target name)
-      Just sym
-        | importKind imp == 1 && symbolIsCompiled sym ->
-            case Map.lookup target offs of
-              Just off -> pure (i, CompiledBlock (symbolTarget sym + oBlock off))
-              Nothing -> Left (missing target name)
-        | otherwise -> pure (i, Boundary)
+      | otherwise -> Left (missing target moduleName name)
+    Just (_, syms) ->
+      case Map.lookup (symbolKeyOf target (importKind imp) moduleName name) syms of
+        Nothing
+          | target == ownKey -> pure (i, Boundary)
+          | otherwise -> Left (missing target moduleName name)
+        Just sym
+          | importKind imp == 1 && symbolIsCompiled sym ->
+              case Map.lookup target offs of
+                Just off -> pure (i, CompiledBlock (symbolTarget sym + oBlock off))
+                Nothing -> Left (missing target moduleName name)
+          | importKind imp == 9 && symbolIsCompiled sym ->
+              case Map.lookup target offs of
+                Just off -> pure (i, CompiledGlobal (symbolTarget sym + oGlob off))
+                Nothing -> Left (missing target moduleName name)
+          | otherwise -> pure (i, Boundary)
   where
     importsAt = zip [0 :: Int ..] (arcImports arc)
     ownKey = metaUnitKey (arcMeta arc)
-    missing target name = BamseError Nothing
-      ("internal link error: " <> linkedKey <> " imports " <> name
-        <> " from " <> target)
+    missing target moduleName name = BamseError Nothing
+      ("internal link error: " <> linkedKey <> " imports "
+        <> moduleName <> "::" <> name <> " from " <> target)
     linkedKey = case [ u | (_, (u, _)) <- Map.toList table
                         , linkedUnitArchive u == arc ] of
       (u : _) -> linkedUnitKey u
@@ -435,6 +453,7 @@ rebaseNative off n = n
 rebaseImport :: Offsets -> Import -> Import
 rebaseImport off i = i
   { importUnit = importUnit i + oStr off
+  , importModule = importModule i + oStr off
   , importName = importName i + oStr off
   }
 
@@ -463,6 +482,16 @@ rebaseSpan off sp
   | spanFile sp == noEntry = sp
   | otherwise = sp { spanFile = spanFile sp + oFile off }
 
+-- | A global entry names its string and initializer block, so merging moves
+--   both indices by the unit's offsets.
+rebaseGlobal :: Offsets -> Global -> Global
+rebaseGlobal off g = g
+  { globalName = globalName g + oStr off
+  , globalInitBlock = if globalInitBlock g == noEntry
+      then noEntry
+      else globalInitBlock g + oBlock off
+  }
+
 -- | An argument tuple names types by their index in the unit's table, so a
 --   merged tuple points at the merged table.
 rebaseTuple :: Map Word32 Word32 -> ArgTuple -> ArgTuple
@@ -484,6 +513,7 @@ data Part = Part
   , pHandlers     :: [HandlerEntry]
   , pSpans        :: [SpanEntry]
   , pTuples       :: [ArgTuple]
+  , pGlobals      :: [Global]
   }
 
 -- | Rebase one instruction's operands.  The high bits of a continuation and
@@ -529,6 +559,8 @@ rebaseInstruction off resolutions insn =
         1 -> w + oBlock off
         2 -> w + oInsn off
         _ -> w
+      OpLoadGlobal -> if i == 0 then globalRef w else w
+      OpStoreGlobal -> if i == 0 then globalRef w else w
       OpNative -> if i == 0 then w + oNative off else w
       OpNativeValue -> if i == 0 then w + oNative off else w
       OpSelfClosure -> if i == 0 then w + oBlock off else w
@@ -551,6 +583,18 @@ rebaseInstruction off resolutions insn =
             Just (CompiledBlock b) -> b
             _ -> (oImport off + fromIntegral idx) .|. (1 `shiftL` 31)
       | otherwise = w + oBlock off
+
+    -- A global reference names either a local GLOB entry or an imported
+    -- constant.  A compiled constant becomes its merged GLOB index; a
+    -- boundary constant keeps the import reference for the evaluator's
+    -- fallback binding.
+    globalRef w
+      | w .&. (1 `shiftL` 31) /= 0 =
+          let idx = fromIntegral (w .&. (2 ^ (31 :: Int) - 1))
+          in case Map.lookup idx resolutions of
+            Just (CompiledGlobal g) -> g
+            _ -> (oImport off + fromIntegral idx) .|. (1 `shiftL` 31)
+      | otherwise = w + oGlob off
 
     -- An import reference keeps its namespace bit and moves to the merged
     -- import table.
@@ -609,11 +653,15 @@ duplicates = go Set.empty
       | otherwise = go (Set.insert x seen) xs
 
 showKey :: SymbolKey -> Text
-showKey (unit, kind, name) =
-  unit <> " " <> name <> " (kind " <> T.pack (show kind) <> ")"
+showKey (unit, kind, moduleName, name) =
+  unit <> " " <> moduleName <> "::" <> name
+    <> " (kind " <> T.pack (show kind) <> ")"
+
+symbolModule :: Symbol -> Text
+symbolModule s = let (_, _, moduleName, _) = symbolKey s in moduleName
 
 symbolName :: Symbol -> Text
-symbolName s = let (_, _, name) = symbolKey s in name
+symbolName s = let (_, _, _, name) = symbolKey s in name
 
 symbolKind :: Symbol -> Word8
-symbolKind s = let (_, kind, _) = symbolKey s in kind
+symbolKind s = let (_, kind, _, _) = symbolKey s in kind

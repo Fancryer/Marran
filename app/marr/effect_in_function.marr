@@ -11,5 +11,4 @@ end
 
 funct twice () : {Doubt} Int = + (ask 1) (ask 2)
 
-funct main () : {Output} () =
-  sayn (under Doubt to twice () handle | ask x => resume x | then s => s)
+funct main () : {Output} () = sayn (under Doubt to twice () handle | ask x => resume x)

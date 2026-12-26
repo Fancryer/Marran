@@ -20,20 +20,19 @@ module Path [
 //|   rules wait for a native `Path`; a program that needs them spells the
 //|   separator itself.
 
-import @native Strings [++ slen sub split as native_split join as native_join]
-import @native Arrays [concat as array_concat filter as array_filter foldl alen]
+import @native Strings [++ slen sub]
+import array [concat filter foldl len]
 import @native Booleans [not &&]
 import @native Conv [==]
 import @native Numbers [+ - > >= <= neg]
 
-funct separator () : String = '/'
+module val separator : String = '/'
 
 funct is_absolute (path String) : Boolean = (slen path `>` 0) `&&` (sub 0 1 path `==` '/')
 
 funct is_relative (path String) : Boolean = not $ is_absolute path
 
-funct split (path String) : [String] =
-  array_filter {not $ . `==` ''} $ native_split '/' path
+funct split (path String) : [String] = filter {not $ . `==` ''} $ Strings::split '/' path
 
 funct join (a String) (b String) : String =
   if is_absolute b then
@@ -48,15 +47,15 @@ funct join (a String) (b String) : String =
      if left `==` '' then '/' `++` right else left `++` '/' `++` right
     )
 
-funct join_all (parts [String]) : String = native_join '/' parts
+funct join_all (parts [String]) : String = Strings::join '/' parts
 
 funct normalize (path String) : String =
   val absolute = is_absolute path;
-  val reversed = foldl {acc part = step absolute acc part} (no_parts ()) $ split path;
+  val reversed = foldl {acc part = step absolute acc part} no_parts $ split path;
   val parts = reverse reversed;
   if absolute then
-    '/' `++` native_join '/' parts
-  else if alen parts `==` 0 then '.' else native_join '/' parts
+    '/' `++` Strings::join '/' parts
+  else if len parts `==` 0 then '.' else Strings::join '/' parts
 
 funct basename (path String) : String =
   match reverse (split path) to
@@ -70,7 +69,7 @@ funct dirname (path String) : String =
   | [_] => if absolute then '/' else '.'
   | [_; rest] =>
     val parent = reverse rest;
-    if absolute then '/' `++` native_join '/' parent else native_join '/' parent
+    if absolute then '/' `++` Strings::join '/' parent else Strings::join '/' parent
 
 funct extension (path String) : String =
   val name = basename path;
@@ -89,12 +88,11 @@ funct ends_with_slash (s String) : Boolean =
 
 funct starts_with_slash (s String) : Boolean = (slen s `>` 0) `&&` (sub 0 1 s `==` '/')
 
-funct reverse (xs [String]) : [String] =
-  foldl {acc x = array_concat [[x], acc]} (no_parts ()) xs
+funct reverse (xs [String]) : [String] = foldl {acc x = concat [[x], acc]} no_parts xs
 
 //| An empty `[String]`.  A bare `[]` is `[Nothing]`, which does not unify
 //|   with the string accumulator of `foldl`.
-funct no_parts () : [String] = []
+module val no_parts : [String] = []
 
 //| Resolve one component against the reversed result so far.  A `..` pops a
 //|   normal component, stays put at an absolute root, and is kept as text when
@@ -105,9 +103,9 @@ funct step (absolute Boolean) (acc [String]) (part String) : [String] =
   | '..' =>
     (match acc to
       | [] => if absolute then [] else ['..']
-      | ['..'; rest] => array_concat [['..'], acc]
+      | ['..'; rest] => concat [['..'], acc]
       | [_; rest] => rest)
-  | _ => array_concat [[part], acc]
+  | _ => concat [[part], acc]
 
 funct last_dot (s String) (n Int) (i Int) (found Int) : Int =
   if i `>=` n then

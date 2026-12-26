@@ -300,7 +300,7 @@ Two codes are expected of a well-typed program:
   `Net` or `System` failure reported through `Error`; a failure outside any
   handler: a zero divisor of the pure `quot` or `rem`, a non-finite `Float`
   passed to `to_int`, `floor`, `ceil`, `round` or `trunc`, or reversed bounds
-  of the native `random_int`; or a value that needs itself:
+  of the native `random_int`; or a value or constant that needs itself (including an initialization cycle):
   `val y = + x 1; x := + y 1` makes the two cells wait for each other.  The
   interpreter reports the cycle at the delayed expression instead of spinning
   forever ([chapter 9](09-evaluation.md)).
@@ -336,9 +336,9 @@ went missing, a native signature arrived as a value.
 | `E0015` | checker | a record error (an unknown field, a non-record base, a field whose mutability changes) |
 | `E0016` | checker | a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as `Var` that has no operations, a foreign effect that only the runtime handler provides, or an effect declared with no operations) |
 | `E0017` | checker | an application or arity error (`with` arguments, an effect parameter list, a non-function head) |
-| `E0018` | checker | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, or the one-release migration diagnostic for an annotated self-mention without `rec` |
+| `E0018` | checker | an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), `rec` on a `var` or `imm`, the one-release migration diagnostic for an annotated self-mention without `rec`, or a `module val` type that is not first-order data |
 | `E0019` | runtime | the program exhausted memory (the heap or the stack), reported at the body of `main` |
-| `E0020` | runtime | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, a `File`/`Net`/`System` failure, a C scalar integer conversion out of range, or a runtime `using` close failure on normal exit), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value that needs itself |
+| `E0020` | runtime | the program itself failed: an uncaught failure through the effect `Error` (including `error`, a failed `assert`, a zero divisor in `/` or `%`, `head`/`tail` of an empty array, an invalid `chr` or failed `parse`, a `File`/`Net`/`System` failure, a C scalar integer conversion out of range, or a runtime `using` close failure on normal exit), a zero divisor in `quot`/`rem`, a non-finite `Float` converted to `Int`, reversed bounds of the native `random_int`, or a value or constant that needs itself (including an initialization cycle) |
 | `E0021` | checker | a `match` does not cover every value of its subject's type |
 | `E0022` | configuration, CLI | a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, a `foreign` section in the user layer, a duplicate or malformed `foreign.allow`/`foreign.libs` entry, or a value has the wrong type), or the command line names an unknown warning group or malformed `--allow-foreign` |
 | `E0023` | artifacts | an interface file is invalid or stale: it cannot be read, its `formatVersion` is not supported, or it does not match the source |

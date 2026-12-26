@@ -16,6 +16,8 @@ module Module (
     Module(..)
   , ModuleHeader(..)
   , ExportDecl(..)
+  , ExportItem(..)
+  , exportItemEntries
   , ImportDecl(..)
   , ImportScope(..)
   , ImportUnit(..)
@@ -95,7 +97,7 @@ data ModuleHeader = ModuleHeader {
   , mhImports   :: [ImportDecl]
   , mhResolved  :: Table
   , mhPublished :: Table
-  , mhExports   :: Maybe [ExportDecl]
+  , mhExports   :: Maybe [ExportItem]
   , mhSpan      :: Span
     -- | The qualified names this file writes, and the declarations they name.
     --
@@ -187,6 +189,7 @@ joinEntries new old = old <> [ i | i <- new, i `notElem` old ]
 namespaceOf :: DeclKind -> Text
 namespaceOf = \case
   KindFunct  -> "value"
+  KindVal    -> "value"
   KindEnum   -> "type"
   KindType   -> "type"
   KindEffect -> "type"
@@ -202,7 +205,7 @@ instance Pretty ModuleHeader where
 
 -- | A header as the parser produces it: nothing is resolved yet, so both tables
 --   are empty and the loader fills them in.
-parsedHeader :: Text -> [ImportDecl] -> Maybe [ExportDecl] -> Span -> ModuleHeader
+parsedHeader :: Text -> [ImportDecl] -> Maybe [ExportItem] -> Span -> ModuleHeader
 parsedHeader n imports exports sp =
   ModuleHeader n imports Map.empty Map.empty exports sp Map.empty
 
@@ -234,6 +237,38 @@ instance Pretty ExportDecl where
       n,
       maybe "" (" as " <>) alias
     ]
+
+-- | One item of an export list: a name the module declares or imports
+--   unqualified, or a qualified-import group @M [entries]@ / @\@P M
+--   [entries]@ that re-exports declarations without bringing them into the
+--   module's unqualified scope.
+data ExportItem
+  = ExportName ExportDecl
+  | ExportModuleItem {
+      emSpan    :: Span
+    , emPackage :: Maybe Text
+    , emModule  :: Text
+    , emEntries :: [ExportDecl]
+    , emOrigin  :: Maybe ImportOrigin
+    } deriving (Eq, Show, Generic)
+
+instance Sexp ExportItem where sexp = show
+
+instance Pretty ExportItem where
+  pretty (ExportName ed) = pretty ed
+  pretty (ExportModuleItem _ mpkg m es _) = T.concat [
+      maybe "" (\p -> T.concat ["@", p, " "]) mpkg,
+      m,
+      " [",
+      T.unwords (map pretty es),
+      "]"
+    ]
+
+-- | Every export declaration an export list writes, group entries included.
+exportItemEntries :: [ExportItem] -> [ExportDecl]
+exportItemEntries = concatMap $ \case
+  ExportName ed -> [ed]
+  ExportModuleItem _ _ _ es _ -> es
 
 -- | The scope marker before an import target.
 data ImportScope =
@@ -393,6 +428,7 @@ moduleAt prog path = listToMaybe
 -- | The kind of a declaration, for the kind a list may write before a name.
 data DeclKind =
     KindFunct
+  | KindVal
   | KindType
   | KindEffect
   | KindRow
@@ -407,6 +443,7 @@ instance Pretty DeclKind where
 prettyDeclKind :: DeclKind -> Text
 prettyDeclKind = \case
   KindFunct  -> "funct"
+  KindVal    -> "val"
   KindType   -> "type"
   KindEffect -> "effect"
   KindRow    -> "row"

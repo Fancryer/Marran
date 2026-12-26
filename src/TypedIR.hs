@@ -42,6 +42,7 @@ module TypedIR(
   pattern Bind, pattern Rebind, pattern Expr,
   atTypedStatSpan, blockSpan,
   FunctDecl(..),
+  ConstDecl(..),
   Handler(..),
   Scope(..),
   ValueBinding(..),
@@ -297,7 +298,10 @@ data ValueBinding = ValueBinding {
     --   lambda becomes type-directed when its body builds a value from one of
     --   its own type parameters; a binding that holds such a value inherits
     --   the flag, so `f with [T]` still feeds the representations.
-    vbTypeDirected :: Bool
+    vbTypeDirected :: Bool,
+    -- | A @module val@ constant: immutable data initialized at module
+    --   initialization, not a function that can be applied.
+    vbConstant :: Bool
   } deriving Show
 
 type ValueScope = TextMap ValueBinding
@@ -699,6 +703,17 @@ instance Show FunctDecl where
       ")"
     ]
 
+-- | A checked @module val@ declaration.
+data ConstDecl = ConstDecl {
+    tcName :: Text,
+    tcType :: Typ,
+    tcExpr :: TypedExpr
+  } deriving (Show)
+
+instance Pretty ConstDecl where
+  pretty (ConstDecl n t e) =
+    T.concat ["module val ", n, " : ", pretty t, " = ", pretty e]
+
 instance Pretty FunctDecl where
   pretty (FunctDecl n ts es args (retR, retT) block _) =
     T.concat [
@@ -752,6 +767,7 @@ instance Pretty HandlerClause where
 
 data TopLevelStat =
   SFunctDef FunctDecl
+  | SConstDef ConstDecl
   | STypeDef Text [Text] {-[String]-} Typ
   | SEffDef EffDef
   | SRowDef RowDef
@@ -764,6 +780,7 @@ data TopLevelStat =
 instance Pretty TopLevelStat where
   pretty = \case
     SFunctDef f -> pretty f
+    SConstDef c -> pretty c
     STypeDef n ts t ->
       let ts' = if null ts then "" else T.concat ["[", T.concat ts, "]"] in
       T.concat ["type ", n, ts', " = ", pretty t]

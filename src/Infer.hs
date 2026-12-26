@@ -137,7 +137,7 @@ import TypedIR (
     typeOfTypedBlock,
     Chunk,
     TopLevelStat(..),
-    FunctDecl(..), HandlerClause,
+    FunctDecl(..), ConstDecl(..), HandlerClause,
     pattern TEInt, pattern TEFloat, pattern TEBoolean, pattern TEString,
     pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
     pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
@@ -535,7 +535,12 @@ coerceExprTo scope target expr = do
   src <- typeOfTypedExprIn scope expr
   let targetMentions = typNeedsCoercion scope Set.empty typ
       sourceMentions = typNeedsCoercion scope Set.empty src
+  -- Outside a module that declares an opaque type, equal source and target
+  -- types need no boundary: the value still carries the wrapper the declaring
+  -- module put on it.  Inside that module the representation is transparent,
+  -- so a raw representation can still need sealing at the same type.
   if not (concreteCoercionTarget typ && (targetMentions || sourceMentions))
+       || (typ == src && not (Scope.hasLocalOpaque scope))
     then pure expr
     else emit scope typ expr
 
@@ -728,6 +733,7 @@ declaredInterface (Module header stats) =
     { inName = mhName header
     , inValues = Map.fromList $
         [ (d.fName, functScheme d) | Types.SFunctDef _ d <- stats ]
+        <> [ (d.constName, monoScheme d.constType) | Types.SConstDef _ d <- stats ]
         <> concatMap constructors [ d | Types.SEnumDef _ d <- stats ]
     , inEnums = Map.fromList
         [ (enumName d, d) | Types.SEnumDef _ d <- stats ]
@@ -755,6 +761,58 @@ constructors def =
   [ (enumCaseName c, Scheme (enumParams def) [] [] Map.empty Map.empty (constructorTyp def c))
   | c <- enumCases def
   ]
+
+-- | Reject a @module val@ type that is not monomorphic first-order data.
+--   Enumerations are inspected through their declarations so a field of a
+--   function or a @var@ cell is refused; recursive enumerations terminate
+--   through the visited set.
+validateConstantType :: Scope -> Typ -> TypeCheckM ()
+validateConstantType scope = go Set.empty
+  where
+    bad what = throwTypeCheckError $ InferenceError $ T.concat [
+        "a `module val` constant must be first-order data, but its type has ", what
+      ]
+    go :: Set.Set (Text, Text) -> Typ -> TypeCheckM ()
+    go seen = \case
+      TInt -> pure ()
+      TFloat -> pure ()
+      TBoolean -> pure ()
+      TString -> pure ()
+      TBytes -> pure ()
+      TNil -> pure ()
+      TArray t _ -> go seen t
+      TPair a b _ -> go seen a >> go seen b
+      TRecord props _ ->
+        forM_ props $ \(TRecordProp m _ t) -> do
+          when (m == Var) $ bad "a `var` field"
+          go seen t
+      TEnum name args -> do
+        mapM_ (goArg seen) args
+        let key = ("enum", name)
+        unless (Set.member key seen) $ case Scope.findEnum True scope name of
+          Nothing -> pure ()
+          Just def -> do
+            let sub = zip (enumParams def) args
+            forM_ (enumCases def) $ \c ->
+              forM_ (enumCaseFields c) $ \(m, _, ft) -> do
+                when (m == Var) $ bad "a `var` enum field"
+                go (Set.insert key seen) (substTypeArgs sub ft)
+      TOpaque m n args -> do
+        mapM_ (goArg seen) args
+        let key = ("opaque", m <> "::" <> n)
+        unless (Set.member key seen) $ case Scope.findOpaque True scope m n of
+          Nothing -> bad "an opaque type"
+          Just def -> do
+            let sub = zip (opaqueParams def) args
+            go (Set.insert key seen) (substTypeArgs sub (opaqueRepr def))
+      TFunct _ -> bad "a function type"
+      TForall {} -> bad "a polymorphic type"
+      TVar _ -> bad "a type variable"
+      TCScalar _ -> bad "a C scalar"
+      TFlat n -> bad ("the unresolved type `" <> n <> "`")
+      TNothing -> bad "the bottom type"
+      TForeign _ _ -> bad "a foreign handle"
+    goArg seen = go seen . typeArgToTyp
 
 -- | The foreign declarations of a module, checked against the module's full
 --   scope: the boundary allowlist of every operation and the release operation
@@ -1029,6 +1087,7 @@ moduleScope args tables path header = do
         [ (imName imp, local)
         | (local, imp) <- resolved
         , imKind imp /= KindFunct
+        , imKind imp /= KindVal
         , local /= imName imp
         , FromModule _ <- [imOrigin imp]
         ]
@@ -1054,8 +1113,9 @@ moduleScope args tables path header = do
   where
     addAlias sc (qualified, alias) =
       case Scope.findBindingWithRow False sc (qaLocal alias) of
-        Just (ValueBinding scheme expr mut row td) ->
+        Just (ValueBinding scheme expr mut row td const) ->
           Scope.addBindingWithTypeDirected qualified scheme expr mut td row sc
+            >>= pure . (if const then Scope.setConstant qualified else id)
         Nothing -> pure sc
 
     -- The spelling a qualified use would need for a name an `as` renamed.
@@ -1131,6 +1191,13 @@ moduleScope args tables path header = do
               (Set.member (imName imp) (inTypeDirected face))
               Eff.empty
               s
+            Nothing -> pure s
+          KindVal -> case Map.lookup (imName imp) (inValues face) of
+            Just scheme -> do
+              s' <- Scope.addBindingWithTypeDirected
+                local (renameScheme renames scheme) (XVar local)
+                Val False Eff.empty s
+              pure (Scope.setConstant local s')
             Nothing -> pure s
           KindEnum -> case Map.lookup (imName imp) (inEnums face) of
             Just def -> Scope.addEnum (renameEnum renames local def) s
@@ -1274,6 +1341,14 @@ inferModule path globalScope (Module header chunk) = do
           sc' <- Scope.addForeignEffect (Types.foreignEffectName def) def sc
           pure (sc', sigs)
 
+      Types.SConstDef sp constDecl -> withDeclFrame ("module val " <> constDecl.constName) sp $ do
+        when (Scope.hasBinding False sc constDecl.constName) $
+          throwTypeCheckError $ DuplicateDefinition $
+            "the constant `" <> constDecl.constName <> "` is defined twice"
+        let scheme = monoScheme constDecl.constType
+        sc' <- Scope.addBinding constDecl.constName scheme (XVar constDecl.constName) Val sc
+        pure (Scope.setConstant constDecl.constName sc', sigs)
+
       Types.SFunctDef sp functDecl -> withDeclFrame ("funct " <> functDecl.fName) sp $ do
         let (retFxs, retTyp) = functDecl.fRet
             argTypes = map snd functDecl.fArgs
@@ -1321,7 +1396,29 @@ inferModule path globalScope (Module header chunk) = do
         ]
       scope1' = foldl (\sc n -> Scope.setTypeDirected n True sc) scope1 (Set.toList tdNames)
 
-  -- Второй проход: типизируем тела функций и обновляем схемы
+  -- Второй проход: типизируем константы и тела функций и обновляем схемы.
+  let constDecls = [ d | Types.SConstDef _ d <- chunk ]
+  (constScope, typedConsts) <- foldM (\(sc, acc) constDecl -> do
+      let frame = EFIr $ IrFrame ("module val " <> constDecl.constName)
+            (Types.exprSpan (constDecl.constExpr))
+      (finalTyp, typedExpr, sc') <- withErrorStack frame $ do
+        validateConstantType sc constDecl.constType
+        InferResult bodyExpr bodyFxs scBody <-
+          inferExpr (enterScope sc) constDecl.constExpr
+        bodyTyp <- typeOfTypedExprIn scBody bodyExpr
+        scTyped <- subsumesType scBody bodyTyp constDecl.constType
+        scFlushed <- flushReadObligations scTyped
+        scRows <- subsumesEffRow scFlushed bodyFxs (RClosed [])
+        finalTyp <- applyTypeSubst scRows constDecl.constType
+        validateConstantType scRows finalTyp
+        expr' <- coerceExprTo scRows finalTyp bodyExpr
+        pure (finalTyp, expr', scRows)
+      let scheme' = monoScheme finalTyp
+          binding = ValueBinding scheme' (XVar constDecl.constName) Val Eff.empty False True
+      pure (sc { values = Map.insert constDecl.constName binding (values sc) }
+           , acc <> [TypedIR.SConstDef (TypedIR.ConstDecl constDecl.constName finalTyp typedExpr)] )
+    ) (scope1', []) constDecls
+
   (finalScope, typedFuns) <- foldM (\(sc, acc) (functDecl, retFxs, retTyp) -> do
       let funScope = enterScope sc
       scopeWithArgs <- foldM (\sc' (argName, argTyp) ->
@@ -1398,7 +1495,7 @@ inferModule path globalScope (Module header chunk) = do
           -- is therefore empty.
           updatedValues = Map.insert functDecl.fName
             (ValueBinding finalScheme (XVar functDecl.fName) Val Eff.empty
-              (Set.member functDecl.fName tdNames))
+              (Set.member functDecl.fName tdNames) False)
             (values sc)
 
           finalArgs = zip (map fst functDecl.fArgs) finalArgTypes
@@ -1416,7 +1513,7 @@ inferModule path globalScope (Module header chunk) = do
                 else [])
 
       pure (sc {values = updatedValues}, acc <> [TypedIR.SFunctDef typedFunctDecl])
-    ) (scope1', []) funSigs
+    ) (constScope, []) funSigs
 
   -- Собираем остальные топ-левел статы
   otherStats <- forM chunk $ \case
@@ -1428,19 +1525,22 @@ inferModule path globalScope (Module header chunk) = do
     Types.SRowDef _ rowDef -> pure $ Just $ TypedIR.SRowDef rowDef
     Types.SEnumDef _ enumDef -> pure $ Just $ TypedIR.SEnumDef enumDef
     Types.SFunctDef _ _ -> pure Nothing
+    Types.SConstDef _ _ -> pure Nothing
 
   -- What the module offers: the schemes the bodies were given, the enums and
   -- the effects.  A signature is mandatory, so this is the same interface
   -- 'declaredInterface' reads off the declarations, now with the rows the
   -- checker solved.
   let funNames = [ n | TypedIR.SFunctDef (TypedIR.FunctDecl n _ _ _ _ _ _) <- typedFuns ]
+      constNames = [ TypedIR.tcName c | TypedIR.SConstDef c <- typedConsts ]
+      valueNames = funNames <> constNames
       enumDefs = [ d | Types.SEnumDef _ d <- chunk ]
       face = Interface
         { inName = mhName header
         , inValues = Map.fromList $
             [ (name, scheme)
-            | name <- funNames
-            , Just (ValueBinding scheme _ _ _ _) <- [Map.lookup name (values finalScope)]
+            | name <- valueNames
+            , Just (ValueBinding scheme _ _ _ _ _) <- [Map.lookup name (values finalScope)]
             ]
             <> concatMap constructors enumDefs
         , inEnums = Map.fromList [ (enumName d, d) | d <- enumDefs ]
@@ -1453,7 +1553,7 @@ inferModule path globalScope (Module header chunk) = do
             [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d <- chunk ]
         }
 
-  pure (Module header $ catMaybes (otherStats <> map Just typedFuns), face)
+  pure (Module header $ catMaybes (otherStats <> map Just typedConsts <> map Just typedFuns), face)
 
 wrapTypedExprWithCell :: TypedExpr -> EffRow -> EffRow
 wrapTypedExprWithCell e r =
@@ -1542,7 +1642,7 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
           , T.intercalate ", " [ "`" <> n <> "`" | (n, _, _) <- candidates ]
           , "), so a use of it is ambiguous: name its effect in a row, or handle it"
           ]
-      Just (ValueBinding scheme _ mut' row _) -> do
+      Just (ValueBinding scheme _ mut' row _ _) -> do
         -- The pending row belongs to the delayed computation, so it must be
         -- instantiated together with the scheme: a @val@ binding can be
         -- polymorphic in the row of the thunk it stores.
@@ -2306,7 +2406,7 @@ inferLetPattern row scope = \case
 --   the same builtin.  The binding's expression keeps the declared name, which
 --   is what the builtin table knows.
 isTypeDirectedBinding :: ValueBinding -> Bool
-isTypeDirectedBinding (ValueBinding _ expr _ _ td) =
+isTypeDirectedBinding (ValueBinding _ expr _ _ td _) =
   td || case expr of
     NLambda (NativeLambdaSign n _ _ _) -> Builtins.isTypeDirected n
     _ -> False
@@ -2314,7 +2414,7 @@ isTypeDirectedBinding (ValueBinding _ expr _ _ td) =
 -- | Is the binding the builtin `parse`-style native that needs a type argument
 --   to know what to build?
 isNativeTypeDirectedBinding :: ValueBinding -> Bool
-isNativeTypeDirectedBinding (ValueBinding _ expr _ _ _) =
+isNativeTypeDirectedBinding (ValueBinding _ expr _ _ _ _) =
   case expr of
     NLambda (NativeLambdaSign n _ _ _) -> Builtins.isTypeDirected n
     _ -> False
@@ -2453,7 +2553,7 @@ firstUnsupported rep = case trShape rep of
 inferWithTypeDirected
   :: Scope -> Text -> ValueBinding -> [TypeArg] -> [EffCons] -> [EffRow]
   -> InferM TypedExpr
-inferWithTypeDirected scope v b@(ValueBinding scheme _ _ _ _) ts es rs = do
+inferWithTypeDirected scope v b@(ValueBinding scheme _ _ _ _ _) ts es rs = do
   unless (null es && null rs) $
     throwTypeCheckError $ ApplicationError $ T.concat [
         "`", v, "` takes no effect or row arguments"
@@ -2490,7 +2590,7 @@ inferWithTypeDirected scope v b@(ValueBinding scheme _ _ _ _) ts es rs = do
 inferWithBinding
   :: Scope -> Text -> ValueBinding -> [TypeArg] -> [EffCons] -> [EffRow]
   -> InferM TypedExpr
-inferWithBinding scope v (ValueBinding scheme _ mut row _) ts es rs = do
+inferWithBinding scope v (ValueBinding scheme _ mut row _ _) ts es rs = do
   let tys = map typeArgToTyp ts
   when (length tys > length (_ts scheme)) $
     throwTypeCheckError $ ApplicationError $ T.concat [
@@ -3019,10 +3119,16 @@ inferApply scope callee0 arg0 = do
     TFunct _ -> pure ()
     TForall{} -> pure ()
     TVar{} -> pure ()
-    other -> throwTypeCheckError $ ApplicationError $ T.concat [
-        "`", pretty callee, "` has type `", pretty other,
-        "`, which is not a function, so it cannot be applied"
-      ]
+    other
+      | XVar v <- callee
+      , Just (ValueBinding _ _ _ _ _ True) <- Scope.findBindingWithRow True calleeScope v ->
+          throwTypeCheckError $ ApplicationError $ T.concat [
+              "`", v, "` is a constant, not a function; write `", v, "` without `()`"
+            ]
+      | otherwise -> throwTypeCheckError $ ApplicationError $ T.concat [
+          "`", pretty callee, "` has type `", pretty other,
+          "`, which is not a function, so it cannot be applied"
+        ]
 
   -- One arrow per argument.  `chain` keeps the callee type of every step:
   -- each step is a call of its own, and the row it charges is the latent row of
@@ -3160,7 +3266,7 @@ comparisonBuiltin scope = go
   where
     go = \case
       TEXVar v _ -> case Scope.findBindingWithRow True scope v of
-        Just (ValueBinding _ (NLambda (NativeLambdaSign n _ _ _)) _ _ _)
+        Just (ValueBinding _ (NLambda (NativeLambdaSign n _ _ _)) _ _ _ _)
           | n == "==" || n == "!=" -> Just n
         _ -> Nothing
       TEParen _ -> Nothing
@@ -3645,7 +3751,7 @@ inferStatNode scope stat =
     (scheme, mut, pending) <- case Scope.findBindingWithRow True scope n of
       Nothing -> throwTypeCheckErrorWithNotes (UndefinedVariable n)
         (valueNotes scope [] n)
-      Just (ValueBinding scheme _ mut' row _) -> pure (scheme, mut', row)
+      Just (ValueBinding scheme _ mut' row _ _) -> pure (scheme, mut', row)
     (varT, pending', scope') <- instantiateTypeSchemeWithRow scope scheme pending
     -- A plain `x := e` rebinds `x` without reading it (T-Rebind).  A path
     -- assignment has to reach the record first, so the name and the fields on
@@ -4023,7 +4129,7 @@ classifyMention :: Scope -> Text -> TypeCheckM MentionClass
 classifyMention scope n =
   case Scope.findBindingWithRow True scope n of
     Nothing -> pure MentionPure
-    Just (ValueBinding (Scheme _ _ _ _ _ t) _ mut row _)
+    Just (ValueBinding (Scheme _ _ _ _ _ t) _ mut row _ _)
       | mut == Var -> pure MentionState
       | otherwise -> do
           row' <- applyEffRowSubst scope row
@@ -4691,7 +4797,7 @@ checkSnapshotEnums :: Scope -> Set.Set Text -> TypeCheckM ()
 checkSnapshotEnums scope = mapM_ check . Set.toList
   where
     check name = case Scope.findBindingWithRow True scope name of
-      Just (ValueBinding (Scheme _ _ _ _ _ t) _ _ _ _) -> do
+      Just (ValueBinding (Scheme _ _ _ _ _ t) _ _ _ _ _) -> do
         t' <- applyTypeSubst scope t
         when (not (isFunctionTyp t') && typeContainsUnfreezableEnum scope t') $
           throwTypeCheckError $ TypeError $ T.concat [

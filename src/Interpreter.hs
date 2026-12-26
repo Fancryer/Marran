@@ -922,6 +922,7 @@ data InterpState = InterpState
   , sSpan       :: IORef Span            -- ^ where the interpreter currently is
   , sCmdArgs    :: [String]              -- ^ the command line, read by `System@args`
   , sVarCtors   :: Set Text              -- ^ constructors that allocate a `var` field
+  , sConstantNames :: Map Int Text       -- ^ qualified names of module constants, by cell id
   , sEnumDefs   :: Map Text EnumDef      -- ^ declarations for the run-time enum check
   , sFrozen     :: Bool                  -- ^ evaluating snapshot code right now
   , sNetHandles :: IntMap NetHandle      -- ^ open sockets and listeners, by handle
@@ -1175,6 +1176,7 @@ findMainOf prog = listToMaybe
 evalProgram :: Program IR.TopLevelStat -> EnvId -> Interp (Map FilePath EnvId)
 evalProgram prog root = do
   envs <- foldM unitStep Map.empty (progUnits prog)
+  initializeProgramConstants prog envs
   pure envs
   where
     unitStep envs (Unit _ mods) = do
@@ -1186,7 +1188,7 @@ evalProgram prog root = do
         pure (p, eid, m)
       -- Own declarations first: a function's body may call any function of its
       -- own module, including itself.
-      forM_ fresh $ \(p, eid, m) -> evalModule p eid (modDecls m)
+      forM_ fresh $ \(p, eid, m) -> evalModule p (mhName (modHeader m)) eid (modDecls m)
       -- Then the imported names, copied from the module that declares them.
       -- The members of this unit are already in the map: a cycle imports from
       -- itself just like any other module, and the other member's environment
@@ -1219,7 +1221,7 @@ evalProgram prog root = do
                   ops <- gets (Map.findWithDefault [] (path, imName imp) . sForeignEffectOps)
                   forM_ ops $ \op -> copyFrom eid src op op
           FromModule _
-            | imKind imp /= KindFunct -> pure ()
+            | imKind imp /= KindFunct && imKind imp /= KindVal -> pure ()
           FromModule path -> case Map.lookup path envs of
             Nothing -> pure ()
             Just src -> copyFrom eid src local (imName imp)
@@ -1243,9 +1245,27 @@ evalProgram prog root = do
           pure ()
         Nothing -> pure ()
 
+-- | Force every module constant once before the program's entry point runs.
+--   The units are already in dependency order, and within a unit the modules
+--   and declarations keep their source order; forcing a cell on demand during
+--   another initializer reaches the same cell and reports a cycle instead of
+--   looping.
+initializeProgramConstants :: Program IR.TopLevelStat -> Map FilePath EnvId -> Interp ()
+initializeProgramConstants prog envs =
+  forM_ (progUnits prog) $ \(Unit _ mods) ->
+    forM_ mods $ \(p, Module _ decls) ->
+      forM_ [ cd | IR.SConstDef cd <- decls ] $ \cd ->
+        case Map.lookup p envs of
+          Nothing -> pure ()
+          Just eid -> do
+            env <- getEnv eid
+            case Map.lookup (IR.tcName cd) env.bindings of
+              Just (_, addr) -> void (whnfAddr addr)
+              Nothing -> pure ()
+
 -- | Bind one module's own declarations into an environment.
-evalModule :: FilePath -> EnvId -> [IR.TopLevelStat] -> Interp ()
-evalModule modulePath env0 chunk = do
+evalModule :: FilePath -> Text -> EnvId -> [IR.TopLevelStat] -> Interp ()
+evalModule modulePath moduleName env0 chunk = do
   forM_ [d | IR.SOpaqueDef d <- chunk] $ \d ->
     modify $ \st -> st {sOpaqueDefs = Map.insert (opaqueModule d, opaqueName d) d st.sOpaqueDefs}
   forM_ [d | IR.SForeignEffectDef d <- chunk] $ \d ->
@@ -1280,6 +1300,18 @@ evalModule modulePath env0 chunk = do
       let muts = [m | (m, _, _) <- enumCaseFields c]
       ctor <- makeConstructor env0 (enumCaseName c) muts
       void $ bindValAddrIn env0 (enumCaseName c) ctor
+  void $ bindModuleConstants moduleName env0 chunk
+
+-- | Bind one module's @module val@ declarations as lazy cells.  The cell is
+--   forced at startup by 'initializeProgramConstants' (or on demand when
+--   another initializer reads it), so the initializer is evaluated once.
+bindModuleConstants :: Text -> EnvId -> [IR.TopLevelStat] -> Interp [Address]
+bindModuleConstants moduleName env0 chunk = forM [ cd | IR.SConstDef cd <- chunk ] $ \cd -> do
+  addr <- alloc (VThunk (IR.tcExpr cd) env0)
+  void $ bindValAddrIn env0 (IR.tcName cd) addr
+  modify $ \st -> st {sConstantNames =
+    Map.insert (addrId addr) (moduleName <> "::" <> IR.tcName cd) (sConstantNames st)}
+  pure addr
 
 -- | An out-of-memory condition as a diagnostic.  Kept separate from 'interpret'
 --   so that the mapping can be tested without actually exhausting memory.
@@ -2607,7 +2639,7 @@ buildInitialEnv _cmdArgs = do
   -- Byte strings.  The buffer stays contiguous: `slice` shares it,
   -- `concat` and `repeat` copy, and only `to_array` builds
   -- one cell per byte.
-  bytesEmptyAddr <- native1 "empty" $ \_ -> alloc (VBytes BS.empty)
+  bytesEmptyAddr <- alloc (VBytes BS.empty)
   bytesLengthAddr <- native1 "length" $ \a ->
     withBytes "length" a $ \bs ->
       alloc $ VInt (fromIntegral (BS.length bs))
@@ -3357,7 +3389,7 @@ floatDiv x y = normalize (scientific n (-15))
 
 -- | Выполнение чанка (игнорируем декларации, просто идём дальше)
 evalChunk :: IR.Chunk -> Interp Value
-evalChunk mod'@(Module _ chunk) = do
+evalChunk mod'@(Module header chunk) = do
   env0 <- currentEnv
   forM_ [d | IR.SOpaqueDef d <- chunk] $ \d ->
     modify $ \st -> st {sOpaqueDefs = Map.insert (opaqueModule d, opaqueName d) d st.sOpaqueDefs}
@@ -3382,6 +3414,8 @@ evalChunk mod'@(Module _ chunk) = do
       let muts = [m | (m, _, _) <- enumCaseFields c]
       ctor <- makeConstructor env0 (enumCaseName c) muts
       void $ bindValAddrIn env0 (enumCaseName c) ctor
+  constAddrs <- bindModuleConstants (mhName header) env0 chunk
+  forM_ constAddrs (void . whnfAddr)
 
   let mainDecl = findMain mod'
   case mainDecl of
@@ -3972,17 +4006,23 @@ blackholeError :: Address -> Interp a
 blackholeError a = do
   v <- readCell a
   current <- currentSpan
+  constName <- Map.lookup (addrId a) <$> gets sConstantNames
   let sp = case v of
         VThunk e _ -> teSpan e
         VImmThunk e _ -> teSpan e
         VDefer d -> deferSpan d
         _ -> current
-      message = T.concat [
-          "the value of this binding depends on itself: computing it needs the ",
-          "same cell again, so it never gets a value. A delayed computation ",
-          "reads a mutable binding as it is when it is forced, so ",
-          "`val y = + x 1; x := + y 1` makes `y` and `x` wait for each other."
-        ]
+      message = case constName of
+        Just n -> T.concat [
+            "the constant `", n, "` is initialized through a cycle: ",
+            "its initializer depends on itself, directly or through a pure function"
+          ]
+        Nothing -> T.concat [
+            "the value of this binding depends on itself: computing it needs the ",
+            "same cell again, so it never gets a value. A delayed computation ",
+            "reads a mutable binding as it is when it is forced, so ",
+            "`val y = + x 1; x := + y 1` makes `y` and `x` wait for each other."
+          ]
   lift $ throwError (InterpError message sp (Just "E0020"))
 
 -- | Приводит VThunk к значению и возвращает его адрес
@@ -6499,6 +6539,7 @@ initialInterpState root = do
   sSpan       = spanRef,
   sCmdArgs    = [],
   sVarCtors   = Set.empty,
+  sConstantNames = Map.empty,
   sEnumDefs   = Map.empty,
   sFrozen     = False,
   sNetHandles = IM.empty,

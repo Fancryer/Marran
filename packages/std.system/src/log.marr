@@ -1,4 +1,4 @@
-module Log [Level Logger level_from_string default enabled debug info warn error]
+module Log [Level Logger level_of_string default enabled debug info warn error]
 
 //| Leveled logging to standard error.
 //|
@@ -17,7 +17,7 @@ enum Level | Debug | Info | Warn | Error
 
 type Logger = #{val level Level}
 
-funct level_from_string (s String) : Maybe#[Level] =
+funct level_of_string (s String) : Maybe#[Level] =
   match lower (trim s) to
   | 'debug' => Some Debug
   | 'info' => Some Info
@@ -26,7 +26,7 @@ funct level_from_string (s String) : Maybe#[Level] =
   | _ => None
 
 funct default () : {Env} Logger =
-  match level_from_string $ get_or 'MARR_LOG_LEVEL' 'info' to
+  match level_of_string $ get_or 'MARR_LOG_LEVEL' 'info' to
   | #Some level => make_logger level
   | #None => make_logger Info
 

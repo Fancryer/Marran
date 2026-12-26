@@ -1,5 +1,5 @@
 module Array [
-  alen
+  len
   empty
   head
   tail
@@ -24,7 +24,7 @@ module Array [
 ]
 
 import @native Arrays [
-  alen
+  alen as len
   empty
   head
   tail
@@ -42,16 +42,16 @@ import @native Arrays [
   prepend
   append
 ]
-import list [reverse as list_reverse of_array to_array]
+import list [reverse of_array to_array]
 import @native Numbers [- +]
 import @native Conv [==]
 import maybe [Maybe]
 
-funct last [A] (a [A]) : {Error} A = at a (alen a `-` 1)
+funct last [A] (a [A]) : {Error} A = at a (len a `-` 1)
 
 //| Reverse in linear time through the list representation; a direct
 //|   index-by-index copy would read `at` in a loop and stay quadratic.
-funct reverse [A] (a [A]) : [A] = to_array $ list_reverse $ of_array a
+funct reverse [A] (a [A]) : [A] = to_array $ list::reverse $ of_array a
 
 funct find [A] {| R} (p A -> `R Boolean) (a [A]) : `R Maybe#[A] =
   match a to | [] => None | [x; xs] => if p x then Some x else find p xs

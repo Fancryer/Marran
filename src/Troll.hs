@@ -31,6 +31,7 @@ import Control.Monad (foldM, forM, forM_, unless, void, when)
 import Control.Monad.Cont (callCC)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits ((.&.))
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.IntMap.Strict as IntMap
 import Data.IntMap.Strict (IntMap)
 import qualified Data.Map.Strict as Map
@@ -44,7 +45,7 @@ import System.IO (hPutStrLn, stderr)
 import Bamse
   ( Archive(..), ArgTuple(..), Block(..), Constant(..), EffectEntry(..)
   , EffectOp(..), EnumCase(..), EnumEntry(..), EnumField(..)
-  , FileEntry(..), FloatConst(..), HandlerCapture(..), HandlerClause(..)
+  , FileEntry(..), FloatConst(..), Global(..), HandlerCapture(..), HandlerClause(..)
   , HandlerEntry(..), Instruction(..), Meta(..), NativeEntry(..), Opcode(..)
   , SpanEntry(..), TypeEntry(..), noEntry
   )
@@ -137,6 +138,11 @@ data Runtime = Runtime
     -- | One entry per @SYM @ import: the interpreter declaration the linker
     --   bound to it, or 'Nothing' when the import names a type or an effect.
   , rtFallbacks :: V.Vector (Maybe Address)
+    -- | The @GLOB@ table: one cell per top-level constant, and the status
+    --   that says whether its initializer has run.
+  , rtGlobalEntries :: V.Vector Global
+  , rtGlobals :: V.Vector Address
+  , rtGlobalStatus :: V.Vector (IORef GlobalStatus)
     -- | The @SPAN@ table: the source position of each instruction.  The
     --   machine moves the diagnostic position to it before executing the
     --   instruction, so an error a native raises names the call it came from
@@ -151,6 +157,8 @@ data Runtime = Runtime
 data Outcome
   = ExecTop Value
   | ExecHost Address
+
+data GlobalStatus = GlobalUninit | GlobalInitializing | GlobalReady
 
 -- ---------------------------------------------------------------------------
 -- Entry
@@ -169,7 +177,10 @@ runArchiveWith traced root fallbacks arc = do
       vmError ("the enum table entry cannot be read: " <> reason)
     [] -> pure (Map.fromList [ (n, d) | (n, Right d) <- decodedEnums ])
   registerEnumDefs (Map.elems enums)
-  let rt = runtime enums
+  globalCells <- forM (arcGlobals arc) $ \_ -> alloc VBottom
+  globalStatus <- forM (arcGlobals arc) $ \_ -> liftIO (newIORef GlobalUninit)
+  let rt = runtime enums globalCells globalStatus
+  forM_ [0 .. length (arcGlobals arc) - 1] (void . ensureGlobal rt)
   entry <- case metaEntryBlock (arcMeta arc) of
     b | b == noEntry -> vmError "the archive has no entry block"
       | otherwise -> pure (fromIntegral b)
@@ -194,7 +205,7 @@ runArchiveWith traced root fallbacks arc = do
       [ ( entryName, enumTableEntry strings typeTexts e )
       | e <- arcEnums arc
       , Just entryName <- [strings V.!? fromIntegral (enumName e)] ]
-    runtime enums = Runtime
+    runtime enums globalCells globalStatus = Runtime
       { rtRoot = root
       , rtTrace = traced
       , rtCode = V.fromList (arcInstructions arc)
@@ -211,11 +222,48 @@ runArchiveWith traced root fallbacks arc = do
       , rtEffectEntries = V.fromList (arcEffects arc)
       , rtHandlers = V.fromList (arcHandlers arc)
       , rtFallbacks = fallbacks
+      , rtGlobalEntries = V.fromList (arcGlobals arc)
+      , rtGlobals = V.fromList globalCells
+      , rtGlobalStatus = V.fromList globalStatus
       , rtSpans = V.fromList (arcSpans arc)
       , rtFiles = V.fromList
           [ strings V.!? fromIntegral (filePath f)
           | f <- arcFiles arc ]
       }
+
+-- | Run one constant's initializer, if it has not run yet.  A read of another
+--   constant during initialization enters the same check, so a cycle is
+--   reported instead of looping.
+ensureGlobal :: Runtime -> Int -> Interp Address
+ensureGlobal rt i
+  | i < 0 || i >= V.length (rtGlobals rt) =
+      vmError "a global index is out of range"
+  | otherwise = do
+      let ref = rtGlobalStatus rt V.! i
+          cell = rtGlobals rt V.! i
+          entry = rtGlobalEntries rt V.! i
+      status <- liftIO (readIORef ref)
+      case status of
+        GlobalReady -> pure cell
+        GlobalInitializing -> do
+          name <- stringAt rt (globalName entry)
+          rtError $ T.concat [
+              "the constant `", name, "` is initialized through a cycle: ",
+              "its initializer depends on itself, directly or through a pure function"
+            ]
+        GlobalUninit -> do
+          liftIO (writeIORef ref GlobalInitializing)
+          if globalInitBlock entry == noEntry
+            then do
+              liftIO (writeIORef ref GlobalReady)
+              pure cell
+            else do
+              value <- runBlockWith rt False (fromIntegral (globalInitBlock entry)) [] []
+              value' <- whnfShape value
+              v <- readCell value'
+              writeCell cell v
+              liftIO (writeIORef ref GlobalReady)
+              pure cell
 
 -- | 'runBlock' with the captures of a compiled closure.  The frame's slots are
 --   the arguments, then the captured cells, which is the layout @LOADCAP@
@@ -745,6 +793,22 @@ execSlow rt pc fr stack rest = do
           caps <- withFreshFreezeMemo (mapM freezeCapture captures)
           cell <- deferBlockCall rt True blk caps []
           advance fr (IValue cell : stack')
+
+    OpLoadGlobal -> do
+      let ref = op 0
+      if ref .&. 0x80000000 /= 0
+        then do
+          let i = fromIntegral (ref .&. 0x7fffffff)
+          case rtFallbacks rt V.!? i of
+            Just (Just a) -> advance fr (IValue a : stack)
+            Just Nothing -> vmError "the imported constant is not a value"
+            Nothing -> vmError "an import index is out of range"
+        else do
+          cell <- ensureGlobal rt (fromIntegral ref)
+          advance fr (IValue cell : stack)
+
+    OpStoreGlobal ->
+      vmError "STOREGLOBAL is not allowed: module constants are immutable"
 
     OpPerform -> do
       let argc = fromIntegral (op 1)
@@ -1429,6 +1493,7 @@ constantValue rt = \case
   CInt i -> alloc (VInt i)
   CFloat f -> alloc (VFloat (floatOf f))
   CString s -> stringAt rt s >>= alloc . VString
+  CBytes b -> alloc (VBytes b)
   CBoolean b -> alloc (VBoolean b)
   CNil -> alloc VNil
   other -> vmError ("the compiled subset does not run the constant " <> T.pack (show other))

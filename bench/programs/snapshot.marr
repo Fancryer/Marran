@@ -26,21 +26,15 @@ funct make_book (sum Int) (count Int) : Book = #{val sum = sum; val count = coun
 //|   valid decimals; a malformed line folds to zero instead of failing the
 //|   run.
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle
-  | error e => default
-  | then n => n
+  under Error to (parse with [Int] text) handle | error e => default
 
 funct ints (xs [String]) : [Int] =
-  match xs to
-  | [] => []
-  | [x; rest] => prepend (int_or 0 x) (ints rest)
+  match xs to | [] => [] | [x; rest] => prepend (int_or 0 x) (ints rest)
 
 //| Feed every value to the closure.  The closure owns the mutable state, so
 //|   this loop itself is pure.
 funct feed (xs [Int]) (f Int -> {Var; Read; Rebind} Int) : {Var; Read; Rebind} () =
-  match xs to
-  | [] => ()
-  | [x; rest] => (f x; feed rest f)
+  match xs to | [] => () | [x; rest] => (f x; feed rest f)
 
 funct main () : {Output; File; System; Var; Read; Rebind; Cell; Error} () =
   match args () to
@@ -68,10 +62,19 @@ funct main () : {Output; File; System; Var; Read; Rebind; Cell; Error} () =
        //| does not move.
        val f1 = frozen_add 1;
        val f2 = frozen_add 2;
-       sayn ('RESULT rows=' `++` show n
-         `++` ' part=' `++` show frozen_total
-         `++` ' total=' `++` show total
-         `++` ' steps=' `++` show steps
-         `++` ' book=' `++` show frozen_book@sum
-         `++` ' snap=' `++` show f1
-         `++` ' snap2=' `++` show f2))
+       sayn
+         ('RESULT rows=' `++`
+           show n `++`
+           ' part=' `++`
+           show frozen_total `++`
+           ' total=' `++`
+           show total `++`
+           ' steps=' `++`
+           show steps `++`
+           ' book=' `++`
+           show frozen_book@sum `++`
+           ' snap=' `++`
+           show f1 `++`
+           ' snap2=' `++`
+           show f2)
+      )

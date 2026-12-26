@@ -68,7 +68,11 @@ FFI and opaque-type surface, `using` and the `rec`/signed-literal changes with
 migration notes for every breaking change.  `0.3.0.2` makes imports
 qualified-only by default, removes the `#` import selector and the native
 operation prefixes, and replaces the package path prefix with `@package`, with
-dedicated migration diagnostics for the old spellings.  In particular, the
+dedicated migration diagnostics for the old spellings.  `0.3.0.3` adds
+`module val` constants and replaces the nullary standard-library constants
+(`Bytes.empty`, `Math.pi`, `Math.e`, `Format.empty`, `Path.separator`,
+`Http.default_limits`) with top-level values; calling an old `name ()` spelling
+is rejected with a diagnostic pointing to the constant.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -103,6 +107,15 @@ The language work after `0.2.9.9` is fixed as follows.
   the package path prefix and the native `bytes_`, `file_`, `net_`,
   `process_` and `time_` prefixes are removed with migration diagnostics, and
   `Mutation`, `Io` and `Main` are built-in row aliases.
+- **`0.3.0.3` — top-level constants and provisional standard library.**
+  `module val` declares monomorphic, pure, first-order constants initialized
+  before `main` and stored as immutable `GLOB` cells.  `val` is the default
+  field qualifier, record literals accept field shorthand, and export lists
+  accept qualified re-export groups.  The constants `Bytes.empty`, `Math.pi`,
+  `Math.e`, `Format.empty`, `Path.separator` and `Http.default_limits` replace
+  their nullary functions, `net.Socket`, `net.Listener` and `format.Builder`
+  become opaque, and `net`, `http`, `format`, `path`, `bytes` and `math`
+  become stable for the rest of `0.3`.
 - **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
   of FFI on a real task, and the first package with a native artifact that Mörkö
   distributes.
@@ -147,7 +160,7 @@ The interface and archive formats state their supported versions:
 - `ilyn` `formatVersion` 1 and 2 are read; 2 is written; any other version is
   refused (`E0023`).  The compiler writes interfaces but does not read them
   back as a cache, so a stale interface does not skip checking.
-- BAMSE `formatVersion` 2 is the archive format; any other version is refused
+- BAMSE `formatVersion` 3 is the archive format; any other version is refused
   (`E0024`).
 - `marr.bamse` index `formatVersion` 1 and `builtinVersion` 1 are the index
   format; a mismatch is `E0024`.

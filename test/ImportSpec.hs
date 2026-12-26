@@ -103,6 +103,65 @@ iSpec = describe "imports" $ do
       ]
     printed r `shouldBe` Right ["101"]
 
+  it "keeps same-named exports of mutually importing modules apart" $ do
+    let a = T.unlines
+          [ "module A [funct value funct from_b]"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , "import b [value as b_value]"
+          , ""
+          , "funct value () : Int = 10"
+          , ""
+          , "funct from_b () : Int = b_value ()"
+          ]
+        b = T.unlines
+          [ "module B [funct value funct from_a]"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , "import a [value as a_value]"
+          , ""
+          , "funct value () : Int = 20"
+          , ""
+          , "funct from_a () : Int = a_value ()"
+          ]
+    r <- runFiles [ ("a.marr", a), ("b.marr", b) ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import a [value as a_value from_b]"
+      , "import b [value as b_value from_a]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (a_value ());"
+      , "  sayn (b_value ());"
+      , "  sayn (from_b ());"
+      , "  sayn (from_a ())"
+      ]
+    printed r `shouldBe` Right ["10", "20", "20", "10"]
+
+  it "imports and re-exports module constants" $ do
+    let library = T.unlines
+          [ "module Library [val answer val doubled]"
+          , "import @native Numbers [+]"
+          , ""
+          , "module val answer : Int = + 20 22"
+          , "funct twice (x Int) : Int = + x x"
+          , "module val doubled : Int = twice answer"
+          ]
+        middle = T.unlines
+          [ "module Middle [Library [val answer as ans]]"
+          , "import library"
+          ]
+    r <- runFiles [ ("library.marr", library), ("middle.marr", middle) ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import @native Numbers [+]"
+      , "import middle [val ans]"
+      , ""
+      , "module val total : Int = + ans 1"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn total"
+      ]
+    printed r `shouldBe` Right ["43"]
+
   it "reports a missing module, naming where it looked" $ do
     r <- runFiles [] $ T.unlines
       [ "module Main"
@@ -258,6 +317,120 @@ iSpec = describe "imports" $ do
       , "  sayn (one 1)"
       ]
     printed r `shouldBe` Right ["101"]
+
+  it "re-exports a declaration from a qualified import with a group and an alias" $ do
+    let middle = T.unlines
+          [ "module Middle [numbers [funct one as uno]]"
+          , "import numbers"
+          ]
+    r <- runFiles
+      [ ("numbers.marr", numbers)
+      , ("middle.marr", middle)
+      ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import middle [uno]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (uno 1)"
+      ]
+    printed r `shouldBe` Right ["101"]
+
+  it "does not put a qualified re-export into the module's own scope" $ do
+    let middle = T.unlines
+          [ "module Middle [numbers [funct one]]"
+          , "import numbers"
+          , ""
+          , "funct use (x Int) : Int = one x"
+          ]
+    r <- runFiles
+      [ ("numbers.marr", numbers)
+      , ("middle.marr", middle)
+      ] $ T.unlines
+      [ "module Main"
+      , "import middle [_]"
+      , ""
+      , "funct main () : Int = use 1"
+      ]
+    case r of
+      Left err -> err `shouldSatisfy` ("`one` is not in scope" `isInfixOf`)
+      Right out -> expectationFailure $
+        "a qualified re-export must not add an unqualified name: " ++ take 300 out
+
+  it "brings enum constructors through a qualified re-export" $ do
+    let middle = T.unlines
+          [ "module Middle [palette [enum Colour]]"
+          , "import palette"
+          ]
+    r <- runFiles
+      [ ("palette.marr", palette)
+      , ("middle.marr", middle)
+      ] $ T.unlines
+      [ "module Main"
+      , "import @native Output [sayn]"
+      , "import middle [enum Colour]"
+      , ""
+      , "funct main () : {Output} () ="
+      , "  sayn (match (Red) to | #Red => 1 | #Green => 2)"
+      ]
+    printed r `shouldBe` Right ["1"]
+
+  it "reports a clash between two qualified re-exports" $ do
+    let other = T.unlines
+          [ "module Other [funct one]"
+          , "funct one (x Int) : Int = x"
+          ]
+        middle = T.unlines
+          [ "module Middle [numbers [funct one] other [funct one]]"
+          , "import numbers"
+          , "import other"
+          ]
+    r <- runFiles
+      [ ("numbers.marr", numbers)
+      , ("other.marr", other)
+      , ("middle.marr", middle)
+      ] $ T.unlines
+      [ "module Main"
+      , "import middle [_]"
+      , ""
+      , "funct main () : () = ()"
+      ]
+    case r of
+      Left err -> do
+        err `shouldSatisfy` ("`one` is exported more than once" `isInfixOf`)
+        err `shouldSatisfy` ("rename one of them with `as`" `isInfixOf`)
+      Right _ -> expectationFailure "a re-export clash must be a diagnostic"
+
+  it "reports a qualified re-export of a module that was not imported qualified" $ do
+    let middle = T.unlines
+          [ "module Middle [numbers [funct one]]"
+          ]
+    r <- runFiles
+      [ ("numbers.marr", numbers)
+      , ("middle.marr", middle)
+      ] $ T.unlines
+      [ "module Main"
+      , "import middle [_]"
+      , ""
+      , "funct main () : () = ()"
+      ]
+    case r of
+      Left err -> err `shouldSatisfy`
+        ("the module `numbers` is not imported by a qualified import" `isInfixOf`)
+      Right _ -> expectationFailure "a missing qualified import must be a diagnostic"
+
+  it "re-exports a native declaration from a qualified import" $ do
+    let middle = T.unlines
+          [ "module Middle [Output [sayn as shout]]"
+          , "import @native Output"
+          ]
+    r <- runFiles [ ("middle.marr", middle) ] $ T.unlines
+      [ "module Main"
+      , "import middle [shout]"
+      , ""
+      , "funct main () : {Output} () = shout 'ok'"
+      ]
+    printed r `shouldBe` Right ["ok"]
 
   it "does not leak a private name through a re-export" $ do
     -- `Middle` re-exports `one` and has a private `hidden` of its own; the name

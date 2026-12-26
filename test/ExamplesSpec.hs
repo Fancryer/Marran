@@ -2184,6 +2184,86 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Right out -> expectationFailure $
           "a field must not change mutability; got output: " ++ take 300 out
 
+    it "refuses to update a var field without writing var" $ do
+      r <- runSourceWithInput "record_update_var_omitted.marr" "" $ T.unlines
+        [ "funct main () : {Output; Var; Read; Cell; Rebind} () ="
+        , "  val base = #{ var a = 1 };"
+        , "  val s = #{ base | a = 2 };"
+        , "  sayn s"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0015" `isInfixOf`)
+          err `shouldSatisfy` ("var" `isInfixOf`)
+        Right out -> expectationFailure $
+          "an omitted update qualifier means val; got output: " ++ take 300 out
+
+  describe "field qualifiers default to val" $ do
+    it "omits val on enum fields, record types, literals, updates, patterns and type arguments" $ do
+      r <- runSourceWithInput "field_qualifier_defaults.marr" "" $ T.unlines
+        [ "enum Point"
+        , "| IPoint (x Int) (y Int)"
+        , "| FPoint (x Float) (y Float)"
+        , ""
+        , "type Rec = #{x Int; y Int}"
+        , ""
+        , "funct sum (p Point) : Int ="
+        , "  match (p) to"
+        , "  | #IPoint x y => x `+` y"
+        , "  | #FPoint x y => 0"
+        , ""
+        , "funct main () : {Output; Error} () ="
+        , "  val r = #{x = 5; y = 6};"
+        , "  val u = #{r | x = 7};"
+        , "  let #{x; y} = r in sayn (sum (IPoint x y));"
+        , "  sayn u;"
+        , "  sayn (parse with [#{x Int; y Int}] '#{x = 1; y = 2}')"
+        ]
+      case r of
+        Left err -> expectationFailure $ "field qualifiers must default to val: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["11", "#{val x = 7; val y = 6}", "#{val x = 1; val y = 2}"]
+
+  describe "record literal shorthand" $ do
+    it "expands a bare field to name = name" $ do
+      r <- runSourceWithInput "record_shorthand.marr" "" $ T.unlines
+        [ "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  val foo = 1;"
+        , "  val bar = 2;"
+        , "  val r = #{foo; val bar; var baz = 3};"
+        , "  sayn r;"
+        , "  sayn r@foo;"
+        , "  sayn r@bar"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a record shorthand must type-check: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["#{val bar = 2; var baz = 3; val foo = 1}", "1", "2"]
+
+    it "refuses shorthand in a record update" $ do
+      r <- runSourceWithInput "record_shorthand_update.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val foo = 1;"
+        , "  val r = #{x = 2};"
+        , "  val u = #{r | foo};"
+        , "  sayn u"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("E0013" `isInfixOf`)
+        Right out -> expectationFailure $
+          "an update must not accept record shorthand; got output: " ++ take 300 out
+
+    it "refuses shorthand with a type annotation" $ do
+      r <- runSourceWithInput "record_shorthand_annot.marr" "" $ T.unlines
+        [ "funct main () : {Output} () ="
+        , "  val foo = 1;"
+        , "  sayn #{foo Int}"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("E0013" `isInfixOf`)
+        Right out -> expectationFailure $
+          "shorthand with an annotation must be rejected; got output: " ++ take 300 out
+
   describe "builtins are as lazy as the language" $ do
     it "`and false x` never touches `x`" $ do
       -- `and` used to force its second argument unconditionally, so a program
@@ -2772,11 +2852,11 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       -- mentions it.  A conditional Read must not turn that into a definite
       -- one: the declaration only decides it after the signature is known.
       r <- runSourceWithInput "read_unresolved_pure.marr" "" $ T.unlines
-        [ "import array [foldl alen]"
+        [ "import array [foldl len]"
         , "funct myempty [K] () : [K] = []"
         , ""
         , "funct main () : {Output} () ="
-        , "  sayn (alen (foldl {acc p = acc} (myempty ()) [(1, 2), (3, 4)]))"
+        , "  sayn (len (foldl {acc p = acc} (myempty ()) [(1, 2), (3, 4)]))"
         ]
       case r of
         Left err -> expectationFailure $
@@ -2785,14 +2865,14 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "accepts a mention whose local val resolves to a pure type" $ do
       r <- runSourceWithInput "read_local_pure.marr" "" $ T.unlines
-        [ "import array [alen]"
+        [ "import array [len]"
         , "funct myempty [K] () : [K] = []"
         , ""
         , "funct f () : {} Int ="
         , "  val m = myempty ();"
         , "  val g = {(u) = m};"
         , "  val y : [Int] = m;"
-        , "  alen (g ())"
+        , "  len (g ())"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (f ())"
@@ -2804,11 +2884,11 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "charges Read when the unsolved type becomes a state array" $ do
       r <- runSourceWithInput "read_unresolved_state.marr" "" $ T.unlines
-        [ "import array [foldl alen]"
+        [ "import array [foldl len]"
         , "funct emptyState () : {} [#{var n : Int}] = []"
         , ""
         , "funct f () : {} Int ="
-        , "  alen (foldl {acc p = acc} (emptyState ()) (emptyState ()))"
+        , "  len (foldl {acc p = acc} (emptyState ()) (emptyState ()))"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (f ())"
@@ -2820,14 +2900,14 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "charges Read when a local val resolves to a state array" $ do
       r <- runSourceWithInput "read_local_state.marr" "" $ T.unlines
-        [ "import array [alen]"
+        [ "import array [len]"
         , "funct myempty [K] () : [K] = []"
         , ""
         , "funct f () : {} Int ="
         , "  val m = myempty ();"
         , "  val g = {(u) = m};"
         , "  val y : [#{var n : Int}] = m;"
-        , "  alen (g ())"
+        , "  len (g ())"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (f ())"
@@ -2873,6 +2953,77 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> expectationFailure $
           "a pair of a pure array and an open component needs no Read: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["0"]
+
+  describe "module constants" $ do
+    it "initializes constants before main and exposes native Bytes.empty" $ do
+      r <- runSourceWithInput "module_val.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "import @native Numbers [+]"
+        , "import @native Bytes [empty]"
+        , "module val a : Int = + 40 2"
+        , "module val b : Int = + a 1"
+        , "module val bs : Bytes = Bytes::empty"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn a;"
+        , "  sayn b;"
+        , "  sayn bs"
+        ]
+      case r of
+        Left err -> expectationFailure $ "program failed: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["42", "43", "[]"]
+
+    it "reports an initialization cycle through a pure function" $ do
+      r <- runSourceWithInput "constant_cycle.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "import @native Numbers [+]"
+        , "module val a : Int = f ()"
+        , "module val b : Int = a"
+        , "funct f () : Int = b"
+        , "funct main () : {Output} () = sayn a"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0020" `isInfixOf`)
+          err `shouldSatisfy` ("initialized through a cycle" `isInfixOf`)
+        Right _ -> expectationFailure "a constant cycle must be a diagnostic"
+
+    it "rejects an effectful initializer" $ do
+      r <- runSourceWithInput "constant_effect.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "module val g : () = sayn 1"
+        , "funct main () : {Output} () = sayn 0"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("E0005" `isInfixOf`)
+        Right _ -> expectationFailure "an effectful constant must be rejected"
+
+    it "rejects a non-data constant type" $ do
+      r <- runSourceWithInput "constant_type.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "module val h : `T = 1"
+        , "funct main () : {Output} () = sayn 0"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("E0018" `isInfixOf`)
+        Right _ -> expectationFailure "a non-data constant type must be rejected"
+
+    it "points a call of a constant at the constant without ()" $ do
+      r <- runSourceWithInput "constant_call.marr" "" $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , "module val pi : Int = 3"
+        , "funct main () : {Output} () = sayn (pi ())"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0017" `isInfixOf`)
+          err `shouldSatisfy` ("without `()`" `isInfixOf`)
+        Right _ -> expectationFailure "calling a constant must be rejected"
 
   describe "running a program by path" $ do
     it "finds a file whose path has a directory, not just a bundled name" $ do

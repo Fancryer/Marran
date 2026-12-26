@@ -9,12 +9,13 @@ binds the fields; it is the only way to take an enumeration apart.
 ```marr
 enum Maybe[a]
   | None
-  | Some (val value a)
+  | Some (value a)
 ```
 
 `Maybe` takes one type parameter.  `None` has no fields; `Some` has one field
-called `value` of type `a`.  A constructor is used like a function in an
-expression:
+called `value` of type `a`.  A constructor field's `val` qualifier is optional
+and the default; write `var` or `imm` when the field needs another mutability.
+A constructor is used like a function in an expression:
 
 ```marr
 Some 5       //| a Maybe#[Int]

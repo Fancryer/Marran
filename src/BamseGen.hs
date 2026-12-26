@@ -53,6 +53,7 @@
 --   encoding.
 module BamseGen
   ( GenUnit(..)
+  , GGlobal(..)
   , GBlock(..)
   , GConst(..)
   , GNative(..)
@@ -66,6 +67,7 @@ module BamseGen
   ) where
 
 import Control.Monad (foldM, forM, forM_, unless)
+import qualified Data.ByteString as BS
 import Data.Bits ((.|.), shiftL)
 import Data.Graph (SCC(..), stronglyConnComp)
 import Data.List (elemIndex, nub, sortOn)
@@ -83,6 +85,7 @@ import CScalar (cScalarConversionNames, cScalarNames)
 import Bamse
   ( ArgTuple(..), Block(..), Constant(..), EffectEntry(..), EffectOp(..)
   , EnumCase(..), EnumEntry(..), EnumField(..), FloatConst(..)
+  , Global(..)
   , HandlerCapture(..), HandlerClause(..), HandlerEntry(..)
   , Instruction(..), NameEntry(..), NativeEntry(..), Opcode(..), PatternEntry(..)
   , PatternKind(..), SpanEntry(..), TypeEntry(..), noEntry
@@ -121,6 +124,8 @@ data GConst
   --   another enumeration of this unit reach the table too; the case name and
   --   the field mutabilities are what the machine builds the value from.
   | GEnumCase Text IR.EnumDef Text [Word8] [Text]
+  -- | A native constant's value.
+  | GBytes BS.ByteString
   deriving (Eq, Show)
 
 -- | A deterministic order for the constant table.  'FloatConst' has no 'Ord'
@@ -137,6 +142,7 @@ constKey = \case
   GEnumCase n d t muts names ->
     (7, show n <> " " <> T.unpack (Types.enumName d) <> " " <> T.unpack t
         <> " " <> show muts <> " " <> T.unpack (T.intercalate "," names))
+  GBytes b -> (8, show b)
 
 -- | Remove repeats from a list that is already sorted by a key their
 --   equality follows.  @nubBy@ compares every element with every later one,
@@ -198,7 +204,8 @@ data GItem
 data GOperand
   = OWord Word32
   | OBlock (Text, Text)          -- ^ module path and function name of this unit
-  | OImport (Text, Text)         -- ^ target unit key and name it exports
+  | OImport (Text, Text, Text)   -- ^ target unit key, module key and exported name
+  | OGlobal (Text, Text)         -- ^ module path and constant name of this unit
   | OLabel Int
   | OCont                        -- ^ the instruction after this call
   | ONative (Text, Text)         -- ^ module and name
@@ -224,17 +231,25 @@ data GBlock = GBlock
   , gbItems :: [GItem]
   } deriving (Eq, Show)
 
+-- | One @GLOB@ entry: a module constant and the block that initializes it.
+data GGlobal = GGlobal
+  { ggKey       :: (Text, Text)      -- ^ module path and constant name
+  , ggName      :: Text              -- ^ qualified name written in @GLOB@
+  , ggInitBlock :: Maybe (Text, Text) -- ^ block key; 'Nothing' when uncompiled
+  } deriving (Eq, Show)
+
 data GenUnit = GenUnit
   { guBlocks  :: [GBlock]
+  , guGlobals :: [GGlobal]
   , guNatives :: [GNative]
   , guEffects :: [GEffect]
     -- | The handlers the compiled code installs, in emission order.  The
     --   @HAND@ table is this list; @HANDLE@ names an entry by its body key.
   , guHandlers :: [GHandler]
-    -- | The imports the code actually calls, as @(target unit, declared
-    --   name)@.  Every one of them is also in the archive's @SYM @ import
-    --   table; the builder checks that before it assembles.
-  , guImports :: [(Text, Text)]
+    -- | The imports the code actually calls, as @(target unit, module key,
+    --   published name)@.  Every one of them is also in the archive's @SYM @
+    --   import table; the builder checks that before it assembles.
+  , guImports :: [(Text, Text, Text)]
   , guStrings :: [Text]
     -- | The enumerations the compiled constructors name, which is what the
     --   archive's @ENUM@ table carries.
@@ -264,6 +279,7 @@ data AssembledUnit = AssembledUnit
   , auNatives      :: [NativeEntry]
   , auEffects      :: [EffectEntry]
   , auHandlers     :: [HandlerEntry]
+  , auGlobals      :: [Global]
   , auBlockOf      :: Map (Text, Text) Int
   } deriving (Eq, Show)
 
@@ -371,7 +387,7 @@ data Deferred = Now | Later
 --   interpreter's environment exactly as it resolves an import of another
 --   unit, whether or not the header publishes the name.
 data ValueRef
-  = ValueImport (Text, Text)
+  = ValueImport (Text, Text, Text)
   | ValueNative (Text, Text) Word32
   deriving (Eq, Show)
 
@@ -420,6 +436,9 @@ selfCellFlag = 2
 
 data PlanExpr
   = PEConst GConst
+  -- | A read of a @module val@ constant: a local @GLOB@ entry of this unit or
+  --   a symbol import of kind @val@ from another unit.
+  | PELoadGlobal Span GlobalRef
   | PELocal Text
   -- | A read of a mutable binding.  It logs the @EvRead@ the interpreter's
   --   environment lookup logs, and its cell is the one the binding holds now.
@@ -500,6 +519,21 @@ data PlanExpr
   --   them.  The subject is forced where the match stands, and a clause's
   --   bindings are cells of the frame, so the body reads them as locals.
   | PEMatch PlanExpr [PlanMatchClause]
+
+data GlobalRef
+  = LocalGlobal (Text, Text)
+  | ImportedGlobal (Text, Text, Text)
+  deriving (Eq, Show)
+
+-- | A planned @module val@ initializer.  The expression becomes a zero-argument
+--   block stored in @GLOB.initBlock@.
+data PlanGlobal = PlanGlobal
+  { pgModuleKey :: Text
+  , pgBlockKey  :: (Text, Text)
+  , pgGlobalKey :: (Text, Text)
+  , pgGlobName  :: Text
+  , pgExpr      :: PlanExpr
+  }
 
 -- | One clause of a @match@.  The written patterns of a clause are
 --   alternatives of the same value and bind the same names, so they share the
@@ -609,7 +643,7 @@ data PlanClause = PlanClause
 
 data CallTarget
   = TLocal (Text, Text)          -- ^ module path and function name, this unit
-  | TImported (Text, Text)       -- ^ target unit key and exported name
+  | TImported (Text, Text, Text) -- ^ target unit key, module key and exported name
   | TNative (Text, Text) NativeKind Word32
   deriving (Eq, Show)
 
@@ -639,6 +673,8 @@ data NativeKind = NValue | NOperation Text
 --   else takes the delayed form instead.
 data Ana = Ana
   { anOwnFuns  :: Map Text IR.FunctDecl
+  , anOwnConsts :: Map Text IR.ConstDecl
+  , anCompiledConsts :: Set (Text, Text)
   , anUnitFuns :: Map (Text, Text) IR.FunctDecl
   , anImports  :: Map Text M.Imported
   , anUnitOf   :: Map Text Text
@@ -688,11 +724,65 @@ data Ana = Ana
     --   binding it copies; the generator has to do the same before it can
     --   plan the call.
   , anQualified :: Map Text M.QualifiedAlias
-    -- | The name a unit publishes for a declaration, by target unit and
-    --   declaration name.  A module may rename an export, and an import row
-    --   names what the target publishes, so a cross-unit call has to translate
-    --   the declaration it resolved into that name.
-  , anPublished :: Map (Text, Text) Text
+    -- | The name a unit publishes for a declaration, by target unit,
+    --   declaring module key and declaration name.  A module may rename an
+    --   export, and an import row names what the target publishes, so a
+    --   cross-unit call has to translate the declaration it resolved into that
+    --   name.
+  , anPublished :: Map (Text, Text, Text) Text
+    -- | The normalized module key of every source path, matching @ilyn@.
+    --   The module key tells declarations of two modules in one merged unit
+    --   apart.
+  , anModuleKeys :: Map FilePath Text
+  }
+
+baseAna ::
+     Set (Text, Text)
+  -> Text
+  -> Map Text Text
+  -> Map (Text, Text) IR.FunctDecl
+  -> Map Text [(Text, Int)]
+  -> Map Text IR.EnumDef
+  -> Map Text Text
+  -> Map (Text, Text, Text) Text
+  -> Map FilePath Text
+  -> Set (Text, Text)
+  -> Text
+  -> M.Module IR.TopLevelStat
+  -> Ana
+baseAna pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
+        moduleKeys compiledConsts modKey (M.Module header decls) = Ana
+  { anOwnFuns = Map.fromList
+      [ (IR.fName d, d) | IR.SFunctDef d <- decls ]
+  , anOwnConsts = Map.fromList
+      [ (IR.tcName c, c) | IR.SConstDef c <- decls ]
+  , anCompiledConsts = compiledConsts
+  , anUnitFuns = unitFuns
+  , anImports = Map.fromList
+      [ (n, i)
+      | (n, i) <- M.tableEntries (M.mhResolved header)
+      -- An operation of a native effect is imported with the effect
+      -- namespace, and an alias of one is still the call a use writes.  A
+      -- constant is a value import as well, and its read becomes LOADGLOBAL.
+      , M.imKind i == M.KindFunct || M.imKind i == M.KindEffect
+          || M.imKind i == M.KindVal
+      ]
+  , anUnitOf = unitOf
+  , anOwnKey = ownKey
+  , anModKey = modKey
+  , anLocals = Set.empty
+  , anDeferred = Set.empty
+  , anMut = Set.empty
+  , anFixed = Set.empty
+  , anHidden = Set.empty
+  , anPure = pureFuns
+  , anOps = unitOps
+  , anShadow = Map.empty
+  , anCtors = ctors
+  , anEnums = enumModules
+  , anQualified = Map.fromList (M.qualifiedAliases header)
+  , anPublished = published
+  , anModuleKeys = moduleKeys
   }
 
 analyzeFun ::
@@ -710,15 +800,19 @@ analyzeFun ::
      -- ^ The constructors this unit declares, by case name.
   -> Map Text Text
      -- ^ Each enumeration of this unit and the module that declares it.
-  -> Map (Text, Text) Text
+  -> Map (Text, Text, Text) Text
      -- ^ The name a unit publishes for a declaration.
+  -> Map FilePath Text
+     -- ^ Normalized module keys by source path.
+  -> Set (Text, Text)
+     -- ^ The module constants of this unit that are compiled.
   -> Text
      -- ^ The module's path.
   -> M.Module IR.TopLevelStat
   -> IR.FunctDecl
   -> Either Text PlanFun
 analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
-           modKey (M.Module header decls) fd
+           moduleKeys compiledConsts modKey m fd
   | not (all (supportedTyp . snd) (IR.fArgs fd)) = Left "a non-scalar parameter"
   | not (supportedTyp (snd (IR.fRet fd))) = Left "a non-scalar result"
   -- The hidden type parameters take the leading frame slots, and a value
@@ -737,42 +831,42 @@ analyzeFun pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
         , pfImpure = any impureTarget targets || hasValueCall body
         }
   where
-    ana = Ana
-      { anOwnFuns = Map.fromList
-          [ (IR.fName d, d) | IR.SFunctDef d <- decls ]
-      , anUnitFuns = unitFuns
-      , anImports = Map.fromList
-          [ (n, i)
-          | (n, i) <- M.tableEntries (M.mhResolved header)
-          -- An operation of a native effect is imported with the effect
-          -- namespace, and an alias of one is still the call a use writes.
-          , M.imKind i == M.KindFunct || M.imKind i == M.KindEffect
-          ]
-      , anUnitOf = unitOf
-      , anOwnKey = ownKey
-      , anModKey = modKey
-      , anLocals = Set.fromList
+    ana = (baseAna pureFuns ownKey unitOf unitFuns unitOps ctors
+                   enumModules published moduleKeys compiledConsts modKey m)
+      { anLocals = Set.fromList
           (IR.fHiddenTypes fd <> map fst (IR.fArgs fd))
-      -- A parameter is a thunk in the interpreter: the caller decides when to
-      -- run it, and a compiled caller may pass the cell of a deferred call.
-      -- The body therefore has to treat every parameter as a value that may
-      -- still hold an observable computation: reading it in a strict position
-      -- is refused, and a call over it takes the delayed form, exactly as for
-      -- a local bound to a deferred call.  A hidden type parameter is not a
-      -- thunk: the caller passes the representation of a type, which is a
-      -- value the body may read wherever it stands.
       , anDeferred = Set.fromList (map fst (IR.fArgs fd))
-      , anMut = Set.empty
-      , anFixed = Set.empty
       , anHidden = Set.fromList (IR.fHiddenTypes fd)
-      , anPure = pureFuns
-      , anOps = unitOps
-      , anShadow = Map.empty
-      , anCtors = ctors
-      , anEnums = enumModules
-      , anQualified = Map.fromList (M.qualifiedAliases header)
-      , anPublished = published
       }
+
+analyzeGlobal ::
+     Set (Text, Text)
+  -> Text
+  -> Map Text Text
+  -> Map (Text, Text) IR.FunctDecl
+  -> Map Text [(Text, Int)]
+  -> Map Text IR.EnumDef
+  -> Map Text Text
+  -> Map (Text, Text, Text) Text
+  -> Map FilePath Text
+  -> Set (Text, Text)
+  -> Text
+  -> M.Module IR.TopLevelStat
+  -> IR.ConstDecl
+  -> Either Text PlanGlobal
+analyzeGlobal pureFuns ownKey unitOf unitFuns unitOps ctors enumModules published
+              moduleKeys compiledConsts modKey m@(M.Module header _) cd = do
+  body <- analyzeExpr ana Forced (IR.tcExpr cd)
+  pure PlanGlobal
+    { pgModuleKey = modKey
+    , pgBlockKey = (modKey, "$const:" <> IR.tcName cd)
+    , pgGlobalKey = (modKey, IR.tcName cd)
+    , pgGlobName = M.mhName header <> "::" <> IR.tcName cd
+    , pgExpr = body
+    }
+  where
+    ana = baseAna pureFuns ownKey unitOf unitFuns unitOps ctors
+                  enumModules published moduleKeys compiledConsts modKey m
 
 supportedTyp :: Types.Typ -> Bool
 supportedTyp = \case
@@ -1168,6 +1262,7 @@ mentionsMut ana plan =
 readsNow :: PlanExpr -> Set Text
 readsNow = \case
   PEConst _ -> Set.empty
+  PELoadGlobal _ _ -> Set.empty
   PELocal _ -> Set.empty
   PELocalVar n -> Set.singleton n
   PEForkVar _ -> Set.empty
@@ -1207,6 +1302,70 @@ readsNowStat = \case
   PlanPathRebind _ _ _ recv _ _ -> readsNow recv
   PlanImmBind _ _ plan -> readsNow (immExpr plan)
   PlanExprStat e -> readsNow e
+
+-- | The compiled value of a native constant, if the generator knows it.
+nativeConstantPlan :: Text -> Text -> Maybe GConst
+nativeConstantPlan "Bytes" "empty" = Just (GBytes BS.empty)
+nativeConstantPlan _ _ = Nothing
+
+-- | The normalized module key of a source path.  The map comes from the
+--   builder and matches @ilyn@; a path outside it keeps its spelling so a
+--   diagnostic still names something useful.
+moduleKeyOfPath :: Ana -> FilePath -> Text
+moduleKeyOfPath ana path =
+  Map.findWithDefault (T.pack path) path (anModuleKeys ana)
+
+-- | A constant named by an unqualified or qualified spelling.  Returns
+--   'Nothing' when the name is not a constant; a constant that cannot be
+--   read (an uncompiled local constant, or a native outside the subset) is
+--   'Left' so the enclosing declaration stays interpreted.
+constantPlan :: Ana -> Span -> Text -> Maybe (Either Text PlanExpr)
+constantPlan ana sp name =
+  case Map.lookup name (anOwnConsts ana) of
+    Just _ -> Just (localConst (anModKey ana) name)
+    Nothing -> case Map.lookup name (anImports ana) of
+      Just imp | M.imKind imp == M.KindVal -> Just (importConst imp)
+      _ -> Nothing
+  where
+    localConst path n
+      | Set.member (path, n) (anCompiledConsts ana) =
+          Right (PELoadGlobal sp (LocalGlobal (path, n)))
+      | otherwise = Left ("a constant that is not compiled: " <> n)
+    importConst imp = case M.imOrigin imp of
+      M.FromNative moduleName ->
+        maybe (Left "a native constant outside the compiled subset")
+              (Right . PEConst) (nativeConstantPlan moduleName (M.imName imp))
+      M.FromModule path -> fromPath (moduleKeyOfPath ana path) (M.imName imp)
+
+    fromPath modKey n =
+      case Map.lookup modKey (anUnitOf ana) of
+        Just targetKey
+          | targetKey == anOwnKey ana -> localConst modKey n
+          | otherwise -> Right (PELoadGlobal sp (ImportedGlobal
+              (targetKey, modKey,
+               publishedName (anPublished ana) targetKey modKey n)))
+        Nothing -> Left ("an import from a module that is not built: " <> modKey)
+
+aliasConstantPlan :: Ana -> Span -> M.QualifiedAlias -> Maybe (Either Text PlanExpr)
+aliasConstantPlan ana sp alias
+  | M.qaKind alias /= M.KindVal = Nothing
+  | otherwise = Just $ case M.qaOrigin alias of
+      M.FromNative moduleName ->
+        maybe (Left "a native constant outside the compiled subset")
+              (Right . PEConst) (nativeConstantPlan moduleName (M.qaName alias))
+      M.FromModule path ->
+        let p = moduleKeyOfPath ana path
+            n = M.qaName alias
+        in case Map.lookup p (anUnitOf ana) of
+            Just targetKey
+              | targetKey == anOwnKey ana ->
+                  if Set.member (p, n) (anCompiledConsts ana)
+                    then Right (PELoadGlobal sp (LocalGlobal (p, n)))
+                    else Left ("a constant that is not compiled: " <> n)
+              | otherwise -> Right (PELoadGlobal sp (ImportedGlobal
+                  (targetKey, p,
+                   publishedName (anPublished ana) targetKey p n)))
+            Nothing -> Left ("an import from a module that is not built: " <> p)
 
 analyzeExprNow :: Ana -> Forcedness -> IR.TypedExpr -> Either Text PlanExpr
 analyzeExprNow ana ctx = \case
@@ -1250,28 +1409,35 @@ analyzeExprNow ana ctx = \case
       -- `resolveCall` already prefers it for a call.
       | Just (eff, arity) <- Map.lookup n (anShadow ana) ->
           pure (PEOperationValue (IR.teSpan e) (eff, n) arity OpLexical)
+      | Just constant <- constantPlan ana (IR.teSpan e) n -> constant
       -- A declaration named as a value is the binding the interpreter made
       -- for it, so every mention is that one address and `===` agrees with an
       -- interpreted run.  A constructor of a case with fields is the partial
       -- the interpreter built, a nullary one the value it bound; a function
       -- of this unit or of another module of it is the same.
-      | Map.member n (anCtors ana) ->
-          pure (PEValue (ValueImport (anOwnKey ana, n)))
+      | Just def <- Map.lookup n (anCtors ana) ->
+          let ctorMod = Map.findWithDefault (anModKey ana)
+                          (Types.enumName def) (anEnums ana)
+          in pure (PEValue (ValueImport (anOwnKey ana, ctorMod, n)))
       | Map.member n (anOwnFuns ana) ->
-          pure (PEValue (ValueImport (anOwnKey ana, n)))
+          pure (PEValue (ValueImport (anOwnKey ana, anModKey ana, n)))
       -- A qualified spelling is a binding of its own, made from the module's
       -- import or declaration of that local name.  A body-local `let` of the
       -- same spelling does not take it away, so the plan resolves the alias
       -- itself rather than re-entering the lexical scope.
-      | Just alias <- Map.lookup n (anQualified ana) -> do
-          (target, _) <- resolveAlias ana alias typ
-          case target of
-            TImported key -> pure (PEValue (ValueImport key))
-            TLocal key -> pure (PEValue (ValueImport (anOwnKey ana, snd key)))
-            TNative key NValue arity -> pure (PEValue (ValueNative key arity))
-            TNative key (NOperation _) arity ->
-              pure (PEOperationValue (IR.teSpan e) key (fromIntegral arity)
-                OpDynamic)
+      | Just alias <- Map.lookup n (anQualified ana) ->
+          case aliasConstantPlan ana (IR.teSpan e) alias of
+            Just constant -> constant
+            Nothing -> do
+              (target, _) <- resolveAlias ana alias typ
+              case target of
+                TImported key -> pure (PEValue (ValueImport key))
+                TLocal key -> pure (PEValue (ValueImport
+                  (anOwnKey ana, fst key, snd key)))
+                TNative key NValue arity -> pure (PEValue (ValueNative key arity))
+                TNative key (NOperation _) arity ->
+                  pure (PEOperationValue (IR.teSpan e) key (fromIntegral arity)
+                    OpDynamic)
       | Just _ <- Map.lookup n (anImports ana) -> do
           -- An imported declaration or a native used as a value.  Both live in
           -- the interpreter's environment, so the machine can name the binding
@@ -1281,7 +1447,8 @@ analyzeExprNow ana ctx = \case
             TImported key -> pure (PEValue (ValueImport key))
             TNative (m, native) NValue arity ->
               pure (PEValue (ValueNative (m, native) arity))
-            TLocal key -> pure (PEValue (ValueImport (anOwnKey ana, snd key)))
+            TLocal key -> pure (PEValue (ValueImport
+              (anOwnKey ana, fst key, snd key)))
             -- A native operation is a binding of the interpreter's root
             -- environment, and the machine can name the same one.
             TNative key (NOperation _) arity ->
@@ -1889,6 +2056,7 @@ freePlanBlock (PlanBlock stats final) = go Set.empty stats
 freePlanExpr :: PlanExpr -> Set Text
 freePlanExpr = \case
   PEConst _ -> Set.empty
+  PELoadGlobal _ _ -> Set.empty
   PELocal n -> Set.singleton n
   PELocalVar n -> Set.singleton n
   PEForkVar n -> Set.singleton n
@@ -1976,7 +2144,10 @@ analyzeCall ana ctx expr =
               -- whole application into a block, so the argument is the
               -- binding's own cell rather than a wrapper around it.
               plans <- mapM (argumentPlan ana ctx) args
-              pure (PECall (IR.teSpan expr) (TImported (anOwnKey ana, n))
+              let ctorMod = Map.findWithDefault (anModKey ana)
+                              (Types.enumName def) (anEnums ana)
+              pure (PECall (IR.teSpan expr)
+                      (TImported (anOwnKey ana, ctorMod, n))
                       plans Forced Now)
             GT -> Left "a constructor applied to the wrong number of fields"
       | otherwise -> do
@@ -2162,6 +2333,7 @@ mayDefer ana = \case
   PEIf _ t f -> mayDefer ana t || mayDefer ana f
   PEBlock block -> mayDeferBlock ana block
   PEConst _ -> False
+  PELoadGlobal _ _ -> False
   -- An aggregate is not forced by the cell that holds it, but an element that
   -- keeps an observable computation is still a deferred thing a later strict
   -- position must not reach through the aggregate.
@@ -2213,9 +2385,9 @@ unfoldApply = go []
 -- | The name the target unit publishes for a declaration.  They differ only
 --   when the target's module renamed the declaration in its export list; an
 --   import row names the export, not the declaration.
-publishedName :: Map (Text, Text) Text -> Text -> Text -> Text
-publishedName published targetKey declared =
-  Map.findWithDefault declared (targetKey, declared) published
+publishedName :: Map (Text, Text, Text) Text -> Text -> Text -> Text -> Text
+publishedName published targetKey moduleKey declared =
+  Map.findWithDefault declared (targetKey, moduleKey, declared) published
 
 -- | Resolve the head of a call.  The order is the program's: a local value,
 --   then this module's own function, then a name the module imported, then the
@@ -2256,18 +2428,21 @@ resolveCall ana name typ
 --   environment binds.
 importTarget :: Ana -> M.Imported -> Types.Typ -> Either Text (CallTarget, Int)
 importTarget ana imp typ = case M.imOrigin imp of
-  M.FromModule path
-    | Map.lookup (T.pack path) (anUnitOf ana) == Just (anOwnKey ana) ->
-        case Map.lookup (T.pack path, M.imName imp) (anUnitFuns ana) of
-          Just fd -> pure ( TLocal (T.pack path, M.imName imp)
-                          , length (IR.fArgs fd) )
-          Nothing -> Left "a name imported from this unit but not declared"
-    | otherwise -> case Map.lookup (T.pack path) (anUnitOf ana) of
-        Just targetKey -> case arityOf typ of
-          Just n -> pure (TImported
-            (targetKey, publishedName (anPublished ana) targetKey (M.imName imp)), n)
-          Nothing -> Left "an imported function of unknown arity"
-        Nothing -> Left ("an import from a module that is not built")
+  M.FromModule path ->
+    let modKey = moduleKeyOfPath ana path in
+    case Map.lookup modKey (anUnitOf ana) of
+      Just targetKey
+        | targetKey == anOwnKey ana ->
+            case Map.lookup (modKey, M.imName imp) (anUnitFuns ana) of
+              Just fd -> pure ( TLocal (modKey, M.imName imp)
+                              , length (IR.fArgs fd) )
+              Nothing -> Left "a name imported from this unit but not declared"
+        | otherwise -> case arityOf typ of
+            Just n -> pure (TImported
+              (targetKey, modKey,
+               publishedName (anPublished ana) targetKey modKey (M.imName imp)), n)
+            Nothing -> Left "an imported function of unknown arity"
+      Nothing -> Left ("an import from a module that is not built")
   M.FromNative moduleName -> builtinTarget moduleName (M.imName imp) typ
 
 -- | Resolve a qualified spelling through the binding it copies.  The checker
@@ -2428,6 +2603,14 @@ effectNatives = Set.fromList
   , Builtins.Op _ <- [Builtins.bKind b]
   ]
 
+-- | Native constants are values read without a call, not call targets.
+constantNatives :: Set Text
+constantNatives = Set.fromList
+  [ Builtins.bName b
+  | b <- Builtins.builtins
+  , Builtins.Constant <- [Builtins.bKind b]
+  ]
+
 -- | The names the standard library offers that none of the three groups names.
 --   Every builtin is pure, observable, or an operation, so this list is empty;
 --   a test fails when a new name is added without a decision about how it
@@ -2439,6 +2622,7 @@ unclassifiedNatives =
   , Builtins.bName b `Set.notMember` pureNatives
   , Builtins.bName b `Set.notMember` impureNatives
   , Builtins.bName b `Set.notMember` effectNatives
+  , Builtins.bName b `Set.notMember` constantNatives
   ]
 
 -- | The arguments a native leaves unevaluated.  A call in a forced position
@@ -2539,6 +2723,7 @@ hasValueCall (PlanBlock stats final) =
 exprCall :: PlanExpr -> Bool
 exprCall = \case
   PEConst _ -> False
+  PELoadGlobal _ _ -> False
   PELocal _ -> False
   PELocalVar _ -> False
   PEForkVar _ -> False
@@ -2611,6 +2796,8 @@ valueTargetsIn (PlanBlock stats final) =
       PlanExprStat e -> localTargets e
     localTargets = \case
       PEConst _ -> []
+      PELoadGlobal _ (LocalGlobal _) -> []
+      PELoadGlobal _ (ImportedGlobal key) -> [TImported key]
       PELocal _ -> []
       PELocalVar _ -> []
       PEForkVar _ -> []
@@ -2645,6 +2832,7 @@ valueTargetsIn (PlanBlock stats final) =
 exprTargets :: PlanExpr -> [CallTarget]
 exprTargets = \case
   PEConst _ -> []
+  PELoadGlobal _ _ -> []
   PELocal _ -> []
   PELocalVar _ -> []
   PEForkVar _ -> []
@@ -2764,6 +2952,7 @@ targetsWithPos (PlanBlock stats final) =
 exprEdges :: PlanExpr -> [(CallTarget, Forcedness, Deferred)]
 exprEdges = \case
   PEConst _ -> []
+  PELoadGlobal _ _ -> []
   PELocal _ -> []
   PELocalVar _ -> []
   PEForkVar _ -> []
@@ -2872,6 +3061,20 @@ bindSlot name cg =
   in (i, cg { cgNext = i + 1
             , cgSlots = Map.insert name i cg.cgSlots })
 
+-- | Generate a zero-argument block for a @module val@ initializer.
+genGlobal :: Text -> Set (Text, Text) -> PlanGlobal -> Either Text GBlock
+genGlobal ownKey compiled pg = do
+  let cg0 = emptyCG ownKey compiled 0
+  cg <- genTail (PlanBlock [] (pgExpr pg)) cg0
+  pure GBlock
+    { gbKey = pgBlockKey pg
+    , gbName = snd (pgGlobalKey pg)
+    , gbArity = 0
+    , gbFreeVars = 0
+    , gbSlots = cg.cgNext
+    , gbItems = reverse cg.cgItems
+    }
+
 genFun :: Text -> Set (Text, Text) -> PlanFun -> Either Text GBlock
 genFun ownKey compiled pf = do
   let fd = pf.pfDecl
@@ -2900,6 +3103,12 @@ numberOne :: (Int, [PlanFun], [PlanLambda]) -> PlanFun
 numberOne (n, funs, lams) pf =
   let (body', lams', n') = numberBlock (fst (pfKey pf)) n (pfBody pf)
   in (n', funs <> [pf { pfBody = body' }], lams <> lams')
+
+numberGlobal :: (Int, [PlanGlobal], [PlanLambda]) -> PlanGlobal
+             -> (Int, [PlanGlobal], [PlanLambda])
+numberGlobal (n, globals', lams) pg =
+  let (expr', lams', n') = numberExpr (pgModuleKey pg) n (pgExpr pg)
+  in (n', globals' <> [pg { pgExpr = expr' }], lams <> lams')
 
 lambdaBlockName :: Int -> Text
 lambdaBlockName n = "<lambda>" <> T.pack (show n)
@@ -2951,6 +3160,7 @@ numberBlock modKey n0 (PlanBlock stats final) =
 numberExpr :: Text -> Int -> PlanExpr -> (PlanExpr, [PlanLambda], Int)
 numberExpr modKey n = \case
   PEConst c -> (PEConst c, [], n)
+  PELoadGlobal sp ref -> (PELoadGlobal sp ref, [], n)
   PELocal name -> (PELocal name, [], n)
   PELocalVar name -> (PELocalVar name, [], n)
   PEForkVar name -> (PEForkVar name, [], n)
@@ -3180,6 +3390,10 @@ genTailExpr expr cg = case expr of
 genExpr :: PlanExpr -> CG -> Either Text CG
 genExpr = \case
   PEConst c -> \cg -> pure (emitOp OpConst [OConst c] cg)
+  PELoadGlobal _ ref -> \cg -> pure (emitOp OpLoadGlobal
+    [ case ref of
+        LocalGlobal key -> OGlobal key
+        ImportedGlobal key -> OImport key ] cg)
   PELocal n -> loadVar n
   PELocalVar n -> loadVarVar n
   PEForkVar n -> forkVar n
@@ -3575,7 +3789,7 @@ genCall tailCall target args deferred cg0 = do
           -- the one an interpreted run calls, so the call goes through the
           -- unit's own import exactly as an imported callee would.
           pure (emitOp OpClosure
-            [OImport (cg0.cgOwnKey, snd key), OWord 0] cg0)
+            [OImport (cg0.cgOwnKey, fst key, snd key), OWord 0] cg0)
     TImported key -> pure (emitOp OpClosure [OImport key, OWord 0] cg0)
     TNative _ _ _ -> pure cg0
   cg2 <- foldM (\cg e -> genExpr e cg) cg1 args
@@ -3632,21 +3846,33 @@ genValueCall tailCall headExpr args deferred cg0 = do
 --   is another module of this unit or a declaration of another unit.
 genUnit ::
      Map Text Text
-     -- ^ Module path to unit key, for the whole program.
+     -- ^ Module key to unit key, for the whole program.
   -> Text
      -- ^ This unit's key.
-  -> Map (Text, Text) Text
+  -> Map (Text, Text, Text) Text
      -- ^ The name a unit publishes for a declaration.
   -> Map Text Text
      -- ^ Every enumeration of the program and the module that declares it.
+  -> Map FilePath Text
+     -- ^ Normalized module keys by source path.
   -> [(Text, M.Module IR.TopLevelStat)]
   -> GenUnit
-genUnit unitOf ownKey publishedNames programEnums modules =
+genUnit unitOf ownKey publishedNames programEnums moduleKeys modules =
   let unitFuns = Map.fromList
         [ ((modKey, IR.fName fd), fd)
         | (modKey, M.Module _ decls) <- modules
         , IR.SFunctDef fd <- decls
         ]
+      -- The constants of this unit, in declaration order, with the module
+      -- header name used in diagnostics.
+      unitConsts =
+        [ (modKey, M.mhName header, cd)
+        | (modKey, M.Module header decls) <- modules
+        , IR.SConstDef cd <- decls
+        ]
+      allConstKeys = Set.fromList
+        [ (modKey, IR.tcName cd) | (modKey, _, cd) <- unitConsts ]
+      moduleMap = Map.fromList [ (modKey, m) | (modKey, m) <- modules ]
       -- The purity of a function does not depend on how a call is emitted, so
       -- a first pass can plan with every local callee assumed pure and still
       -- yield the right pure set: 'cPure' reads the call graph and the
@@ -3672,32 +3898,65 @@ genUnit unitOf ownKey publishedNames programEnums modules =
         , (opName, funct) <- ops
         ]
       opArity (Types.Funct _ out _) = 1 + maybe 0 id (arityOf out)
-      analyze pureSet =
+      analyzeFuns pureSet compiledConsts =
         [ p
         | (modKey, m@(M.Module _ decls)) <- modules
         , IR.SFunctDef fd <- decls
         , Right p <- [analyzeFun pureSet ownKey unitOf unitFuns unitOps ctors
-                                 programEnums publishedNames modKey m fd]
+                                 programEnums publishedNames moduleKeys
+                                 compiledConsts modKey m fd]
         ]
-      pureFuns = cPure (compilableSet (analyze (Set.fromList (Map.keys unitFuns))))
-      plans = analyze pureFuns
+      analyzeConsts pureSet compiledConsts =
+        [ (key, result)
+        | (modKey, _, cd) <- unitConsts
+        , let key = (modKey, IR.tcName cd)
+        , Set.member key compiledConsts
+        , Just m <- [Map.lookup modKey moduleMap]
+        , let result = analyzeGlobal pureSet ownKey unitOf unitFuns unitOps ctors
+                         programEnums publishedNames moduleKeys
+                         compiledConsts modKey m cd
+        ]
+      -- Start with every constant as compiled; if an initializer falls
+      -- outside the compiled subset, remove it and retry so declarations that
+      -- read it stay interpreted too.
+      fixConsts compiledSet =
+        let results = analyzeConsts pureFuns compiledSet
+            failed = [ key | (key, Left _) <- results ]
+        in if null failed
+             then (compiledSet, [ g | (_, Right g) <- results ])
+             else fixConsts (compiledSet `Set.difference` Set.fromList failed)
+      -- Pure functions are computed with every constant assumed compiled;
+      -- the final function pass uses the settled constant set.
+      pureFuns = cPure (compilableSet
+        (analyzeFuns (Set.fromList (Map.keys unitFuns)) allConstKeys))
+      (finalConsts, globalPlans) = fixConsts allConstKeys
+      plans = analyzeFuns pureFuns finalConsts
       comp = compilableSet plans
       compiled = [ p | p <- plans, Set.member (pfKey p) (cCompilable comp) ]
       compiledKeys = Set.fromList (map pfKey compiled)
       -- Every lambda becomes a block of its own, so the walk that numbers
       -- them also collects them: a lambda nested in another has to be
       -- generated too, and its key is what the enclosing block refers to.
-      (_, numbered, lambdas) = foldl numberOne (0 :: Int, [], []) compiled
+      (n0, numbered, lambdas) = foldl numberOne (0 :: Int, [], []) compiled
+      (_, numberedGlobals, globalLambdas) =
+        foldl numberGlobal (n0, [], []) globalPlans
+      allLambdas = lambdas <> globalLambdas
+      globalBlocks = [ PlanBlock [] (pgExpr g) | g <- numberedGlobals ]
       -- The patterns the compiled clauses write, deduplicated and ordered, so
       -- two builds of the same unit write the same @PAT@ table.
-      patterns = patternRefs (map pfBody numbered <> map plBody lambdas)
+      patterns = patternRefs (map pfBody numbered <> map plBody allLambdas
+                              <> globalBlocks)
       blocks = [ b | p <- numbered,
                      Right b <- [genFun ownKey compiledKeys p] ]
-            <> [ b | pl <- lambdas,
+            <> [ b | pl <- allLambdas,
                      Right b <- [genLambda ownKey compiledKeys pl] ]
+            <> [ b | g <- numberedGlobals,
+                     Right b <- [genGlobal ownKey compiledKeys g] ]
       handlers = [ h | b <- blocks, GHandlerDef h <- b.gbItems ]
       targets = concatMap (targetsIn . pfBody) compiled
              <> concatMap (valueTargetsIn . pfBody) compiled
+             <> concatMap targetsIn globalBlocks
+             <> concatMap valueTargetsIn globalBlocks
       natives = nub
         [ GNative m n a
         | TNative (m, n) NValue a <- targets
@@ -3716,10 +3975,20 @@ genUnit unitOf ownKey publishedNames programEnums modules =
       -- interpreter made for it.
       imports = nub
         ( [ key | TImported key <- targets ]
-          <> [ (ownKey, snd key)
+          <> [ (ownKey, fst key, snd key)
              | TLocal key <- targets
              , not (Set.member key compiledKeys) ] )
-      consts = constsOf compiled
+      consts = constsOf (map pfBody numbered <> globalBlocks)
+      globalByKey = Map.fromList
+        [ (pgGlobalKey g, g) | g <- numberedGlobals ]
+      globals =
+        [ case Map.lookup (modKey, IR.tcName cd) globalByKey of
+            Just g -> GGlobal (pgGlobalKey g) (pgGlobName g)
+                              (Just (pgBlockKey g))
+            Nothing -> GGlobal (modKey, IR.tcName cd)
+                                (headerName <> "::" <> IR.tcName cd) Nothing
+        | (modKey, headerName, cd) <- unitConsts
+        ]
       -- Every enumeration this unit declares is published, not only the ones
       -- its own code builds: another unit may name one in a type argument (a
       -- `with`, or a record field), and the linked image has to carry the
@@ -3735,6 +4004,7 @@ genUnit unitOf ownKey publishedNames programEnums modules =
           <> [ e | GEffect e _ <- effects ]
           <> [ o | GEffect _ ops <- effects, (o, _) <- ops ]
           <> [ gbName b | b <- blocks ]
+          <> [ ggName g | g <- globals ]
           <> [ Types.enumName def | def <- enums ]
           <> [ "a" <> T.pack (show i)
              | def <- enums
@@ -3746,6 +4016,7 @@ genUnit unitOf ownKey publishedNames programEnums modules =
         )
   in GenUnit
       { guBlocks = blocks
+      , guGlobals = globals
       , guNatives = natives
       , guEffects = effects
       , guHandlers = handlers
@@ -3768,8 +4039,8 @@ genUnit unitOf ownKey publishedNames programEnums modules =
       | n <= n' = x : y : rest
       | otherwise = y : insertOp x rest
 
-constsOf :: [PlanFun] -> [GConst]
-constsOf = concatMap (constsBlock . pfBody)
+constsOf :: [PlanBlock] -> [GConst]
+constsOf = concatMap constsBlock
   where
     constsBlock (PlanBlock stats final) =
       concatMap statConsts stats <> constsExpr final
@@ -3795,6 +4066,7 @@ constsOf = concatMap (constsBlock . pfBody)
     constsExpr = \case
       PEConst (GString s) -> [GString s]
       PEConst _ -> []
+      PELoadGlobal _ _ -> []
       PELocal _ -> []
       PELocalVar _ -> []
       PEForkVar _ -> []
@@ -3847,6 +4119,7 @@ patternRefs = nub . sortOn id . concatMap blockRefs
       PlanExprStat e -> exprRefs e
     exprRefs = \case
       PEConst _ -> []
+      PELoadGlobal _ _ -> []
       PELocal _ -> []
       PELocalVar _ -> []
       PEForkVar _ -> []
@@ -3881,13 +4154,14 @@ patternRefs = nub . sortOn id . concatMap blockRefs
 -- ---------------------------------------------------------------------------
 
 -- | Resolve every operand of the plans.  @importOf@ maps @(target unit,
---   exported name)@ to the index of the archive's @SYM @ import entry; the
+--   module key, exported name)@ to the index of the archive's @SYM @ import
+--   entry; the
 --   reference keeps bit 31 set so the evaluator and the linker can tell it from
 --   a block of this unit.
 assembleUnit ::
      (Text -> Word32)
   -> (Text -> Word32)
-  -> Map (Text, Text) Word32
+  -> Map (Text, Text, Text) Word32
   -> GenUnit
   -> AssembledUnit
 assembleUnit strIndex fileOf importOf gen =
@@ -3906,6 +4180,18 @@ assembleUnit strIndex fileOf importOf gen =
         ]
       blockOf = Map.fromList
         [ (gb.gbKey, i) | (i, gb) <- zip [0 :: Int ..] (guBlocks gen) ]
+      globalOf = Map.fromList
+        [ (ggKey g, fromIntegral i)
+        | (i, g) <- zip [0 :: Int ..] (guGlobals gen) ]
+      globals =
+        [ Global
+            { globalName = strIndex (ggName g)
+            , globalInitBlock = case ggInitBlock g of
+                Nothing -> noEntry
+                Just key -> fromIntegral (Map.findWithDefault 0 key blockOf)
+            , globalFlags = 1
+            }
+        | g <- guGlobals gen ]
       effectOf = Map.fromList
         [ (geName e, fromIntegral i)
         | (i, e) <- zip [0 :: Int ..] (guEffects gen) ]
@@ -3996,7 +4282,7 @@ assembleUnit strIndex fileOf importOf gen =
         | (i, h) <- zip [0 :: Int ..] (guHandlers gen) ]
       (blocks, instructions, spans, names) =
         emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps
-                   importOf patternOf handlerOf tupleOf (guBlocks gen)
+                   importOf globalOf patternOf handlerOf tupleOf (guBlocks gen)
   in AssembledUnit
       { auBlocks = blocks
       , auInstructions = instructions
@@ -4010,6 +4296,7 @@ assembleUnit strIndex fileOf importOf gen =
       , auNatives = natives
       , auEffects = effects
       , auHandlers = handlers
+      , auGlobals = globals
       , auBlockOf = blockOf
       }
 
@@ -4020,6 +4307,7 @@ toConstant strIndex typeOf = \case
   GString s -> CString (strIndex s)
   GBoolean b -> CBoolean b
   GNil -> CNil
+  GBytes b -> CBytes b
   GCtor name t muts -> CCtor
     (strIndex name)
     (Map.findWithDefault 0 t typeOf)
@@ -4061,6 +4349,7 @@ emitBlocks ::
   -> Map (Int, String) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
+  -> Map (Text, Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (PatternKind, Text) Word32
   -> Map (Text, Text) Word32
@@ -4068,7 +4357,7 @@ emitBlocks ::
   -> [GBlock]
   -> ([Block], [Instruction], [SpanEntry], [NameEntry])
 emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps importOf
-           patternOf handlerOf tupleOf gbs =
+           globalOf patternOf handlerOf tupleOf gbs =
   let outputs = go 0 gbs
       blocks = [ b | (b, _, _, _) <- outputs ]
       instructions = concat [ is | (_, is, _, _) <- outputs ]
@@ -4094,7 +4383,7 @@ emitBlocks strIndex fileOf blockOf constOf nativeIndex flatOps importOf
             }
           patched =
             [ patch offset labels (offset + i) blockOf constOf nativeIndex
-                    flatOps importOf patternOf handlerOf tupleOf insn
+                    flatOps importOf globalOf patternOf handlerOf tupleOf insn
             | (i, insn) <- zip [0 :: Int ..] localInsns
             ]
           spans =
@@ -4130,15 +4419,16 @@ patch ::
   -> Map (Int, String) Word32
   -> Map (Text, Text) Word32
   -> Map (Text, Text) Word32
+  -> Map (Text, Text, Text) Word32
   -> Map (Text, Text) Word32
   -> Map (PatternKind, Text) Word32
   -> Map (Text, Text) Word32
   -> Map [Text] Word32
   -> GItem
   -> Instruction
-patch _ _ _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
-patch _ _ _ _ _ _ _ _ _ _ _ (GHandlerDef _) = Instruction OpNop 0 []
-patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
+patch _ _ _ _ _ _ _ _ _ _ _ _ (GLabel _) = Instruction OpNop 0 []
+patch _ _ _ _ _ _ _ _ _ _ _ _ (GHandlerDef _) = Instruction OpNop 0 []
+patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf globalOf
       patternOf handlerOf tupleOf (GOp _ flags op ops) =
   Instruction op flags (map resolve ops)
   where
@@ -4146,6 +4436,7 @@ patch offset labels absIndex blockOf constOf nativeIndex flatOps importOf
       OWord w -> w
       OBlock key -> fromIntegral (Map.findWithDefault 0 key blockOf)
       OImport key -> importRef (Map.findWithDefault 0 key importOf)
+      OGlobal key -> Map.findWithDefault 0 key globalOf
       OLabel l -> fromIntegral (offset + Map.findWithDefault 0 l labels)
       OCont -> fromIntegral (absIndex + 1)
       ONative key -> Map.findWithDefault 0 key nativeIndex

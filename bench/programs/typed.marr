@@ -20,12 +20,7 @@ import maybe [Maybe Some None]
 
 type Address = #{val city String; val region String}
 
-type Person = #{
-  val id Int;
-  val name String;
-  val home Address;
-  val amount Int
-}
+type Person = #{val id Int; val name String; val home Address; val amount Int}
 
 type Acc = #{
   val rows Int;
@@ -38,27 +33,30 @@ type Acc = #{
   val last String
 }
 
-funct make_person (id Int) (name String) (city String) (region String)
-    (amount Int) : Person =
-  #{val id = id;
-    val name = name;
-    val home = #{val city = city; val region = region};
-    val amount = amount}
+funct make_person (id Int) (name String) (city String) (region String) (amount Int)
+  : Person
+  =
+    #{
+      val id = id;
+      val name = name;
+      val home = #{val city = city; val region = region};
+      val amount = amount
+    }
 
 funct empty_acc () : Acc =
-  #{val rows = 0;
+  #{
+    val rows = 0;
     val total = 0;
     val heavy = 0;
     val namechars = 0;
     val cities = empty compare_string;
     val regions = empty compare_string;
     val first = '';
-    val last = ''}
+    val last = ''
+  }
 
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle
-  | error e => default
-  | then n => n
+  under Error to (parse with [Int] text) handle | error e => default
 
 funct bump (key String) (amount Int) (m Map#[String; Int]) : Map#[String; Int] =
   match lookup key m to
@@ -79,24 +77,32 @@ funct step (acc Acc) (line String) : Acc =
       val cities = bump person@home@city 1 acc@cities;
       val regions = bump person@home@region 1 acc@regions;
       val first = if acc@rows `==` 0 then person@name else acc@first;
-      val last = person@name}
+      val last = person@name
+    }
   | _ => acc
 
 funct scan (acc Acc) (rows [String]) : Acc =
-  match rows to
-  | [] => acc
-  | [line; rest] => scan (step acc line) rest
+  match rows to | [] => acc | [line; rest] => scan (step acc line) rest
 
 funct report (body String) : {Output} () =
   val acc = scan (empty_acc ()) (lines body);
-  sayn ('RESULT rows=' `++` show acc@rows
-    `++` ' total=' `++` show acc@total
-    `++` ' heavy=' `++` show acc@heavy
-    `++` ' cities=' `++` show (size acc@cities)
-    `++` ' regions=' `++` show (size acc@regions)
-    `++` ' namechars=' `++` show acc@namechars
-    `++` ' first=' `++` acc@first
-    `++` ' last=' `++` acc@last)
+  sayn
+    ('RESULT rows=' `++`
+      show acc@rows `++`
+      ' total=' `++`
+      show acc@total `++`
+      ' heavy=' `++`
+      show acc@heavy `++`
+      ' cities=' `++`
+      show (size acc@cities) `++`
+      ' regions=' `++`
+      show (size acc@regions) `++`
+      ' namechars=' `++`
+      show acc@namechars `++`
+      ' first=' `++`
+      acc@first `++`
+      ' last=' `++`
+      acc@last)
 
 funct main () : {Output; File; System; Error} () =
   match args () to

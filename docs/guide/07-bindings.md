@@ -73,8 +73,9 @@ sayn x;                       //| 1
 ```
 
 `let` accepts a small pattern: a name, `_`, `()`, a tuple of patterns, or a
-record pattern.  It does not accept literals or constructor patterns; those
-belong to `match`, which chapter 11 covers.
+record pattern.  A record pattern's fields default to `val` when the qualifier
+is omitted.  It does not accept literals or constructor patterns; those belong
+to `match`, which chapter 11 covers.
 
 A single name may be marked `rec`, exactly as a `val` is:
 
@@ -146,7 +147,26 @@ escape without `using` are released once at shutdown as a safety net.  A
 handle prints as `<handle lib::type #n>`, compares `==` by identity, and an
 `imm` snapshot preserves that identity.
 
-## 5. Next
+## 5. Module constants
+
+A `module val` declaration defines a top-level constant.  It has a mandatory
+type annotation, takes no type parameters, and its initializer must be pure
+first-order data:
+
+```marr
+module val answer : Int = + 40 2
+module val empty : Bytes = Bytes::empty
+```
+
+All constants are initialized before `main`, in module dependency order; a
+constant may call a pure function or read another constant.  A direct or
+indirect cycle in initialization is reported as `E0020` instead of looping.
+Constants are immutable, live in the value namespace, and are imported and
+exported under the kind `val`; `Bytes::empty` is a native constant of the same
+kind.  Calling a constant as if it were a function, such as `answer ()`, is
+`E0017` and points to the constant without `()`.
+
+## 6. Next
 
 Chapter 8, *Functions and closures*, turns blocks into functions and shows how
 a function remembers the bindings where it was written.

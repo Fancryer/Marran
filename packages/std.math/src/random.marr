@@ -1,17 +1,9 @@
-module Random [
-  random_float
-  random_boolean
-  random_string
-  seed
-  checked_random_int as random_int
-  choose
-  shuffle
-]
+module Random [random_float random_boolean random_string seed random_int choose shuffle]
 
-import @native Random [random_int random_float random_boolean random_string random_seed]
+import @native Random [random_float random_boolean random_string random_seed]
 import @native Numbers [+ - >]
 import @native Conv [==]
-import @native Arrays [alen at]
+import array [len at]
 import @native Error [error]
 import list [List Nil Cons length reverse of_array to_array]
 import maybe [Maybe Some None]
@@ -20,17 +12,17 @@ import maybe [Maybe Some None]
 //|   sequence that seed allocates, so a test can reproduce a run exactly.
 funct seed (n Int) : {Random} () = random_seed n
 
-funct checked_random_int (lo Int) (hi Int) : {Random; Error} Int =
+funct random_int (lo Int) (hi Int) : {Random; Error} Int =
   if lo `>` hi then
     error 'random_int: the lower bound is greater than the upper bound'
   else
-    random_int lo hi
+    Random::random_int lo hi
 
 funct choose [A] (xs [A]) : {Random; Error} A =
-  if alen xs `==` 0 then
+  if len xs `==` 0 then
     error 'choose: the array is empty'
   else
-    at xs $ random_int 0 $ alen xs `-` 1
+    at xs $ Random::random_int 0 $ len xs `-` 1
 
 //| Remove the element at @i@, if there is one.  The shuffle only asks for an
 //| index that exists; the `Maybe` keeps the helper total without an `Error`.
@@ -50,7 +42,7 @@ funct shuffle_go [A] (acc List#[A]) (rest List#[A]) : {Random} List#[A] =
   if n `==` 0 then
     reverse acc
   else
-    (val i = random_int 0 $ n `-` 1;
+    (val i = Random::random_int 0 $ n `-` 1;
      match remove_at i rest to
      | #Some (x, more) => shuffle_go (Cons x acc) more
      | #None => reverse acc

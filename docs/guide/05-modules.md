@@ -24,7 +24,10 @@ The export list is whitespace-separated.  A name can carry its namespace, as
 in `[funct greet type Point]`, and a missing namespace means "the name in
 whichever namespace it lives".  A module without brackets exports its own
 declarations only; imported names are not passed on unless an explicit export
-list names them.
+list names them.  To re-export a declaration from a module imported qualified,
+use a qualified group such as `Greeting [greet]` (or `@tui Widgets [draw]` for
+a package module); its entries take the same kinds and `as` aliases as an
+import list and do not enter this module's unqualified scope.
 
 The program lives in `main.marr`:
 
@@ -130,7 +133,7 @@ installed by the package manager.  A project declares what it needs in its own
 ```av
 name "app"
 version "0.1.0"
-marr ">=0.2.9.5 <=0.3.0.2"
+marr ">=0.2.9.5 <=0.3.0.3"
 
 deps {
   registry { tui "^0.1.0" }

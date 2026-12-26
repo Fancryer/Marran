@@ -17,9 +17,9 @@ import @native Numbers [+ - * / -. <. < <= > >= neg abs to_int to_float feq fabs
 import @native Booleans [not && ||]
 import @native Conv [show parse ==]
 import @native Pairs [fst snd]
-import @native Arrays [map alen drop concat]
+import array [map len drop concat]
 import @native Error [error]
-import text [of_chars]
+import text
 import either [Either Left Right]
 import maybe [Maybe Some None]
 import list [List Nil Cons reverse of_array to_array]
@@ -35,14 +35,14 @@ enum Json
 //| Character helpers.  `chars` and `chr` guarantee a valid code point, so the
 //| `Error` branch is unreachable here.
 
-funct code (c String) : Int = under Error to ord c handle | error e => 0 | then n => n
+funct code (c String) : Int = under Error to ord c handle | error e => 0
 
-funct char_of (n Int) : String = under Error to chr n handle | error e => '' | then c => c
+funct char_of (n Int) : String = under Error to chr n handle | error e => ''
 
 //| The offset of the remaining input, for an error message.  Every parser
 //| works on a suffix of the original character array, so the total length
 //| minus the remaining length is the offset.
-funct pos (n Int) (cs [String]) : Int = n `-` alen cs
+funct pos (n Int) (cs [String]) : Int = n `-` len cs
 
 funct err (i Int) (what String) : String = 'at ' `++` show i `++` ': ' `++` what
 
@@ -211,15 +211,14 @@ funct number_ok (cs [String]) : Boolean = number_ok_go 0 cs
 //| The match forces the parse inside the handler; a lazy `Some` field would
 //| otherwise perform its effect after the handler has been popped.
 funct token_float (tok String) : Maybe#[Float] =
-  under Error to match parse with [Float] tok to | f => Some f
-  handle | error e => None | then v => v
+  under Error to match parse with [Float] tok to | f => Some f handle | error e => None
 
 funct pair_float (x Float) (rest [String]) : (Float, [String]) = (x, rest)
 
 funct parse_number (n Int) (cs [String]) : Either#[String; Float, [String]] =
   val tok = take_number Nil cs;
   val rest = drop (slen tok) cs;
-  if number_ok (chars tok) then
+  if number_ok $ chars tok then
     match token_float tok to
     | #Some f => Right $ pair_float f rest
     | #None => Left $ err (pos n cs) 'invalid number'
@@ -236,7 +235,7 @@ funct eat_word (n Int) (word String) (cs [String]) : Either#[String; [String]] =
     | [] => Left $ err (pos n cs) 'unexpected end of input'
     | [c; cr] =>
       if w `==` c then
-        eat_word n (of_chars wr) cr
+        eat_word n (text::concat wr) cr
       else
         Left $ err (pos n cs) 'invalid literal'
 
@@ -376,7 +375,7 @@ funct object_after_comma
 
 funct parse_json (s String) : Either#[String; Json] =
   val cs = chars s;
-  val n = alen cs;
+  val n = len cs;
   match parse_value n cs to
   | #Left e => Left e
   | #Right (j, rest) =>
@@ -434,9 +433,7 @@ funct as_int (j Json) : Either#[String; Int] =
   | #JNumber x =>
     if is_finite x then
       (under Error to match int_or_fail x to | k => Right k
-       handle
-       | error e => Left 'as_int: the number is fractional or not finite'
-       | then v => v
+       handle | error e => Left 'as_int: the number is fractional or not finite'
       )
     else
       Left 'as_int: the number is fractional or not finite'
@@ -481,7 +478,7 @@ funct number_text (x Float) : String =
   if is_finite x then
     (val a = fabs x;
      if a `<.` 1.0e308 then
-       under Error to int_text x handle | error e => show x | then s => s
+       under Error to int_text x handle | error e => show x
      else
        show x
     )

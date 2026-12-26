@@ -12,8 +12,8 @@ effect rules are in [chapter 5](05-types.md) and
 
 Mårran has two syntactic namespaces:
 
-- the **value namespace**: functions, constructors, effect operations and
-  bindings (`val`, `var`, `imm`, parameters, pattern binders);
+- the **value namespace**: functions, module constants, constructors, effect
+  operations and bindings (`val`, `var`, `imm`, parameters, pattern binders);
 - the **type-level namespace**: type aliases, enumerations, effects and rows.
 
 A value and a type may share a spelling.  An export or import item may carry
@@ -23,9 +23,11 @@ an explicit kind to choose one of them:
 module M [funct f type f]
 ```
 
-The kinds are `funct`, `type`, `effect`, `row` and `enum`.  `enum` and `type`
-name the same type-level namespace; the choice of spelling records how the
-name is declared.  Effects and rows are declarations of their own kind and are
+The kinds are `funct`, `val`, `type`, `effect`, `row` and `enum`.  `funct` and
+`val` name the same value namespace, and `enum` and `type` name the same
+type-level namespace; the choice of spelling records how the name is declared.
+A top-level constant declared by `module val` is imported and exported under
+the kind `val`.  Effects and rows are declarations of their own kind and are
 imported and exported with `effect` and `row`.  An opaque type, a foreign type
 and a `type` alias share the type-level namespace; a foreign effect and an
 `effect` declaration share the effect namespace.  A foreign operation is a
@@ -106,13 +108,21 @@ that still mentions `Colour`.
 
 A file begins with a `module` header and may have an export list.  A module
 without an export list offers its own declarations only; there are no implicit
-re-exports.  Re-exporting an imported name requires an explicit export list
-that names it, and the import must have brought the name into the unqualified
-scope (a selective list or `[_]`).  `import B [_]` sees only B's export table.
+re-exports.  Re-exporting an imported name requires an explicit export list:
+either the import brought the name into the unqualified scope (a selective
+list or `[_]`) and the list names it, or the list uses a qualified group
+`M [entries]` (or `@P M [entries]`) for a module imported qualified.  The
+group re-exports those declarations without adding them to the exporting
+module's unqualified scope.  `import B [_]` sees only B's export table.
 
-An export item names a declared or imported name.  If a kind is written, the
-name must exist in that namespace; a wrong kind is reported at the export item
-or import item.  An imported name that is not exported by its source is
+An export item names a declared or imported name, or a qualified group whose
+entries take the same kind and `as` syntax as an import list.  If a kind is
+written, the name must exist in that namespace; a wrong kind is reported at
+the export item or import item.  A qualified group requires the qualifier to
+be an imported qualified module (or package module), and a name that is not
+offered by it is an error.  Two exports of one name in one namespace are an
+explicit error unless one is renamed with `as`; the same declaration named
+twice is harmless.  An imported name that is not exported by its source is
 reported at the import line, with a note if it is declared privately.
 
 Import forms:

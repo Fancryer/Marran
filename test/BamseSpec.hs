@@ -66,10 +66,10 @@ sampleArchive = Archive
       , Instruction OpReturn 0 []
       ]
   , arcExports =
-      [ Export 1 5 0 0
-      , Export 7 4 0 0
+      [ Export 1 6 5 0 0
+      , Export 7 6 4 0 0
       ]
-  , arcImports = [Import 6 1 5]
+  , arcImports = [Import 6 1 6 5]
   , arcGlobals = [Global 7 1 0]
   , arcEffects = [EffectEntry 3 [EffectOp 5 1]]
   , arcNatives = [NativeEntry 3 5 1 0]
@@ -112,8 +112,8 @@ opcodeArchive = Archive
   , arcHandlers = [HandlerEntry 0 0 [] [HandlerClause 0 0 0 0]]
   , arcBlocks = [Block 0 0 0 0 0 (fromIntegral (length allOpcodes)) 0]
   , arcInstructions = zipWith insn allOpcodes operandLists
-  , arcExports = [Export k 0 0 0 | k <- [1 .. 7]]
-  , arcImports = [Import 0 1 0]
+  , arcExports = [Export k 0 0 0 0 | k <- [1 .. 7]]
+  , arcImports = [Import 0 1 0 0]
   , arcGlobals = [Global 0 0 0]
   , arcEffects = [EffectEntry 0 [EffectOp 0 0]]
   , arcNatives = [NativeEntry 0 0 0 0]
@@ -332,7 +332,7 @@ bamseSpec = do
 
     it "shows the preamble, the tables and the blocks" $ do
       let out = disassemble sampleArchive
-      T.isInfixOf "bamse 2" out `shouldBe` True
+      T.isInfixOf "bamse 3" out `shouldBe` True
       T.isInfixOf "unit src/Base.marr" out `shouldBe` True
       T.isInfixOf "types 2" out `shouldBe` True
       T.isInfixOf "blocks 3" out `shouldBe` True

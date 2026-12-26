@@ -55,7 +55,7 @@ import Text.Megaparsec (SourcePos(..), unPos)
 import qualified Ast
 import Lexer (LToken(..), Token(..))
 import Module (
-    DeclKind(..), ExportDecl(..), ImportDecl(..), ImportNames(..),
+    DeclKind(..), ExportDecl(..), ExportItem(..), ImportDecl(..), ImportNames(..),
     ImportScope(..), ImportUnit(..), Imported(..), ImportOrigin(..),
     ModuleHeader(..), QualifiedAlias(..), namespaceOf
   )
@@ -98,6 +98,9 @@ data Occurrence = Occurrence
   , occurrenceDefinition :: Bool
     -- | The binding of a local name, shared by its binder and its uses.
   , occurrenceBinding    :: Maybe Binding
+    -- | A shorthand record field @#{foo}@ names both the field and the
+    --   variable in one token.
+  , occurrenceShorthand  :: Bool
   } deriving (Eq, Ord, Show)
 
 -- | What the occurrence walk needs to know beyond one file's syntax.
@@ -109,6 +112,9 @@ data Occurrence = Occurrence
 data NameTables = NameTables
   { tableConstructors :: Map FilePath (Set Text)
   , tableFields       :: Map (Span, Text) Text
+    -- | The exported names of every module, so an entry of a qualified export
+    --   group can resolve to the declaration it re-exports.
+  , tablePublished    :: Map FilePath (Map Text [DeclKind])
   } deriving (Eq, Show)
 
 -- | A token the lexer called a name.  The span is the name itself, so the
@@ -149,6 +155,7 @@ collectSource file header decls names source =
                   Map.findWithDefault Set.empty (normalise file) (tableConstructors names)
               , colConstructorTables = tableConstructors names
               , colFields = tableFields names
+              , colNameTables = names
               , colTypeScopes = []
               , colOccurrences = []
               }
@@ -303,6 +310,7 @@ data Collector = Collector
   , colConstructors :: Set Text
   , colConstructorTables :: Map FilePath (Set Text)
   , colFields      :: Map (Span, Text) Text
+  , colNameTables  :: NameTables
   , colTypeScopes  :: [Map Text Symbol]
   , colOccurrences :: [Occurrence]
   }
@@ -333,19 +341,26 @@ withVariables sp names action = do
 variableNames :: Ast.TypeParams -> Ast.EffParams -> [Text]
 variableNames (Ast.TypeParams ts) (Ast.EffParams es rs) = ts <> es <> rs
 
-bindingOf :: Ast.ConstantQualifier -> Binding
+bindingOf :: Maybe Ast.ConstantQualifier -> Binding
 bindingOf = \case
-  Ast.Var -> BindingVariable
-  Ast.Val -> BindingReadonly
-  Ast.Imm -> BindingReadonly
+  Just Ast.Var -> BindingVariable
+  Just Ast.Val -> BindingReadonly
+  Just Ast.Imm -> BindingReadonly
+  Nothing -> BindingReadonly
 
 emit :: Span -> Text -> Symbol -> Bool -> Collect ()
-emit sp text symbol definition = do
+emit = emitWith False
+
+emitShorthand :: Span -> Text -> Symbol -> Bool -> Collect ()
+emitShorthand = emitWith True
+
+emitWith :: Bool -> Span -> Text -> Symbol -> Bool -> Collect ()
+emitWith shorthand sp text symbol definition = do
   binding <- case symbol of
     Local _ number _ -> gets (Map.lookup number . colLocalKinds)
     _ -> pure Nothing
   modify' $ \c -> c
-    { colOccurrences = Occurrence sp text symbol definition binding : colOccurrences c }
+    { colOccurrences = Occurrence sp text symbol definition binding shorthand : colOccurrences c }
 
 -- | The first unclaimed name token of this spelling inside a region.
 takeToken :: Span -> Text -> Maybe Bool -> Collect (Maybe NameToken)
@@ -577,7 +592,43 @@ collectChunk :: Ast.Chunk -> Collect ()
 collectChunk (Ast.Module _ decls) = do
   header <- gets colHeader
   collectImports header
+  collectExports header
   mapM_ collectDecl decls
+
+-- | The entries of the module's export list.  A normal entry names a local or
+--   unqualified import; a qualified group names declarations of an imported
+--   module, and the loader records the resolved source in the item.
+collectExports :: ModuleHeader -> Collect ()
+collectExports header =
+  forM_ (maybe [] id (mhExports header)) $ \case
+    ExportName _ -> pure ()
+    ExportModuleItem _ _ _ entries origin -> case origin of
+      Nothing -> pure ()
+      Just (FromNative m) ->
+        forM_ entries $ \ed -> do
+          token <- takeToken (edSpan ed) (edName ed) Nothing
+          forM_ token $ \t -> emit (nameTokenSpan t) (edName ed) (Native m (edName ed)) False
+      Just (FromModule p) ->
+        forM_ entries $ \ed -> do
+          c <- get
+          let kinds =
+                filter (kindMatchesExport ed)
+                  (Map.findWithDefault [] (edName ed)
+                    (Map.findWithDefault Map.empty (normalise p) (tablePublished (colNameTables c))))
+          case nub [ localSymbol c p (edName ed) k | k <- kinds ] of
+            [symbol] -> do
+              token <- takeToken (edSpan ed) (edName ed) Nothing
+              forM_ token $ \t -> emit (nameTokenSpan t) (edName ed) symbol False
+            _ -> pure ()
+  where
+    kindMatchesExport ed kind = case edKind ed of
+      Nothing -> True
+      Just k -> namespaceOf k == namespaceOf kind
+    localSymbol c file name kind
+      | kind == KindFunct
+      , name `Set.member` Map.findWithDefault Set.empty (normalise file) (colConstructorTables c)
+      = Constructor file name
+      | otherwise = TopLevel file name kind
 
 -- | The names an import list writes.  A declaration renamed in its own module
 --   must be renamed in the import list that names it, or the import stops
@@ -655,6 +706,10 @@ collectDecl = \case
       forM_ cases $ \(Ast.EnumCase constructor fields) -> do
         declareConstructor constructor sp
         forM_ fields $ \(_, _, typ) -> collectTyp sp typ
+  Ast.ConstDef sp name typ expr -> do
+    declareTop name KindVal sp
+    collectTyp sp typ
+    collectExp expr
   Ast.FunctDef sp name tps eps args row ret body -> do
     declareTop name KindFunct sp
     withVariables sp (variableNames tps eps) $ do
@@ -686,7 +741,7 @@ collectBlock (Ast.Block stats result) = withScope $ do
 collectStat :: Ast.BlockStat -> Collect ()
 collectStat (Ast.BlockStat sp node) = case node of
   Ast.BExpNode e -> collectExp e
-  Ast.BBindDefNode (Ast.BindDef isRec qualifier (Ast.LambdaParam name typ) rhs) -> do
+  Ast.BBindDefNode (Ast.BindDef isRec qualifier (Ast.LambdaParam name typ) rhs _) -> do
     forM_ typ (collectTyp sp)
     if isRec
       then do
@@ -755,13 +810,31 @@ collectLiteral sp = \case
   Ast.LLambda lambda -> collectLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base collectExp
-    forM_ binds $ \(Ast.BindDef _ _ (Ast.LambdaParam name typ) e) -> do
+    forM_ binds $ \(Ast.BindDef _ _ (Ast.LambdaParam name typ) e shorthand) -> do
       forM_ typ (collectTyp sp)
       let rhs = Ast.expSpan e
-      emitTypedField
-        (sp {spanEndLine = spanStartLine rhs, spanEndColumn = spanStartColumn rhs})
-        rhs name True
-      collectExp e
+      if shorthand
+        then do
+          shape <- gets (Map.lookup (rhs, name) . colFields)
+          file <- gets colFile
+          forM_ shape $ \found ->
+            emitShorthand rhs name (Field file found name) True
+          collectShorthandName rhs name
+        else do
+          emitTypedField
+            (sp {spanEndLine = spanStartLine rhs, spanEndColumn = spanStartColumn rhs})
+            rhs name True
+          collectExp e
+
+-- | The variable half of a shorthand record field @#{foo}@.  The token is
+--   shared with the field occurrence, so it is claimed here and not twice.
+collectShorthandName :: Span -> Text -> Collect ()
+collectShorthandName region name = do
+  c <- get
+  let symbol = resolveUnqualified UseValue name c
+  token <- takeToken region name Nothing
+  forM_ symbol $ \s ->
+    forM_ token $ \t -> emitShorthand (nameTokenSpan t) name s False
 
 collectLambda :: Span -> Ast.LambdaLiteral -> Collect ()
 collectLambda sp (Ast.LambdaLiteral mtps meps mhead body) =

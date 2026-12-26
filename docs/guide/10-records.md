@@ -1,22 +1,28 @@
 # Records and field access
 
-A record groups named fields under one type.  A field is `val` (immutable) or
-`var` (mutable).  Records are structural: two record types with the same field
-names, mutabilities and types are the same type, whether or not one of them has
-an alias.
+A record groups named fields under one type.  A field is `val` (immutable),
+`var` (mutable) or `imm` (a frozen snapshot).  In field positions `val` is the
+default and can be left out; `var` and `imm` are written explicitly.  Records
+are structural: two record types with the same field names, mutabilities and
+types are the same type, whether or not one of them has an alias.
 
 ## 1. A record type and a literal
 
 ```marr
-type Point = #{val x Int; val y Int}
+type Point = #{x Int; y Int}
 
-val p = #{val x = 1; val y = 2};
+val p = #{x = 1; y = 2};
 ```
 
-The type alias makes the signature shorter, but the literal does not name it.
-`p` has the structural type `#{val x Int; val y Int}`, and the alias is an
-abbreviation for that type.  Fields are separated by `;`; a trailing `;` is
-allowed.
+`x` and `y` are `val` fields because `val` was omitted.  Writing
+`#{val x Int; val y Int}` and `#{val x = 1; val y = 2}` says the same thing;
+the formatter keeps whichever spelling was written.  `val p = #{val x = 1;
+val y = 2}` also has the shorthand `val p = #{x; y}`, where a bare field name
+means `name = name` from the surrounding scope.  Shorthand is only for
+literals, not updates, and cannot carry a type annotation.  The type alias makes the
+signature shorter, but the literal does not name it.  `p` has the structural
+type `#{val x Int; val y Int}`, and the alias is an abbreviation for that
+type.  Fields are separated by `;`; a trailing `;` is allowed.
 
 Read a field with `@`:
 
@@ -38,11 +44,12 @@ sayn p@x;   //| 1
 form
 
 ```marr
-#{p | val x = + p@x dx}
+#{p | x = + p@x dx}
 ```
 
-starts from `p`, replaces `x`, and keeps every other field.  It is a new value;
-`p` itself does not change.  The result prints as
+starts from `p`, replaces `x`, and keeps every other field.  An omitted
+qualifier in an update means `val`; changing a `var` field needs an explicit
+`var`.  It is a new value; `p` itself does not change.  The result prints as
 `#{val x = 11; val y = 2}`.
 
 `Counter` has a mutable field.  `var c = #{var n = 0}` declares a record with
@@ -56,7 +63,7 @@ marker and the renderer shows the value the cell holds at that moment.
 
 ```marr
 sayn c;                //| #{var n = 1}
-sayn #{val n = c@n};   //| #{val n = 1}
+sayn #{n = c@n};       //| #{val n = 1}
 ```
 
 ## 3. Record update
@@ -75,7 +82,7 @@ Two record values have the same type when their fields match.  There is no
 nominal tag to forget, and no constructor to call:
 
 ```marr
-funct origin () : #{val x Int; val y Int} = #{val x = 0; val y = 0}
+funct origin () : #{x Int; y Int} = #{x = 0; y = 0}
 ```
 
 The alias `Point` and the written type are interchangeable.  Record equality

@@ -4,7 +4,7 @@ SYN-002	an export list is whitespace-separated
 SYN-003	an import directory has a bracketed unit list
 SYN-004	a type alias has an equals sign and a type
 SYN-005	an enum declares at least one case
-SYN-006	an enum field is parenthesised and qualified
+SYN-006	an enum field is parenthesised
 SYN-007	an effect ends with end
 SYN-008	an effect may declare no operations
 SYN-009	a row alias has an equals sign
@@ -29,3 +29,5 @@ SYN-027	reserved keywords cannot be names
 SYN-028	reserved tokens cannot open an expression
 SYN-029	an exponent alone makes a float
 SYN-030	strings have escaped newline, tab and return
+SYN-031	a qualified re-export group names its declarations
+SYN-032	record shorthand is a bare literal field

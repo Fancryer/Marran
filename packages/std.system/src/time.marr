@@ -8,7 +8,7 @@ module Time [
   sleep_ms
   local_offset_minutes
   now
-  from_unix_ms
+  of_unix_ms
   to_unix_ms
   to_iso8601
   to_rfc3339
@@ -25,13 +25,7 @@ module Time [
 //|   There is no IANA time-zone database: a program gets the host's current
 //|   offset, not the offset of a historical or future date.
 
-import @native Time [
-  ms as native_ms
-  sleep as native_sleep
-  monotonic_ms as native_monotonic_ms
-  unix_ms as native_unix_ms
-  local_offset_minutes as native_local_offset_minutes
-]
+import @native Time
 import @native Strings [++]
 import @native Conv [show == !=]
 import @native Booleans [&& ||]
@@ -47,20 +41,20 @@ type Clock = #{val hour Int; val minute Int; val second Int; val millisecond Int
 
 type DateTime = #{val date Date; val clock Clock; val offset_minutes Int}
 
-funct cpu_ms () : {Time} Int = native_ms ()
+funct cpu_ms () : {Time} Int = Time::ms ()
 
-funct monotonic_ms () : {Time} Int = native_monotonic_ms ()
+funct monotonic_ms () : {Time} Int = Time::monotonic_ms ()
 
-funct unix_ms () : {Time} Int = native_unix_ms ()
+funct unix_ms () : {Time} Int = Time::unix_ms ()
 
-funct sleep_ms (n Int) : {Time} () = if n `<=` 0 then () else native_sleep $ n `*` 1000
+funct sleep_ms (n Int) : {Time} () = if n `<=` 0 then () else Time::sleep $ n `*` 1000
 
-funct local_offset_minutes () : {Time} Int = native_local_offset_minutes ()
+funct local_offset_minutes () : {Time} Int = Time::local_offset_minutes ()
 
 funct now () : {Time} DateTime =
-  val offset = native_local_offset_minutes ();
-  val utc = native_unix_ms ();
-  val local = from_unix_ms $ utc `+` (offset `*` 60000);
+  val offset = local_offset_minutes ();
+  val utc = unix_ms ();
+  val local = of_unix_ms $ utc `+` (offset `*` 60000);
   with_offset local offset
 
 //| A record literal in an effectful block takes the block's row; building it
@@ -68,11 +62,11 @@ funct now () : {Time} DateTime =
 funct with_offset (dt DateTime) (offset Int) : DateTime =
   #{val date = dt@date; val clock = dt@clock; val offset_minutes = offset}
 
-funct from_unix_ms (ms Int) : DateTime =
+funct of_unix_ms (ms Int) : DateTime =
   val days = floor_div ms 86400000;
   val rem = ms `-` (days `*` 86400000);
   #{
-    val date = civil_from_days days;
+    val date = civil_of_days days;
     val clock = #{
       val hour = idiv rem 3600000;
       val minute = idiv (irem rem 3600000) 60000;
@@ -88,7 +82,7 @@ funct to_unix_ms (dt DateTime) : Either#[String; Int] =
   | #None =>
     val d = dt@date;
     val c = dt@clock;
-    val days = days_from_civil d@year d@month d@day;
+    val days = days_of_civil d@year d@month d@day;
     val ms =
       ((((days `*` 86400000) `+` (c@hour `*` 3600000)) `+` (c@minute `*` 60000)) `+`
         (c@second `*` 1000)) `+`
@@ -157,7 +151,7 @@ funct days_in_month (year Int) (month Int) : Int =
 
 //| Howard Hinnant's civil-from-days algorithm.  The floor division keeps
 //|   dates before 1970 correct: `/` in Mårran truncates toward zero.
-funct civil_from_days (days Int) : Date =
+funct civil_of_days (days Int) : Date =
   val z = days `+` 719468;
   val era = floor_div z 146097;
   val doe = z `-` (era `*` 146097);
@@ -173,7 +167,7 @@ funct civil_from_days (days Int) : Date =
     val day = day
   }
 
-funct days_from_civil (year Int) (month Int) (day Int) : Int =
+funct days_of_civil (year Int) (month Int) (day Int) : Int =
   val y = if month `<=` 2 then year `-` 1 else year;
   val era = floor_div y 400;
   val yoe = y `-` (era `*` 400);
@@ -185,8 +179,7 @@ funct days_from_civil (year Int) (month Int) (day Int) : Int =
 //| Native division performs `Error` on a zero divisor.  Every caller here
 //|   divides by a nonzero constant, so the fallback is unreachable; it keeps
 //|   the public date functions pure.
-funct idiv (a Int) (b Int) : Int =
-  under Error to (a `/` b) handle | error e => 0 | then q => q
+funct idiv (a Int) (b Int) : Int = under Error to a `/` b handle | error e => 0
 
 funct irem (a Int) (b Int) : Int = a `rem` b
 

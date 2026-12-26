@@ -5,24 +5,24 @@ import @native Conv [show]
 import @native Output [sayn]
 
 funct describe (n Int) : String =
-  match (n) to
+  match n to
   | 0 => 'zero'
   | 1 2 3 as small => 'small: ' `++` show small
   | n if < n 0 => 'negative'
   | _ => 'big'
 
 funct pair_label (p (Int, String)) : String =
-  match (p) to | (n, label) => label `++` ' ' `++` show n
+  match p to | (n, label) => label `++` ' ' `++` show n
 
 funct array_kind (xs [Int]) : String =
-  match (xs) to
+  match xs to
   | [] => 'empty'
   | [x] => 'one: ' `++` show x
   | [x y] => 'two: ' `++` show (+ x y)
   | [x; rest] => 'first: ' `++` show x `++` ', rest: ' `++` show rest
 
 funct same_as (expected Int) (n Int) : Boolean =
-  match (n) to | val expected => true | _ => false
+  match n to | val expected => true | _ => false
 
 funct main () : {Output} () =
   sayn (describe 0);

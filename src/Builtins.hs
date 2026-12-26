@@ -53,6 +53,10 @@ data BuiltinKind =
     --   interpreter receives the representation of the type as a hidden first
     --   argument.  `parse` is the first one.
   | TypeDirected
+    -- | A native constant: a value of its declared type, not a function.
+    --   Its import/export kind is `val` and the interpreter binds the value
+    --   directly.
+  | Constant
   deriving (Eq, Ord, Show)
 
 data Builtin = Builtin {
@@ -194,7 +198,7 @@ builtins = [
     -- Bytes: the native operations the source `bytes` module wraps.  A byte
     -- string is opaque; `bytes_of_array` and `bytes_to_array` are the only
     -- ways across to `[Int]`.
-    Builtin "Bytes" "empty" Native,
+    Builtin "Bytes" "empty" Constant,
     Builtin "Bytes" "length" Native,
     Builtin "Bytes" "at" Native,
     Builtin "Bytes" "slice" Native,

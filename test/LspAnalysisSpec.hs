@@ -67,7 +67,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
 
   it "points a standard-library name at the embedded source" $ do
     analysis <- successfulAnalysis bytesSource
-    case definitionAt analysis "main.marr" (positionOf "length b" bytesSource) of
+    case definitionAt analysis "main.marr" (positionOf "compare a b" bytesSource) of
       Nothing -> expectationFailure "no definition"
       Just loc ->
         locationFile loc `shouldBe` normalise "packages/std.text/src/bytes.marr"
@@ -465,6 +465,44 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         map renameNewText edits `shouldBe` ["paint", "paint", "paint"]
     removePathForcibly dir
 
+  it "renames a declaration through a qualified re-export group" $ do
+    let aFile = T.unlines
+          [ "module A"
+          , "import @native Numbers [+]"
+          , ""
+          , "funct helper (x Int) : Int = + x 1"
+          ]
+        middleFile = T.unlines
+          [ "module Middle [A [funct helper]]"
+          , "import A"
+          ]
+        mainFile = T.unlines
+          [ "module Main"
+          , "import Middle [helper]"
+          , ""
+          , "funct main () : Int = helper 1"
+          ]
+    dir <- freshDirectory
+    TIO.writeFile (dir </> "A.marr") aFile
+    TIO.writeFile (dir </> "Middle.marr") middleFile
+    TIO.writeFile (dir </> "main.marr") mainFile
+    result <- frontendSource (dir </> "main.marr") mainFile
+    analysis <- case result of
+      Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
+      Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
+    let middlePath = normalise (dir </> "Middle.marr")
+        position = positionOf "helper" middleFile
+    case definitionAt analysis middlePath position of
+      Nothing -> expectationFailure "no definition for a re-exported name"
+      Just loc -> takeFileName (locationFile loc) `shouldBe` "A.marr"
+    case renameAt analysis middlePath position "assist" of
+      Left message -> expectationFailure (T.unpack message)
+      Right edits -> do
+        sort (map (takeFileName . renameFile) edits)
+          `shouldBe` ["A.marr", "Middle.marr", "main.marr", "main.marr"]
+        map renameNewText edits `shouldBe` replicate 4 "assist"
+    removePathForcibly dir
+
   it "offers a selective import for a module already imported qualified-only" $ do
     let mainFile = T.unlines
           [ "module Main"
@@ -766,9 +804,11 @@ polymorphicSource = T.unlines
 bytesSource :: T.Text
 bytesSource = T.unlines
   [ "module Main"
-  , "import bytes [Bytes length]"
+  , "import bytes [Bytes length compare]"
+  , "import ordering [Ordering]"
   , ""
   , "funct size (b Bytes) : Int = length b"
+  , "funct same (a Bytes) (b Bytes) : Ordering = compare a b"
   ]
 
 -- | A parameter named after a builtin.  The body uses the parameter, so the

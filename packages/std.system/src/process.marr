@@ -11,13 +11,7 @@ module Process [Result ResultBytes run run_in run_bytes run_bytes_in run_with_st
 //|   A program that needs an interactive or streaming child waits for the
 //|   concurrency work; this module only finishes a process and reports it.
 
-import @native Process [
-  run as native_run
-  run_in as native_run_in
-  run_with_stdin as native_run_with_stdin
-  run_bytes as native_run_bytes
-  run_bytes_in as native_run_bytes_in
-]
+import @native Process
 import bytes [Bytes]
 import @native Error [try]
 import @native Memory [force]
@@ -31,25 +25,25 @@ type Result = #{val code Int; val stdout String; val stderr String}
 type ResultBytes = #{val code Int; val stdout Bytes; val stderr Bytes}
 
 funct run (command String) (args [String]) : {Process} Either#[String; Result] =
-  try {force $ Right $ to_result $ native_run command args} Left
+  try {force $ Right $ to_result $ Process::run command args} Left
 
 funct run_in (cwd String) (command String) (args [String])
   : {Process} Either#[String; Result]
-  = try {force $ Right $ to_result $ native_run_in command args cwd} Left
+  = try {force $ Right $ to_result $ Process::run_in command args cwd} Left
 
 //| Run with @input@ written to the child's stdin; the text is encoded as
 //|   UTF-8.  A child that reads a line and exits is the common case.
 funct run_with_stdin (command String) (args [String]) (input String)
   : {Process} Either#[String; Result]
-  = try {force $ Right $ to_result $ native_run_with_stdin command args input} Left
+  = try {force $ Right $ to_result $ Process::run_with_stdin command args input} Left
 
 funct run_bytes (command String) (args [String])
   : {Process} Either#[String; ResultBytes]
-  = try {force $ Right $ to_result_bytes $ native_run_bytes command args} Left
+  = try {force $ Right $ to_result_bytes $ Process::run_bytes command args} Left
 
 funct run_bytes_in (cwd String) (command String) (args [String])
   : {Process} Either#[String; ResultBytes]
-  = try {force $ Right $ to_result_bytes $ native_run_bytes_in command args cwd} Left
+  = try {force $ Right $ to_result_bytes $ Process::run_bytes_in command args cwd} Left
 
 funct check (r Result) : Either#[String; Result] =
   if r@code `==` 0 then Right r else Left $ 'command failed with code ' `++` show r@code

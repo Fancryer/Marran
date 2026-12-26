@@ -184,6 +184,13 @@ value whose computation diverges by depending on its own result; it is not an
 unspecified behaviour.  A program that simply recurses forever without a
 cyclic self-demand is not given a special diagnosis (it does not terminate).
 
+Module constants (`module val`, [chapter 7](07-declarations.md) §7.9) are
+initialized once, in module dependency order, before `main`; reading one
+during another initializer initializes it on demand.  A direct or indirect
+initialization cycle, including one through a pure function call, is reported
+as `E0020` ("the constant ... is initialized through a cycle") rather than
+looping.  Both the interpreter and TROLL share this rule.
+
 Run-time memory exhaustion (the Haskell heap or stack) is reported as `E0019`
 at the body of `main` ([chapter 11](11-diagnostics.md) §11.5).
 

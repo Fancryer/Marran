@@ -801,24 +801,34 @@ fallbackVector projectRoot _ elaborated inferred envs arc = do
         [ (Ilyn.uiKey iface, unitPaths unit)
         | (unit, iface) <- zip (progUnits inferred) ifaces
         ]
-      -- An import row names the export the target publishes; the interpreter
-      -- binds the declaration's own name.  The two differ when the module
-      -- renamed the declaration in its export list.
+      modulePaths = Map.fromList
+        [ (Ilyn.moduleKeyOf projectRoot path, path)
+        | unit <- progUnits inferred
+        , path <- unitPaths unit
+        ]
+      -- An import row names the export the target publishes in one module;
+      -- the interpreter binds the declaration's own name.  The two differ when
+      -- the module renamed the declaration in its export list, and two modules
+      -- of one cycle unit can publish the same name.
       declarations = Map.fromList
-        [ ((Ilyn.uiKey iface, Ilyn.pubName p), Ilyn.pubTarget p)
+        [ ((Ilyn.uiKey iface, Ilyn.pubOrigin p, Ilyn.pubName p), Ilyn.pubTarget p)
         | iface <- ifaces
         , m <- Ilyn.uiModules iface
         , p <- Ilyn.miPublished m
         ]
-  V.fromList <$> mapM (resolve keyToPaths declarations) (arcImports arc)
+  V.fromList <$> mapM (resolve keyToPaths modulePaths declarations) (arcImports arc)
   where
-    resolve keyToPaths declarations imp
-      | importKind imp /= 1 = pure Nothing
+    resolve keyToPaths modulePaths declarations imp
+      | importKind imp /= 1 && importKind imp /= 9 = pure Nothing
       | otherwise = do
           unitKey <- textAt (importUnit imp)
+          moduleKey <- textAt (importModule imp)
           exported <- textAt (importName imp)
-          let name = Map.findWithDefault exported (unitKey, exported) declarations
-              paths = Map.findWithDefault [] unitKey keyToPaths
+          let name = Map.findWithDefault exported
+                       (unitKey, moduleKey, exported) declarations
+              paths = case Map.lookup moduleKey modulePaths of
+                Just path -> [path]
+                Nothing -> Map.findWithDefault [] unitKey keyToPaths
           firstJustM [ lookupIn path name | path <- paths ]
 
     lookupIn path name = case Map.lookup path envs of

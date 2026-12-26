@@ -25,28 +25,27 @@ funct attacks (col Int) (dist Int) (placed List#[Int]) : Boolean =
   match placed to
   | #Nil => false
   | #Cons c rest =>
-    if c `==` col then true
-    else if abs (c `-` col) `==` dist then true
-    else attacks col (dist `+` 1) rest
+    if c `==` col then
+      true
+    else if abs (c `-` col) `==` dist then true else attacks col (dist `+` 1) rest
 
 //| Count the completions with a queen on @depth@ at @col@ or any column
 //|   after it.  A completed board is one solution: the recursion only
 //|   descends while every row has a safe column.
 funct scan_cols (n Int) (col Int) (depth Int) (placed List#[Int]) : Int =
-  if col `==` n then 0
+  if col `==` n then
+    0
   else
     (val here =
-       if attacks col 1 placed then 0
-       else place n (depth `+` 1) (Cons col placed);
-     here `+` scan_cols n (col `+` 1) depth placed)
+       if attacks col 1 placed then 0 else place n (depth `+` 1) (Cons col placed);
+     here `+` scan_cols n (col `+` 1) depth placed
+    )
 
 funct place (n Int) (depth Int) (placed List#[Int]) : Int =
   if depth `==` n then 1 else scan_cols n 0 depth placed
 
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle
-  | error e => default
-  | then n => n
+  under Error to (parse with [Int] text) handle | error e => default
 
 funct run (body String) : {Output} () =
   val n = int_or 0 (trim body);
@@ -56,6 +55,4 @@ funct main () : {Output; File; System; Error} () =
   match args () to
   | [] => sayn 'usage: queens.marr FILE'
   | [path; rest] =>
-    match read_text path to
-    | #Left e => sayn ('ERROR ' `++` e)
-    | #Right body => run body
+    match read_text path to | #Left e => sayn ('ERROR ' `++` e) | #Right body => run body

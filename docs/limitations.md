@@ -114,13 +114,14 @@ records `sourceHash`, `publicHash` and `deps` so a later compiler can add
 incremental checking.  See [chapter 13](reference-manual/13-artifacts.md)
 §13.2.2 and §13.2.4.
 
-### Global cells are reserved but unused
+### Module constants are immutable first-order data
 
-The language has no top-level `val` or `var` declaration, so `0.3.0` writes
-`GLOB` with `count = 0`.  `LOADGLOBAL` and `STOREGLOBAL` are in the opcode set
-and pass validation, but the generator does not emit them and TROLL has no
-execution case for them.  See [chapter 13](reference-manual/13-artifacts.md)
-§13.3.3 and `design/bamse-schema.md` §4.9.
+The only top-level constant form is `module val`: it is monomorphic, pure and
+limited to first-order data (no function values and no `var` fields; opaque
+types are allowed when their representation is first-order data).  There is no top-level mutable `var` declaration, so `STOREGLOBAL` is
+not emitted; a `module val` is an immutable `GLOB` entry initialized before
+`main`.  See [chapter 7](reference-manual/07-declarations.md) §7.9 and
+[chapter 13](reference-manual/13-artifacts.md) §13.3.3.
 
 ### Conformance suite scope
 
@@ -137,10 +138,11 @@ names of the standard library.  A provisional name is normative for
 `0.3`; every other name is stable and no breaking change to it is planned for
 `0.3`.  The classification is a plan rather than a guarantee: a change to a
 stable name still ships with a migration note in `0.3` per chapter 14 §14.4.
-The native `Bytes`, `File`, `Net`, `Process` and `Time` modules are provisional
-for the rest of `0.3` because their operation prefixes were removed in
-`0.3.0.2`; the unprefixed names are normative for `0.3.0.2`.  The eight
-packages remain at version `0.2.9.5` while the compiler release is `0.3.0`.
+The native `File`, `Process` and `Time` modules are provisional for the rest
+of `0.3` because their operation prefixes were removed in `0.3.0.2`; the
+unprefixed names are normative for `0.3.0.2`.  `net`, `http`, `format`,
+`path`, `bytes` and `math` are stable from `0.3.0.3` on.  The eight packages
+remain at version `0.2.9.5` while the compiler release is `0.3.0`.
 
 ### Guide and manual examples
 
@@ -150,6 +152,16 @@ CI by `GuideSpec`.  The reference-manual examples live under
 `ReferenceManualSpec`, which also requires each example to appear verbatim in
 its chapter of the manual.  Snippets that are fragments rather than complete
 programs remain illustrative; the normative rules are in the prose and tables.
+
+### Migration to module constants
+
+`0.3.0.3` replaces the nullary standard-library functions `bytes.empty ()`,
+`math.pi ()`, `math.e ()`, `format.empty ()`, `path.separator ()` and
+`http.default_limits ()` with top-level values; the old `name ()` call is
+rejected with a diagnostic naming the constant.  The wrapper renames are
+`either.of_maybe`, `time.of_unix_ms`, `log.level_of_string`,
+`format.sayf`/`sayfn` and `array.len`; `text.slice` and `text.of_chars` are
+removed in favour of `text.sub` and `text.concat`.
 
 ### Migration from the 0.2 import surface
 

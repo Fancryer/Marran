@@ -13,7 +13,5 @@ end
 
 funct main () : Main () =
   sayn
-    (under Math to add 5 (sub 3 2)
-     handle | add a b => resume + a b | sub a b => - a b | then s => s
-    );
+    (under Math to add 5 (sub 3 2) handle | add a b => resume + a b | sub a b => - a b);
   ()

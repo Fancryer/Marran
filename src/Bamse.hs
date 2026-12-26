@@ -85,7 +85,7 @@ magic :: ByteString
 magic = BS.pack [0x42, 0x41, 0x4d, 0x53, 0x45, 0x00, 0x00, 0x00]
 
 formatVersion :: Word32
-formatVersion = 2
+formatVersion = 3
 
 maxSections :: Int
 maxSections = 64
@@ -504,15 +504,17 @@ opcodeOperands = \case
 
 data Export = Export
   { exportKind   :: Word8
+  , exportModule :: Word32
   , exportName   :: Word32
   , exportTarget :: Word32
   , exportFlags  :: Word32
   } deriving (Eq, Show)
 
 data Import = Import
-  { importUnit :: Word32
-  , importKind :: Word8
-  , importName :: Word32
+  { importUnit   :: Word32
+  , importKind   :: Word8
+  , importModule :: Word32
+  , importName   :: Word32
   } deriving (Eq, Show)
 
 data Global = Global
@@ -786,6 +788,7 @@ putSymbols :: [Export] -> [Import] -> BB.Builder
 putSymbols exports imports =
   BB.word32LE (fromIntegral (length exports))
     <> mconcat [ BB.word8 (exportKind e)
+               <> BB.word32LE (exportModule e)
                <> BB.word32LE (exportName e)
                <> BB.word32LE (exportTarget e)
                <> BB.word32LE (exportFlags e)
@@ -793,6 +796,7 @@ putSymbols exports imports =
     <> BB.word32LE (fromIntegral (length imports))
     <> mconcat [ BB.word32LE (importUnit i)
                <> BB.word8 (importKind i)
+               <> BB.word32LE (importModule i)
                <> BB.word32LE (importName i)
                | i <- imports ]
 
@@ -901,11 +905,12 @@ validateForWrite arc = do
   check (strictlyAscending (map typeText (arcTypes arc)))
     "TYPE must be sorted and free of duplicates"
   check (strictlyAscending
-          [(exportKind e, exportName e) | e <- arcExports arc])
-    "SYM exports must be sorted by (kind, name)"
+          [(exportKind e, exportModule e, exportName e) | e <- arcExports arc])
+    "SYM exports must be sorted by (kind, module, name)"
   check (strictlyAscending
-          [(importUnit i, importKind i, importName i) | i <- arcImports arc])
-    "SYM imports must be sorted by (unit, kind, name)"
+          [(importUnit i, importKind i, importModule i, importName i)
+          | i <- arcImports arc])
+    "SYM imports must be sorted by (unit, kind, module, name)"
   forM_ (arcConstants arc) $ \c -> case c of
     CFloat f -> check (canonicalFloat f) "float constant is not canonical"
     _ -> pure ()
@@ -948,11 +953,13 @@ validateForWrite arc = do
       check (clauseFlags c .&. 0xfffffffe == 0)
         ("handler clause has unknown flags " <> tshow (clauseFlags c))
   forM_ (arcExports arc) $ \e -> do
+    check (fromIntegral (exportModule e) < length (arcStrings arc)) "export module is outside STR"
     check (fromIntegral (exportName e) < length (arcStrings arc)) "export name is outside STR"
     when (exportFlags e .&. 1 == 0) $
       checkExportTarget e
   forM_ (arcImports arc) $ \i -> do
     check (fromIntegral (importUnit i) < length (arcStrings arc)) "import unit is outside STR"
+    check (fromIntegral (importModule i) < length (arcStrings arc)) "import module is outside STR"
     check (fromIntegral (importName i) < length (arcStrings arc)) "import name is outside STR"
   forM_ (arcGlobals arc) $ \g -> do
     check (fromIntegral (globalName g) < length (arcStrings arc)) "global name is outside STR"
@@ -977,6 +984,7 @@ validateForWrite arc = do
     checkExportTarget e = case exportKind e of
       1 -> checkIndex (exportTarget e) (length (arcBlocks arc)) "code"
       2 -> checkIndex (exportTarget e) (length (arcGlobals arc)) "global"
+      9 -> checkIndex (exportTarget e) (length (arcGlobals arc)) "global"
       3 -> checkIndex (exportTarget e) (length (arcTypes arc)) "type"
       4 -> checkIndex (exportTarget e) (length (arcEffects arc)) "effect"
       5 -> checkIndex (exportTarget e) (sum (map (length . effectOps) (arcEffects arc))) "operation"
@@ -1212,12 +1220,14 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
         : [ "  " <> exportKindName (exportKind e) <> " " <> strOf (exportName e)
               <> " -> #" <> tshow (exportTarget e)
               <> if exportFlags e .&. 1 /= 0 then " (not compiled)" else ""
+              <> " [" <> strOf (exportModule e) <> "]"
           | e <- arcExports arc ]
 
     imports =
       ("imports " <> tshow (length (arcImports arc)))
         : [ "  " <> strOf (importUnit i) <> " " <> exportKindName (importKind i)
               <> " " <> strOf (importName i)
+              <> " [" <> strOf (importModule i) <> "]"
           | i <- arcImports arc ]
 
     globals =
@@ -1309,6 +1319,7 @@ exportKindName :: Word8 -> Text
 exportKindName = \case
   1 -> "code"
   2 -> "var"
+  9 -> "val"
   3 -> "type"
   4 -> "effect"
   5 -> "operation"
@@ -1726,8 +1737,9 @@ parseSymbols = do
   imports <- getWord32LE >>= \n -> replicateM (fromIntegral n) parseImport
   pure (exports, imports)
   where
-    parseExport = Export <$> getWord8 <*> getWord32LE <*> getWord32LE <*> getWord32LE
-    parseImport = Import <$> getWord32LE <*> getWord8 <*> getWord32LE
+    parseExport = Export <$> getWord8 <*> getWord32LE <*> getWord32LE
+                         <*> getWord32LE <*> getWord32LE
+    parseImport = Import <$> getWord32LE <*> getWord8 <*> getWord32LE <*> getWord32LE
 
 parseGlobals :: Get [Global]
 parseGlobals = do
@@ -1853,12 +1865,15 @@ validateArchive arc = do
       ("instruction " <> tshow i <> " has the wrong operand count")
     validateOperands constantIndex blockIndex handlerIndex operationIndex
       nativeIndex (length (arcImports arc)) (length instructions)
-      (length (arcArgTuples arc)) (length (arcPatterns arc)) insn
+      (length (arcArgTuples arc)) (length (arcPatterns arc))
+      (length (arcGlobals arc)) insn
   forM_ (arcExports arc) $ \e -> do
+    stringIndex (exportModule e)
     stringIndex (exportName e)
     when (exportFlags e .&. 1 == 0) $ case exportKind e of
       1 -> blockIndex (exportTarget e)
       2 -> check (fromIntegral (exportTarget e) < length (arcGlobals arc)) "export target is outside GLOB"
+      9 -> check (fromIntegral (exportTarget e) < length (arcGlobals arc)) "export target is outside GLOB"
       3 -> typeIndex (exportTarget e)
       4 -> effectIndex (exportTarget e)
       5 -> check (fromIntegral (exportTarget e)
@@ -1869,6 +1884,7 @@ validateArchive arc = do
       _ -> Left (BamseError Nothing ("unknown export kind " <> tshow (exportKind e)))
   forM_ (arcImports arc) $ \i -> do
     stringIndex (importUnit i)
+    stringIndex (importModule i)
     stringIndex (importName i)
   forM_ (arcGlobals arc) $ \g -> do
     stringIndex (globalName g)
@@ -1896,7 +1912,7 @@ validateArchive arc = do
       check (nameMutability b <= mutImm) "name mutability is invalid"
   where
     validateOperands constantIndex blockIndex handlerIndex operationIndex
-      nativeIndex importCount count tupleCount patternCount insn =
+      nativeIndex importCount count tupleCount patternCount globalCount insn =
       let op = instrOpcode insn
           ops = instrOperands insn
           at i = ops !! i
@@ -1940,8 +1956,8 @@ validateArchive arc = do
                   ("opcode " <> opcodeName op <> " does not take flags"))
         case op of
           OpConst -> constantIndex (at 0)
-          OpLoadGlobal -> pure ()
-          OpStoreGlobal -> pure ()
+          OpLoadGlobal -> checkGlobalRef (at 0)
+          OpStoreGlobal -> checkGlobalRef (at 0)
           OpJump -> checkTarget (at 0)
           OpJumpIf -> checkTarget (at 0)
           OpJumpIfNot -> checkTarget (at 0)
@@ -2011,5 +2027,12 @@ validateArchive arc = do
       where
         checkTarget t = unless (fromIntegral t < count) $
           Left (BamseError Nothing "jump target is outside CODE")
+        checkGlobalRef w
+          | w .&. (1 `shiftL` 31) /= 0 =
+              unless (fromIntegral (w .&. (2 ^ (31 :: Int) - 1)) < importCount) $
+                Left (BamseError Nothing "import index is outside SYM imports")
+          | otherwise =
+              unless (fromIntegral w < globalCount) $
+                Left (BamseError Nothing "global index is outside GLOB")
         checkMutability m = unless (m <= fromIntegral mutImm) $
           Left (BamseError Nothing "field mutability is invalid")

@@ -1,6 +1,6 @@
 name "std.math"
 version "0.2.9.5"
-marr ">=0.2.9.5 <=0.3.0.2"
+marr ">=0.2.9.5 <=0.3.0.3"
 description "Numeric helpers and random numbers."
 license "BSD-3-Clause"
 repository "https://github.com/Fancryer/Marran"

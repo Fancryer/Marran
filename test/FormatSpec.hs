@@ -203,7 +203,40 @@ shapeCase (name, src, want) = it name $ fmt (srcText src) `shouldBe` srcText wan
 
 shapes :: [(String, [T.Text], [T.Text])]
 shapes =
-  [ ( "collapses a declaration that fits, however the author broke it"
+  [ ( "keeps record shorthand and qualified export groups as written"
+    , [ "module M [Base [map as keep] @tui Widgets [draw]]"
+      , "import Base"
+      , "import @tui Widgets"
+      , ""
+      , "funct f () : Int ="
+      , "  val foo = 1;"
+      , "  val r = #{foo; val foo = foo};"
+      , "  r@foo"
+      ]
+    , [ "module M [Base [map as keep] @tui Widgets [draw]]"
+      , "import Base"
+      , "import @tui Widgets"
+      , ""
+      , "funct f () : Int = val foo = 1; val r = #{foo; val foo = foo}; r@foo"
+      ]
+    )
+  , ( "keeps a field qualifier as written, including an omitted val"
+    , [ "module M"
+      , ""
+      , "enum E | C (x Int) (val y Int) (var z Int)"
+      , "type R = #{x Int; val y Int; var z Int}"
+      , "funct f (r R) : Int ="
+      , "  val q = #{r | x = 1; var z = 2};"
+      , "  let #{x; val y} = q in y"
+      ]
+    , [ "module M"
+      , ""
+      , "enum E | C (x Int) (val y Int) (var z Int)"
+      , "type R = #{x Int; val y Int; var z Int}"
+      , "funct f (r R) : Int = val q = #{r | x = 1; var z = 2}; let #{x; val y} = q in y"
+      ]
+    )
+  , ( "collapses a declaration that fits, however the author broke it"
     , [ "module M"
       , ""
       , "funct f (a Int) : Int ="
@@ -510,7 +543,7 @@ shapes =
 --   a signature that fits and one that does not, every expression with a fixed
 --   shape (D12, D13, D30), comments in every gap, and blank lines.
 corpus :: [T.Text]
-corpus = [header, decls, newSyntax, importSyntax, expressions, commentsEverywhere, oneLine]
+corpus = [header, decls, newSyntax, importSyntax, exportGroups, expressions, commentsEverywhere, oneLine, fieldQualifiers, recordShorthand, moduleVals]
 
 -- | Every import form of the 0.3.0.2 surface, so formatting keeps each one.
 importSyntax :: T.Text
@@ -531,6 +564,64 @@ importSyntax = T.unlines
   , "import 'lib' [Base [_] Util]"
   , ""
   , "funct main () : Int = 1"
+  ]
+
+-- | Every place a field qualifier may be omitted, next to one that writes it.
+fieldQualifiers :: T.Text
+fieldQualifiers = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "enum Point"
+  , "  | IPoint (x Int) (y Int)"
+  , "  | FPoint (val x Float) (var y Float)"
+  , ""
+  , "type Rec = #{x Int; y Int; var n Int; imm k Int}"
+  , "type Boxed = Maybe#[#{x Int; y Int}]"
+  , "type Holder = #{val inner #{x Int; var n Int}}"
+  , ""
+  , "funct pick (r Rec) : Int ="
+  , "  let #{x; var n} = r in x"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val r = #{x = 1; y = 2; var n = 3; imm k = 4};"
+  , "  val u = #{r | x = 5; var n = 6};"
+  , "  sayn u"
+  ]
+
+-- | Qualified export groups, including a package group.
+exportGroups :: T.Text
+exportGroups = T.unlines
+  [ "module M ["
+  , "  Base"
+  , "  Base [map filter as keep]"
+  , "  @tui Widgets [funct draw]"
+  , "]"
+  , "import Base"
+  , "import @tui Widgets"
+  ]
+
+-- | Record shorthand fields, with and without a qualifier.
+recordShorthand :: T.Text
+recordShorthand = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  val foo = 1;"
+  , "  val bar = 2;"
+  , "  val r = #{foo; val bar; var baz = 3};"
+  , "  sayn r"
+  ]
+
+-- | Top-level constants and their export/import kind.
+moduleVals :: T.Text
+moduleVals = T.unlines
+  [ "module M [val answer]"
+  , "import @native"
+  , ""
+  , "module val answer : Int = 42"
+  , "module val label : String = 'ok'"
   ]
 
 header :: T.Text

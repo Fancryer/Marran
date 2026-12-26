@@ -9,12 +9,12 @@ import qualified Data.Text as T
 import Test.Hspec
 
 import Bamse (ArgTuple(..), Block(..), Constant(..), EnumCase(..), EnumEntry(..),
-             EnumField(..), HandlerClause(..), HandlerEntry(..),
+             EnumField(..), Global(..), HandlerClause(..), HandlerEntry(..),
              Instruction(..), NameEntry(..), Opcode(..),
              PatternEntry(..), PatternKind(..), SpanEntry(..), TypeEntry(..),
              noEntry, typeText)
 import BamseGen
-  ( AssembledUnit(..), GBlock(..), GEffect(..), GHandler(..),
+  ( AssembledUnit(..), GBlock(..), GEffect(..), GGlobal(..), GHandler(..),
     GHandlerClause(..), GNative(..), GenUnit(..)
   , assembleUnit, genUnit, unclassifiedNatives
   )
@@ -44,6 +44,18 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "compiles total scalar functions and their caller" $ do
     gen <- generated total
     map gbName (guBlocks gen) `shouldBe` ["inc", "twice", "pick", "main"]
+
+  it "compiles module constants into GLOB entries and LOADGLOBAL" $ do
+    gen <- generated constants
+    length (guGlobals gen) `shouldBe` 2
+    map ggName (guGlobals gen) `shouldBe` ["Main::a", "Main::b"]
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        mainIdx = firstOf [ i | (i, b) <- zip [0 :: Int ..] (guBlocks gen)
+                               , gbName b == "main" ]
+        ops = map instrOpcode (blockInstructions asm mainIdx)
+    ops `shouldSatisfy` elem OpLoadGlobal
+    ops `shouldSatisfy` (not . elem OpStoreGlobal)
+    map globalInitBlock (auGlobals asm) `shouldSatisfy` all (/= noEntry)
 
   it "compiles a recursive function and its caller" $ do
     gen <- generated recursion
@@ -649,7 +661,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
   it "names its own unit for a local function used as a value" $ do
     gen <- generated ownValue
     map gbName (guBlocks gen) `shouldBe` ["inc", "main"]
-    guImports gen `shouldContain` [("Main.marr", "inc")]
+    guImports gen `shouldContain` [("Main.marr", "src/Main.marr", "inc")]
 
 -- | A native named as a value is the interpreter's own root binding, and a
 --   binding of it is still a cell of its own: `NATIVEVAL` pushes the binding
@@ -716,6 +728,18 @@ strictParse = T.unlines
   , "funct main () : {Output; Error} () ="
   , "  val x = (parse with [Int] '1'; 5);"
   , "  sayn x"
+  ]
+
+constants :: T.Text
+constants = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "module val a : Int = 40"
+  , "module val b : Int = + a 2"
+  , ""
+  , "funct main () : {Output} () ="
+  , "  sayn b"
   ]
 
 total :: T.Text
@@ -1165,13 +1189,16 @@ generated src =
   prepareTyped "src/Main.marr" src >>= \case
     Left failure ->
       expectationFailure ("the front end rejected the test program: " <> failureText failure)
-        >> pure (genUnit Map.empty "" Map.empty Map.empty [])
+        >> pure (genUnit Map.empty "" Map.empty Map.empty Map.empty [])
     Right typed ->
-      let mods = [ (T.pack path, m)
+      let moduleKeys = Map.fromList
+            [ (path, T.pack path)
+            | u <- progUnits typed, (path, _) <- unitModules u ]
+          mods = [ (moduleKeys Map.! path, m)
                  | u <- progUnits typed, (path, m) <- unitModules u ]
           enumModules = Map.fromList
-            [ (Types.enumName def, path)
-            | (path, Module _ decls) <- mods
+            [ (Types.enumName def, key)
+            | (key, Module _ decls) <- mods
             , IR.SEnumDef def <- decls ]
       in pure (genUnit (Map.fromList [ (k, "Main.marr") | (k, _) <- mods ])
-                       "Main.marr" Map.empty enumModules mods)
+                       "Main.marr" Map.empty enumModules moduleKeys mods)

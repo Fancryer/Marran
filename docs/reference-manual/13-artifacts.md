@@ -186,7 +186,7 @@ A module record:
 ```av
 {
   name: "map"
-  kind: "funct"          ; funct | type | enum | effect | row
+  kind: "funct"          ; funct | val | type | enum | effect | row
   origin: "src/Base.marr"
   target: "map"
   originPublicHash: "sha256:..."?   ; re-exports only
@@ -198,7 +198,8 @@ A module record:
 A re-export keeps the origin of the declaration, not the module that
 re-exported it.  Constructors and effect operations are derived from the
 enumeration or effect definition, not duplicated in `values`.  `values` holds
-only top-level `funct` declarations.
+top-level `funct` and `module val` declarations; a constant is published with
+kind `val`.
 
 `support` holds the private type, effect and row definitions reachable from
 the public surface, transitively within the same module.  It is sorted,
@@ -342,7 +343,7 @@ stores its cases.  A row alias expands.  A `span` is:
 
 ```text
 span := {
-  kind: "funct" | "type" | "enum" | "effect" | "row"
+  kind: "funct" | "val" | "type" | "enum" | "effect" | "row"
   name: "map"
   start: [line, column]
   end:   [line, column]
@@ -440,9 +441,10 @@ archive records the same graph and the same event counts.
 ```
 
 - `magic` is exactly `42 41 4d 53 45 00 00 00`.
-- `formatVersion` is `2`.  Version 2 added the instruction flags word
-  (`CALL.delayed`) and the import form of `CLOSURE`.  A reader rejects any
-  other version with `E0024`.
+- `formatVersion` is `3`.  Version 2 added the instruction flags word
+  (`CALL.delayed`) and the import form of `CLOSURE`; version 3 adds the module
+  key to `SYM ` exports and imports so two modules of one merged cycle unit can
+  publish the same name.  A reader rejects any other version with `E0024`.
 - `sectionCount` is at most 64.
 - `offset` is absolute from the start of the file; `length` is the logical
   payload length.  Sections do not overlap and do not include the preamble.
@@ -728,9 +730,9 @@ interpreter.
 ```text
 SYM:
 u32 exportCount
-export { u8 kind; u32 nameString; u32 target; u32 flags }
+export { u8 kind; u32 moduleString; u32 nameString; u32 target; u32 flags }
 u32 importCount
-import { u32 unitString; u8 kind; u32 nameString }
+import { u32 unitString; u8 kind; u32 moduleString; u32 nameString }
 
 GLOB:
 u32 count
@@ -742,16 +744,26 @@ index), 3 type alias (target is a `TYPE` type entry), 4 effect (target is an
 `EFF` index), 5 operation (target is the flat operation index), 6 native
 (target is a `NAT` index), 7 enum (target is a `TYPE` enum entry), 8 row
 (checking-only; target is `0xffffffff` and the entry always carries the
-not-compiled flag).  Flags bit 0 means the declaration is **not compiled**: the
-linker binds the qualified name to the interpreter's declaration and ignores
-`target`.  Imports name the unit key and the name the target publishes; a
-missing symbol is `E0024`.  An import may name the importing unit itself.
+not-compiled flag), 9 `val` (target is a `GLOB` index for an immutable module
+constant).  `moduleString` is the normalized module path of the module that
+publishes the declaration as its own; a declaration re-exported from another
+module or a native module keeps its origin and adds no symbol to the
+re-exporting unit.  `(unit, kind, module, name)` identifies a symbol, so two
+modules merged into one cycle unit may publish the same name.  Flags bit 0
+means the declaration is **not compiled**: the linker binds the qualified name
+to the interpreter's declaration and ignores `target`.  Imports name the unit
+key, the kind, the declaration's module key and the name the target publishes;
+a missing symbol is `E0024`.  An import may name the importing unit itself.
 
-`GLOB` is the table of top-level mutable cells.  The language has no top-level
-`val` or `var` declaration, so `0.3.0` writes `GLOB` with `count = 0`.
-`LOADGLOBAL` and `STOREGLOBAL` are in the opcode set and pass validation, but
-the generator does not emit them and TROLL has no execution case for them.
-`initBlock` is `0xffffffff` when there is no initializer.
+`GLOB` is the table of top-level cells.  A `module val` constant is one
+immutable entry: `initBlock` names the zero-argument block that returns its
+initial value (`0xffffffff` when there is no initializer), and flags bit 0
+marks the cell immutable.  The generator emits `LOADGLOBAL` to read a constant
+and never emits `STOREGLOBAL`; TROLL initializes every global before the entry
+block and runs a global's initializer on demand if another initializer reads it
+first, reporting a cycle as `E0020`.  A `val` import/export symbol targets its
+`GLOB` index, and the linker patches an imported constant to the target
+global's merged index.
 
 `EFF ` and `NAT `:
 
@@ -817,11 +829,16 @@ The loader reads the index, then each unit in dependency order:
    with the current `ilyn` files.
 4. Merge `STR `, `TYPE`, `EFF ` and `NAT ` into the process tables; assign
    dense ids and patch `ref32` operands.
-5. Resolve imports against the exporting unit's symbols.  An export with the
-   not-compiled flag is bound to the interpreter.  The `GLOB` table is empty in
-   `0.3.0`, so there are no global cells and no initializer blocks to run.
-6. Start TROLL at the root unit's `entryBlock`; a runtime unit is linked
-   read-only and is not an entry point.
+5. Resolve imports against the exporting unit's symbols by
+   `(unit, kind, module, name)`.  An export with the not-compiled flag is
+   bound to the interpreter.  Concatenate the `GLOB`
+   tables in dependency order and rebase every local or imported constant
+   reference; a compiled `val` import becomes the target's merged `GLOB` index,
+   while an uncompiled one stays an import resolved through the interpreter
+   fallback.
+6. Run every global initializer in dependency order, then start TROLL at the
+   root unit's `entryBlock`; a runtime unit is linked read-only and is not an
+   entry point.
 
 A `CLOSURE` import reference becomes a block reference when the target was
 compiled and stays an import when the declaration remains interpreted.  The
@@ -836,7 +853,8 @@ The canonical writer fixes every choice that could vary:
 
 - section order as above; tables sorted as specified; strings by UTF-8 bytes;
   constants by canonical bytes; types by canonical text; enums and tuples by
-  canonical bytes; exports by `(kind, name)`; imports by `(unit, kind, name)`;
+  canonical bytes; exports by `(kind, module, name)`; imports by
+  `(unit, kind, module, name)`; globals in declaration order;
 - integers and float coefficients canonical as specified;
 - zero padding, no timestamps, no absolute paths, no platform-dependent
   newlines;

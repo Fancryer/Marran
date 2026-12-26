@@ -109,23 +109,30 @@ rules = [
         , "funct main () : () = ()"
         ]),
 
-    rule "SYN-006" "an enum field is parenthesised and qualified"
-      (T.unlines [
+    Rule "SYN-006" "an enum field is parenthesised"
+      [ T.unlines [
           "module Main"
         , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "enum Maybe[T] | None | Some (val x : T)"
         , ""
         , "funct main () : () = ()"
-        ])
-      (T.unlines [
+        ], T.unlines [
+          "module Main"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , ""
+        , "enum Maybe[T] | None | Some (x : T)"
+        , ""
+        , "funct main () : () = ()"
+        ] ]
+      [ T.unlines [
           "module Main"
         , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "enum Maybe[T] | None | Some val x : T"
         , ""
         , "funct main () : () = ()"
-        ]),
+        ] ],
 
     rule "SYN-007" "an effect ends with end"
       (T.unlines [
@@ -529,6 +536,38 @@ rules = [
         , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct main () : () = sayn 'unterminated"
+        ]),
+
+    rule "SYN-031" "a qualified re-export group names its declarations"
+      (T.unlines [
+          "module Main [Output [sayn]]"
+        , "import @native Output"
+        , ""
+        , "funct main () : {Output} () = sayn 'ok'"
+        ])
+      (T.unlines [
+          "module Main [Output [_]]"
+        , "import @native Output"
+        , ""
+        , "funct main () : () = ()"
+        ]),
+
+    rule "SYN-032" "record shorthand is a bare literal field"
+      (T.unlines [
+          "module Main"
+        , ""
+        , "funct main () : () ="
+        , "  val foo = 1;"
+        , "  val r = #{foo};"
+        , "  ()"
+        ])
+      (T.unlines [
+          "module Main"
+        , ""
+        , "funct main () : () ="
+        , "  val r = #{x = 2};"
+        , "  val u = #{r | foo};"
+        , "  ()"
         ])
   ]
 

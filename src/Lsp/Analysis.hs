@@ -145,6 +145,17 @@ nameTablesOf elaborated typed = R.NameTables
       , (path, m) <- unitModules unit
       ]
   , R.tableFields = maybe Map.empty fieldShapesOf typed
+  , R.tablePublished = Map.fromList
+      [ ( normalise path
+        , Map.fromListWith (<>)
+            [ (local, [imKind imp])
+            | (local, imp) <- tableEntries (mhPublished header)
+            ]
+        )
+      | unit <- progUnits elaborated
+      , (path, m) <- unitModules unit
+      , let header = modHeader m
+      ]
   }
 
 -- | The record a field access or a literal field belongs to, keyed by the
@@ -201,6 +212,7 @@ data Location = Location
 --   the analysis.
 data CompletionKind
   = CompletionFunction
+  | CompletionVariable
   | CompletionConstructor
   | CompletionType
   | CompletionEffect
@@ -217,6 +229,7 @@ data Completion = Completion
 
 data SymbolKind
   = SymbolFunction
+  | SymbolConstant
   | SymbolType
   | SymbolEnum
   | SymbolEffect
@@ -250,6 +263,7 @@ declsOf (Module _ stats) = concatMap declsOfStat stats
 declsOfStat :: Types.TopLevelStat -> [Decl]
 declsOfStat = \case
   Types.SFunctDef sp d -> [Decl (Types.fName d) KindFunct sp]
+  Types.SConstDef sp d -> [Decl (Types.constName d) KindVal sp]
   Types.STypeDef sp n _ _ -> [Decl n KindType sp]
   Types.SEffDef sp d -> [Decl (Types.effName d) KindEffect sp]
   Types.SForeignEffectDef sp d -> [Decl (Types.foreignEffectName d) KindEffect sp]
@@ -784,6 +798,7 @@ typedExprs (Module _ stats) = concatMap typedStat stats
 typedStat :: TypedIR.TopLevelStat -> [TypedIR.TypedExpr]
 typedStat = \case
   TypedIR.SFunctDef d -> typedBlock (TypedIR.fBlock d)
+  TypedIR.SConstDef d -> typedExpr (TypedIR.tcExpr d)
   _ -> []
 
 typedBlock :: TypedIR.Block -> [TypedIR.TypedExpr]
@@ -833,6 +848,7 @@ typedBlocks (Module _ stats) = concatMap top stats
   where
     top = \case
       TypedIR.SFunctDef d -> blockAndNested (TypedIR.fBlock d)
+      TypedIR.SConstDef d -> exprBlocks (TypedIR.tcExpr d)
       _ -> []
 
     blockAndNested block@(stats', result) =
@@ -903,6 +919,7 @@ hoverLocal analysis file name m =
 textForDecl :: Analysis -> FilePath -> Decl -> Text
 textForDecl analysis file decl = case declKind decl of
   KindFunct -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
+  KindVal -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
   KindType -> maybe ("type " <> declName decl) id (prettyDecl file)
   KindEffect -> maybe "effect" id (prettyDecl file)
   KindRow -> maybe "row" id (prettyDecl file)
@@ -935,6 +952,10 @@ hoverOrigin analysis source name = case source of
     case declKind decl of
       KindFunct ->
         let text = maybe (name <> " : function") id
+                     (valueSchemeText (analysisElaborated analysis) path name)
+        in Just (Hover text (Just (rangeOfSpan src (declSpan decl))))
+      KindVal ->
+        let text = maybe name id
                      (valueSchemeText (analysisElaborated analysis) path name)
         in Just (Hover text (Just (rangeOfSpan src (declSpan decl))))
       _ -> Just (Hover (textForDecl analysis path decl)
@@ -1028,7 +1049,7 @@ completionsAt analysis file = do
         | d <- declsOf m
         ]
       detailFor d
-        | declKind d == KindFunct =
+        | declKind d == KindFunct || declKind d == KindVal =
             valueSchemeText (analysisElaborated analysis) file (declName d)
         | otherwise = Just (pretty (declKind d))
       imported =
@@ -1064,6 +1085,7 @@ dedupe = go Set.empty
 completionKindOf :: DeclKind -> CompletionKind
 completionKindOf = \case
   KindFunct -> CompletionFunction
+  KindVal -> CompletionVariable
   KindType -> CompletionType
   KindEffect -> CompletionEffect
   KindRow -> CompletionRow
@@ -1082,6 +1104,9 @@ symbolOf analysis file _ stat = case stat of
   Types.SFunctDef sp d ->
     [symbol (Types.fName d) KindFunct SymbolFunction
         (valueSchemeText (analysisElaborated analysis) file (Types.fName d)) sp []]
+  Types.SConstDef sp d ->
+    [symbol (Types.constName d) KindVal SymbolConstant
+        (valueSchemeText (analysisElaborated analysis) file (Types.constName d)) sp []]
   Types.STypeDef sp n _ _ ->
     [symbol n KindType SymbolType Nothing sp []]
   Types.SEffDef sp d ->
@@ -1248,7 +1273,7 @@ renameAt analysis file position newName
                     [ RenameEdit
                         { renameFile = occurrenceFile occurrence
                         , renameRange = range
-                        , renameNewText = newName
+                        , renameNewText = renamedText symbol occurrence newName
                         }
                     | occurrence <- R.occurrencesOf symbol (allOccurrences analysis)
                     , renameable symbol occurrence
@@ -1257,6 +1282,16 @@ renameAt analysis file position newName
               if null edits
                 then Left "there is no name to rename here"
                 else Right edits
+
+-- | The replacement for one occurrence.  Renaming either half of a shorthand
+--   record field expands it: a field rename keeps the variable, and a variable
+--   rename keeps the field name.
+renamedText :: R.Symbol -> R.Occurrence -> Text -> Text
+renamedText symbol occurrence newName
+  | not (R.occurrenceShorthand occurrence) = newName
+  | otherwise = case symbol of
+      R.Field {} -> newName <> " = " <> R.occurrenceText occurrence
+      _ -> R.occurrenceText occurrence <> " = " <> newName
 
 renameable :: R.Symbol -> R.Occurrence -> Bool
 renameable symbol occurrence = case symbol of

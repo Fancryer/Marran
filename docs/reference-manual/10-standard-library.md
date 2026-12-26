@@ -36,16 +36,11 @@ changes, a stable name may still change in `0.3` with a migration note, as
 | Module or name | Why it is provisional |
 |---|---|
 | `map`, `set` (whole modules) | `0.3.2` makes `Map` and `Set` opaque: the fields `cmp`, `m` and `ts` are hidden, and structural `show`/`==` on container values are replaced by `map::show`/`map::equal` and `set::show`/`set::equal`. |
-| `net` (whole module) | `Socket` and `Listener` are transparent handle records that become opaque with the opaque declaration form; timeouts, UDP, Unix sockets and TLS are not part of the current subset. |
-| `http` (whole module) | HTTP/1.1 subset without keep-alive, HTTPS or HTTP/2; the server handles one connection at a time; the transparent `Url`, `Request`, `Response` and `Limits` records and the `serve*` surface may change when those are added. |
 | `regex` (whole module) | Bounded syntax without complements, flags or captures; `Regex` is a transparent record whose fields are not part of the interface; a rework is planned. |
-| `format` (whole module) | `Builder` is a transparent `[String]`; date and numeric-precision formatting are absent. |
 | `process` (whole module) | No streaming, interactive child or process handle; deferred to the `0.3.x` concurrency work. |
 | `time` (whole module) | No IANA time-zone database or historical offsets. |
-| `path` (whole module) | Lexical POSIX subset only; Windows path semantics are absent. |
-| `bytes`, `math` (whole modules); `Bytes` (native module) | Pure nullary constants (`bytes.empty ()`, `math.pi ()`, `math.e ()`, `format.empty ()`, `path.separator ()`, `http.default_limits ()`, native `empty`) may become top-level constants in `0.3.x`.  The native `Bytes` operation prefixes were removed in `0.3.0.2`. |
-| `File`, `Net`, `Process`, `Time` (native modules) | The `file_`, `net_`, `process_` and `time_` operation prefixes were removed in `0.3.0.2`; the unprefixed operation names are provisional for the rest of `0.3`. |
-| `Random` (native module) | `random_int` does not check that `low <= high`; the source `random` module exports the checked wrapper under the same name. |
+| `File`, `Process`, `Time` (native modules) | The `file_`, `process_` and `time_` operation prefixes were removed in `0.3.0.2`; the unprefixed operation names are provisional for the rest of `0.3`. |
+| `Random` (native module) | `random_int` does not check that `low <= high`; the source `random` module's `random_int` checks the bounds before calling it. |
 
 Compatibility and deprecation rules are in
 [chapter 14](14-compatibility.md).
@@ -855,7 +850,7 @@ unwrap_right_or : R -> Either[L; R] -> R
 
 to_maybe      : Either[L; R] -> Maybe[R]
 to_maybe_left : Either[L; R] -> Maybe[L]
-from_maybe    : L -> Maybe[R] -> Either[L; R]
+of_maybe      : L -> Maybe[R] -> Either[L; R]
 ```
 
 `Either` is right-biased: `map` is `map_right`, and `and_then` continues only
@@ -866,7 +861,7 @@ sides and `swap` exchanges them.  `or_else` continues on `Left`, and
 types to be the same.
 
 `to_maybe` keeps the right value and `to_maybe_left` the left one;
-`from_maybe err` turns `None` into `Left err`.  `unwrap_*` and `expect_*`
+`of_maybe err` turns `None` into `Left err`.  `unwrap_*` and `expect_*`
 perform `Error`; the `_or` variants return a default without effects.  The
 fixed texts are `cannot unwrap Right as Left` and `cannot unwrap Left as
 Right`.
@@ -899,8 +894,9 @@ meaning, with `as` when two of them meet.
 import array [last reverse find find_index index_of]
 ```
 
-`array` is a facade over the native `Arrays` module.  It re-exports `alen`,
-`empty`, `head`, `tail`, `map`, `filter`, `any`, `all`, `foldl`, `foldr`,
+`array` is a facade over the native `Arrays` module.  It re-exports `len`
+(the native `alen`), `empty`, `head`, `tail`, `map`, `filter`, `any`, `all`,
+`foldl`, `foldr`,
 `concat`, `zip`, `at`, `take`, `drop`, `prepend` and `append` with their
 native signatures and behaviour, and adds:
 
@@ -912,7 +908,7 @@ find_index : (A -> `R Boolean) -> [A] -> `R Maybe[Int]
 index_of   : A -> [A] -> Maybe[Int]
 ```
 
-`last xs` is ``at xs (alen xs `-` 1)``, so an empty array performs `Error`.
+`last xs` is ``at xs (len xs `-` 1)``, so an empty array performs `Error`.
 `reverse` reverses in linear time through the list representation.
 `find` returns the first element that satisfies the predicate and stops
 there; `find_index` returns its index; `index_of x xs` uses structural `==`.
@@ -1213,9 +1209,9 @@ on the way back, so they are O(n) near the front and O(n²) in the worst case
 import text [
   length is_empty
   append concat split join
-  sub slice trim upper lower
+  sub trim upper lower
   contains replace starts_with ends_with index_of
-  chars of_chars lines words
+  chars lines words
   repeat pad_left pad_right
   compare
 ]
@@ -1231,7 +1227,6 @@ split : String -> String -> [String]
 join : String -> [String] -> String
 
 sub : Int -> Int -> String -> String
-slice : Int -> Int -> String -> String
 trim : String -> String
 upper : String -> String
 lower : String -> String
@@ -1243,7 +1238,6 @@ ends_with : String -> String -> Boolean
 index_of : String -> String -> Maybe[Int]
 
 chars : String -> [String]
-of_chars : [String] -> String
 lines : String -> [String]
 words : String -> [String]
 
@@ -1256,13 +1250,12 @@ compare : String -> String -> Ordering
 
 `text` is a total layer over `Strings` for the operations that a program
 usually wants.  `length` counts Unicode code points.  `sub start len` drops
-what falls outside the string instead of failing, and `slice` is the same
-function under the name a reader expects.
+what falls outside the string instead of failing.
 
 `split sep s` splits on every occurrence of `sep`; `split "" s` is `[s]`,
 and `join` is its inverse.  `index_of needle hay` is the code-point index of
 the first match, or `None`; an empty needle matches at `0`.  `chars` gives one
-string per code point, and `of_chars` joins them.
+string per code point.
 
 `lines` splits on `\n`, removes a trailing `\r` from each line, and drops one
 trailing newline rather than adding an empty last line; `lines ""` is `[]`.
@@ -1282,7 +1275,7 @@ A `String` is a sequence of code points, so `length` walks it and is O(n);
 `chars` and `lines` allocate one array element per piece.  `index_of` scans
 the haystack for the needle (O(n) in the haystack, O(n·m) in the worst case)
 and `repeat n s` builds `n` pieces and joins them once, O(n · length s).
-`pad_left` and `pad_right` build one padded string, and `sub`/`slice` copy the
+`pad_left` and `pad_right` build one padded string, and `sub` copies the
 result.
 
 ### Bytes
@@ -1297,7 +1290,7 @@ import bytes [
 ```
 
 ```marr
-empty : () -> Bytes
+empty : Bytes
 length : Bytes -> Int
 
 at : Bytes -> Int -> {Error} Int
@@ -1332,7 +1325,8 @@ show (of_array [])             //| []
 The native `Bytes` module offers the same operations: `empty`, `length`,
 `at`, `slice`, `concat`, `repeat`, `of_array`, `to_array`, `compare`,
 `append`, `find`, `split` and `starts_with`; this module is the
-convenient surface over them.
+convenient surface over them.  `empty` is a module constant (`Bytes::empty` in
+the native module) of type `Bytes`, so it is written without `()`.
 
 `parse with [Bytes]` accepts exactly that form: a bracketed, comma-separated
 list of `0x00`–`0xff`; whitespace is allowed, while decimal, one-digit and
@@ -1340,14 +1334,13 @@ uppercase literals are errors.  `show` followed by `parse` therefore
 round-trips.  `==` compares the contents and `===` is identity, like `String`
 and `Int`.
 
-`empty ()` is the zero-length value; the nullary spelling keeps it a function
-in this release.  `length` is O(1).  `at` performs `Error` outside the range.
+`empty` is the zero-length constant.  `length` is O(1).  `at` performs `Error` outside the range.
 `slice start len` is total and clamps both ends; a slice shares its buffer, so
 a small long-lived slice can retain a larger one.  `concat` joins the parts
-into one new buffer, and `repeat n bs` is `empty ()` for a non-positive `n`.
+into one new buffer, and `repeat n bs` is `empty` for a non-positive `n`.
 `append a b` is `concat [a, b]` in one call.  `find needle hay` is the byte
 offset of the first match, or `-1`; an empty needle matches at `0`.
-`split sep hay` splits on every occurrence and `split (empty ()) hay` is
+`split sep hay` splits on every occurrence and `split empty hay` is
 `[hay]`; `starts_with prefix hay` tests a prefix.  These search the bytes
 directly, so a protocol whose frame marker is not text does not have to decode
 UTF-8 first.
@@ -1441,16 +1434,16 @@ import format [
   empty text int float boolean
   pad_left pad_right
   append concat build
-  format printf printfln
+  format sayf sayfn
 ]
 ```
 
 ```marr
-type Builder = [String]
+opaque type Builder = [String]
 ```
 
 ```marr
-empty : () -> Builder
+empty : Builder
 text : String -> Builder
 int : Int -> Builder
 float : Float -> Builder
@@ -1464,11 +1457,13 @@ concat : [Builder] -> Builder
 build : Builder -> String
 
 format : String -> [String] -> {Error} String
-printf : String -> [String] -> {Output; Error} ()
-printfln : String -> [String] -> {Output; Error} ()
+sayf : String -> [String] -> {Output; Error} ()
+sayfn : String -> [String] -> {Output; Error} ()
 ```
 
-A builder is a list of pieces; `build` joins them once in linear time.
+`Builder` is opaque; inside the module it is a list of pieces, and `build`
+joins them once in linear time.  `empty` is a module constant of type
+`Builder`.
 `int`, `float` and `boolean` use `show`, so a builder and `show` agree.
 `pad_left width fill b` builds `b` first, then pads the text on the left to
 `width` code points, repeating and truncating `fill` like `text.pad_left`;
@@ -1483,8 +1478,8 @@ not copied per character.
 
 `format template args` replaces `{}` with the arguments in order, `{{` with a
 literal `{` and `}}` with a literal `}`.  Too few or too many arguments, and a
-lone brace, are `Error` with the position.  `printf` is `format` followed by
-`say`, and `printfln` uses `sayn`.
+lone brace, are `Error` with the position.  `sayf` is `format` followed by
+`say`, and `sayfn` uses `sayn`.
 
 There is no date or numeric-precision formatting in this release.
 
@@ -1631,8 +1626,8 @@ import math [
 ```
 
 ```marr
-pi    : () -> Float
-e     : () -> Float
+pi    : Float
+e     : Float
 
 sqrt  : Float -> Float
 cbrt  : Float -> Float
@@ -1660,8 +1655,8 @@ sign  : Float -> Ordering
 ```
 
 The trigonometric functions use radians; `atan2 y x` is the two-argument
-arctangent.  The constants are nullary functions in this release, so write
-`pi ()` and `e ()`.
+arctangent.  `pi` and `e` are module constants of type `Float`, written without
+`()`.
 
 `round` is nearest with ties away from zero; `floor`, `ceil` and `trunc` go
 in the usual directions.  `Int` is arbitrary precision; a non-finite value,
@@ -1749,9 +1744,9 @@ old sequence to be consumed.
 `shuffle xs` is a Fisher–Yates shuffle over the immutable array, so it removes
 the chosen element from a list at each step and is O(n²) in the worst case.
 
-The native module also has a `random_int`, so the source module defines the
-checked wrapper as `checked_random_int` and exports it as `random_int`; the
-unchecked native name is not exported.  A selective import can rename either
+The source module's `random_int` checks the bounds and calls the native
+`Random::random_int`; the native module's unchecked operation is reachable
+through the native `Random` module, and a selective import can rename either
 side with `as`.
 
 ### Io
@@ -1853,7 +1848,7 @@ import path [
 ```
 
 ```marr
-separator   : () -> String
+separator   : String
 join        : String -> String -> String
 join_all    : [String] -> String
 split       : String -> [String]
@@ -1866,8 +1861,8 @@ is_absolute : String -> Boolean
 is_relative : String -> Boolean
 ```
 
-These are pure lexical operations.  The portable subset uses `/` as the
-separator; a leading `/` makes a path absolute, and a Windows drive letter is
+These are pure lexical operations.  `separator` is the constant `'/'`.  The
+portable subset uses `/` as the separator; a leading `/` makes a path absolute, and a Windows drive letter is
 ordinary text.  `join a b` is `b` when `b` is absolute, `b` when `a` is empty,
 `a` when `b` is empty, and otherwise the two joined with one `/`.
 `split "/a/b"` is `["a", "b"]` and drops empty components.  `normalize`
@@ -1990,7 +1985,7 @@ import time [
   Date Clock DateTime
   cpu_ms monotonic_ms unix_ms sleep_ms
   local_offset_minutes now
-  from_unix_ms to_unix_ms
+  of_unix_ms to_unix_ms
   to_iso8601 to_rfc3339
 ]
 ```
@@ -2026,7 +2021,7 @@ sleep_ms  : Int -> {Time} ()
 local_offset_minutes : () -> {Time} Int
 now       : () -> {Time} DateTime
 
-from_unix_ms : Int -> DateTime
+of_unix_ms : Int -> DateTime
 to_unix_ms   : DateTime -> Either[String; Int]
 
 to_iso8601   : DateTime -> String
@@ -2037,7 +2032,7 @@ to_rfc3339   : DateTime -> String
 native clocks.  `sleep_ms n` sleeps for `n` milliseconds and does nothing for
 `n <= 0`.
 
-`from_unix_ms` converts to UTC (`offset_minutes` 0) and handles negative times
+`of_unix_ms` converts to UTC (`offset_minutes` 0) and handles negative times
 with floor division, so dates before 1970 are correct.  `to_unix_ms` validates
 the fields (month 1–12, a real day in that month, hour 0–23, minute and second
 0–59, millisecond 0–999) and returns `Left` for an invalid date.
@@ -2124,7 +2119,7 @@ does not use it; a positional `FILE` or `--input-file` overrides the default.
 ```marr
 import log [
   Level Logger
-  level_from_string default enabled
+  level_of_string default enabled
   debug info warn error
 ]
 ```
@@ -2140,7 +2135,7 @@ type Logger = #{ val level Level }
 ```
 
 ```marr
-level_from_string : String -> Maybe[Level]
+level_of_string : String -> Maybe[Level]
 default : () -> {Env} Logger
 enabled : Logger -> Level -> Boolean
 
@@ -2150,7 +2145,7 @@ warn  : Logger -> String -> {Output} ()
 error : Logger -> String -> {Output} ()
 ```
 
-`level_from_string` accepts `debug`, `info`, `warn` and `error` after trimming
+`level_of_string` accepts `debug`, `info`, `warn` and `error` after trimming
 and folding case; anything else is `None`.  `default` reads `MARR_LOG_LEVEL`
 through `Env` and falls back to `Info` when the variable is unset, empty or
 unknown.  `enabled logger level` is true when `level` is at least the logger's
@@ -2178,8 +2173,8 @@ import net [
 ```
 
 ```marr
-type Socket   = #{ val raw Int }
-type Listener = #{ val raw Int }
+opaque type Socket   = #{ val raw Int }
+opaque type Listener = #{ val raw Int }
 type Address  = #{ val host String; val port Int }
 ```
 
@@ -2203,6 +2198,7 @@ close          : Socket -> {Net} ()
 close_listener : Listener -> {Net} ()
 ```
 
+`Socket` and `Listener` are opaque handles; `Address` is an ordinary record.
 `connect` resolves the host and opens a TCP connection; `listen` binds and
 listens.  Port `0` asks for an ephemeral port, which `local_port` reports, so a
 test can bind a free port and tell a client where it is.  `accept` blocks and
@@ -2282,7 +2278,7 @@ type Limits = #{
 ```
 
 ```marr
-default_limits : () -> Limits
+default_limits : Limits
 
 parse_url : String -> Either[String; Url]
 show_url  : Url -> String
@@ -2345,8 +2341,8 @@ and a non-empty request body without `Content-Length`, or a body with bytes
 after the declared length, is `Left` rather than silently dropped.  An empty
 body without `Content-Length` is accepted.
 
-`default_limits ()` caps the header block at 64 KiB and the decoded body at
-8 MiB.  `parse_request_with` and `parse_response_with` take a `Limits` value
+`default_limits` is a `Limits` constant that caps the header block at 64 KiB
+and the decoded body at 8 MiB.  `parse_request_with` and `parse_response_with` take a `Limits` value
 instead, and a chunked body that exceeds `max_body` is `Left`.
 
 `show_request` writes a request line, the headers and the body.  `show_response`
@@ -2362,7 +2358,7 @@ the handler, writes the response and closes.  The handler is
 `serve_n limits count port handler` binds `0.0.0.0`, handles `count`
 connections (a non-positive count means "until accepting fails") and always
 closes the listener; a bind or accept failure is `Error`.  `serve port
-handler` is `serve_n (default_limits ()) 0 port handler`.  `close listener`
+handler` is `serve_n default_limits 0 port handler`.  `close listener`
 closes a listener and a second close is a no-op.
 
 There is no keep-alive, redirect, cookie jar, compression, HTTPS or HTTP/2.
@@ -2380,7 +2376,7 @@ Native modules:
 | `Booleans` | connectives | none |
 | `Functions` | combinators | row-polymorphic |
 | `Arrays` | collection functions | `head`, `tail` and `at` may perform `Error` |
-| `Bytes` (provisional) | the thirteen operations on the opaque buffer | `at` and `of_array` perform `Error` |
+| `Bytes` | the thirteen operations and the `empty` constant on the opaque buffer | `at` and `of_array` perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, comparisons | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
@@ -2391,7 +2387,7 @@ Native modules:
 | `Env` | `get_env`, `set_env`, `env_has`, `unset_env`, `env_names` | `Env` |
 | `File` (provisional) | text, bytes, directories, rename, size, mtime | `File`, failures also `Error` |
 | `Process` (provisional) | `run`, `run_in`, `run_with_stdin`, `run_bytes`, `run_bytes_in` | `Process`, failures also `Error` |
-| `Net` (provisional) | the twelve operations | `Net`, failures also `Error` |
+| `Net` | the twelve operations | `Net`, failures also `Error` |
 | `System` | `args`, `hostname`, `system`, `exit` | `System` |
 | `Error` | `error`, `assert`, `try` | `Error` |
 | `FFI` | C scalar conversions `c*_of_int`/`int_of_c*`, `c*_of_float`/`float_of_c*` | conversions may perform `Error` |
@@ -2404,7 +2400,7 @@ Mårran modules:
 | `maybe` | `Maybe`, maps, chaining, the unwraps, `to_array` | `unwrap`/`expect` perform `Error` |
 | `either` | `Either`, both-side maps, chaining, `either`, `bimap`, `swap`, the unwraps, the `Maybe` conversions | `unwrap_*`/`expect_*` perform `Error` |
 | `prelude` | the three types, their constructors and the unambiguous eliminators | none of its own |
-| `array` | the native `Arrays` names plus `last`, `reverse`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
+| `array` | the native `Arrays` names (with `alen` as `len`) plus `last`, `reverse`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
 | `list` | `List`, its constructors, folds, conversions and the usual operations | callbacks carry their row |
 | `iter` | `Iter`, `of_array`, `repeat`, `iterate`, `cycle`, `enumerate`, `take_while`, `drop_while`, `chain` and the productive stream operations | callbacks carry their row |
 | `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
@@ -2413,11 +2409,11 @@ Mårran modules:
 | `bytes` | the opaque `Bytes` type, construction, slicing and comparison | `at` and `of_array` may perform `Error` |
 | `encoding` | UTF-8, hex and base64 | none; the decoders return `Either` |
 | `parse` | the type-directed `parse_text`, the concrete parsers and `parse_or` | the parsers perform `Error`; `parse_or` does not |
-| `format` | builders and `{}` templates | `format` may perform `Error`; `printf`/`printfln` also `Output` |
+| `format` | builders and `{}` templates | `format` may perform `Error`; `sayf`/`sayfn` also `Output` |
 | `json` | the `Json` tree, its parser, accessors and printer | none; errors are `Either` |
 | `csv` | RFC 4180 rows | none; errors are `Either` |
 | `regex` | a Thompson NFA | none; `compile` returns `Either` |
-| `math` | floating-point functions, `pi`, `e`, `clamp` and `sign` | none |
+| `math` | floating-point functions, the `pi` and `e` constants, `clamp` and `sign` | none |
 | `sort` | stable radix and comparison sorts | the comparator's row |
 | `random` | bounds, choice and shuffle | `Random`, and `Error` for a bad range or an empty choice |
 | `io` | the standard streams, typed reads and EOF-aware line loops | `Input` and `Output` |

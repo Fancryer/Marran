@@ -23,9 +23,9 @@ import @native Pairs [fst snd]
 import @native Conv [== != show]
 import @native Numbers [- + < > quot]
 import ordering [Ordering]
-import maybe [Maybe Some None map as map_maybe is_some]
-import array [find alen concat map foldl filter take drop append reverse as array_reverse]
-import list [List Nil Cons reverse to_array as list_to_array]
+import maybe [Maybe Some None is_some]
+import array [find len concat map foldl filter take drop append]
+import list [List Nil Cons to_array]
 import sort [sort_by]
 
 type Map [K V] = #{val cmp K -> K -> Ordering; val m [K, V]}
@@ -42,7 +42,7 @@ funct singleton [K V] (cmp K -> K -> Ordering) (k K) (v V) : Map#[K; V] =
 //|   The array is sorted by `cmp`, which is the order `lookup` already relies
 //|   on, so the first pair that does not compare greater than `k` is the place.
 funct insert [K V] (k K) (v V) (r Map#[K; V]) : Map#[K; V] =
-  #{r | val m = place r@cmp k v r@m $ lower r@cmp k r@m 0 $ alen r@m `-` 1}
+  #{r | val m = place r@cmp k v r@m $ lower r@cmp k r@m 0 $ len r@m `-` 1}
 
 funct lower [K V] (cmp K -> K -> Ordering) (k K) (a [K, V]) (lo Int) (hi Int) : Int =
   if lo `>` hi then
@@ -54,7 +54,7 @@ funct lower [K V] (cmp K -> K -> Ordering) (k K) (a [K, V]) (lo Int) (hi Int) : 
      | [e; _] =>
        match cmp k (fst e) to
        | #GT => lower cmp k a (mid `+` 1) hi
-       | _ => lower cmp k a lo (mid `-` 1)
+       | _ => lower cmp k a lo $ mid `-` 1
     )
 
 //| Three pieces and one copy each: the pairs before the position, the new
@@ -68,7 +68,7 @@ funct place [K V] (cmp K -> K -> Ordering) (k K) (v V) (a [K, V]) (i Int) : [K, 
     | #EQ => concat [take i a, [(k, v)], drop (i `+` 1) a]
     | _ => concat [take i a, [(k, v)], drop i a]
 
-funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] = search k r 0 $ alen r@m `-` 1
+funct lookup [K V] (k K) (r Map#[K; V]) : Maybe#[V] = search k r 0 $ len r@m `-` 1
 
 //| The array is sorted by `cmp`, so the search halves the interval instead of
 //| scanning it.  The probe is `drop`, which is total, so the search needs no
@@ -104,7 +104,7 @@ funct delete_in [K V] (cmp K -> K -> Ordering) (k K) (ts [K, V]) : [K, V] =
     | #LT => ts
     | #GT => concat [[(key, value)], delete_in cmp k rest]
 
-funct size [K V] (r Map#[K; V]) : Int = alen r@m
+funct size [K V] (r Map#[K; V]) : Int = len r@m
 funct keys [K V] (r Map#[K; V]) : [K] = array::map fst r@m
 funct values [K V] (r Map#[K; V]) : [V] = array::map snd r@m
 
@@ -120,7 +120,7 @@ funct dedup_sorted [K V] (cmp K -> K -> Ordering) (entries [K, V]) (acc List#[K,
   : [K, V]
   =
     match entries to
-    | [] => list_to_array $ reverse acc
+    | [] => list::to_array $ list::reverse acc
     | [e; rest] =>
       match acc to
       | #Nil => dedup_sorted cmp rest $ Cons e Nil
@@ -133,7 +133,7 @@ funct map [K V W] {| R} (f K -> V -> `R W) (r Map#[K; V]) : `R Map#[K; W] =
   | [e0; rest] =>
     val first = (fst e0, f (fst e0) $ snd e0);
     val out = foldl {acc e = concat [[(fst e, f (fst e) (snd e))], acc]} [first] rest;
-    #{r | val m = array_reverse out}
+    #{r | val m = array::reverse out}
 
 funct filter [K V] {| R} (p K -> V -> `R Boolean) (r Map#[K; V]) : `R Map#[K; V] =
   foldl {acc e = if p (fst e) $ snd e then insert (fst e) (snd e) acc else acc}

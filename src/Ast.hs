@@ -106,6 +106,7 @@ declKindOf = \case
   RowDef {} -> KindRow
   EnumDef {} -> KindEnum
   FunctDef {} -> KindFunct
+  ConstDef {} -> KindVal
 
 -- | The name a declaration publishes.
 topLevelName :: TopLevelStat -> Text
@@ -118,6 +119,7 @@ topLevelName = \case
   RowDef _ n _ _ -> n
   EnumDef _ n _ _ -> n
   FunctDef _ n _ _ _ _ _ _ -> n
+  ConstDef _ n _ _ -> n
 
 -- | A parsed file.  The header is not optional: a file that says nothing about
 --   itself would not say what it is, and the module's name is what a reader
@@ -164,6 +166,8 @@ data TopLevelStat =
   | RowDef Span Text TypeParams EffRow
   | EnumDef Span Text TypeParams [EnumCase]
   | FunctDef Span Text TypeParams EffParams [FunctArg] (Maybe EffRow) Typ Block
+  -- | @module val name : T = expr@: an immutable top-level constant.
+  | ConstDef Span Text Typ Exp
   deriving (Eq, Show, Generic)
 instance Sexp TopLevelStat where sexp = show
 
@@ -178,13 +182,14 @@ topLevelSpan = \case
   RowDef s _ _ _ -> s
   EnumDef s _ _ _ -> s
   FunctDef s _ _ _ _ _ _ _ -> s
+  ConstDef s _ _ _ -> s
 
 -- | One case of an @enum@: the constructor's name and its fields.
 --
 --   A field is a name, a mutability and a type; the mutability is @val@ when
 --   the declaration omits it, because a field of a constructor is a value the
 --   pattern reads, not a place the program may assign.
-data EnumCase = EnumCase Text [(ConstantQualifier, Text, Typ)]
+data EnumCase = EnumCase Text [(Maybe ConstantQualifier, Text, Typ)]
   deriving (Eq, Show, Generic)
 instance Sexp EnumCase where sexp = show
 
@@ -193,7 +198,9 @@ instance Pretty EnumCase where
       "| ", n, T.concat (map prettyField fs)
     ]
     where
-      prettyField (q, f, t) = T.concat [" (", pretty q, " ", f, " : ", pretty t, ")"]
+      prettyField (q, f, t) = T.concat [
+          " (", maybe "" (\q' -> T.concat [pretty q', " "]) q, f, " : ", pretty t, ")"
+        ]
 
 -- | A pattern of a @match@ clause.
 --
@@ -310,6 +317,8 @@ instance Pretty TopLevelStat where
         " = ",
         pretty b
       ]
+    ConstDef _ n t e ->
+      T.concat ["module val ", n, " : ", pretty t, " = ", pretty e]
     where
       prettyTs = \case
         TypeParams [] -> ""
@@ -384,11 +393,12 @@ instance Sexp RecordTyp
 instance Pretty RecordTyp where
   pretty (RecordTyp ps) = T.concat ["#{", T.intercalate "; " $ map pretty ps, "}"]
 
-data RecordTypProp = RecordTypProp ConstantQualifier Text Typ deriving (Eq, Show, Generic)
+data RecordTypProp = RecordTypProp (Maybe ConstantQualifier) Text Typ deriving (Eq, Show, Generic)
 instance Sexp RecordTypProp
 
 instance Pretty RecordTypProp where
-  pretty (RecordTypProp cq n t) = T.concat [pretty cq, " ", n, " : ", pretty t]
+  pretty (RecordTypProp cq n t) =
+    T.concat [maybe "" (\q -> T.concat [pretty q, " "]) cq, n, " : ", pretty t]
 
 data EffRow =
   ERVar Text
@@ -436,12 +446,20 @@ instance Show Block where
   show (Block sts e) =
     concat ["(Block [", String.intercalate "; " (map show sts), "] ", show e, ")"]
 
-data BindDef = BindDef Bool ConstantQualifier LambdaParam Exp deriving (Eq, Show, Generic)
+-- | A binding.  A block binding always carries a qualifier; a record field
+--   may omit @val@, so its qualifier is optional and the formatter keeps the
+--   written choice.
+data BindDef = BindDef Bool (Maybe ConstantQualifier) LambdaParam Exp Bool deriving (Eq, Show, Generic)
 instance Sexp BindDef
 
 instance Pretty BindDef where
-  pretty (BindDef rec cq lp e) =
-    T.concat [pretty cq, if rec then " rec" else "", " ", pretty lp, " = ", pretty e]
+  pretty (BindDef rec cq lp e shorthand) =
+    T.concat [
+        maybe "" (\q -> T.concat [pretty q, " "]) cq,
+        if rec then "rec " else "",
+        pretty lp,
+        if shorthand then "" else T.concat [" = ", pretty e]
+      ]
 
 data ConstantQualifier = Var | Val | Imm deriving (Eq, Show, Generic)
 instance Sexp ConstantQualifier
@@ -477,7 +495,7 @@ pattern BExp e <- BlockStat _ (BExpNode e) where
 
 pattern BBindDef :: BindDef -> BlockStat
 pattern BBindDef b <- BlockStat _ (BBindDefNode b) where
-  BBindDef b@(BindDef _ _ _ e) = BlockStat (expSpan e) (BBindDefNode b)
+  BBindDef b@(BindDef _ _ _ e _) = BlockStat (expSpan e) (BBindDefNode b)
 
 pattern BAssign :: Assign -> BlockStat
 pattern BAssign a <- BlockStat _ (BAssignNode a) where
@@ -549,12 +567,15 @@ instance Pretty AtomLetPattern where
     ALPRecord ps -> T.concat ["#{", T.intercalate "; " $ map pretty ps, "}"]
 
 data AtomLetPatternRecordProp =
-  AtomLetPatternRecordProp ConstantQualifier LambdaParam (Maybe AtomLetPattern)
+  AtomLetPatternRecordProp (Maybe ConstantQualifier) LambdaParam (Maybe AtomLetPattern)
   deriving (Eq, Show, Generic)
 instance Sexp AtomLetPatternRecordProp
 
 instance Pretty AtomLetPatternRecordProp where
-  pretty (AtomLetPatternRecordProp cq lp alp) = T.unwords [pretty cq, pretty lp, maybe "" pretty alp]
+  pretty (AtomLetPatternRecordProp cq lp alp) = T.unwords $
+    maybe [] (\q -> [pretty q]) cq
+      <> [pretty lp]
+      <> maybe [] (\a -> [pretty a]) alp
 
 newtype TypeApps = TypeApps [TypeArg] deriving (Eq, Show, Generic)
 instance Sexp TypeApps
@@ -620,10 +641,11 @@ instance Sexp RecordTypeArg
 instance Pretty RecordTypeArg where
   pretty (RecordTypeArg ps) = T.concat ["#{", T.intercalate "; " $ map pretty ps, "}"]
 
-data RecordTypeArgProp = RecordTypeArgProp ConstantQualifier Text TypeArg deriving (Eq, Show, Generic)
+data RecordTypeArgProp = RecordTypeArgProp (Maybe ConstantQualifier) Text TypeArg deriving (Eq, Show, Generic)
 instance Sexp RecordTypeArgProp
 instance Pretty RecordTypeArgProp where
-  pretty (RecordTypeArgProp cq n t) = T.concat [pretty cq, " ", n, " : ", pretty t]
+  pretty (RecordTypeArgProp cq n t) =
+    T.concat [maybe "" (\q -> T.concat [pretty q, " "]) cq, n, " : ", pretty t]
 
 -- | An expression together with the region of source it came from.
 --

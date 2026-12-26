@@ -169,9 +169,11 @@ marks a module.  The header has no `end`.
 ### 2.2 Export list
 
 ```marr-ebnf
-export-list ::= '[' export { export } ']'
-export      ::= [ kind ] name [ 'as' name ]
-kind        ::= 'funct' | 'type' | 'effect' | 'row' | 'enum'
+export-list  ::= '[' export-item { export-item } ']'
+export-item  ::= export
+               | [ '@' name ] name '[' export { export } ']'
+export       ::= [ kind ] name [ 'as' name ]
+kind         ::= 'funct' | 'val' | 'type' | 'effect' | 'row' | 'enum'
 ```
 
 The list is whitespace-separated, not comma-separated.  A missing kind means
@@ -179,8 +181,16 @@ the name in whichever namespace it has.  `enum` and `type` name the same
 type-level namespace.  At least one export is required if the brackets are
 present.
 
+An export item may also be a qualified re-export group: `M [entries]` names a
+module imported qualified under `M`, and `@P M [entries]` names package `P`'s
+module `M`; the entries take the same kind and `as` syntax as an import list.
+The group re-exports those declarations without bringing them into the
+exporting module's unqualified scope, and requires a qualified import.  A
+conflict with another export of the same name in one namespace is an error
+unless one is renamed with `as`.  Naming an enum brings its constructors.
+
 ```marr
-module Collections [funct map funct filter type List]
+module Collections [funct map funct filter type List Bytes [length at]]
 ```
 
 ### 2.3 Imports
@@ -226,7 +236,8 @@ demand, while `import @p m` gives both `m::d` and `p::m::d`.
 ## 3. Declarations
 
 Declarations are top-level only.  The type alias, opaque type, enumeration,
-effect, foreign, row alias and function forms are described below.
+effect, foreign, row alias, function and module constant forms are described
+below.
 
 ### 3.1 Type alias
 
@@ -242,12 +253,13 @@ type PairOf[T] = (T, T)
 
 ```marr-ebnf
 enum-def  ::= 'enum' name [ type-params ] enum-case { enum-case }
-enum-case ::= '|' name { '(' qualifier name [ ':' ] type ')' }
+enum-case ::= '|' name { '(' [ qualifier ] name [ ':' ] type ')' }
 qualifier ::= 'val' | 'var' | 'imm'
 ```
 
-At least one case is required.  Every field is parenthesised, has a qualifier
-and a type.  The `:` before the type is optional.  There is no `end`.
+At least one case is required.  Every field is parenthesised and has a type.
+The qualifier is optional and means `val` when omitted; `var` and `imm` must
+be written.  The `:` before the type is optional.  There is no `end`.
 
 ```marr
 enum Maybe[T]
@@ -357,6 +369,17 @@ funct apply_pure [A B] (f A -> `R B) (x A) : B = f x  //| `R is solved to {}; f 
 
 An effect variable written before `|` is an effect constructor, not a row
 tail.  It is not solved away: it must appear in the declared row as well.
+
+### 3.7 Module constant
+
+```marr-ebnf
+module-val-def ::= 'module' 'val' name ':' type '=' expr
+```
+
+A module constant is immutable and monomorphic, and its initializer must be a
+pure first-order data expression.  Constants are exported and imported under
+the kind `val` and are initialized before `main`.
+
 
 ## 4. Types and effects
 
@@ -478,12 +501,13 @@ A `forall` is not currently accepted in a type-argument atom.
 
 ```marr-ebnf
 record-type ::= '#{' record-field { ';' record-field } [ ';' ] '}'
-record-field ::= qualifier name [ ':' ] type
+record-field ::= [ qualifier ] name [ ':' ] type
 ```
 
 A record type needs at least one field.  A semicolon is required between
 fields; a trailing semicolon is optional.  The colon before the type is
-optional, as it is in the other binding forms.
+optional, as it is in the other binding forms.  An omitted field qualifier
+means `val`.
 
 ```marr
 #{val x : Int; var y : String}
@@ -595,7 +619,9 @@ explicit catch-all.
 
 ```marr-ebnf
 array  ::= '[' [ expr { ',' expr } [ ',' ] ] ']'
-record ::= '#{' [ expr '|' ] bind-def { ';' bind-def } [ ';' ] '}'
+record ::= '#{' [ expr '|' ] record-field-def { ';' record-field-def } [ ';' ] '}'
+record-field-def ::= [ qualifier ] lambda-param '=' expr
+                   | [ qualifier ] name
 lambda ::= '{' [ type-params ] [ effect-params ] [ lambda-head ] block '}'
 lambda-head ::= lambda-params [ ':' type ] '='
 lambda-params ::= { lambda-param }+
@@ -613,7 +639,10 @@ block entry is written in parentheses:
 
 A record literal starts with `#{`.  The optional part before `|` is the base
 record; every field is a `val`, `var` or `imm` binding (a field does not
-take `rec`):
+take `rec`).  An omitted field qualifier means `val`, including in an update.
+A field written as just a name is shorthand for `name = name`; shorthand is
+allowed only in a literal, not in an update, and cannot carry a type
+annotation or a qualified name:
 
 ```marr
 #{base | val a = 1; var b : Int = 2}
@@ -743,7 +772,8 @@ lambda-param ::= name [ [ ':' ] type ]
 
 `val` is an immutable binding, `var` is mutable, and `imm` takes a snapshot.
 The qualifier is required in a block.  The type annotation is optional, and
-the colon before it is optional.  `rec` stands immediately before the bound
+the colon before it is optional.  In a record-pattern field the qualifier is
+optional and means `val` when omitted.  `rec` stands immediately before the bound
 name and makes the name visible in its own right-hand side; it is accepted
 only with `val` (`var rec` and `imm rec` are rejected), and a record field does
 not take it.  A type annotation does not mark recursion.
@@ -767,7 +797,7 @@ let-atom-base ::= '()'
                 | '(' let-pattern ')'
                 | record-let-pattern
 record-let-pattern ::= '#{' let-record-field { ';' let-record-field } [ ';' ] '}'
-let-record-field ::= qualifier lambda-param [ '=' let-atom ]
+let-record-field ::= [ qualifier ] lambda-param [ '=' let-atom ]
 ```
 
 A `let` pattern is a subset of a match pattern: names, `_`, `()`, parentheses,

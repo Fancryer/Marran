@@ -283,7 +283,7 @@ importedDecls chunks header =
     renames =
       [ (imName imp, local)
       | (local, imp) <- tableEntries (mhResolved header)
-      , imKind imp /= KindFunct
+      , imKind imp /= KindFunct && imKind imp /= KindVal
       , local /= imName imp
       ]
 
@@ -384,6 +384,7 @@ lookupDecl path chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk
           Ast.OpaqueTypeDef _ _ ts body ->
             Just $ ImportedType (name, TypeOpaqueDef (T.pack path) name (coerce ts) body)
           Ast.FunctDef {} -> Nothing
+          Ast.ConstDef {} -> Nothing
 
 importedTyps :: [ImportedDecl] -> TypEnv
 importedTyps ds = [ (T.unpack n, d) | ImportedType (n, d) <- ds ]
@@ -561,7 +562,7 @@ elaborateTopLevelStat' path env renv tenv = \case
       <$> forM cases (\(Ast.EnumCase cn fields) ->
             Types.EnumCase cn <$> forM fields
               (\(q, fn, ft) ->
-                (elaborateMutability q, fn,) <$> elaborateType' renv tenv env' [] ft))
+                (elaborateFieldMutability q, fn,) <$> elaborateType' renv tenv env' [] ft))
   Ast.FunctDef sp n ts (Ast.EffParams es rs) args fxs t b -> do
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     es' <- for es $ \nm -> (nm,) <$> freshBound nm
@@ -580,6 +581,10 @@ elaborateTopLevelStat' path env renv tenv = \case
       args'
       (fxs', t')
       <$> elaborateBlock renv tenv env' b
+  Ast.ConstDef sp n t e -> do
+    t' <- elaborateType' renv tenv env [] t
+    e' <- elaborateExpr renv tenv env e
+    pure $ Types.SConstDef sp (Types.ConstDecl n t' e')
 
 elaborateBlock :: RowEnv -> TypEnv -> ElabEnv -> Ast.Block -> ElabM Types.Block
 elaborateBlock renv tenv env (Ast.Block stats e) = do
@@ -596,8 +601,8 @@ elaborateStatNode renv tenv env = \case
   Ast.BExpNode e -> Types.Expr <$> elaborateExpr renv tenv env e
   Ast.BAssignNode (Ast.Assign n path e) ->
     Types.Assign n path <$> elaborateExpr renv tenv env e
-  Ast.BBindDefNode (Ast.BindDef isRec c (Ast.LambdaParam n t) e) ->
-    Types.Bind isRec (elaborateMutability c) n <$> for t (elaborateType' renv tenv env []) <*> elaborateExpr renv tenv env e
+  Ast.BBindDefNode (Ast.BindDef isRec c (Ast.LambdaParam n t) e _) ->
+    Types.Bind isRec (elaborateFieldMutability c) n <$> for t (elaborateType' renv tenv env []) <*> elaborateExpr renv tenv env e
 
 elaborateApply :: RowEnv -> TypEnv -> ElabEnv -> Bool -> Ast.Exp -> Ast.Exp -> ElabM Types.Expr
 elaborateApply renv tenv env wrapInParens f e = do
@@ -632,10 +637,10 @@ elaborateNode renv tenv env = \case
       Types.Record e' <$> mapM go props
       where
         go :: Ast.BindDef -> ElabM Types.ERecordProp
-        go (Ast.BindDef isRec c (Ast.LambdaParam n t) e')
+        go (Ast.BindDef isRec c (Ast.LambdaParam n t) e' _)
           | isRec = elabError "`rec` is not allowed on a record field"
           | otherwise =
-              Types.ERecordProp (elaborateMutability c) n <$> mapM (elaborateType' renv tenv env []) t <*> elaborateExpr renv tenv env e'
+              Types.ERecordProp (elaborateFieldMutability c) n <$> mapM (elaborateType' renv tenv env []) t <*> elaborateExpr renv tenv env e'
   Ast.EPair l r -> Types.Pair <$> elaborateExpr renv tenv env l <*> elaborateExpr renv tenv env r
   Ast.ELet lp wht whr ->
     Types.Let <$> elaborateLetPattern renv tenv env lp <*> elaborateExpr renv tenv env wht <*> elaborateExpr renv tenv env whr
@@ -754,7 +759,7 @@ elaborateLetPatternRecordProp renv tenv env (Ast.AtomLetPatternRecordProp q lp a
   alp' <- case alp of
     Just a -> Just <$> elaborateAtomLetPattern renv tenv env a
     _ -> pure Nothing
-  pure $ Types.LetPatternRecordProp (elaborateMutability q) lp' alp'
+  pure $ Types.LetPatternRecordProp (elaborateFieldMutability q) lp' alp'
 
 elaborateLambdaParam :: RowEnv -> TypEnv -> ElabEnv -> Ast.LambdaParam -> ElabM Types.LambdaParam
 elaborateLambdaParam renv tenv env (Ast.LambdaParam n mt) = do
@@ -939,7 +944,7 @@ elaborateType' renv tenv env visiting = \case
       pure $ Types.TFunct $ Types.Funct i' o' fxs'
   Ast.TRecord (Ast.RecordTyp props) -> do
     props' <- mapM (\(Ast.RecordTypProp c n t) ->
-        Types.TRecordProp (elaborateMutability c) n <$> elaborateType' renv tenv env visiting t)
+        Types.TRecordProp (elaborateFieldMutability c) n <$> elaborateType' renv tenv env visiting t)
       props
     pure $ Types.TRecord props' (RClosed [])
   Ast.TPending base row -> do
@@ -1069,7 +1074,7 @@ elaborateTypeArg' tenv env visiting = \case
   Ast.TARecord (Ast.RecordTypeArg props) ->
     Types.TARecord <$>
       mapM (\(Ast.RecordTypeArgProp c n t) ->
-        Types.TARecordProp (elaborateMutability c) n <$> elaborateTypeArg' tenv env visiting t)
+        Types.TARecordProp (elaborateFieldMutability c) n <$> elaborateTypeArg' tenv env visiting t)
       props
   Ast.TAMeta t -> Types.TAVar <$> getBoundOrMakeMeta typBounds iTypVars env t
   Ast.TAGenericAlias n ts -> expandTypeArgAlias' tenv env visiting n ts
@@ -1246,6 +1251,10 @@ elaborateMutability = \case
   Ast.Val -> Types.Val
   Ast.Var -> Types.Var
   Ast.Imm -> Types.Imm
+
+-- | A field qualifier is optional; omitting it means @val@.
+elaborateFieldMutability :: Maybe Ast.ConstantQualifier -> Types.Mutability
+elaborateFieldMutability = elaborateMutability . fromMaybe Ast.Val
 
 elaborateEffRow :: RowEnv -> TypEnv -> Ast.EffRow -> ElabM Types.EffRow
 elaborateEffRow renv tenv = elaborateEffRow' renv tenv emptyEnv

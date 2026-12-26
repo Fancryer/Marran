@@ -236,6 +236,35 @@ documentation comments are a separate `0.3.0.5` milestone.
   - Decided 2026-12-22: old call spellings such as `math.pi ()` are rejected
     in `0.3.0.3` with a dedicated diagnostic pointing to the constant without
     `()`; there is no compatibility window.
+- [x] **Record literal shorthand.**  Settled 2026-12-26.
+  - Decided 2026-12-26: in a record literal only, a field written as a plain
+    unqualified name `name` is shorthand for `name = name`; the qualifier may
+    be omitted (`#{foo}`) or written (`#{val foo}`, `#{var foo}`, `#{imm foo}`).
+    Shorthand is rejected in a record update, cannot carry a type annotation,
+    and names no qualified variable.  The formatter preserves written versus
+    expanded form; a field rename expands the shorthand to `bar = foo`, and a
+    variable rename expands it to `foo = bar`.
+- [x] **Qualified export groups.**  Settled 2026-12-26.
+  - Decided 2026-12-26: an export list may re-export declarations from a
+    qualified import with `M [entries]` or `@P M [entries]`, where the entries
+    use the import-list syntax (kind before the name, `as` aliases).  The
+    qualifier must be an imported qualified module; package-qualified
+    `p::m` is allowed.  The group does not add names to the exporting
+    module's unqualified scope, naming an enum brings its constructors, and
+    two exports of one name in one namespace are an explicit error unless
+    renamed with `as`.  The syntax is preserved by the formatter and resolved
+    by the loader, LSP and warnings.
+- [x] **Omitted `val` field qualifier.**  Settled 2026-12-26.
+  - Decided 2026-12-26: in field positions `val` is the default and may be
+    omitted; `var` and `imm` remain explicit.  This applies to enum constructor
+    fields, record types, record type arguments, record literals and updates,
+    and record `let`-pattern fields.  Block bindings keep the required
+    qualifier, and pattern `val expected` is unchanged.
+  - Decided 2026-12-26: in a record update an omitted qualifier always means
+    `val`; updating a `var` field writes `var`.
+  - Decided 2026-12-26: the AST records whether a field qualifier was written,
+    and the formatter preserves that choice.  A missing qualifier elaborates as
+    `val`.
 
 ### 3.4 For the command `marran` (`0.3.0.1`)
 

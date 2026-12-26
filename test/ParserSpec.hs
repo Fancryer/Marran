@@ -12,7 +12,7 @@ import Test.Hspec
 
 import qualified Ast
 import Ast (Typ (..), TypeArg (..), TypeApps (..), EffApps (..), pattern EAnnot, pattern EApply, pattern EName, pattern EUsing, pattern EWith)
-import Ast (Module(..), ModuleHeader(..), ExportDecl(..), ImportDecl(..), ImportScope(..), ImportUnit(..), ImportNames(..), DeclKind(..), headerExportsAll, prettyDeclKind, TopLevelStat(..), EffRow(..))
+import Ast (Module(..), ModuleHeader(..), ExportDecl(..), ExportItem(..), ImportDecl(..), ImportScope(..), ImportUnit(..), ImportNames(..), DeclKind(..), headerExportsAll, prettyDeclKind, TopLevelStat(..), EffRow(..))
 import CScalar (CScalar(..))
 import Lexer (Keyword (..), Token (..))
 import Parser (chunk, parseFromTextNamed, parseTokensUnposed)
@@ -353,12 +353,58 @@ pSpec = do
         ]) of
         Left e -> expectationFailure e
         Right (Module header _) ->
-          fmap (\d -> (edKind d, edName d, edAlias d)) <$> mhExports header
+          fmap (map entryShape) (mhExports header)
             `shouldBe` Just
               [ (Just KindFunct, "f", Just "g")
               , (Just KindEnum, "E", Nothing)
               , (Just KindType, "T", Nothing)
               ]
+          where
+            entryShape (ExportName d) = (edKind d, edName d, edAlias d)
+            entryShape (ExportModuleItem _ _ _ _ _) =
+              error "a plain export list must not contain a qualified group"
+
+    it "reads a module val declaration and the val kind" $ do
+      case parseFromTextNamed "demo.marr" chunk (T.unlines
+        [ "module Demo [val answer]"
+        , "module val answer : Int = 42"
+        ]) of
+        Left e -> expectationFailure e
+        Right (Module header [ConstDef _ n t e]) -> do
+          case mhExports header of
+            Just [ExportName d] ->
+              (edKind d, edName d, edAlias d) `shouldBe` (Just KindVal, "answer", Nothing)
+            other -> expectationFailure $ "unexpected exports: " ++ show other
+          n `shouldBe` "answer"
+          t `shouldBe` TFlat "Int"
+          case e of
+            Ast.Exp _ (Ast.NLiteral (Ast.LAtom (Ast.ANumber (Ast.NInt 42)))) -> pure ()
+            other -> expectationFailure $ "unexpected initializer: " ++ show other
+        Right other -> expectationFailure $ "unexpected module: " ++ show other
+
+    it "reads qualified re-export groups with kinds and aliases" $ do
+      case parseFromTextNamed "demo.marr" chunk (T.unlines
+        [ "module Demo [Bytes [funct length funct at as index] @tui Widgets [draw]]"
+        , "import @native Bytes"
+        , "import @tui Widgets"
+        ]) of
+        Left e -> expectationFailure e
+        Right (Module header _) -> case mhExports header of
+          Just
+            [ ExportModuleItem _ Nothing "Bytes" bytes _
+            , ExportModuleItem _ (Just "tui") "Widgets" widgets _
+            ] -> do
+              map (\d -> (edKind d, edName d, edAlias d)) bytes `shouldBe`
+                [ (Just KindFunct, "length", Nothing)
+                , (Just KindFunct, "at", Just "index")
+                ]
+              map (\d -> (edKind d, edName d, edAlias d)) widgets `shouldBe`
+                [ (Nothing, "draw", Nothing) ]
+          other -> expectationFailure $ "unexpected export items: " ++ show other
+
+    it "rejects the wildcard and the single-colon spelling in an export list" $ do
+      ls <- parseFailureRaw "module Demo [Bytes [length at] Bytes::empty]\n"
+      take 1 ls `shouldBe` ["error[E0013]: unexpected `::`"]
 
     it "does not accept a keyword as a module name" $ do
       ls <- parseFailureRaw "module funct\n"

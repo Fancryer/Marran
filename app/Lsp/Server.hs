@@ -711,6 +711,7 @@ toCompletionItem completion = L.CompletionItem
 completionKind :: A.CompletionKind -> L.CompletionItemKind
 completionKind = \case
   A.CompletionFunction -> L.CompletionItemKind_Function
+  A.CompletionVariable -> L.CompletionItemKind_Variable
   A.CompletionConstructor -> L.CompletionItemKind_Constructor
   A.CompletionType -> L.CompletionItemKind_Struct
   A.CompletionEffect -> L.CompletionItemKind_Interface
@@ -735,6 +736,7 @@ toDocumentSymbol symbol = L.DocumentSymbol
 symbolKind :: A.SymbolKind -> L.SymbolKind
 symbolKind = \case
   A.SymbolFunction -> L.SymbolKind_Function
+  A.SymbolConstant -> L.SymbolKind_Constant
   A.SymbolType -> L.SymbolKind_Struct
   A.SymbolEnum -> L.SymbolKind_Enum
   A.SymbolEffect -> L.SymbolKind_Interface

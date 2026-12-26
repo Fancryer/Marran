@@ -3,8 +3,8 @@
 Status: normative for release `0.3.0`.
 
 This chapter defines top-level declarations: type aliases, enumerations,
-effect declarations, foreign effects and handle types, row aliases and
-functions.  The module header and export/import lists are in
+effect declarations, foreign effects and handle types, row aliases, module
+constants and functions.  The module header and export/import lists are in
 [chapter 4](04-names.md); the declaration grammar is in
 [chapter 3](03-grammar.md) §3.2.  A file consists of a module header, imports,
 then declarations; declarations are top-level only.
@@ -58,9 +58,10 @@ enum Maybe [T]
 
 An enumeration declares a nominal type with one or more constructors (cases).
 Each case has a name and zero or more parenthesised fields.  Every field has a
-required qualifier `val`, `var` or `imm`, a field name and a type; the colon
-before the type is optional.  At least one case is required.  The declaration
-may take type parameters in `[...]`; a case's field types may mention them and
+qualifier `val`, `var` or `imm`, a field name and a type; `val` is optional and
+the default, while `var` and `imm` must be written.  The colon before the type
+is optional.  At least one case is required.  The declaration may take type
+parameters in `[...]`; a case's field types may mention them and
 the enumeration itself (recursive enumerations are allowed).
 
 Each constructor is a value in the value namespace.  Its type is a function
@@ -227,7 +228,33 @@ logical library is allowed by `foreign.allow` in `marr.av` or repeatable
 to `marr.av` and an `abi` equal to the compiler's FFI ABI version (1 in
 `0.3.0`).
 
-## 7.9. Declarations and effect-checking summary
+## 7.9. Module constants
+
+```marr
+module val answer : Int = + 40 2
+module val empty : Bytes = Bytes::empty
+```
+
+A module constant is declared as `module val name : T = expr`.  It is
+monomorphic and takes no type parameters.  Its initializer is a pure expression
+with the empty effect row: `Output`, `Error`, `File`, `Cell` and other effects
+are rejected; calls to pure functions and pure native operations are allowed.
+The declared type must be first-order data: `Int`, `Float`, `String`, `Boolean`,
+`()`, `Bytes`, tuples, arrays, records with `val` or `imm` fields, enumerations
+of such data, and opaque types whose representation is such data.  A function
+type, a type variable, a C scalar, a foreign handle or a record/enum with a
+`var` field is rejected (`E0018`).
+
+A constant is an immutable top-level cell.  All constants are initialized before
+`main`, in module dependency order; reading a constant initializes it on demand
+if another initializer reaches it first.  A direct or indirect initialization
+cycle, including one through a pure function call, is reported as `E0020`
+instead of looping.  In the archive a constant is an immutable `GLOB` entry
+with an initializer block, and reads use `LOADGLOBAL` ([chapter 13](13-artifacts.md)
+§13.3.3).  Constants are values in the value namespace and are imported and
+exported under the kind `val` ([chapter 4](04-names.md) §4.1).
+
+## 7.10. Declarations and effect-checking summary
 
 | Declaration | Namespace | Parameters | Recursive? | Checked duplicate |
 |---|---|---|---|---|
@@ -239,6 +266,7 @@ to `marr.av` and an `abi` equal to the compiler's FFI ABI version (1 in
 | `effect E [...] ... end` | type-level, operations value | type | nominal | `E0014` for duplicate effect |
 | `row R [...] = row` | type-level | type | no | elaborator duplicate/cycle |
 | `funct f [...] {...} ... = block` | value | type, effect, row | yes (mutual) | `E0014` for duplicate function |
+| `module val c : T = expr` | value (`val`) | none (monomorphic) | no | `E0014` for duplicate value |
 
 The elaborator phase resolves names and expands aliases before the type checker;
 its errors carry a message and no diagnostic code, while the checker's errors

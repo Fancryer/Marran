@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.3 - 2026-12-26
+
+Top-level constants and stabilization of the provisional standard-library
+modules.
+
+- `module val name : T = expr` declares a monomorphic, pure, first-order
+  constant initialized once before `main`.  The initializer has the empty
+  effect row and a first-order data type; opaque types are allowed when their
+  representation is first-order data.  Constants are immutable `GLOB` entries
+  with initializer blocks, read with `LOADGLOBAL`, and an initialization cycle
+  is reported as `E0020`.  BAMSE exports and imports constants under the kind
+  `val`.
+- Standard-library constants replace the nullary functions: `Bytes.empty`
+  (also native `Bytes::empty`), `Math.pi`, `Math.e`, `Format.empty`,
+  `Path.separator` and `Http.default_limits`; the private `path.no_parts` and
+  `encoding.alphabet` are constants as well.  Calling an old nullary spelling
+  such as `Math.pi ()` is rejected with a diagnostic pointing to the constant.
+- `val` is the default field qualifier and may be omitted in enum
+  constructors, record types, record type arguments, record literals and
+  updates.  Record literals accept field shorthand (`#{name}` for
+  `#{name = name}`), and export lists accept qualified re-export groups
+  (`M [entries]` and `@P M [entries]`).
+- `net.Socket`, `net.Listener` and `format.Builder` are opaque; `net`, `http`,
+  `format`, `path`, `bytes` and `math` become stable for the rest of `0.3`.
+  The source `random::random_int` checks its bounds; the native `Random`
+  module remains provisional.
+- Standard-library wrappers use qualified native imports.  The migration
+  renames `either.from_maybe` to `of_maybe`, `time.from_unix_ms` to
+  `of_unix_ms`, `log.level_from_string` to `level_of_string`,
+  `format.printf`/`printfln` to `sayf`/`sayfn`, and `array.alen` to `len`;
+  `text.slice` and `text.of_chars` are removed.  `array` and `list` again
+  form one cycle unit, and `array.reverse` and `list.reverse` compile on
+  TROLL.
+- BAMSE `formatVersion` is `3`: `SYM ` exports and imports carry the
+  declaration's module key, and symbols are keyed by
+  `(unit, kind, module, name)`, so two modules merged into one cycle unit may
+  publish the same name.  Exports are sorted by `(kind, module, name)` and
+  imports by `(unit, kind, module, name)`.
+- The parser, formatter, loader, checker, interpreter, TROLL/BAMSE generation,
+  warnings, LSP and documentation cover the new surface.  The standard-library
+  manifests accept compiler `0.3.0.3`.
+
 ## 0.3.0.2 - 2026-12-25
 
 Imports and packages: qualified-only imports, selective lists and the `[_]`

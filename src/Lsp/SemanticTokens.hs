@@ -86,7 +86,19 @@ tokensFor analysis file = case A.sourceFor analysis file of
     occurrenceTokens source =
       [ tokenOf source occurrence
       | occurrence <- occurrences
+      , not (isShorthandVariable occurrence)
       ]
+
+    -- A shorthand field shares its token with the variable; paint the field.
+    fieldSpans = Set.fromList
+      [ R.occurrenceSpan occurrence
+      | occurrence <- occurrences
+      , isField occurrence
+      ]
+    isShorthandVariable occurrence =
+      R.occurrenceShorthand occurrence
+        && not (isField occurrence)
+        && R.occurrenceSpan occurrence `Set.member` fieldSpans
 
     tokenOf source occurrence =
       let Range start _ = rangeOfSpan source (R.occurrenceSpan occurrence)
@@ -186,6 +198,7 @@ builtinTypeNames = Set.fromList
 kindOfDecl :: DeclKind -> TokenKind
 kindOfDecl = \case
   KindFunct -> TokenFunction
+  KindVal -> TokenVariable
   KindType -> TokenType
   KindEnum -> TokenEnum
   -- The protocol's legend is fixed by the `lsp` package and has no `effect`

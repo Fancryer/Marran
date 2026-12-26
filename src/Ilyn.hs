@@ -14,6 +14,7 @@ module Ilyn
   , defaultCompilerVersion
   , emitProgram
   , interfaceUnits
+  , moduleKeyOf
     -- * Unit interfaces
   , ModuleIface(..)
   , UnitIface(..)
@@ -1262,7 +1263,7 @@ buildModule keys ctorEnums globalOrigins nativeEff sourceOf (path, Module header
         [ (name, scheme)
         | (name, scheme) <- Map.toList (inValues face)
         , name `notElem` ownCtors
-        , public name KindFunct
+        , public name KindFunct || public name KindVal
         ]
       headerName = mhName header
       names = sort (nub [headerName, T.pack (takeBaseName path)])
@@ -1377,6 +1378,7 @@ statName = \case
   Types.SOpaqueDef _ d -> Types.opaqueName d
   Types.SRowDef _ (RowDef n _ _) -> n
   Types.SFunctDef _ d -> Types.fName d
+  Types.SConstDef _ d -> Types.constName d
 
 -- | The names a module declares, with the namespace each lives in.
 declaredKinds :: [Types.TopLevelStat] -> [(Text, DeclKind)]
@@ -1390,6 +1392,7 @@ declaredKinds = concatMap $ \case
   Types.SOpaqueDef _ d -> [(Types.opaqueName d, KindType)]
   Types.SRowDef _ (RowDef n _ _) -> [(n, KindRow)]
   Types.SFunctDef _ d -> [(Types.fName d, KindFunct)]
+  Types.SConstDef _ d -> [(Types.constName d, KindVal)]
 
 -- ---------------------------------------------------------------------------
 -- Published
@@ -1514,6 +1517,7 @@ encSupport r decls public schemes =
       Types.SOpaqueDef _ d -> Types.opaqueName d
       Types.SRowDef _ (RowDef n _ _) -> n
       Types.SFunctDef _ d -> Types.fName d
+      Types.SConstDef _ d -> Types.constName d
 
     declOrder = comparing nameOf
 
@@ -1564,6 +1568,8 @@ encSpans public decls =
     one = \case
       Types.SFunctDef sp d
         | public (Types.fName d) KindFunct -> spanValue "funct" (Types.fName d) sp
+      Types.SConstDef sp d
+        | public (Types.constName d) KindVal -> spanValue "val" (Types.constName d) sp
       Types.STypeDef sp n _ _
         | public n KindType -> spanValue "type" n sp
       Types.SOpaqueDef sp d
@@ -1636,6 +1642,11 @@ disambiguate us = map fix us
 -- ---------------------------------------------------------------------------
 -- Paths
 -- ---------------------------------------------------------------------------
+
+-- | The normalized project-relative module key for a source path, shared
+--   with the BAMSE builder so a symbol's module name matches its @ilyn@ key.
+moduleKeyOf :: FilePath -> FilePath -> Text
+moduleKeyOf = keyOf
 
 keyOf :: FilePath -> FilePath -> Text
 keyOf root p

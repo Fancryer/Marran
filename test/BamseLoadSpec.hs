@@ -42,7 +42,7 @@ bamseLoadSpec = describe "BAMSE loader" $ do
       ["Numbers.marr", "Main.marr"]
     Map.keys (linkedSymbols linked) `shouldSatisfy`
       \keys -> and
-        [ (T.pack unit, 1 :: Word8, T.pack name) `elem` keys
+        [ (T.pack unit, 1 :: Word8, T.pack unit, T.pack name) `elem` keys
         | (unit, name) <- [("Numbers.marr", "one"), ("Main.marr", "main")]
         ]
     removePathForcibly dir
@@ -57,7 +57,7 @@ bamseLoadSpec = describe "BAMSE loader" $ do
       Right linked -> do
         map linkedUnitKey (linkedUnits linked) `shouldBe`
           ["Numbers.marr", "Main.marr"]
-        Map.member ("Numbers.marr", 1, "one") (linkedSymbols linked)
+        Map.member ("Numbers.marr", 1, "Numbers.marr", "one") (linkedSymbols linked)
           `shouldBe` True
     removePathForcibly dir
 

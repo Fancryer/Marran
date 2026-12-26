@@ -94,7 +94,7 @@ import Lexer (
     Keyword (..), LToken (..)
   )
 import Data.Scientific (Scientific)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Control.Monad.Combinators.Expr (makeExprParser, Operator (InfixR))
 import Data.Functor (($>), void)
 import Span (Span(..), mergeSpan)
@@ -542,11 +542,53 @@ missingHeader =
   "a file must start with a module header: `module Main` for a program, "
     <> "`module Name` for a module"
 
--- | @[funct f type T g as h]@: the names a module publishes.
-exportList :: Parser [ExportDecl]
-exportList = brackets (some exportDecl)
+-- | @[funct f type T g as h]@: the names a module publishes.  A qualified
+--   group @M [length at]@ or @\@P M [length at]@ re-exports names from a
+--   module imported qualified without adding them to this module's unqualified
+--   scope.
+exportList :: Parser [ExportItem]
+exportList = brackets (some exportItem)
 
--- | One name of an export list, with an optional kind and an optional alias.
+exportItem :: Parser ExportItem
+exportItem = do
+  start <- currentPos
+  t <- peekToken
+  case t of
+    Just TAt -> do
+      symbol TAt
+      pkg <- name
+      moduleName <- name
+      entries <- exportModuleEntries
+      sp <- spanUpToHere (spanFromPositions start start)
+      pure $ ExportModuleItem sp (Just pkg) moduleName entries Nothing
+    _ -> do
+      kind <- optional declKind
+      n <- name
+      t2 <- peekToken
+      case (kind, t2) of
+        (Nothing, Just TSquareL) -> do
+          entries <- exportModuleEntries
+          sp <- spanUpToHere (spanFromPositions start start)
+          pure $ ExportModuleItem sp Nothing n entries Nothing
+        _ -> do
+          alias <- optional (keyword KWAs *> name)
+          sp <- spanUpToHere (spanFromPositions start start)
+          pure $ ExportName (ExportDecl sp kind n alias)
+
+exportModuleEntries :: Parser [ExportDecl]
+exportModuleEntries = do
+  symbol TSquareL
+  t <- peekToken
+  case t of
+    Just TUnderscore ->
+      fail "`_` is not an export list entry; name the declarations to re-export"
+    _ -> pure ()
+  entries <- some exportDecl
+  _ <- symbol TSquareR
+  pure entries
+
+-- | One name of an export or import list, with an optional kind and an
+--   optional alias.
 --
 --   The kind names the namespace, not the declaration: a module may declare a
 --   function and a type under one spelling, and `[funct f type f]` is how a list
@@ -727,6 +769,7 @@ importItem = do
 declKind :: Parser DeclKind
 declKind = choice [
     KindFunct  <$ keyword KWFunct,
+    KindVal    <$ keyword KWVal,
     KindType   <$ keyword KWType,
     KindEffect <$ keyword KWEffect,
     KindRow    <$ keyword KWRow,
@@ -734,7 +777,7 @@ declKind = choice [
   ]
 
 topLevelStat :: Parser TopLevelStat
-topLevelStat = locTop $ choice [opaqueDef, foreignDef, typeDef, enumDef, effDef, rowDef, functDef]
+topLevelStat = locTop $ choice [opaqueDef, foreignDef, typeDef, enumDef, effDef, rowDef, functDef, constDef]
 
 -- | Run a declaration parser and give the result the span it covers.  The
 --   declaration parsers build their node without a position, so the start is
@@ -820,7 +863,7 @@ enumCase = do
   pipesym
   cn <- name
   fields <- many $ parens $ do
-    q <- constantQualifier
+    q <- optional constantQualifier
     fn <- name
     _ <- optional colonsym
     (q, fn,) <$> typ
@@ -1142,7 +1185,7 @@ forallType = do
 
 recordTProp :: Parser RecordTypProp
 recordTProp = do
-  q <- constantQualifier
+  q <- optional constantQualifier
   n <- name
   _ <- optional colonsym
   RecordTypProp q n <$> typ
@@ -1261,6 +1304,18 @@ eCons = do
   noBareApplication n
   ECons n <$> optional typeApps
 
+-- | @module val name : T = expr@: an immutable top-level constant.
+constDef :: Parser (Span -> TopLevelStat)
+constDef = do
+  keyword KWModule
+  keyword KWVal
+  n <- name
+  colonsym
+  t <- typ
+  symbol TAssign
+  e <- Parser.exp
+  pure $ \sp -> ConstDef sp n t e
+
 block :: Parser Block
 block = do
   fast <- observing (blockItems [])
@@ -1302,16 +1357,29 @@ bindDef = do
   isRec <- isJust <$> optional (keyword KWRec)
   lp <- lambdaParam
   symbol TAssign
-  BindDef isRec cq lp <$> Parser.exp
+  BindDef isRec (Just cq) lp <$> Parser.exp <*> pure False
 
 -- | A record field is not a block binding: a field cannot be recursive, so
---   `rec` is not accepted after its qualifier.
-recordBindDef :: Parser BindDef
-recordBindDef = do
-  cq <- constantQualifier
+--   `rec` is not accepted after its qualifier.  Its qualifier is optional and
+--   means @val@ when omitted.  A field without @=@ is shorthand for @name =
+--   name@; it is allowed only in a literal and may not carry a type annotation.
+recordBindDef :: Bool -> Parser BindDef
+recordBindDef allowShorthand = do
+  cq <- optional constantQualifier
+  paramStart <- currentPos
   lp <- lambdaParam
-  symbol TAssign
-  BindDef False cq lp <$> Parser.exp
+  rhs <- optional (symbol TAssign *> Parser.exp)
+  case rhs of
+    Just e -> pure (BindDef False cq lp e False)
+    Nothing -> case lp of
+      LambdaParam _ (Just _) ->
+        fail "a record shorthand field cannot have a type annotation; write `name = value`"
+      LambdaParam n Nothing
+        | not allowShorthand ->
+            fail "record shorthand is only allowed in a record literal, not in an update"
+        | otherwise -> do
+            sp <- spanUpToHere (spanFromPositions paramStart paramStart)
+            pure (BindDef False cq lp (Exp sp (NName n)) True)
 
 lambdaParam :: Parser LambdaParam
 lambdaParam = do
@@ -1352,7 +1420,7 @@ recordLetPattern = sharpBraces $
 
 atomLetPatternRecordProp :: Parser AtomLetPatternRecordProp
 atomLetPatternRecordProp = do
-  cq <- constantQualifier
+  cq <- optional constantQualifier
   lp <- lambdaParam
   alp <- optional $ do
     symbol TAssign
@@ -1405,7 +1473,7 @@ recordTypeArg = sharpBraces $
 
 recordTypeArgProp :: Parser RecordTypeArgProp
 recordTypeArgProp = do
-  q <- constantQualifier
+  q <- optional constantQualifier
   n <- name
   _ <- optional colonsym
   RecordTypeArgProp q n <$> typeArg
@@ -1824,5 +1892,7 @@ lambdaParams =
   ]
 
 record :: Parser RecordLiteral
-record = sharpBraces $
-  RecordLiteral <$> optional (Parser.exp <* pipesym) <*> sepBy1Trailing recordBindDef semisym
+record = sharpBraces $ do
+  base <- optional (try (Parser.exp <* pipesym))
+  props <- sepBy1Trailing (recordBindDef (isNothing base)) semisym
+  pure (RecordLiteral base props)

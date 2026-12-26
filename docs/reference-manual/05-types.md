@@ -212,15 +212,17 @@ A record type is structural:
 #{val x : Int; var count : Int}
 ```
 
-Each field has a required qualifier `val`, `var` or `imm` and a type.  A
-record value's fields have the same names, mutabilities and types.  A record
-literal/update field's qualifier must match the base field's mutability for an
-update; changing `val` to `var` or vice versa is `E0015`.  `imm` fields freeze
-the field value on construction and are immutable.
+Each field has a qualifier `val`, `var` or `imm` and a type.  `val` may be
+omitted in a field position and is the default; `var` and `imm` must be
+written.  A record value's fields have the same names, mutabilities and types.
+A record literal/update field's qualifier must match the base field's
+mutability for an update; changing `val` to `var` or vice versa is `E0015`.
+`imm` fields freeze the field value on construction and are immutable.
 
 An enumeration declaration introduces one nominal type `Name` and its
-constructors; each constructor field has a qualifier `val`, `var` or `imm`.  A
-constructor is a value function whose argument types are the field types and
+constructors; each constructor field has a qualifier `val`, `var` or `imm`,
+with `val` optional and the default.  A constructor is a value function whose
+argument types are the field types and
 whose result is the enumeration applied to its type parameters.  Constructors
 are fully applied in the sense of the declaration's field arity (they are
 ordinary curried functions in the value language).  Recursive enumeration

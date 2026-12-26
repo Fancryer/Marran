@@ -57,6 +57,7 @@ module Types (
   TopLevelStat(..),
   topLevelSpan,
   FunctDecl(..),
+  ConstDecl(..),
   Handler(..),
   HandlerSig(..),
   Chunk,
@@ -967,6 +968,7 @@ instance Pretty EnumDef where
 --   thrown the syntax away, so the position has to travel with the node.
 data TopLevelStat =
   SFunctDef Span FunctDecl
+  | SConstDef Span ConstDecl
   | STypeDef Span Text [Text] {-[String]-} Typ
   | SEffDef Span EffDef
   | SForeignEffectDef Span ForeignEffectDef
@@ -981,6 +983,7 @@ instance Sexp TopLevelStat where sexp = show
 topLevelSpan :: TopLevelStat -> Span
 topLevelSpan = \case
   SFunctDef s _ -> s
+  SConstDef s _ -> s
   STypeDef s _ _ _ -> s
   SEffDef s _ -> s
   SForeignEffectDef s _ -> s
@@ -992,6 +995,7 @@ topLevelSpan = \case
 instance Pretty TopLevelStat where
   pretty = \case
     SFunctDef _ f -> pretty f
+    SConstDef _ c -> pretty c
     SRowDef _ r -> pretty r
     SEffDef _ e -> pretty e
     SForeignEffectDef _ e -> pretty e
@@ -1021,6 +1025,20 @@ instance Pretty FunctDecl where
     ]
 
 instance Sexp FunctDecl where sexp = show
+
+-- | An elaborated @module val@ declaration: a name, its monomorphic type and
+--   its pure initializer expression.
+data ConstDecl = ConstDecl {
+    constName :: Text,
+    constType :: Typ,
+    constExpr :: Expr
+  } deriving (Show, Generic)
+
+instance Pretty ConstDecl where
+  pretty (ConstDecl n t e) =
+    T.concat ["module val ", n, " : ", pretty t, " = ", pretty e]
+
+instance Sexp ConstDecl where sexp = show
 
 --eff block clauses then
 data Handler = Handler EffCons Block [HandlerClause] Lambda
