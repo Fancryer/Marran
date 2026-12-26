@@ -2,7 +2,7 @@
   "name": "marr",
   "displayName": "Mårran Language Support",
   "description": "Mårran language support for Visual Studio Code: syntax highlighting, diagnostics, hover, navigation, completion, formatting and semantic tokens.",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "Fancryer",
   "license": "BSD-3-Clause",
   "repository": {

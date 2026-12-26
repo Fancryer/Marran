@@ -5,9 +5,10 @@ highlighting for `.marr` files and a client for the Mårran language server.
 
 ## Features
 
-- Syntax highlighting for modules, declarations, effects, rows, enums,
-  opaque and foreign declarations, `using`, patterns, comments, strings,
-  numbers, built-in types and the C scalar types.  Effect and row
+- Syntax highlighting for modules and imports (including the `@native` and
+  `@package` scope markers, aliases and `[_]`), declarations, effects, rows,
+  enums, opaque and foreign declarations, `using`, patterns, comments,
+  strings, numbers, built-in types and the C scalar types.  Effect and row
   constructors and the operation at the head of a handler clause are
   highlighted too.
 - Diagnostics for the open document and the files it imports, reported at the

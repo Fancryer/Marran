@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 - 2026-12-26
+
+- Highlight the 0.3.0.2 import surface: the `@package` scope marker, module
+  and package aliases, selective lists and `[_]`, and remove the old `#`
+  selector highlighting.
+
 ## 0.1.7 - 2026-12-24
 
 - Follow the compiler rename to `marran` for the managed server executable,

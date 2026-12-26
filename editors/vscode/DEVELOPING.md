@@ -33,8 +33,8 @@ Then tag the release commit whose `editors/vscode/package.json` version matches
 the tag:
 
 ```sh
-git tag vscode-v0.1.7
-git push origin vscode-v0.1.7
+git tag vscode-v0.1.8
+git push origin vscode-v0.1.8
 ```
 
 The tag starts the workflow, which verifies the tag against `package.json`,
