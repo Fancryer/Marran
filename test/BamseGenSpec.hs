@@ -19,6 +19,7 @@ import BamseGen
   , assembleUnit, genUnit, unclassifiedNatives
   )
 
+import Ilyn (moduleKeyOf)
 import Module (Program(..), Unit(..), Module(..))
 import Suite (Failure(..), prepareTyped)
 import qualified Types
@@ -1192,7 +1193,7 @@ generated src =
         >> pure (genUnit Map.empty "" Map.empty Map.empty Map.empty [])
     Right typed ->
       let moduleKeys = Map.fromList
-            [ (path, T.pack path)
+            [ (path, moduleKeyOf "." path)
             | u <- progUnits typed, (path, _) <- unitModules u ]
           mods = [ (moduleKeys Map.! path, m)
                  | u <- progUnits typed, (path, m) <- unitModules u ]
