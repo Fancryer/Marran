@@ -40,7 +40,17 @@ jobs:
           stack-version: "latest"
           ghc-version: "9.12.4"
           stack-no-global: true
-          stack-setup-ghc: true
+          stack-setup-ghc: false
+
+      - name: Install GHC
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            stack setup 9.12.4 && exit 0
+            echo "stack setup failed (attempt $attempt)"
+            sleep 10
+          done
+          exit 1
 
       - name: Cache the build
         uses: actions/cache@v5
