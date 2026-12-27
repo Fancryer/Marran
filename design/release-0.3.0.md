@@ -24,15 +24,17 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.1` | The command `marran` | Executable component, `tools/marran-exe`, documentation, release assets, smoke job and the VS Code extension; `marran-exe` is not kept as an alias, and all callers use `marran`. |
 | `0.3.0.2` | Imports and packages | `design/morko-0.2.9.1.md` §15 qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker, on-demand loading; §11 `@package` imports, the `ImportDir` slash fix and §13 removal of `#`; migration diagnostics and updates to parser, resolver, formatter, LSP, examples, stdlib and guide; `README.md` refresh from the 0.2 line. |
 | `0.3.0.3` | Top-level constants and provisional stdlib | Constant form, migration of `Bytes.empty ()`, `Math.pi ()`, `Math.e ()`, `Format.empty ()`, `Path.separator ()`, `Http.default_limits ()` and native `bytes_empty`; the `Random.random_int` check; `net` opaque `Socket`/`Listener` and `format` opaque `Builder`.  `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of `0.3`; larger work (TLS/UDP, HTTP/2, Windows paths) moves beyond `0.3`. |
-| `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
+| `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
 | `0.3.0.5` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`). |
+| `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it. |
 
 The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
 containers, `0.3.3` contracts, `0.3.4` protocols, `0.3.5` refactorings, then
 `0.3.x` for TUI/concurrency, formal semantics, the C runtime/GC and compact
 values.  The `0.3.0.4` and `0.3.0.5` scopes were assigned on 2026-12-25: the
 documentation-site review is part of `0.3.0.4`, while structured hover and
-documentation comments are a separate `0.3.0.5` milestone.
+documentation comments are a separate `0.3.0.5` milestone.  The Release notes
+page and the versioning milestone were settled on 2026-12-26 (§3.6).
 
 ## 3. Settled decisions
 
@@ -426,3 +428,16 @@ documentation comments are a separate `0.3.0.5` milestone.
     for now.  A number (`0.3.6` and onward) is assigned when a theme is ready
     for its own release; the topics may overlap or span several releases, and
     a theme may later split into `0.3.x.y` milestones.
+
+### 3.6 For documentation (`0.3.0.4`, `0.3.0.9`)
+
+- [x] **Release notes page.**  Settled 2026-12-26.
+  - Decided 2026-12-26: `0.3.0.4` adds a Release notes page to the
+    documentation site, generated from `CHANGELOG.md` so the site and the
+    GitHub release pages share one source.
+- [x] **Versioned documentation.**  Settled 2026-12-26.
+  - Decided 2026-12-26: documentation versioning is introduced in `0.3.0.9`
+    together with the release candidate.  Versions follow the `0.x.y` line;
+    finer `0.x.y.z` milestones update that line's documentation in place and
+    receive their own documentation version only when an unexpected change
+    requires it.
