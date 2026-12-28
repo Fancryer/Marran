@@ -67,11 +67,14 @@ same number the compiler next to it reports.
 started in.  `build` refuses to write anything while one entry is unreadable,
 and removes a page whose entries are gone; `check` compares the pages byte for
 byte, then checks the tarballs.  `--build` additionally resolves each package in
-a scratch project and builds every `.marr` file with the compiler on `PATH`,
-which is how the registry's own CI runs it.  It builds rather than checks
-because a package is a library: `check` reads a module too, but a build is what
-a consumer runs.  Dependencies of a package being built are resolved against
-`MORKO_REGISTRY` or the built-in registry; no project configuration is read.
+a scratch project and builds every `.marr` file with the compiler on `PATH`
+when its `marr` range admits the running compiler; entries for another
+compiler line stay checked for pages, tarballs and manifests but are not
+built.  That is how the registry's own CI runs it.  It builds rather than
+checks because a package is a library: `check` reads a module too, but a build
+is what a consumer runs.  Dependencies of a package being built are resolved
+against `MORKO_REGISTRY` or the built-in registry; no project configuration is
+read.
 
 `morko index site --out DIR` renders the human half of the same repository:
 `index.html` with every package, its newest version and its description, and

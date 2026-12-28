@@ -36,6 +36,7 @@ module Loader (
   , loadModuleTextIn
   , searchCandidates
   , searchCandidatesWith
+  , readSourceFile
   , DiskModule(..)
   , diskModulesIn
   , moduleNamesIn

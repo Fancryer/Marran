@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.5 - 2026-12-28
+
+Tooling patch for the package index.
+
+- `morko index check --build` still validates every entry's pages, tarball and
+  manifest, but it compiles only entries whose `marr` range admits the
+  compiler running the check.  Historical entries for another compiler line
+  stay in the index instead of failing the check or being removed.
+- The `std.* 0.3.0.4` and `range 0.2.0` package manifests use the compiler
+  range `>=0.3.0.4 <0.4.0`, so `0.3.0.x` patch releases remain in range; the
+  packages were republished under the same versions before entering the
+  index.
+- `marran build` reads its source as UTF-8 regardless of the process locale,
+  the same way the loader already does.  A non-ASCII source no longer fails
+  with a decoding exception when a child process starts without a UTF-8
+  locale.
+
 ## 0.3.0.4 - 2026-12-28
 
 Stabilization, documentation cleanup and the native/standard-library naming
@@ -26,7 +43,7 @@ cleanup.
 - The BAMSE `builtinVersion` is 2, naming the new native table; an index or unit
   built for the old table is rejected as stale.
 - The standard-library packages move to version `0.3.0.4` with compiler
-  range `>=0.3.0.4 <=0.3.0.4` and exact `=0.3.0.4` dependency pins; the
+  range `>=0.3.0.4 <0.4.0` and exact `=0.3.0.4` dependency pins; the
   `0.2.9.5` tarballs stay for older compilers.
 - `morko list --registry` prints `NAME`, `VERSION`, `MARR` and `DESCRIPTION`;
   the compiler range is the newest version's range.  The catalog `index.av`

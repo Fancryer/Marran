@@ -378,15 +378,12 @@ buildOne fetcher compiler item = do
   let entry = sourcedEntry item
       label = "`" <> entryName entry <> "` " <> renderVersion (entryVersion entry)
   case compilerVersion of
+    -- The index carries packages for several compiler lines.  A historical
+    -- entry whose range excludes the compiler running this check is still
+    -- checked for its pages, tarball and manifest, but it is not compiled by
+    -- a compiler it does not support.
     Just version
-      | not (satisfiesAny (entryMarr entry) version) ->
-          pure
-            [ label
-                <> " requires the compiler range "
-                <> renderRange (entryMarr entry)
-                <> ", and this compiler is "
-                <> releaseVersion
-            ]
+      | not (satisfiesAny (entryMarr entry) version) -> pure []
     _ -> do
       fetched <- fetchTarball fetcher (entryUrl entry) (entrySha256 entry)
       case fetched of

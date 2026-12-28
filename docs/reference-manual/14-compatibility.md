@@ -81,8 +81,11 @@ collection length is `size`, `alen`/`slen` and `array.len` are removed,
 `neg.`/`abs.`/`max.`/`min.`, and `Booleans::and`/`or` are eager while `&&`/`||`
 stay short-circuiting.  A module that imports two natives exporting `length`
 unqualified must alias one with `as`.  The BAMSE `builtinVersion` becomes 2,
-so an index or unit built for the old native table is rejected as stale.  In particular, the
-transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
+so an index or unit built for the old native table is rejected as stale.
+`0.3.0.5` is a tooling patch: `morko index check --build` compiles only entries
+whose compiler range admits the running compiler, so historical entries stay
+in one index.  In particular, the transparent `Map` and `Set`
+representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
 that printed or compared a container structurally.

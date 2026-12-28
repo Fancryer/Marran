@@ -601,14 +601,17 @@ warningSource = T.unlines
   ]
 
 runCli :: FilePath -> FilePath -> [String] -> IO (ExitCode, String, String)
-runCli exe dir args = do
+runCli = runCliWith []
+
+runCliWith :: [(String, String)] -> FilePath -> FilePath -> [String] -> IO (ExitCode, String, String)
+runCliWith extra exe dir args = do
   base <- getEnvironment
   let childEnv =
         [ (key, value)
         | (key, value) <- base
         , key /= "MARR_CONFIG"
         , key /= "XDG_CONFIG_HOME"
-        ] <> [("XDG_CONFIG_HOME", dir </> "xdg")]
+        ] <> [("XDG_CONFIG_HOME", dir </> "xdg")] <> extra
   readCreateProcessWithExitCode
     (proc exe args) { cwd = Just dir, env = Just childEnv } ""
 
@@ -643,6 +646,20 @@ commandSpec = describe "check, run, test and build" $ do
         ["--no-warn", "unused.bindings", "check", file]
       code2 `shouldBe` ExitSuccess
       err2 `shouldBe` ""
+
+  it "builds a UTF-8 source when the locale is not UTF-8" $
+    withExe $ \exe -> withTempDir $ \dir -> do
+      let file = dir </> "Main.marr"
+      writeSource file (T.unlines
+        [ "module Main"
+        , ""
+        , "//| café"
+        , "funct main () : () ="
+        , "  ()"
+        ])
+      (code, _, err) <- runCliWith [("LC_ALL", "C")] exe dir ["build", file]
+      code `shouldBe` ExitSuccess
+      err `shouldBe` ""
 
   it "prints warnings for build, run and test with unchanged exit codes" $
     withExe $ \exe -> withTempDir $ \dir -> do

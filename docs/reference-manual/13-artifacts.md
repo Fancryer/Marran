@@ -873,7 +873,7 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.3.0.4"
+  compilerVersion: "0.3.0.5"
   builtinVersion: 2
   units: [
     {

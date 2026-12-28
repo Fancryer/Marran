@@ -27,6 +27,7 @@ import Completions (completionScript)
 import Config
 import ErrorContext (Diagnostic, Style, emptySourceMap, insertSource, renderDiagnosticsWith)
 import qualified Ilyn
+import qualified Loader
 import Lsp.Server (runLanguageServer)
 import Module (Program)
 import FormatCli (runFmt)
@@ -155,30 +156,32 @@ buildCommand style cli target = withConfig style cli $ \cfg -> do
   programPath name >>= \case
     Nothing -> failFailure style (plainFailure 2 ("program not found: " ++ name))
     Just path -> do
-      src <- TIO.readFile path
-      frontendSourceInPolicy (cfgForeign cfg) [cfgModules cfg] path src >>= \case
-        Left failure -> failFrontendFailure style failure
-        Right front -> do
-          let program = frontElaborated front
-              typed = frontTyped front
-          renderWarnings style (frontSources front)
-            (Warnings.warningDiagnostics (cfgWarnings cfg) (frontProgram front))
-          writeIlynFor style program
-          root <- makeAbsolute "."
-          case planBuild root Ilyn.defaultCompilerVersion builtinVersion program typed of
-            Left err ->
-              failFailure style (plainFailure 1 (T.unpack (renderBamseError path err)))
-            Right plan -> do
-              written <- try (writeBuild root plan)
-                :: IO (Either IOException (Either BamseError ()))
-              case written of
-                Left err -> failFailure style (plainFailure 2
-                  ("error[E0024] cannot write the BAMSE units\n  "
-                    <> show err))
-                Right (Left err) ->
-                  failFailure style (plainFailure 1 (T.unpack (renderBamseError path err)))
-                Right (Right ()) ->
-                  mapM_ (putStrLn . T.unpack) (buildNotice plan)
+      loaded <- Loader.readSourceFile path
+      case loaded of
+        Left err -> failFailure style (plainFailure 2 (T.unpack err))
+        Right src -> frontendSourceInPolicy (cfgForeign cfg) [cfgModules cfg] path src >>= \case
+          Left failure -> failFrontendFailure style failure
+          Right front -> do
+            let program = frontElaborated front
+                typed = frontTyped front
+            renderWarnings style (frontSources front)
+              (Warnings.warningDiagnostics (cfgWarnings cfg) (frontProgram front))
+            writeIlynFor style program
+            root <- makeAbsolute "."
+            case planBuild root Ilyn.defaultCompilerVersion builtinVersion program typed of
+              Left err ->
+                failFailure style (plainFailure 1 (T.unpack (renderBamseError path err)))
+              Right plan -> do
+                written <- try (writeBuild root plan)
+                  :: IO (Either IOException (Either BamseError ()))
+                case written of
+                  Left err -> failFailure style (plainFailure 2
+                    ("error[E0024] cannot write the BAMSE units\n  "
+                      <> show err))
+                  Right (Left err) ->
+                    failFailure style (plainFailure 1 (T.unpack (renderBamseError path err)))
+                  Right (Right ()) ->
+                    mapM_ (putStrLn . T.unpack) (buildNotice plan)
 
 -- | Write the @ilyn@ interfaces of a program the front end already accepted.
 --   The caller hands over the elaborated program it checked; emitting the

@@ -216,6 +216,18 @@ morkoIndexRepoSpec = describe "index repository" $ do
         cache <- cacheFor root
         checkIndex (fetcher cache) root True `shouldMention` "failed with exit code 3"
 
+    it "skips an entry whose compiler range excludes the checker" $
+      withRecordedBuild $ \record -> withRoot $ \root -> do
+        let legacy = sample {entryMarr = range ">=0.2.9 <0.3.0"}
+        writeEntry root legacy
+        buildIndex root `shouldReturn` Right ()
+        cache <- cacheFor root
+        TIO.writeFile
+          (cachedTree cache legacy </> "morko.av")
+          "name \"tui\"\nversion \"0.1.0\"\nmarr \">=0.2.9 <0.3.0\"\n"
+        checkIndex (fetcher cache) root True `shouldReturn` Right ()
+        doesFileExist record `shouldReturn` False
+
   it "needs a compiler for --build" $ withRepositoryFixture $ \root -> do
     buildIndex root `shouldReturn` Right ()
     cache <- cacheFor root

@@ -143,7 +143,7 @@ of `0.3` because their operation prefixes were removed in `0.3.0.2`; the
 unprefixed names are normative for `0.3.0.2`.  `net`, `http`, `format`,
 `path`, `bytes` and `math` are stable from `0.3.0.3` on.  From `0.3.0.4` on
 the eight packages carry version `0.3.0.4` and the compiler range
-`>=0.3.0.4 <=0.3.0.4`; the `0.2.9.5` packages remain the snapshot for older
+`>=0.3.0.4 <0.4.0`; the `0.2.9.5` packages remain the snapshot for older
 compilers.
 
 ### Guide and manual examples
