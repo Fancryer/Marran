@@ -189,7 +189,7 @@ required), once the principal ACUI row solver with `welds` and `lacks` lands
       standard-library modules.
 - [x] `0.3.0.4` audits the documentation site, adds the Release notes page and
       removes or merges near-duplicate pages.
-- [ ] `0.3.0.5` ships the `morko index check` compatibility patch.
+- [x] `0.3.0.5` ships the `morko index check` compatibility patch.
 - [ ] `0.3.0.6` ships collection constructors, array comprehensions, finite range literals and array spread.
 - [ ] `0.3.0.7` ships structured hover and declaration documentation comments.
 - [ ] `0.3.0.9` ships the release candidate and versioned documentation.
@@ -202,13 +202,6 @@ required), once the principal ACUI row solver with `welds` and `lacks` lands
       with compact values.
 
 ## Backlog
-
-- **Republish the `std.*` packages for `0.3.0.4`.**  The source manifests now
-  carry version `0.3.0.4` and `marr ">=0.3.0.4 <0.4.0"`, but the published
-  `0.2.9.5` tarballs and index entries are immutable and keep the `<0.3`
-  range.  Publishing the `0.3.0.4` package versions with the updated manifests
-  lets the index check move to `0.3.0.5` and unify `MORKO_CHECK_RELEASE` with
-  `MORKO_SITE_RELEASE`; `range` is prepared for a new release as well.
 
 The 0.2 history is in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); the
 released `0.2.9.9` record is also in `CHANGELOG.md` and the reference manual.
