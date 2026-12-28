@@ -6,7 +6,7 @@ module Main
 
 import @native Output [sayn]
 import @native Strings [++ ends_with]
-import @native Arrays [alen take]
+import @native Arrays [length take]
 import @native Pairs [fst snd]
 import @native Conv [show ==]
 import @native System [args]
@@ -31,7 +31,7 @@ funct bump (key String) (m Map#[String; Int]) : Map#[String; Int] =
 
 funct parent (path String) : String =
   val parts = split '/' path;
-  join '/' (take ((alen parts) `-` 1) parts)
+  join '/' (take ((length parts) `-` 1) parts)
 
 funct ext_of (path String) : String =
   if ends_with '.marr' path then '.marr'

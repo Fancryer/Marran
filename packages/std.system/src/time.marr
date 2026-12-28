@@ -35,11 +35,11 @@ import text [pad_left concat]
 import either [Either Left Right]
 import maybe [Maybe Some None]
 
-type Date = #{val year Int; val month Int; val day Int}
+type Date = #{year Int; month Int; day Int}
 
-type Clock = #{val hour Int; val minute Int; val second Int; val millisecond Int}
+type Clock = #{hour Int; minute Int; second Int; millisecond Int}
 
-type DateTime = #{val date Date; val clock Clock; val offset_minutes Int}
+type DateTime = #{date Date; clock Clock; offset_minutes Int}
 
 funct cpu_ms () : {Time} Int = Time::ms ()
 
@@ -60,18 +60,18 @@ funct now () : {Time} DateTime =
 //| A record literal in an effectful block takes the block's row; building it
 //|   in a pure helper keeps `now` free to perform only `Time`.
 funct with_offset (dt DateTime) (offset Int) : DateTime =
-  #{val date = dt@date; val clock = dt@clock; val offset_minutes = offset}
+  #{date = dt@date; clock = dt@clock; offset_minutes = offset}
 
 funct of_unix_ms (ms Int) : DateTime =
   val days = floor_div ms 86400000;
   val rem = ms `-` (days `*` 86400000);
   #{
-    val date = civil_of_days days;
-    val clock = #{
-      val hour = idiv rem 3600000;
-      val minute = idiv (irem rem 3600000) 60000;
-      val second = idiv (irem rem 60000) 1000;
-      val millisecond = irem rem 1000
+    date = civil_of_days days;
+    clock = #{
+      hour = idiv rem 3600000;
+      minute = idiv (irem rem 3600000) 60000;
+      second = idiv (irem rem 60000) 1000;
+      millisecond = irem rem 1000
     };
     val offset_minutes = 0
   }
@@ -161,11 +161,7 @@ funct civil_of_days (days Int) : Date =
   val mp = idiv ((5 `*` doy) `+` 2) 153;
   val day = (doy `-` idiv ((153 `*` mp) `+` 2) 5) `+` 1;
   val month = if mp `<` 10 then mp `+` 3 else mp `-` 9;
-  #{
-    val year = if month `<=` 2 then year0 `+` 1 else year0;
-    val month = month;
-    val day = day
-  }
+  #{year = if month `<=` 2 then year0 `+` 1 else year0; month; day}
 
 funct days_of_civil (year Int) (month Int) (day Int) : Int =
   val y = if month `<=` 2 then year `-` 1 else year;

@@ -23,8 +23,8 @@ Mårran investigates whether environment freezing can serve as a semantic altern
 
 The current line is `0.3`: the compiler includes the native backend (TROLL and
 BAMSE), FFI and opaque types, the package manager `morko`, and the
-qualified-only import surface of `0.3.0.2` and the module constants of
-`0.3.0.3`.  The compiler version is declared in
+qualified-only import surface of `0.3.0.2`, the module constants of
+`0.3.0.3` and the native naming cleanup of `0.3.0.4`.  The compiler version is declared in
 `package.yaml` and `Marran.cabal`; the release history is in `CHANGELOG.md`.
 
 ## Documentation
@@ -83,7 +83,7 @@ tools/marran -- --bench-edges --csv bench_edges.csv
 ```
 
 `--config FILE` and `--input-file FILE` (`-i`) select the configuration and
-the source; the full CLI contract is in `docs/cli.md`.  A successful `run`,
+the source; the full CLI contract is in `docs/reference-manual/12-cli.md`.  A successful `run`,
 `check` or `build` also writes the compiler interfaces to `.marran/ilyn`, and
 `build` writes the BAMSE tree used by the native runner.
 

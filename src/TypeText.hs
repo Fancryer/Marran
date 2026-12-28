@@ -9,7 +9,7 @@
 --   grammar (@design\/bamse-schema.md@ §4.5).  The writer here is the same
 --   encoder the interface files use, so a type in a @TYPE@ entry and the same
 --   type in a @.ilyn@ file are the same bytes; the reader is the @Av@ document
---   reader over the type grammar of @docs\/ilyn-schema.md@ §4.
+--   reader over the type grammar of @docs\/reference-manual\/13-artifacts.md@ §13.2.3.
 module TypeText
   ( encodeTypeText
   , encodeTypeTextIn

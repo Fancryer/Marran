@@ -391,6 +391,7 @@ hoverAt analysis file position =
             -- use better than "type Bytes" does.
             fmap (\hover -> hover {hoverRange = occurrenceRange occurrence})
               (builtinHover analysis file position
+                <|> hoverOccurrence analysis occurrence
                 <|> hoverName analysis file position
                 <|> hoverTyped analysis file position)
       Nothing -> do
@@ -905,6 +906,28 @@ hoverName analysis file position = do
         <|> case Map.lookup name (mhResolved header) of
           Just (imported : _) -> hoverOrigin analysis (imOrigin imported) (imName imported)
           _ -> Nothing
+
+-- | Hover for a resolved top-level name.  The occurrence table knows which
+--   declaration a spelling points at, which matters when a module both declares
+--   a name and imports another declaration of that name, or writes an import
+--   entry for a name it also declares.  Re-resolving the spelling locally would
+--   pick the local declaration for both.
+hoverOccurrence :: Analysis -> R.Occurrence -> Maybe Hover
+hoverOccurrence analysis occurrence = case R.occurrenceSymbol occurrence of
+  R.TopLevel path name kind -> hoverTopLevel analysis path name kind
+  R.Constructor path name -> hoverOrigin analysis (FromModule path) name
+  R.Native moduleName name -> hoverOrigin analysis (FromNative moduleName) name
+  _ -> Nothing
+
+hoverTopLevel :: Analysis -> FilePath -> Text -> DeclKind -> Maybe Hover
+hoverTopLevel analysis path name kind = do
+  m <- moduleAt (analysisElaborated analysis) path
+  decl <- find (\d -> declName d == name && declKind d == kind) (declsOf m)
+  src <- sourceFor analysis path
+  pure Hover
+    { hoverText = textForDecl analysis path decl
+    , hoverRange = Just (rangeOfSpan src (declSpan decl))
+    }
 
 hoverLocal :: Analysis -> FilePath -> Text -> Module Types.TopLevelStat -> Maybe Hover
 hoverLocal analysis file name m =

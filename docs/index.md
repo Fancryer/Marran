@@ -10,7 +10,8 @@ under **Reference** describe the frozen surface and the configuration files.
 -   **New here?** Start with [Installation](guide/01-installation.md) and work
     through the guide to the [worked program](guide/18-capstone.md).
 
--   **Looking for syntax?** The [syntax reference](syntax.md) is the complete
+-   **Looking for syntax?** The [grammar chapter](reference-manual/03-grammar.md)
+    and [lexical chapter](reference-manual/02-lexical.md) are the complete
     surface that the compiler accepts.
 
 -   **Working on an editor?** The
@@ -24,11 +25,13 @@ under **Reference** describe the frozen surface and the configuration files.
 The site documents the `0.3.0` line.  It adds `foreign` effects and types,
 `opaque type`, `using` lifetimes, C scalar conversions and the `rec` and
 signed-literal surface to the `0.2` line, `0.3.0.2` adds the qualified-only
-import and package surface, and `0.3.0.3` adds `module val` constants and
-stabilizes the provisional standard-library modules.  The English normative
-[reference manual](reference-manual.md) specifies the language, its file
-formats and its tools; known limitations and the deprecation status are in
-[Known limitations and deprecations](limitations.md).  The guide follows the
+import and package surface, `0.3.0.3` adds `module val` constants and
+stabilizes the provisional standard-library modules, and `0.3.0.4` cleans up
+the native and standard-library names and stabilizes the documentation.  The
+English normative [reference manual](reference-manual.md) specifies the
+language, its file formats and its tools; known limitations and the deprecation
+status are in [Known limitations and deprecations](limitations.md), and every
+release is listed in [Release notes](release-notes.md).  The guide follows the
 language of the release.  The release carries two programs of one version:
 `marran`, the compiler, and `morko`, the package manager described in
 [Packages and `morko`](morko.md).
@@ -43,3 +46,4 @@ cannot resolve keeps the grammar's colour.
 - [Compiler releases and server downloads](https://github.com/Fancryer/Marran/releases)
 - [Roadmap](https://github.com/Fancryer/Marran/blob/0.3/ROADMAP.md)
 - [Changelog](https://github.com/Fancryer/Marran/blob/0.3/CHANGELOG.md)
+- [Release notes](release-notes.md)

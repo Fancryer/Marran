@@ -412,12 +412,27 @@ bamseGenSpec = describe "BAMSE code generation" $ do
       [OpLoadLocal, OpConst, OpIntAdd, OpReturn]
     let mainInsns = insnsOf "main"
     length [ () | i <- mainInsns, instrOpcode i == OpNative ]
-      `shouldBe` 1
+      `shouldBe` 2
     length [ () | i <- mainInsns, instrOpcode i == OpIntAdd ]
       `shouldBe` 0
     -- A comparison fuses to its own instruction.
     map instrOpcode (insnsOf "positive") `shouldBe`
       [OpLoadLocal, OpConst, OpIntGt, OpReturn]
+    -- `Conv::==` and `Conv::!=` specialise to the fused integer comparisons
+    -- when their instantiated type is `Int -> Int -> Boolean`.
+    map instrOpcode (insnsOf "same") `shouldBe`
+      [OpLoadLocal, OpLoadLocal, OpIntEq, OpReturn]
+    map instrOpcode (insnsOf "different") `shouldBe`
+      [OpLoadLocal, OpLoadLocal, OpIntNeq, OpReturn]
+    -- Other element types keep the generic native call.
+    length [ () | i <- insnsOf "sameFloat", instrOpcode i == OpNative ]
+      `shouldBe` 1
+    length [ () | i <- insnsOf "sameFloat", instrOpcode i == OpIntEq ]
+      `shouldBe` 0
+    length [ () | i <- insnsOf "sameString", instrOpcode i == OpNative ]
+      `shouldBe` 1
+    length [ () | i <- insnsOf "sameString", instrOpcode i == OpIntEq ]
+      `shouldBe` 0
 
   it "interns each used native and effect once" $ do
     gen <- generated total
@@ -670,7 +685,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
 nativeValue :: T.Text
 nativeValue = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output} () ="
   , "  val f = neg;"
@@ -683,7 +698,7 @@ nativeValue = T.unlines
 ownValue :: T.Text
 ownValue = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct inc (x Int) : Int = + x 1"
   , ""
@@ -697,7 +712,7 @@ ownValue = T.unlines
 typeDirected :: T.Text
 typeDirected = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output; Error} () ="
   , "  sayn (parse with [Int] '42');"
@@ -709,7 +724,7 @@ typeDirected = T.unlines
 typeDirectedEnum :: T.Text
 typeDirectedEnum = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Maybe[a]"
   , "  | None"
@@ -724,7 +739,7 @@ typeDirectedEnum = T.unlines
 strictParse :: T.Text
 strictParse = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output; Error} () ="
   , "  val x = (parse with [Int] '1'; 5);"
@@ -734,7 +749,7 @@ strictParse = T.unlines
 constants :: T.Text
 constants = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "module val a : Int = 40"
   , "module val b : Int = + a 2"
@@ -746,7 +761,7 @@ constants = T.unlines
 total :: T.Text
 total = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct inc (x Int) : Int = + x 1"
   , ""
@@ -764,15 +779,25 @@ total = T.unlines
 fusedInt :: T.Text
 fusedInt = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct inc (x Int) : Int = + x 1"
   , ""
   , "funct positive (x Int) : Boolean = > x 0"
   , ""
+  , "funct same (x Int) (y Int) : Boolean = x `==` y"
+  , ""
+  , "funct different (x Int) (y Int) : Boolean = x `!=` y"
+  , ""
+  , "funct sameFloat (x Float) (y Float) : Boolean = x `==` y"
+  , ""
+  , "funct sameString (x String) (y String) : Boolean = x `==` y"
+  , ""
   , "funct main () : {Output} () ="
   , "  val plusOne = + 1;"
+  , "  val isOne = == 1;"
   , "  sayn (plusOne 2);"
+  , "  sayn (isOne 1);"
   , "  sayn (inc 2);"
   , "  sayn (positive 2)"
   ]
@@ -780,7 +805,7 @@ fusedInt = T.unlines
 recursion :: T.Text
 recursion = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct fact (n Int) : Int ="
   , "  if < n 1 then 1 else * n (fact (- n 1))"
@@ -794,10 +819,10 @@ recursion = T.unlines
 tailCalls :: T.Text
 tailCalls = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct sumto (n Int) (acc Int) : Int ="
-  , "  if ieq n 0 then acc else sumto (pred n) (+ acc n)"
+  , "  if == n 0 then acc else sumto (pred n) (+ acc n)"
   , ""
   , "funct down (n Int) : Int ="
   , "  match (n) to"
@@ -815,7 +840,7 @@ tailCalls = T.unlines
 unsupported :: T.Text
 unsupported = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "type Point = #{val x Int; val y Int}"
   , ""
@@ -837,7 +862,7 @@ unsupported = T.unlines
 matches :: T.Text
 matches = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Shape"
   , "  | Dot"
@@ -867,7 +892,7 @@ matches = T.unlines
 enumRead :: T.Text
 enumRead = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Mut | Box (var x : Int) | Empty"
   , ""
@@ -892,7 +917,7 @@ enumRead = T.unlines
 records :: T.Text
 records = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct point (a Int) (b Int) : #{val x Int; val y Int} ="
   , "  #{val y = b; val x = a}"
@@ -910,7 +935,7 @@ records = T.unlines
 enums :: T.Text
 enums = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "enum Maybe[a]"
   , "  | None"
@@ -936,7 +961,7 @@ enums = T.unlines
 aggregates :: T.Text
 aggregates = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct noisy (x Int) : {Output} Int ="
   , "  sayn 'noisy';"
@@ -949,7 +974,7 @@ aggregates = T.unlines
   , "  sayn (fst p);"
   , "  sayn (snd p);"
   , "  val xs = [noisy 5, 6];"
-  , "  sayn (alen xs);"
+  , "  sayn (array_length xs);"
   , "  sayn xs"
   ]
 
@@ -959,7 +984,7 @@ aggregates = T.unlines
 earlyEffect :: T.Text
 earlyEffect = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct noisy () : {Output} Int ="
   , "  sayn 'noisy';"
@@ -975,7 +1000,7 @@ earlyEffect = T.unlines
 earlyLocal :: T.Text
 earlyLocal = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct twice (x Int) : {Output} Int ="
   , "  sayn 'twice';"
@@ -993,7 +1018,7 @@ earlyLocal = T.unlines
 earlyCondition :: T.Text
 earlyCondition = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct noisyBool () : {Output} Boolean ="
   , "  sayn 'cond';"
@@ -1013,7 +1038,7 @@ earlyCondition = T.unlines
 immBinding :: T.Text
 immBinding = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct noisy () : {Output} Int ="
   , "  sayn 'noisy';"
@@ -1031,7 +1056,7 @@ immBinding = T.unlines
 closures :: T.Text
 closures = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct make (a Int) : (Int -> Int) = {x = + x a}"
   , ""
@@ -1045,7 +1070,7 @@ closures = T.unlines
 typedLambda :: T.Text
 typedLambda = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output; Error} () ="
   , "  val read = {[T] (s String) : T = parse with [T] s};"
@@ -1057,7 +1082,7 @@ typedLambda = T.unlines
 partial :: T.Text
 partial = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct add (a Int) (b Int) : Int = + a b"
   , ""
@@ -1070,7 +1095,7 @@ partial = T.unlines
 handler :: T.Text
 handler = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "effect Ask"
   , "  ask : String -> Int;"
@@ -1095,7 +1120,7 @@ handler = T.unlines
 handlerResume :: T.Text
 handlerResume = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "effect Ask"
   , "  ask : String -> Int"
@@ -1106,7 +1131,7 @@ handlerResume = T.unlines
   , "funct main () : {Ask} Int ="
   , "  under Ask to body ()"
   , "    handle"
-  , "    | ask label => resume (slen label)"
+  , "    | ask label => resume (length label)"
   ]
 
 -- | The same handler as the result of the function, where it is evaluated at
@@ -1114,7 +1139,7 @@ handlerResume = T.unlines
 handlerForced :: T.Text
 handlerForced = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "effect Ask"
   , "  ask : String -> Int;"
@@ -1139,12 +1164,12 @@ handlerForced = T.unlines
 errorEffect :: T.Text
 errorEffect = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct boom () : {Error} Int = error 'boom'"
   , ""
   , "funct main () : {Output; Error} () ="
-  , "  sayn (try {u = boom ()} {e = slen e})"
+  , "  sayn (try {u = boom ()} {e = length e})"
   ]
 
 -- | A division can perform `Error`, so a binding keeps it delayed: the
@@ -1153,7 +1178,7 @@ errorEffect = T.unlines
 delayedDivision :: T.Text
 delayedDivision = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output; Error} () ="
   , "  val d = 1 `/` 0;"
@@ -1167,7 +1192,7 @@ delayedDivision = T.unlines
 strictDivision :: T.Text
 strictDivision = T.unlines
   [ "module Main"
-  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   , ""
   , "funct main () : {Output; Error} () ="
   , "  val x = (1 `/` 0; 5);"

@@ -1,6 +1,6 @@
 module Main
-import @native Arrays [alen]
+import @native Arrays [length]
 import @native Output [sayn]
 import @native System [args]
 
-funct main () : {Output; System} () = sayn $ args (); sayn $ alen $ args ()
+funct main () : {Output; System} () = sayn $ args (); sayn $ length $ args ()

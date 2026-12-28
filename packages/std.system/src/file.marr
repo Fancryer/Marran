@@ -35,7 +35,7 @@ import @native File
 import @native Error [try]
 import @native Memory [force]
 import @native Strings [++ join]
-import array [len]
+import array [length]
 import @native Conv [==]
 import either [Either Left Right]
 import bytes [Bytes]
@@ -63,7 +63,7 @@ funct read_lines (path String) : {File} Either#[String; [String]] =
   match read_text path to | #Left msg => Left msg | #Right text => Right $ lines text
 
 funct write_lines (path String) (lines [String]) : {File} Either#[String; ()] =
-  write_text path $ join '\n' lines `++` (if len lines `==` 0 then '' else '\n')
+  write_text path $ join '\n' lines `++` (if length lines `==` 0 then '' else '\n')
 
 funct exists (path String) : {File} Boolean = File::exists path
 

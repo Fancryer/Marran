@@ -1,9 +1,11 @@
 # Names in Mårran
 
-Status: reference for `0.3.0`.
+Status: companion note for `0.3.0`; the normative rules are in chapters
+[2](reference-manual/02-lexical.md) and [4](reference-manual/04-names.md) of
+the reference manual.
 
-This note is about names, not about the grammar of declarations.  `syntax.md`
-is the reference for the forms that introduce and use a name.
+This note is about names, not about the grammar of declarations.  The
+normative grammar is in [chapter 3](reference-manual/03-grammar.md).
 
 ## 1. What the parser enforces
 

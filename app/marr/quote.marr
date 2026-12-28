@@ -1,11 +1,12 @@
 module Main
-import @native Numbers [+ - ieq]
+import @native Numbers [+ -]
+import @native Conv [==]
 import @native Arrays [at]
 import @native Output [sayn]
 
 //| Котировка: imm замораживает и цену, и код, который её читает. Ожидается: 10, 30, 15, 45
 funct line (unit Int) (qty Int) : Int =
-  if ieq qty 0 then 0 else + unit (line unit (- qty 1))
+  if qty `==` 0 then 0 else + unit (line unit (- qty 1))
 
 funct main () : {Output; Var; Rebind; Read} () =
   var unit = 10;

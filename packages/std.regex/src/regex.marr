@@ -1,10 +1,10 @@
 module Regex [Regex compile matches full_match find find_all replace]
 
-import @native Strings [++ slen sub chars ord]
+import @native Strings [++ length sub chars ord]
 import @native Numbers [+ - * < <= > >=]
 import @native Conv [== show]
 import @native Booleans [not && ||]
-import array [concat len map drop]
+import array [concat length as array_length map drop]
 import @native Error [error]
 import either [Either Left Right]
 import maybe [Maybe Some None]
@@ -13,44 +13,44 @@ import list [List Nil Cons reverse of_array to_array]
 //| A compiled pattern.  `source` is what the reader wrote; `program` is the
 //| Thompson NFA, a flat array of three-int instructions followed by the
 //| character-class tables.
-type Regex = #{val source String; val program [Int]}
+type Regex = #{source String; program [Int]}
 
 //| The syntax tree the parser produces.  Groups are non-capturing, so the
 //| tree does not record them.
 enum Node
 | NEmpty
-| NChar (val c Int)
+| NChar (c Int)
 | NAny
-| NClass (val neg Boolean) (val ranges [Int])
+| NClass (neg Boolean) (ranges [Int])
 | NStart
 | NEnd
-| NCat (val a Node) (val b Node)
-| NAlt (val a Node) (val b Node)
-| NStar (val n Node)
-| NPlus (val n Node)
-| NOpt (val n Node)
+| NCat (a Node) (b Node)
+| NAlt (a Node) (b Node)
+| NStar (n Node)
+| NPlus (n Node)
+| NOpt (n Node)
 
 //| The instructions the NFA is built from, with symbolic labels.  A label is
 //| resolved to an instruction offset by 'assemble'.
 enum Inst
-| IChar (val c Int) (val next Int)
-| IAny (val next Int)
-| IClass (val neg Boolean) (val ranges [Int]) (val next Int)
-| IStart (val next Int)
-| IEnd (val next Int)
-| ISplit (val a Int) (val b Int)
-| IJump (val a Int)
+| IChar (c Int) (next Int)
+| IAny (next Int)
+| IClass (neg Boolean) (ranges [Int]) (next Int)
+| IStart (next Int)
+| IEnd (next Int)
+| ISplit (a Int) (b Int)
+| IJump (a Int)
 | IMatch
-| ILabel (val l Int)
+| ILabel (l Int)
 
-type Parsed = #{val node Node; val rest [String]}
-type CharRead = #{val c Int; val rest [String]}
-type Comp = #{val code List#[Inst]; val entry Int; val next Int}
-type Emission = #{val out List#[Int]; val table List#[Int]; val tableLen Int}
-type Span = #{val start Int; val stop Int}
-type Instr = #{val op Int; val a Int; val t Int}
+type Parsed = #{node Node; rest [String]}
+type CharRead = #{c Int; rest [String]}
+type Comp = #{code List#[Inst]; entry Int; next Int}
+type Emission = #{out List#[Int]; table List#[Int]; tableLen Int}
+type Span = #{start Int; stop Int}
+type Instr = #{op Int; a Int; t Int}
 
-funct code (c String) : Int = under Error to (ord c) handle | error e => 0
+funct code (c String) : Int = under Error to ord c handle | error e => 0
 
 funct pos_of (n Int) (n0 Int) : Int = n `-` n0
 
@@ -64,7 +64,7 @@ funct pos_of (n Int) (n0 Int) : Int = n `-` n0
 funct codes_of (cs [String]) : [Int] = map code cs
 
 funct regex_err (n Int) (cs [String]) (what String) : String =
-  'at ' `++` show (pos_of n $ len cs) `++` ': ' `++` what
+  'at ' `++` show (pos_of n $ array_length cs) `++` ': ' `++` what
 
 //| Small list builders, so the compiler can spell a fragment literally.
 funct l2 [A] (a A) (b A) : List#[A] = Cons a $ Cons b Nil
@@ -98,7 +98,7 @@ funct escape_read (n Int) (cs [String]) : Either#[String; CharRead] =
   | [] => Left $ regex_err n cs 'unexpected end of input after a backslash'
   | [c; rest] =>
     match escape_value c to
-    | #Some v => Right #{val c = v; val rest = rest}
+    | #Some v => Right #{c = v; rest}
     | #None => Left $ regex_err n cs 'unknown escape'
 
 //| The three ASCII class escapes, as inclusive code-point ranges.  They are
@@ -114,19 +114,19 @@ funct class_ranges (c String) : Maybe#[[Int]] =
 
 //| Read a count of digits.  The caller has already checked that the head is a
 //|   digit, so this only accumulates.
-type CountRead = #{val value Int; val rest [String]}
+type CountRead = #{value Int; rest [String]}
 
 funct read_count (cs [String]) (value Int) : CountRead =
   match cs to
-  | [] => #{val value = value; val rest = []}
+  | [] => #{value; rest = []}
   | [c; rest] =>
     val n = code c;
     if (n `>=` 48) `&&` (n `<=` 57) then
       read_count rest $ value `*` 10 `+` (n `-` 48)
     else
-      #{val value = value; val rest = cs}
+      #{value; rest = cs}
 
-type Counted = #{val lo Int; val hi Maybe#[Int]; val rest [String]}
+type Counted = #{lo Int; hi Maybe#[Int]; rest [String]}
 
 //| Parse `{n}`, `{n,}` or `{n,m}` after the `{` was consumed.  A bound above
 //|   1000 is rejected: the NFA is built by copying the body, so a larger count
@@ -196,14 +196,11 @@ funct counted_node (c Counted) (node Node) : Node =
 funct class_char (n Int) (cs [String]) : Either#[String; CharRead] =
   match cs to
   | [] => Left $ regex_err n cs 'unterminated character class'
-  | [c; rest] =>
-    match c to
-    | '\\' => escape_read n rest
-    | _ => Right #{val c = code c; val rest = rest}
+  | [c; rest] => match c to | '\\' => escape_read n rest | _ => Right #{c = code c; rest}
 
 funct parse_class (n Int) (cs [String]) : Either#[String; Parsed] =
   match cs to
-  | [] => Left (regex_err n cs 'unterminated character class')
+  | [] => Left $ regex_err n cs 'unterminated character class'
   | [c; rest] =>
     match c to | '^' => class_items n true rest [] | _ => class_items n false cs []
 
@@ -215,10 +212,10 @@ funct class_items (n Int) (neg Boolean) (cs [String]) (ranges [Int])
     | [c; rest] =>
       match c to
       | ']' =>
-        if len ranges `==` 0 then
+        if array_length ranges `==` 0 then
           Left $ regex_err n cs 'empty character class'
         else
-          Right #{val node = NClass neg ranges; val rest = rest}
+          Right #{node = NClass neg ranges; rest}
       | _ =>
         match c to
         | '\\' =>
@@ -269,7 +266,7 @@ funct parse_atom (n Int) (cs [String]) : Either#[String; Parsed] =
           match p@rest to
           | [d; more] =>
             (match d to
-              | ')' => Right #{val node = p@node; val rest = more}
+              | ')' => Right #{node = p@node; rest = more}
               | _ => Left $ regex_err n p@rest 'expected `)`')
           | [] => Left $ regex_err n p@rest 'expected `)`')
     | '[' => parse_class n rest
@@ -277,19 +274,19 @@ funct parse_atom (n Int) (cs [String]) : Either#[String; Parsed] =
       (match rest to
         | [e; more] =>
           (match class_ranges e to
-            | #Some ranges => Right #{val node = NClass false ranges; val rest = more}
+            | #Some ranges => Right #{node = NClass false ranges; rest = more}
             | #None =>
               match escape_read n rest to
               | #Left err => Left err
-              | #Right cr => Right #{val node = NChar cr@c; val rest = cr@rest})
+              | #Right cr => Right #{node = NChar cr@c; rest = cr@rest})
         | [] => Left $ regex_err n rest 'unexpected end of input after a backslash')
-    | '.' => Right #{val node = NAny; val rest = rest}
-    | '^' => Right #{val node = NStart; val rest = rest}
-    | '$' => Right #{val node = NEnd; val rest = rest}
+    | '.' => Right #{node = NAny; rest}
+    | '^' => Right #{node = NStart; rest}
+    | '$' => Right #{node = NEnd; rest}
     | '{' => Left $ regex_err n cs 'nothing to repeat'
     | '*' '+' '?' => Left $ regex_err n cs 'nothing to repeat'
     | ')' => Left $ regex_err n cs 'unmatched `)`'
-    | _ => Right #{val node = NChar $ code c; val rest = rest}
+    | _ => Right #{node = NChar $ code c; rest}
 
 funct parse_rep (n Int) (cs [String]) : Either#[String; Parsed] =
   match parse_atom n cs to
@@ -298,13 +295,13 @@ funct parse_rep (n Int) (cs [String]) : Either#[String; Parsed] =
     (match p@rest to
       | [c; rest] =>
         (match c to
-          | '*' => Right #{val node = NStar p@node; val rest = rest}
-          | '+' => Right #{val node = NPlus p@node; val rest = rest}
-          | '?' => Right #{val node = NOpt p@node; val rest = rest}
+          | '*' => Right #{node = NStar p@node; rest}
+          | '+' => Right #{node = NPlus p@node; rest}
+          | '?' => Right #{node = NOpt p@node; rest}
           | '{' =>
             (match parse_counted n rest to
               | #Left e => Left e
-              | #Right c => Right #{val node = counted_node c p@node; val rest = c@rest})
+              | #Right c => Right #{node = counted_node c p@node; rest = c@rest})
           | _ => Right p)
       | [] => Right p)
 
@@ -312,10 +309,10 @@ funct parse_cat (n Int) (cs [String]) : Either#[String; Parsed] = cat_go n NEmpt
 
 funct cat_go (n Int) (acc Node) (cs [String]) : Either#[String; Parsed] =
   match cs to
-  | [] => Right (#{val node = acc; val rest = []})
+  | [] => Right (#{node = acc; rest = []})
   | [c; rest] =>
     match c to
-    | ')' '|' => Right #{val node = acc; val rest = cs}
+    | ')' '|' => Right #{node = acc; rest = cs}
     | _ =>
       match parse_rep n cs to
       | #Left e => Left e
@@ -334,7 +331,7 @@ funct parse_alt (n Int) (cs [String]) : Either#[String; Parsed] =
       | '|' =>
         (match parse_alt n rest to
           | #Left e => Left e
-          | #Right q => Right #{val node = NAlt p@node q@node; val rest = q@rest})
+          | #Right q => Right #{node = NAlt p@node q@node; rest = q@rest})
       | _ => Right p
 
 //| Compiling: each node is compiled with the label of its continuation, so a
@@ -342,61 +339,53 @@ funct parse_alt (n Int) (cs [String]) : Either#[String; Parsed] =
 
 funct compile_node (node Node) (k Int) (next Int) : Comp =
   match node to
-  | #NEmpty => #{val code = Nil; val entry = k; val next = next}
-  | #NChar c =>
-    #{val code = l2 (ILabel next) $ IChar c k; val entry = next; val next = next `+` 1}
-  | #NAny =>
-    #{val code = l2 (ILabel next) $ IAny k; val entry = next; val next = next `+` 1}
+  | #NEmpty => #{code = Nil; entry = k; next}
+  | #NChar c => #{code = l2 (ILabel next) $ IChar c k; entry = next; next = next `+` 1}
+  | #NAny => #{code = l2 (ILabel next) $ IAny k; entry = next; next = next `+` 1}
   | #NClass neg ranges =>
-    #{
-      val code = l2 (ILabel next) $ IClass neg ranges k;
-      val entry = next;
-      val next = next `+` 1
-    }
-  | #NStart =>
-    #{val code = l2 (ILabel next) $ IStart k; val entry = next; val next = next `+` 1}
-  | #NEnd =>
-    #{val code = l2 (ILabel next) $ IEnd k; val entry = next; val next = next `+` 1}
+    #{code = l2 (ILabel next) $ IClass neg ranges k; entry = next; next = next `+` 1}
+  | #NStart => #{code = l2 (ILabel next) $ IStart k; entry = next; next = next `+` 1}
+  | #NEnd => #{code = l2 (ILabel next) $ IEnd k; entry = next; next = next `+` 1}
   | #NCat a b =>
     val rb = compile_node b k next;
     val ra = compile_node a rb@entry rb@next;
-    #{val code = list_append ra@code rb@code; val entry = ra@entry; val next = ra@next}
+    #{code = list_append ra@code rb@code; entry = ra@entry; next = ra@next}
   | #NAlt a b =>
     val ra = compile_node a k $ next `+` 1;
     val rb = compile_node b k ra@next;
     #{
-      val code =
+      code =
         list_append (l2 (ILabel next) $ ISplit ra@entry rb@entry)
           $ list_append ra@code rb@code;
-      val entry = next;
-      val next = rb@next
+      entry = next;
+      next = rb@next
     }
   | #NStar n =>
     val j = next `+` 1;
     val rn = compile_node n next $ next `+` 2;
     #{
-      val code =
+      code =
         list_append (l2 (ILabel next) $ ISplit rn@entry j) $ list_append rn@code
           $ Cons (ILabel j) Nil;
-      val entry = next;
-      val next = rn@next
+      entry = next;
+      next = rn@next
     }
   | #NPlus n =>
     val j = next `+` 1;
     val rn = compile_node n next $ next `+` 2;
     #{
-      val code =
+      code =
         list_append (l2 (ILabel next) $ ISplit rn@entry j) $ list_append rn@code
           $ Cons (ILabel j) Nil;
-      val entry = rn@entry;
-      val next = rn@next
+      entry = rn@entry;
+      next = rn@next
     }
   | #NOpt n =>
     val rn = compile_node n k $ next `+` 1;
     #{
-      val code = list_append (l2 (ILabel next) $ ISplit rn@entry k) rn@code;
-      val entry = next;
-      val next = rn@next
+      code = list_append (l2 (ILabel next) $ ISplit rn@entry k) rn@code;
+      entry = next;
+      next = rn@next
     }
 
 funct list_append [A] (a List#[A]) (b List#[A]) : List#[A] =
@@ -432,39 +421,33 @@ funct assemble_go (code List#[Inst]) (labels List#[Int, Int]) (base Int) (acc Em
       match i to
       | #ILabel _ => assemble_go rest labels base acc
       | #IChar c k =>
-        assemble_go rest labels base
-          #{acc | val out = push3 0 c (label_pc k labels) acc@out}
+        assemble_go rest labels base #{acc | out = push3 0 c (label_pc k labels) acc@out}
       | #IAny k =>
-        assemble_go rest labels base
-          #{acc | val out = push3 1 0 (label_pc k labels) acc@out}
+        assemble_go rest labels base #{acc | out = push3 1 0 (label_pc k labels) acc@out}
       | #IClass neg ranges k =>
         assemble_go rest labels base
           #{acc |
-            val out =
+            out =
               push3 (if neg then 8 else 2) (base `+` acc@tableLen) (label_pc k labels)
                 acc@out;
-            val table = list_append acc@table $ Cons (len ranges) $ of_array ranges;
-            val tableLen = acc@tableLen `+` len ranges `+` 1
+            table = list_append acc@table $ Cons (array_length ranges) $ of_array ranges;
+            tableLen = acc@tableLen `+` array_length ranges `+` 1
           }
       | #IStart k =>
-        assemble_go rest labels base
-          #{acc | val out = push3 6 0 (label_pc k labels) acc@out}
+        assemble_go rest labels base #{acc | out = push3 6 0 (label_pc k labels) acc@out}
       | #IEnd k =>
-        assemble_go rest labels base
-          #{acc | val out = push3 7 0 (label_pc k labels) acc@out}
+        assemble_go rest labels base #{acc | out = push3 7 0 (label_pc k labels) acc@out}
       | #ISplit a b =>
         assemble_go rest labels base
-          #{acc | val out = push3 3 (label_pc a labels) (label_pc b labels) acc@out}
+          #{acc | out = push3 3 (label_pc a labels) (label_pc b labels) acc@out}
       | #IJump a =>
-        assemble_go rest labels base
-          #{acc | val out = push3 4 (label_pc a labels) 0 acc@out}
-      | #IMatch => assemble_go rest labels base #{acc | val out = push3 5 0 0 acc@out}
+        assemble_go rest labels base #{acc | out = push3 4 (label_pc a labels) 0 acc@out}
+      | #IMatch => assemble_go rest labels base #{acc | out = push3 5 0 0 acc@out}
 
 funct assemble (code List#[Inst]) : [Int] =
   val base = 3 `*` inst_count code;
   val labels = labels_of code 0;
-  val acc =
-    assemble_go code labels base #{val out = Nil; val table = Nil; val tableLen = 0};
+  val acc = assemble_go code labels base #{out = Nil; table = Nil; tableLen = 0};
   concat [to_array $ reverse acc@out, to_array acc@table]
 
 funct build_program (node Node) : [Int] =
@@ -481,12 +464,12 @@ funct build_program (node Node) : [Int] =
 //| language, so the standard library spells it `matches`.
 funct compile (src String) : Either#[String; Regex] =
   val cs = chars src;
-  val n = len cs;
+  val n = array_length cs;
   match parse_alt n cs to
   | #Left e => Left e
   | #Right p =>
     match p@rest to
-    | [] => Right #{val source = src; val program = build_program p@node}
+    | [] => Right #{source = src; program = build_program p@node}
     | _ => Left $ regex_err n p@rest 'unmatched `)`'
 
 //| Matching: a Pike-style simulation of the NFA.  A thread is an instruction
@@ -509,10 +492,10 @@ funct nth_int (i Int) (xs [Int]) : Int = match drop i xs to | [x; _] => x | [] =
 //|   hottest thing the simulation did; `Arrays.drop` makes it one O(1) slice.
 funct instr (pc Int) (xs [Int]) : Instr =
   match drop pc xs to
-  | [op a t; _] => #{val op = op; val a = a; val t = t}
-  | [op a] => #{val op = op; val a = a; val t = 0}
-  | [op] => #{val op = op; val a = 0; val t = 0}
-  | [] => #{val op = 0; val a = 0; val t = 0}
+  | [op a t; _] => #{op; a; t}
+  | [op a] => #{op; a; t = 0}
+  | [op] => #{op; a = 0; t = 0}
+  | [] => #{op = 0; a = 0; t = 0}
 
 funct member_int (x Int) (xs List#[Int]) : Boolean =
   match xs to
@@ -791,14 +774,11 @@ funct note_match (prog [Int]) (pos Int) (ts List#[Int, Int]) (found Maybe#[Span]
     | #None => found
     | #Some st =>
       match found to
-      | #None => Some #{val start = st; val stop = pos}
+      | #None => Some #{start = st; stop = pos}
       | #Some sp =>
         if st `<` sp@start then
-          Some #{val start = st; val stop = pos}
-        else if st `==` sp@start then
-          Some #{val start = sp@start; val stop = pos}
-        else
-          found
+          Some #{start = st; stop = pos}
+        else if st `==` sp@start then Some #{start = sp@start; stop = pos} else found
 
 funct start_of (found Maybe#[Span]) : Maybe#[Int] =
   match found to | #None => None | #Some sp => Some sp@start
@@ -877,16 +857,16 @@ funct any_match_bool (prog [Int]) (ts List#[Int, Int]) : Boolean =
     | (st, pc) => if nth_int pc prog `==` 5 then true else any_match_bool prog rest
 
 funct matches (r Regex) (s String) : Boolean =
-  val cs = codes_of (chars s); has_match r@program (len cs) 0 cs Nil
+  val cs = codes_of (chars s); has_match r@program (array_length cs) 0 cs Nil
 
 funct full_match (r Regex) (s String) : Boolean =
   val cs = codes_of (chars s);
-  val len = len cs;
+  val len = array_length cs;
   match run_at r@program 0 len cs to | #Some en => en `==` len | #None => false
 
 funct find (r Regex) (s String) : Maybe#[String] =
   val cs = codes_of (chars s);
-  match search r@program (len cs) 0 cs Nil None to
+  match search r@program (array_length cs) 0 cs Nil None to
   | #Some sp => Some $ sub sp@start (sp@stop `-` sp@start) s
   | #None => None
 
@@ -911,7 +891,7 @@ funct find_all_go
 
 funct find_all (r Regex) (s String) : [String] =
   val cs = codes_of (chars s);
-  to_array $ reverse $ find_all_go r@program (len cs) s cs 0 Nil
+  to_array $ reverse $ find_all_go r@program (array_length cs) s cs 0 Nil
 
 funct replace_go
   (prog [Int])
@@ -940,4 +920,4 @@ funct replace_go
               ''
 
 funct replace (r Regex) (repl String) (s String) : String =
-  val cs = codes_of $ chars s; replace_go r@program (len cs) s repl cs 0 ''
+  val cs = codes_of $ chars s; replace_go r@program (array_length cs) s repl cs 0 ''

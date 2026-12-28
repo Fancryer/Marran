@@ -1,7 +1,8 @@
 module Main
 import @native Numbers [+ > neg]
-import @native Strings [seq slen]
-import @native Arrays [alen]
+import @native Strings [length as string_length]
+import @native Conv [==]
+import @native Arrays [length]
 import @native Output [sayn]
 import @native Env [get_env set_env]
 import @native File [append_file delete_file exists read_file write_file]
@@ -32,19 +33,19 @@ funct fine () : Int = 42
 funct main () : {Output; Error; Env; File; System} () =
   //| окружение процесса: записанное значение читается обратно
   set_env 'MARRAN_STDLIB_PROBE' 'value';
-  sayn (if seq (get_env 'MARRAN_STDLIB_PROBE') 'value' then 'ok' else 'bad');
+  sayn (if get_env 'MARRAN_STDLIB_PROBE' `==` 'value' then 'ok' else 'bad');
   //| командная строка: при запуске из тестов она пустая
-  sayn (alen (args ()));
+  sayn (length (args ()));
   //| имя узла есть всегда, но какое — зависит от системы
-  sayn (> (slen (hostname ())) 0);
+  sayn (> (string_length (hostname ())) 0);
   //| файл: запись, дописывание, чтение («firstsecond» — 11 символов)
   val path = 'marran_probe.tmp';
   write_file path 'first';
   append_file path 'second';
-  sayn (slen (read_file path));
+  sayn (string_length (read_file path));
   //| `try` ловит `Error` тела; дальше идёт то, что вернул обработчик
-  sayn (try fine {e = slen e});
-  sayn (try boom {e = neg (slen e)});
+  sayn (try fine {e = string_length e});
+  sayn (try boom {e = neg (string_length e)});
   //| `system` возвращает код возврата команды
   sayn (system 'echo hi');
   //| файл существует до удаления и нет после

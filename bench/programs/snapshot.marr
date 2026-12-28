@@ -11,7 +11,7 @@ import @native Strings [++]
 import @native Conv [parse show ==]
 import @native System [args]
 import @native Numbers [+ / >]
-import @native Arrays [alen take drop prepend]
+import @native Arrays [length take drop prepend]
 import either [Either Left Right]
 import file [read_text]
 import text [lines]
@@ -26,7 +26,7 @@ funct make_book (sum Int) (count Int) : Book = #{val sum = sum; val count = coun
 //|   valid decimals; a malformed line folds to zero instead of failing the
 //|   run.
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle | error e => default
+  under Error to parse with [Int] text handle | error e => default
 
 funct ints (xs [String]) : [Int] =
   match xs to | [] => [] | [x; rest] => prepend (int_or 0 x) (ints rest)
@@ -44,7 +44,7 @@ funct main () : {Output; File; System; Var; Read; Rebind; Cell; Error} () =
     | #Left e => sayn ('ERROR ' `++` e)
     | #Right body =>
       (val values = ints (lines body);
-       val n = alen values;
+       val n = length values;
        val half = n `/` 2;
        val first = take half values;
        val second = drop half values;

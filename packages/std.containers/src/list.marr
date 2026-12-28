@@ -30,7 +30,7 @@ import @native Booleans [&& ||]
 import maybe [Maybe]
 import array [append prepend concat]
 
-enum List [T] | Nil | Cons (val x T) (val l List#[T])
+enum List [T] | Nil | Cons (x T) (l List#[T])
 
 funct is_empty [A] (l List#[A]) : Boolean = match l to | #Nil => true | _ => false
 

@@ -1,5 +1,6 @@
 module Main
-import @native Numbers [+ < ieq pred]
+import @native Numbers [+ < pred]
+import @native Conv [==]
 import @native Output [sayn]
 import @native Input [read_int]
 
@@ -23,4 +24,4 @@ funct loop [T] (pred () -> Main Boolean) (do () -> {Loop#[`T]; ... Main} `T) (or
 funct main () : Main () =
   var x = 0;
   sayn
-    $ loop {< x 10} {val y = read_int (); if ieq y 5 then break 7 else (x := + x 1; x)} 0
+    $ loop {< x 10} {val y = read_int (); if y `==` 5 then break 7 else (x := + x 1; x)} 0

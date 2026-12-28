@@ -4,8 +4,9 @@ Status: planning record, 2026-12-22; all decisions settled.  This file records
 the numbering decision for `0.3.0.x` and the decisions that freeze the series.
 Nothing here changes the `0.2.9.9` surface or implements a `0.3` feature.  The
 fine-grained implementation checklist is in `design/0.3.0-plan.md`; the
-`0.3.0.1` checklist is in `design/0.3.0.1-plan.md` and the `0.3.0.2`
-checklist is in `design/0.3.0.2-plan.md`.
+`0.3.0.1` checklist is in `design/0.3.0.1-plan.md`, the `0.3.0.2` checklist
+is in `design/0.3.0.2-plan.md` and the `0.3.0.4` checklist is in
+`design/0.3.0.4-plan.md`.
 
 ## 1. Numbering
 
@@ -24,8 +25,9 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.1` | The command `marran` | Executable component, `tools/marran-exe`, documentation, release assets, smoke job and the VS Code extension; `marran-exe` is not kept as an alias, and all callers use `marran`. |
 | `0.3.0.2` | Imports and packages | `design/morko-0.2.9.1.md` §15 qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker, on-demand loading; §11 `@package` imports, the `ImportDir` slash fix and §13 removal of `#`; migration diagnostics and updates to parser, resolver, formatter, LSP, examples, stdlib and guide; `README.md` refresh from the 0.2 line. |
 | `0.3.0.3` | Top-level constants and provisional stdlib | Constant form, migration of `Bytes.empty ()`, `Math.pi ()`, `Math.e ()`, `Format.empty ()`, `Path.separator ()`, `Http.default_limits ()` and native `bytes_empty`; the `Random.random_int` check; `net` opaque `Socket`/`Listener` and `format` opaque `Builder`.  `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of `0.3`; larger work (TLS/UDP, HTTP/2, Windows paths) moves beyond `0.3`. |
-| `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
+| `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; native module and standard-library name cleanup (`length` for sequences, `size` for collections, `neg.`/`abs.`/`min.`/`max.`, eager `and`/`or`, removal of the equality specializations in favour of `Conv::==`/`!=`, with a migration note); optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
 | `0.3.0.5` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`). |
+| `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern in arr if pred ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals.  No infinite arrays and no record spread. |
 | `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it. |
 
 The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
@@ -35,6 +37,8 @@ values.  The `0.3.0.4` and `0.3.0.5` scopes were assigned on 2026-12-25: the
 documentation-site review is part of `0.3.0.4`, while structured hover and
 documentation comments are a separate `0.3.0.5` milestone.  The Release notes
 page and the versioning milestone were settled on 2026-12-26 (§3.6).
+Collection constructors and literals were assigned to `0.3.0.6` on
+2026-12-28 (§3.7).
 
 ## 3. Settled decisions
 
@@ -441,3 +445,40 @@ page and the versioning milestone were settled on 2026-12-26 (§3.6).
     finer `0.x.y.z` milestones update that line's documentation in place and
     receive their own documentation version only when an unexpected change
     requires it.
+
+### 3.7 For collection constructors and literals (`0.3.0.6`)
+
+- [x] **Constructors `init` and `make`.**  Settled 2026-12-28.
+  - Decided 2026-12-28: `array`, `list` and `iter` gain `init n x` and
+    `make n f`.  `n <= 0` gives an empty result; `init` evaluates `x` once
+    and repeats it; `make` calls `f` with indices `0 .. n - 1` left to right
+    and carries the callback's effect row.  `iter::make` and `iter::init` are
+    lazy and compute elements on demand; `array` and `list` are eager.
+- [x] **Array comprehension.**  Settled 2026-12-28.
+  - Decided 2026-12-28: the syntax is
+    `[ expr | pattern in arr if pred ]`, with `pattern` a `let_pattern`, a
+    required element expression and an optional Boolean guard.  The `|`/`in`
+    spelling avoids the split-arrow tokens `|->`/`<-|` and the reserved `<-`.
+    The source is evaluated once; elements and guard run left to right; the
+    effect rows of the source, element and guard enter the result row.  The
+    result is a new array; there is no reverse modifier, and generator order
+    is explicit left to right.  The first cut has one generator; multiple
+    generators may be added with the same explicit-order rule.
+- [x] **Finite range literal.**  Settled 2026-12-28.
+  - Decided 2026-12-28: the syntax is `[start, step; bound]`.  The second
+    expression is the step, `bound` is inclusive, and `start`, `step` and
+    `bound` are evaluated once left to right and must all have the same type,
+    `Int` or `Float`.  A positive step walks up while `value <= bound`; a
+    negative step walks down while `value >= bound`; a direction mismatch is
+    empty, and `start == bound` gives one element.  `step = 0` and `NaN` are
+    rejected.  Array literals stay finite: non-finite bounds are rejected
+    rather than making a lazy array; infinite sequences belong to `Iter`.
+- [x] **Array spread.**  Settled 2026-12-28.
+  - Decided 2026-12-28: `... expr` is allowed as an entry of an array literal
+    and requires `expr : [T]`.  It is a shallow, one-level insertion; nested
+    arrays need an explicit inner spread (`... [... b, c]`).  Sources are
+    evaluated once left to right, empty spreads contribute nothing, and
+    element laziness and effect rows stay those of an ordinary array literal.
+    There is no spread in patterns and no record spread: record update
+    literals already cover single-base copying, and multi-record merging
+    would need its own duplicate-field and mutability rules.

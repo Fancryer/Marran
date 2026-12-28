@@ -397,7 +397,7 @@ are not a cache in this release.
 The `ilyn` interface carries `foreign` and `opaque` declarations: an opaque
 declaration's name and parameters without its representation, a foreign type's
 logical library and `close` name, and a foreign effect's logical library,
-operations, C symbols and signatures ([the ilyn schema](../ilyn-schema.md)).
+operations, C symbols and signatures ([§13.2](#132-the-ilyn-interface-format)).
 BAMSE code carries only the compiled subset; a function that uses FFI,
 `using` or an opaque boundary stays interpreted and is reached through the
 unit's import table, so the same unit can run on the interpreter and through
@@ -710,13 +710,15 @@ The closed opcode set:
 | `39` | `IGE` | — | the Boolean greater-than-or-equal test |
 
 `IADD`–`IGE` fuse a saturated, non-delayed call of the integer natives
-`+`, `-`, `*`, `ieq`, `ineq`, `<`, `>`, `<=` and `>=`.  Each pops the two
-operands, forces both with the native's own `Int` shape check and message,
-left to right, and pushes a fresh cell holding the result — an `Int` for the
-three arithmetic opcodes, a `Boolean` for the six tests.  They carry no
+`+`, `-`, `*`, `<`, `>`, `<=` and `>=`, and `IEQ`/`INEQ` fuse `Conv::==` and
+`Conv::!=` when their instantiated type is `Int -> Int -> Boolean`.  Each pops
+the two operands, forces both with the native's own `Int` shape check and
+message, left to right, and pushes a fresh cell holding the result — an `Int`
+for the three arithmetic opcodes, a `Boolean` for the six tests.  They carry no
 operands and no flags.  A partial or delayed application is not fused: it
-keeps its cell and its deferral, and `NATIVE` performs it.  `/` and `%` and the
-float operators are not fused and stay `NATIVE`.
+keeps its cell and its deferral, and `NATIVE` performs it.  `/`, `%`, the
+float operators and `Conv::==`/`Conv::!=` at other types are not fused and
+stay `NATIVE`.
 
 Opcode numbers are append-only: a later compiler may add an opcode, never
 renumber one.  A reader rejects an unknown opcode with `E0024`.  The stack
@@ -871,8 +873,8 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.3.0"
-  builtinVersion: 1
+  compilerVersion: "0.3.0.4"
+  builtinVersion: 2
   units: [
     {
       unit: "src/Base.marr"
@@ -1117,6 +1119,7 @@ says something the generator would not have written is a failed read.
     {
       name: "tui"
       version: "0.2.0"
+      marr: ">=0.2.9 <0.3.0"
       description: "Widgets and a terminal driver"
     }
   ]
@@ -1124,7 +1127,9 @@ says something the generator would not have written is a failed read.
 ```
 
 It is sorted by name, and `version` is the newest version the package has by
-semver.  A resolution never reads it.
+semver; `marr` is that version's compiler range and is required.  A catalog or
+entry without `marr` is rejected, and an index written before the field existed
+must be rebuilt with `morko index build`.  A resolution never reads the catalog.
 
 `morko index build` writes both and removes a page whose entries are gone;
 `morko index check` compares them with a fresh rendering byte for byte,

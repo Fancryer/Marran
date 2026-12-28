@@ -19,7 +19,7 @@ module Maybe [
 import @native Booleans [not]
 import @native Error [error]
 
-enum Maybe [T] | None | Some (val value T)
+enum Maybe [T] | None | Some (value T)
 
 funct is_none [T] (m Maybe#[T]) : Boolean = match m to | #None => true | _ => false
 

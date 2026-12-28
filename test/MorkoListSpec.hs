@@ -87,13 +87,13 @@ morkoListSpec = describe "morko list" $ do
   describe "the registry's tables" $ do
     it "prints the catalog sorted by name" $
       renderCatalogTable
-        [ CatalogEntry "std.text" (mkVersion4 0 2 9 5 []) "Text."
-        , CatalogEntry "range" (mkVersion 0 1 0 []) "Intervals."
+        [ CatalogEntry "std.text" (mkVersion4 0 2 9 5 []) (range ">=0.2.9.5 <0.3.0") "Text."
+        , CatalogEntry "range" (mkVersion 0 1 0 []) (range ">=0.2.9 <0.3.0") "Intervals."
         ]
         `shouldBe` T.unlines
-          [ "NAME      VERSION  DESCRIPTION"
-          , "range     0.1.0    Intervals."
-          , "std.text  0.2.9.5  Text."
+          [ "NAME      VERSION  MARR              DESCRIPTION"
+          , "range     0.1.0    >=0.2.9 <0.3.0    Intervals."
+          , "std.text  0.2.9.5  >=0.2.9.5 <0.3.0  Text."
           ]
 
     it "prints the versions newest first, with the range and the yank" $
@@ -118,6 +118,8 @@ morkoListSpec = describe "morko list" $ do
     carried = either (error . T.unpack) id (parseVersion StdlibSources.version)
 
     atVersion package' version = package' {lockVersion = version}
+
+    range text = either (error . T.unpack) id (parseRange text)
 
 package :: T.Text -> LockSource -> LockPackage
 package name source =

@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.3.0.3
+version:             0.3.0.4
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -14,12 +14,9 @@ extra-source-files:
 - test-ffi/mock.c
 - CHANGELOG.md
 - CITATION.cff
-- docs/syntax.md
 - docs/names.md
-- docs/av-profile.md
 - docs/patterns.md
-- docs/ilyn-schema.md
-- docs/cli.md
+- docs/release-notes.md
 - packages/*/marr.av
 - packages/*/morko.av
 - packages/*/src/*.marr

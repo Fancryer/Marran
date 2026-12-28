@@ -1552,7 +1552,7 @@ globalOps = [
             VString name -> do
               -- A missing variable reads as the empty string: the row has no
               -- `Error`, so the program has to decide what a missing name
-              -- means, and `slen (get_env name)` is a natural test.
+              -- means, and `length (get_env name)` is a natural test.
               found <- liftIO $ lookupEnv (T.unpack name)
               alloc $ VString (maybe "" T.pack found)
             other -> rtError $ "`get_env` expected a String, but got " <> describe other
@@ -2174,7 +2174,7 @@ buildInitialEnv _cmdArgs = do
             (Finite p, Finite q) -> Finite (exact p q)
             _ -> floatFromDouble (approx (floatToDouble x) (floatToDouble y))
 
-      -- `fmax`/`fmin` let a NaN win, as the host's `Math.max` does, instead
+      -- `max.`/`min.` let a NaN win, as the host's `Math.max` does, instead
       -- of letting the order of the arguments decide.
       floatMinMax :: Text
                   -> (Scientific -> Scientific -> Scientific)
@@ -2296,8 +2296,6 @@ buildInitialEnv _cmdArgs = do
   absAddr <- intFun "abs" abs
   maxAddr <- intOp "max" max
   minAddr <- intOp "min" min
-  ieqAddr <- intCmp "ieq" (==)
-  ineqAddr <- intCmp "ineq" (/=)
   igtAddr <- intCmp ">" (>)
   iltAddr <- intCmp "<" (<)
   ileAddr <- intCmp "<=" (<=)
@@ -2338,17 +2336,15 @@ buildInitialEnv _cmdArgs = do
               (p - q * fromInteger (truncate (toRational p / toRational q)))
         -- IEEE `fmod` of a non-finite value has no useful decimal result.
         _ -> alloc $ VFloat NotANumber
-  fnegAddr <- floatFun "fneg" negate $ \case
+  fnegAddr <- floatFun "neg." negate $ \case
     PosInfinity -> NegInfinity
     NegInfinity -> PosInfinity
     v -> v
-  fabsAddr <- floatFun "fabs" abs $ \case
+  fabsAddr <- floatFun "abs." abs $ \case
     NotANumber -> NotANumber
     _ -> PosInfinity
-  fmaxAddr <- floatMinMax "fmax" max max
-  fminAddr <- floatMinMax "fmin" min min
-  feqAddr <- floatEqCmp "feq" id
-  fneqAddr <- floatEqCmp "fneq" not
+  fmaxAddr <- floatMinMax "max." max max
+  fminAddr <- floatMinMax "min." min min
   fltAddr <- floatCmp "<." (== LT)
   fgtAddr <- floatCmp ">." (== GT)
   fleAddr <- floatCmp "<=." (/= GT)
@@ -2386,8 +2382,8 @@ buildInitialEnv _cmdArgs = do
 
   -- Strings.
   concatAddr <- string2 "++" (<>)
-  slenAddr <- native1 "slen" $ \a ->
-    withString "slen" a $ \s -> alloc $ VInt (fromIntegral (T.length s))
+  slenAddr <- native1 "length" $ \a ->
+    withString "length" a $ \s -> alloc $ VInt (fromIntegral (T.length s))
   isEmptyAddr <- native1 "is_empty" $ \a ->
     withString "is_empty" a $ \s -> alloc $ VBoolean (T.null s)
   startsWithAddr <- native2 "starts_with" $ \a b ->
@@ -2435,10 +2431,6 @@ buildInitialEnv _cmdArgs = do
       withString "replace" sA $ \s ->
         alloc $ VString (if T.null from then s else T.replace from to s)
     args -> arityError "replace" 3 args
-  seqAddr <- native2 "seq" $ \a b ->
-    withString "seq" a $ \x -> withString "seq" b $ \y -> alloc $ VBoolean (x == y)
-  sneqAddr <- native2 "sneq" $ \a b ->
-    withString "sneq" a $ \x -> withString "sneq" b $ \y -> alloc $ VBoolean (x /= y)
   compareAddr <- native2 "compare" $ \a b ->
     withString "compare" a $ \x -> withString "compare" b $ \y ->
       alloc $ VInt $ case compare (T.unpack x) (T.unpack y) of
@@ -2471,9 +2463,10 @@ buildInitialEnv _cmdArgs = do
   norAddr <- boolOp "nor" (\a b -> not (a || b))
   nandAddr <- boolOp "nand" (\a b -> not (a && b))
 
-  -- `and` is the old short-circuiting conjunction; it stays because the
-  -- examples of the paper use it, and it means the same as `&&`.
-  legacyAndAddr <- shortCircuit "and" False
+  -- `and` and `or` force both arguments left to right, unlike the
+  -- short-circuiting `&&` and `||`.
+  eagerAndAddr <- boolOp "and" (&&)
+  eagerOrAddr <- boolOp "or" (||)
 
   forceAddr <- alloc $ VClosure rootEnv emptyCache (Just (CodeNative Whole "force")) force
   whnfBuiltinAddr <- alloc $ VClosure rootEnv emptyCache (Just (CodeNative Whole "whnf")) whnf
@@ -2554,7 +2547,7 @@ buildInitialEnv _cmdArgs = do
       then callError "`tail` of an empty array"
       else alloc $ VArray (V.tail xs)
   emptyAddr <- native1 "empty" $ \a -> withArray "empty" a $ \xs -> alloc $ VBoolean (V.null xs)
-  alenAddr <- native1 "alen" $ \a -> withArray "alen" a $ \xs -> alloc $ VInt (fromIntegral (V.length xs))
+  alenAddr <- native1 "length" $ \a -> withArray "length" a $ \xs -> alloc $ VInt (fromIntegral (V.length xs))
   -- The loops below are written out rather than with `V.mapM`/`V.foldM`.
   --   Those build the whole chain of continuations before running it, so a
   --   native `map` over a hundred thousand elements held a frame per element
@@ -2846,8 +2839,6 @@ buildInitialEnv _cmdArgs = do
           ("Numbers", "abs", absAddr),
           ("Numbers", "max", maxAddr),
           ("Numbers", "min", minAddr),
-          ("Numbers", "ieq", ieqAddr),
-          ("Numbers", "ineq", ineqAddr),
           ("Numbers", ">", igtAddr),
           ("Numbers", "<", iltAddr),
           ("Numbers", "<=", ileAddr),
@@ -2857,12 +2848,10 @@ buildInitialEnv _cmdArgs = do
           ("Numbers", "*.", ftimesAddr),
           ("Numbers", "/.", fdivAddr),
           ("Numbers", "%.", fremAddr),
-          ("Numbers", "fneg", fnegAddr),
-          ("Numbers", "fabs", fabsAddr),
-          ("Numbers", "fmax", fmaxAddr),
-          ("Numbers", "fmin", fminAddr),
-          ("Numbers", "feq", feqAddr),
-          ("Numbers", "fneq", fneqAddr),
+          ("Numbers", "neg.", fnegAddr),
+          ("Numbers", "abs.", fabsAddr),
+          ("Numbers", "max.", fmaxAddr),
+          ("Numbers", "min.", fminAddr),
           ("Numbers", "<.", fltAddr),
           ("Numbers", ">.", fgtAddr),
           ("Numbers", "<=.", fleAddr),
@@ -2889,7 +2878,7 @@ buildInitialEnv _cmdArgs = do
           ("Numbers", "round", roundAddr),
           ("Numbers", "trunc", truncAddr),
           ("Strings", "++", concatAddr),
-          ("Strings", "slen", slenAddr),
+          ("Strings", "length", slenAddr),
           ("Strings", "is_empty", isEmptyAddr),
           ("Strings", "starts_with", startsWithAddr),
           ("Strings", "ends_with", endsWithAddr),
@@ -2902,8 +2891,6 @@ buildInitialEnv _cmdArgs = do
           ("Strings", "lower", lowerAddr),
           ("Strings", "contains", containsAddr),
           ("Strings", "replace", replaceAddr),
-          ("Strings", "seq", seqAddr),
-          ("Strings", "sneq", sneqAddr),
           ("Strings", "compare", compareAddr),
           ("Strings", "chars", charsAddr),
           ("Strings", "ord", ordAddr),
@@ -2914,7 +2901,8 @@ buildInitialEnv _cmdArgs = do
           ("Booleans", "^", xorAddr),
           ("Booleans", "nor", norAddr),
           ("Booleans", "nand", nandAddr),
-          ("Booleans", "and", legacyAndAddr),
+          ("Booleans", "and", eagerAndAddr),
+          ("Booleans", "or", eagerOrAddr),
           ("Memory", "force", forceAddr),
           ("Memory", "whnf", whnfBuiltinAddr),
           ("Numbers", "pred", predAddr),
@@ -2929,7 +2917,7 @@ buildInitialEnv _cmdArgs = do
           ("Arrays", "head", headAddr),
           ("Arrays", "tail", tailAddr),
           ("Arrays", "empty", emptyAddr),
-          ("Arrays", "alen", alenAddr),
+          ("Arrays", "length", alenAddr),
           ("Arrays", "map", mapAddr),
           ("Arrays", "filter", filterAddr),
           ("Arrays", "any", anyAddr),
@@ -4371,7 +4359,7 @@ coerceOpaque m n addr = do
 
 -- | Bring a cell to weak head normal form without touching its components.
 --
---   A native operation reads the shape it was given: `alen` needs the length
+--   A native operation reads the shape it was given: `length` needs the length
 --   of an array, not its elements, and `concat` copies addresses rather than
 --   evaluating them.  Forcing the components here made every native call on
 --   an array walk the whole array, which turned `array_concat` in a loop into

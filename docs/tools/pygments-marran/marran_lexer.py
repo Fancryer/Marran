@@ -1,6 +1,6 @@
 """A Pygments lexer for the Mårran language.
 
-The lexer follows ``docs/syntax.md``; it is presentation only and does not
+The lexer follows ``docs/reference-manual/02-lexical.md`` and ``03-grammar.md``; it is presentation only and does not
 replace the parser.  Token classes are the standard Pygments ones, so the
 Material theme colours them without a custom stylesheet.
 """

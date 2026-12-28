@@ -96,9 +96,10 @@ renderProjectDocument rows =
         ]
 
 renderCatalogTable :: [CatalogEntry] -> Text
-renderCatalogTable entries = renderTable ["NAME", "VERSION", "DESCRIPTION"]
+renderCatalogTable entries = renderTable ["NAME", "VERSION", "MARR", "DESCRIPTION"]
   [ [ catalogName entry
     , renderVersion (catalogVersion entry)
+    , renderRange (catalogMarr entry)
     , catalogDescription entry
     ]
   | entry <- sortOn catalogName entries

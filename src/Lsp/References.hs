@@ -49,7 +49,7 @@ import qualified Data.Set as Set
 import Data.Set (Set)
 import Data.Text (Text)
 import qualified Data.Text as T
-import System.FilePath (normalise)
+import System.FilePath (normalise, takeBaseName)
 import Text.Megaparsec (SourcePos(..), unPos)
 
 import qualified Ast
@@ -641,44 +641,72 @@ collectExports header =
 collectImports :: ModuleHeader -> Collect ()
 collectImports header = do
   c <- get
-  forM_ (concatMap importEntries (mhImports header)) $ \entry -> do
-    let local = fromMaybe (edName entry) (edAlias entry)
-        candidates = case edKind entry of
-          Nothing -> Map.findWithDefault [] local (mhResolved header)
-          Just kind -> filter ((== kind) . imKind)
-            (Map.findWithDefault [] local (mhResolved header))
-        symbols = nub
-          [ case imOrigin imported of
-              FromModule path
-                | imKind imported == KindFunct
-                , imName imported
-                    `Set.member` Map.findWithDefault Set.empty (normalise path)
-                                   (colConstructorTables c)
-                    -> Constructor path (imName imported)
-                | otherwise -> TopLevel path (imName imported) (imKind imported)
-              FromNative moduleName -> Native moduleName (imName imported)
-          | imported <- candidates
-          ]
-    case symbols of
-      [symbol] -> do
-        token <- takeToken (edSpan entry) (edName entry) Nothing
-        forM_ token $ \t ->
-          emit (nameTokenSpan t) (edName entry) symbol False
-      _ -> pure ()
+  forM_ (mhImports header) $ \decl ->
+    forM_ (importModuleEntries decl) $ \(moduleName, entries) ->
+      forM_ entries $ \entry -> do
+        let local = fromMaybe (edName entry) (edAlias entry)
+            kindMatches kind = maybe True (== kind) (edKind entry)
+            direct = case edKind entry of
+              Nothing -> Map.findWithDefault [] local (mhResolved header)
+              Just kind -> filter ((== kind) . imKind)
+                (Map.findWithDefault [] local (mhResolved header))
+            -- An import whose local spelling a declaration shadows lives in
+            -- the resolved table under an internal name, not under the
+            -- spelling the import list writes.  Recover it by matching the
+            -- hidden entry's origin and exported name with the import unit.
+            hidden =
+              [ imported
+              | (key, imports) <- Map.toList (mhResolved header)
+              , "$" `T.isPrefixOf` key
+              , imported <- imports
+              , key == hiddenKey imported
+              , imName imported == edName entry
+              , kindMatches (imKind imported)
+              , moduleMatches moduleName imported
+              ]
+            candidates = if null direct then hidden else direct
+            symbols = nub
+              [ case imOrigin imported of
+                  FromModule path
+                    | imKind imported == KindFunct
+                    , imName imported
+                        `Set.member` Map.findWithDefault Set.empty (normalise path)
+                                       (colConstructorTables c)
+                        -> Constructor path (imName imported)
+                    | otherwise -> TopLevel path (imName imported) (imKind imported)
+                  FromNative nativeModule -> Native nativeModule (imName imported)
+              | imported <- candidates
+              ]
+        case symbols of
+          [symbol] -> do
+            token <- takeToken (edSpan entry) (edName entry) Nothing
+            forM_ token $ \t ->
+              emit (nameTokenSpan t) (edName entry) symbol False
+          _ -> pure ()
+  where
+    hiddenKey imported = case imOrigin imported of
+      FromModule path -> T.concat ["$", T.pack path, "::", imName imported]
+      FromNative nativeModule ->
+        T.concat ["$@", nativeModule, "::", imName imported]
 
--- | The explicit names of an import, not the whole-module form.
-importEntries :: ImportDecl -> [ExportDecl]
-importEntries declaration = case idUnit declaration of
+    moduleMatches moduleName imported = case imOrigin imported of
+      FromNative nativeModule -> nativeModule == moduleName
+      FromModule path -> T.pack (takeBaseName path) == moduleName
+
+-- | The explicit entries of one import declaration, grouped under the module
+--   spelling each entry belongs to.  The spelling is the unit's module name,
+--   not a directory prefix, because the hidden spelling a shadowed import
+--   gets names the module file itself.
+importModuleEntries :: ImportDecl -> [(Text, [ExportDecl])]
+importModuleEntries decl = case idUnit decl of
   Nothing -> []
-  Just unit -> unitEntries unit
-
-unitEntries :: ImportUnit -> [ExportDecl]
-unitEntries = \case
-  ImportModule _ _ names -> case names of
-    Nothing -> []
-    Just ImportWildcard -> []
-    Just (ImportSelect entries) -> entries
-  ImportDir _ units -> concatMap unitEntries units
+  Just unit -> go unit
+  where
+    go = \case
+      ImportModule moduleName _ (Just (ImportSelect entries)) ->
+        [(moduleName, entries)]
+      ImportModule _ _ _ -> []
+      ImportDir _ units -> concatMap go units
 
 collectDecl :: Ast.TopLevelStat -> Collect ()
 collectDecl = \case

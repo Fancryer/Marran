@@ -102,8 +102,6 @@ neg   : Int -> Int
 abs   : Int -> Int
 max   : Int -> Int -> Int
 min   : Int -> Int -> Int
-ieq   : Int -> Int -> Boolean
-ineq  : Int -> Int -> Boolean
 >     : Int -> Int -> Boolean
 <     : Int -> Int -> Boolean
 <=    : Int -> Int -> Boolean
@@ -125,12 +123,10 @@ Float arithmetic:
 *.    : Float -> Float -> Float
 /.    : Float -> Float -> Float
 %.    : Float -> Float -> Float
-fneg  : Float -> Float
-fabs  : Float -> Float
-fmax  : Float -> Float -> Float
-fmin  : Float -> Float -> Float
-feq   : Float -> Float -> Boolean
-fneq  : Float -> Float -> Boolean
+neg.  : Float -> Float
+abs.  : Float -> Float
+max.  : Float -> Float -> Float
+min.  : Float -> Float -> Float
 <.    : Float -> Float -> Boolean
 >.    : Float -> Float -> Boolean
 <=.   : Float -> Float -> Boolean
@@ -145,10 +141,10 @@ values too, and arithmetic propagates them.  `/.` is IEEE division, so
 `/. 1.0 0.0` is `Infinity` and `/. 0.0 0.0` is `NaN`, while `show` prints the
 three names above.  `%.` is the truncated remainder, the value left after
 subtracting `y` times `trunc (x /. y)` from `x`; a zero divisor is `NaN`,
-because float arithmetic is pure and never performs `Error`.  `feq` and `==`
-compare `NaN` as unequal to everything, including itself;
+because float arithmetic is pure and never performs `Error`.  `==` and `!=`
+from `Conv` compare `NaN` as unequal to everything, including itself;
 `ordering.compare_float` is the total order, described below.
-`to_int` truncates toward zero, so `to_int 3.9` is `3` and `to_int (fneg 3.9)`
+`to_int` truncates toward zero, so `to_int 3.9` is `3` and `to_int (neg. 3.9)`
 is `-3`.  There is no implicit conversion: use `to_int` or `to_float`.
 
 The module also provides the native floating-point functions and
@@ -180,7 +176,7 @@ compare_float_total : Float -> Float -> Int
 
 ```marr
 ++       : String -> String -> String
-slen     : String -> Int
+length   : String -> Int
 is_empty : String -> Boolean
 sub      : Int -> Int -> String -> String
 split    : String -> String -> [String]
@@ -193,15 +189,13 @@ replace  : String -> String -> String -> String
 starts_with : String -> String -> Boolean
 ends_with   : String -> String -> Boolean
 index_of    : String -> String -> Int
-seq      : String -> String -> Boolean
-sneq     : String -> String -> Boolean
 compare  : String -> String -> Int
 chars    : String -> [String]
 ord      : String -> {Error} Int
 chr      : Int -> {Error} String
 ```
 
-`++` concatenates.  `slen` counts characters.  `sub start length s` drops
+`++` concatenates.  `length` counts characters.  `sub start length s` drops
 `start` characters and takes at most `length`; both numbers are clamped at
 zero and a slice past either end is shorter rather than a failure.
 
@@ -211,9 +205,9 @@ inverse.  `trim` removes leading and trailing whitespace.  `upper` and `lower`
 are Unicode case mappings.
 
 `contains needle haystack` tests for a substring.  `replace from to s`
-replaces every occurrence; an empty `from` returns `s` unchanged.  `seq` and
-`sneq` compare text; `==` and `!=` from `Conv` also work on strings.
-`is_empty s` is `slen s` equal to zero.  `starts_with prefix s` and
+replaces every occurrence; an empty `from` returns `s` unchanged.  `==` and
+`!=` from `Conv` compare text.
+`is_empty s` is `length s` equal to zero.  `starts_with prefix s` and
 `ends_with suffix s` test the ends of a string.  `index_of needle haystack` is
 the code-point offset of the first occurrence, or `-1` when there is none; an
 empty needle is at `0`.  `chars s` returns one string per code point, each a
@@ -221,6 +215,10 @@ single character.  `ord s` returns the code point of a one-character string,
 and `chr n` builds
 that string; each performs `Error` when its argument is not a character or a
 Unicode code point.
+
+`Strings::length` shares the unqualified spelling `length` with
+`Arrays::length` and `Bytes::length`; when a module imports two of them
+unqualified, alias one with `as`.
 
 `compare a b` is the three-way order: `-1` when `a` sorts before `b`, `0` when
 they are equal, `1` when `a` sorts after `b`.  The order is by Unicode code
@@ -235,15 +233,17 @@ not  : Boolean -> Boolean
 ||   : Boolean -> Boolean -> Boolean
 &&   : Boolean -> Boolean -> Boolean
 and  : Boolean -> Boolean -> Boolean
+or   : Boolean -> Boolean -> Boolean
 ^    : Boolean -> Boolean -> Boolean
 nor  : Boolean -> Boolean -> Boolean
 nand : Boolean -> Boolean -> Boolean
 ```
 
 `||` and `&&` short-circuit: the second argument is not forced when the first
-decides the result.  `and` is the same operation as `&&` under the spelling
-used by the paper's examples.  `^` is exclusive or, and `nor`/`nand` are the
-negated connectives.  `nor` and `nand` are not short-circuiting.
+decides the result.  `and` and `or` are eager functions: both arguments are
+forced left to right, even when the first one decides the result.  `^` is
+exclusive or, and `nor`/`nand` are the negated connectives; `and`, `or`,
+`nor` and `nand` are not short-circuiting.
 
 ## 10.2.4. Functions
 
@@ -272,7 +272,7 @@ pure function stays pure.
 head   : [A] -> {Error} A
 tail   : [A] -> {Error} [A]
 empty  : [A] -> Boolean
-alen   : [A] -> Int
+length : [A] -> Int
 map    : (A -> `R B) -> [A] -> `R [B]
 filter : (A -> `R Boolean) -> [A] -> `R [A]
 any    : (A -> `R Boolean) -> [A] -> `R Boolean
@@ -313,7 +313,7 @@ the length of `xs`.  A loop that grows a result one element at a time should
 build a `List` and convert it once with `List.to_array` instead, which does not
 copy the whole result per element.
 
-The representation is a contiguous vector, so `alen` and `at` are O(1)
+The representation is a contiguous vector, so `length` and `at` are O(1)
 and `take`/`drop`/`head`/`tail` are slices; `map`, `filter`, `concat`, `zip`,
 `prepend` and `append` copy the elements and are O(n).
 
@@ -669,7 +669,7 @@ argument is the convenient body:
 ```marr
 funct risky () : {Error} Int = / 1 0
 
-funct answer () : Int = try risky {msg = slen msg}
+funct answer () : Int = try risky {msg = length msg}
 ```
 
 A program that writes a handler with `under Error to ... handle | error msg =>
@@ -754,7 +754,7 @@ case-sensitively and without normalisation, so the result does not depend on
 the locale.  `compare_float` is total: `NaN` compares `EQ` with itself and
 `GT` with every number, in the Java `Double.compare` style, so `NaN` is a
 valid key in `Map#[Float]` and `Set#[Float]` and sorts after `+Inf`.  The native
-`feq` and `==` keep the IEEE answers, so equality and ordering deliberately
+`==` and `!=` from `Conv` keep the IEEE answers, so equality and ordering deliberately
 disagree on `NaN`.  `chain a b` is `a` unless `a` is `EQ`, in which case it is `b`; it
 orders by several fields in turn.  `reverse` swaps `LT` and `GT` and leaves
 `EQ`.
@@ -894,9 +894,8 @@ meaning, with `as` when two of them meet.
 import array [last reverse find find_index index_of]
 ```
 
-`array` is a facade over the native `Arrays` module.  It re-exports `len`
-(the native `alen`), `empty`, `head`, `tail`, `map`, `filter`, `any`, `all`,
-`foldl`, `foldr`,
+`array` is a facade over the native `Arrays` module.  It re-exports `length`,
+`empty`, `head`, `tail`, `map`, `filter`, `any`, `all`, `foldl`, `foldr`,
 `concat`, `zip`, `at`, `take`, `drop`, `prepend` and `append` with their
 native signatures and behaviour, and adds:
 
@@ -2054,7 +2053,7 @@ import test [
 ```
 
 ```marr
-type Case [R] = #{
+type Case = #{
   val name String;
   val body () -> {Error; Output | `R} ()
 }
@@ -2066,7 +2065,7 @@ type Report = #{
 ```
 
 ```marr
-test : String -> (() -> {Error; Output | `R} ()) -> Case[R]
+test : String -> (() -> {Error; Output | `R} ()) -> Case
 
 assert_eq    : A -> A -> {Error} ()
 assert_ne    : A -> A -> {Error} ()
@@ -2074,8 +2073,8 @@ assert_true  : Boolean -> String -> {Error} ()
 assert_false : Boolean -> String -> {Error} ()
 assert_error : (() -> {Error; Output} A) -> {Error; Output} ()
 
-run      : [Case[R]] -> {Output | `R} Report
-run_main : [Case[R]] -> {Output; System | `R} ()
+run      : [Case] -> {Output | `R} Report
+run_main : [Case] -> {Output; System | `R} ()
 ```
 
 `test name body` builds a case; `body` is unit-returning and may perform
@@ -2400,7 +2399,7 @@ Mårran modules:
 | `maybe` | `Maybe`, maps, chaining, the unwraps, `to_array` | `unwrap`/`expect` perform `Error` |
 | `either` | `Either`, both-side maps, chaining, `either`, `bimap`, `swap`, the unwraps, the `Maybe` conversions | `unwrap_*`/`expect_*` perform `Error` |
 | `prelude` | the three types, their constructors and the unambiguous eliminators | none of its own |
-| `array` | the native `Arrays` names (with `alen` as `len`) plus `last`, `reverse`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
+| `array` | the native `Arrays` names (including `length`) plus `last`, `reverse`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
 | `list` | `List`, its constructors, folds, conversions and the usual operations | callbacks carry their row |
 | `iter` | `Iter`, `of_array`, `repeat`, `iterate`, `cycle`, `enumerate`, `take_while`, `drop_while`, `chain` and the productive stream operations | callbacks carry their row |
 | `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |

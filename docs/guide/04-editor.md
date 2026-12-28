@@ -54,7 +54,7 @@ starts no language server and does not validate a schema.
 | Formatting | the whole document in the canonical layout of `marran fmt`; a document that does not parse is left alone |
 
 Unused-binding warnings are opt-in through `warnings.unused` in `marr.av`
-(see [the warning groups](../cli.md#45-unused-warnings)); the server reads
+(see [the warning groups](../reference-manual/12-cli.md#125-unused-warnings)); the server reads
 those settings too.  An enabled warning appears in the problem list with
 severity Warning, tag Unnecessary and source `marran`, and has no error code.
 Warnings never stop a check or a run.

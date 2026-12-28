@@ -18,7 +18,7 @@
 --   was flat names and half was fields, and a reader had to know which was
 --   which.  A module has no such limit: every name of @Arrays@ is polymorphic
 --   and none of it needs a field.  The interface is documented in
---   @docs/stdlib.md@.
+--   @docs/reference-manual/10-standard-library.md@.
 --
 --   Nothing here is visible without an import.  The interpreter still binds
 --   every native name in its own environment below a program's, but the
@@ -83,8 +83,6 @@ builtins = [
     Builtin "Numbers" "abs" Native,
     Builtin "Numbers" "max" Native,
     Builtin "Numbers" "min" Native,
-    Builtin "Numbers" "ieq" Native,
-    Builtin "Numbers" "ineq" Native,
     Builtin "Numbers" ">" Native,
     Builtin "Numbers" "<" Native,
     Builtin "Numbers" "<=" Native,
@@ -95,12 +93,10 @@ builtins = [
     Builtin "Numbers" "*." Native,
     Builtin "Numbers" "/." Native,
     Builtin "Numbers" "%." Native,
-    Builtin "Numbers" "fneg" Native,
-    Builtin "Numbers" "fabs" Native,
-    Builtin "Numbers" "fmax" Native,
-    Builtin "Numbers" "fmin" Native,
-    Builtin "Numbers" "feq" Native,
-    Builtin "Numbers" "fneq" Native,
+    Builtin "Numbers" "neg." Native,
+    Builtin "Numbers" "abs." Native,
+    Builtin "Numbers" "max." Native,
+    Builtin "Numbers" "min." Native,
     Builtin "Numbers" "<." Native,
     Builtin "Numbers" ">." Native,
     Builtin "Numbers" "<=." Native,
@@ -133,7 +129,7 @@ builtins = [
 
     -- Strings
     Builtin "Strings" "++" Native,
-    Builtin "Strings" "slen" Native,
+    Builtin "Strings" "length" Native,
     Builtin "Strings" "is_empty" Native,
     Builtin "Strings" "starts_with" Native,
     Builtin "Strings" "ends_with" Native,
@@ -146,15 +142,13 @@ builtins = [
     Builtin "Strings" "lower" Native,
     Builtin "Strings" "contains" Native,
     Builtin "Strings" "replace" Native,
-    Builtin "Strings" "seq" Native,
-    Builtin "Strings" "sneq" Native,
     Builtin "Strings" "compare" Native,
     Builtin "Strings" "chars" Native,
     Builtin "Strings" "ord" Native,
     Builtin "Strings" "chr" Native,
 
-    -- Booleans.  `and` is the conjunction the paper's examples are written
-    -- with; `&&` is the C spelling of the same operation, and both stay.
+    -- Booleans.  `&&` and `||` short-circuit; `and` and `or` force both
+    -- arguments left to right.
     Builtin "Booleans" "not" Native,
     Builtin "Booleans" "||" Native,
     Builtin "Booleans" "&&" Native,
@@ -162,6 +156,7 @@ builtins = [
     Builtin "Booleans" "nor" Native,
     Builtin "Booleans" "nand" Native,
     Builtin "Booleans" "and" Native,
+    Builtin "Booleans" "or" Native,
 
     -- Functions
     Builtin "Functions" "id" Native,
@@ -176,7 +171,7 @@ builtins = [
     Builtin "Arrays" "head" Native,
     Builtin "Arrays" "tail" Native,
     Builtin "Arrays" "empty" Native,
-    Builtin "Arrays" "alen" Native,
+    Builtin "Arrays" "length" Native,
     Builtin "Arrays" "map" Native,
     Builtin "Arrays" "filter" Native,
     Builtin "Arrays" "any" Native,

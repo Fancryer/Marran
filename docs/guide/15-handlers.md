@@ -34,11 +34,11 @@ The example calls them in two functions:
 
 ## 2. Resuming with a transformed value
 
-The first handler resumes with `slen label` instead of the number the
+The first handler resumes with `length label` instead of the number the
 operation nominally returns:
 
 ```marr
-| ask label => resume (slen label)
+| ask label => resume (length label)
 ```
 
 `'first'` has five characters and `'second'` six, so the two calls resume with

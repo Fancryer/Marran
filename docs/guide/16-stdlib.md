@@ -5,7 +5,7 @@ compiler; an import brings their names into scope, and without an import even
 `+` and `sayn` are unknown.  **Mårran modules** are ordinary source files that
 ship with the compiler and are imported by file name; they add the containers
 and the small types built on top of the natives.  The
-[standard library reference](../stdlib.md) has the full signatures of both
+[standard library chapter](../reference-manual/10-standard-library.md) has the full signatures of both
 layers; this chapter is the map and one worked example.
 
 ## 1. Importing
@@ -156,7 +156,7 @@ example uses `text` for code-point operations, `json` for a document and
   generator.
 
 The full signatures and the error messages are in the
-[reference](../stdlib.md#the-marran-modules).
+[chapter](../reference-manual/10-standard-library.md#103-marran-modules).
 
 ### 2.3 The system modules
 
@@ -204,8 +204,9 @@ error when its level is enabled.
 
 `test name body` builds a `Case`; `run` executes every case and prints
 `ok name` or `FAIL name: message`, then returns the counts.  A case is
-row-polymorphic (`Case[R]`), so a test body may perform `File`, `Net`, `Env` or
-`Process` as well as `Error` and `Output`.  The example uses the counts
+row-polymorphic: the `Case` record's `body` carries the row `` `R``, so a test
+body may perform `File`, `Net`, `Env` or `Process` as well as `Error` and
+`Output`.  The example uses the counts
 instead of `run_main`, which adds the `N passed, M failed` summary and exits
 with 1 when a case failed.  A `tests.marr` file whose `main` calls `run_main`
 is what `marran test` runs; the command has no discovery and uses `tests.marr`
@@ -297,13 +298,13 @@ The groups are:
   pure `quot` and `rem` instead report a zero divisor as the `E0020`
   diagnostic.  `to_int` truncates a `Float` toward zero, and `to_float` widens
   an `Int`.
-- **Strings.**  `++` concatenates, `slen` counts characters, `sub` takes a
+- **Strings.**  `++` concatenates, `length` counts characters, `sub` takes a
   start and a length, `split` and `join` convert between text and arrays, and
   `trim`, `upper`, `lower`, `contains` and `replace` are the usual text
   operations, and `compare` gives the three-way code-point order.  Slicing
   outside the string is clamped rather than failing.
-- **Booleans.**  `||` and `&&` short-circuit; `and` is the same short-circuit
-  conjunction under the name used in the examples.  `^` is exclusive or.
+- **Booleans.**  `||` and `&&` short-circuit; `and` and `or` are eager
+  functions that force both arguments left to right.  `^` is exclusive or.
 - **Functions.**  `id`, `const`, `flip`, `compose`, `apply`, `curry` and
   `uncurry` are the small combinators.  They are row-polymorphic, so a
   function passed to `apply` keeps its effects.

@@ -628,7 +628,7 @@ header :: T.Text
 header = T.unlines
   [ "module Main [run helper]"
   , "import @native"
-  , "import Arrays [alen empty head]"
+  , "import Arrays [length empty head]"
   , ""
   , "row Io = {Input; Output}"
   , ""
@@ -705,7 +705,7 @@ expressions = T.unlines
   , "funct vals () : () ="
   , "  val xs = [1, 2, 3];"
   , "  val m = #{val a = 1};"
-  , "  sayn (show (alen xs));"
+  , "  sayn (show (length xs));"
   , "  sayn (show m@a);"
   , "  sayn (show (-3.5));"
   , "  sayn (show (-0x10))"

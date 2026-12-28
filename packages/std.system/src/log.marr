@@ -15,7 +15,7 @@ import maybe [Maybe Some None]
 
 enum Level | Debug | Info | Warn | Error
 
-type Logger = #{val level Level}
+type Logger = #{level Level}
 
 funct level_of_string (s String) : Maybe#[Level] =
   match lower (trim s) to

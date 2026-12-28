@@ -3,7 +3,7 @@
 
 -- | The data core of Av 0.2, shared by the configuration profile and the
 --   interface profile.  The grammar is the subset described in
---   @docs/av-profile.md@ §1: maps, lists, strings, integers, atoms and
+--   @docs/reference-manual/13-artifacts.md@ §13.1: maps, lists, strings, integers, atoms and
 --   comments.  The two profiles differ only in whether the colon is required
 --   and whether the top level must be one map.
 module Av

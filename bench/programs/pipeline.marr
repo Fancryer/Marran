@@ -7,11 +7,11 @@ module Main
 //|   closure + partial application path on top of the text routines.
 
 import @native Output [sayn]
-import @native Strings [++ slen]
+import @native Strings [++ length as string_length]
 import @native Conv [show]
 import @native System [args]
 import @native Numbers [+ >]
-import @native Arrays [alen foldl]
+import @native Arrays [length foldl]
 import file [read_text]
 import text [lines words trim lower replace]
 import either [Either Left Right]
@@ -41,19 +41,19 @@ funct apply_steps (s String) : String =
 funct count_long (ws [String]) : Int =
   match ws to
   | [] => 0
-  | [w; rest] => (if slen w `>` 3 then 1 else 0) `+` count_long rest
+  | [w; rest] => (if string_length w `>` 3 then 1 else 0) `+` count_long rest
 
 funct add_line (acc Score) (line String) : Score =
   val s = apply_steps line;
   val ws = words s;
-  #{val words = acc@words `+` alen ws;
-    val chars = acc@chars `+` slen s;
+  #{val words = acc@words `+` length ws;
+    val chars = acc@chars `+` string_length s;
     val long = acc@long `+` count_long ws}
 
 funct report (body String) : {Output} () =
   val all = lines body;
   val score = foldl add_line (make_score ()) all;
-  sayn ('RESULT lines=' `++` show (alen all)
+  sayn ('RESULT lines=' `++` show (length all)
     `++` ' words=' `++` show score@words
     `++` ' chars=' `++` show score@chars
     `++` ' long=' `++` show score@long)

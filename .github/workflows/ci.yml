@@ -83,7 +83,7 @@ jobs:
 
       - name: Frozen documents
         shell: bash
-        run: test -s docs/syntax.md && test -s docs/names.md
+        run: test -s docs/reference-manual/03-grammar.md && test -s docs/names.md
 
       - name: Conformance suite
         run: stack test --no-terminal --test-arguments "--match conformance"

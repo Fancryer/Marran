@@ -48,7 +48,7 @@ marran --version
 ```
 
 `check` is silent when the program is accepted, and `--version` prints
-`marran 0.3.0.3`.
+`marran 0.3.0.4`.
 
 ## 3. What the compiler did
 
@@ -86,7 +86,7 @@ The header carries a stable code (`E0007`), the location and the offending
 line; the `=` lines are the expression chain the checker passed through.
 Chapter 17 explains the codes.  The process exit code is `3` for a program
 the front end rejects and `1` for a program that fails while running; both are
-listed in [the command line reference](../cli.md#5-exit-codes).
+listed in [the command line reference](../reference-manual/12-cli.md#126-exit-codes).
 
 ## 5. Next
 

@@ -137,7 +137,7 @@ cases =
   , ("empty_arrays",      ["[[1], []]", "[[], [1]]", "[]"])
   , ("record_update",     ["#{val a = 1; val b = 2}", "#{val a = 1; val b = 2; val c = 3}", "1", "#{val a = 10; val b = 2}", "1"])
   , ("path_assign",       ["2", "10", "21"])
-  , ("lazy_and",          ["false"])
+  , ("short_circuit",    ["false"])
   , ("enums",             ["Some 5", "None", "5", "none", "cdef", "two"])
   , ("long_loop",         ["30000", "0", "300000"])
   , ("collections",       [ "5"
@@ -1205,6 +1205,12 @@ nativePreamble = T.concat
       "Net" -> ""
       "Process" -> ""
       "Time" -> "import @native Time [ms sleep] "
+      -- `Strings` and `Arrays` both export `length`.  Tests keep the string
+      -- one under its plain name and alias the array one, so a test body can
+      -- name both without an `as` list of its own.
+      "Arrays" ->
+        "import @native Arrays [head tail empty length as array_length map \
+        \filter any all foldl foldr concat zip at take drop prepend append] "
       _ -> T.concat ["import @native ", m, " [_] "]
 
 -- | Does the source already declare its module?  Leading blank lines and the

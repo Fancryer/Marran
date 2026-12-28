@@ -245,7 +245,7 @@ pagesOf entries = [(name, PackagePage name (sortOn entryVersion versions)) | (na
 
 catalogOf :: [Sourced] -> [CatalogEntry]
 catalogOf entries =
-  [ CatalogEntry name (entryVersion newest) (entryDescription newest)
+  [ CatalogEntry name (entryVersion newest) (entryMarr newest) (entryDescription newest)
   | (name, versions) <- Map.toAscList byName
   , let newest = last (sortOn entryVersion versions)
   ]

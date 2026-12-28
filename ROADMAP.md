@@ -1,14 +1,15 @@
 # Roadmap: the 0.3 line
 
-State as of 26 December 2026.  Horizon: `0.3.0` to `0.3.5`, then the
+State as of 28 December 2026.  Horizon: `0.3.0` to `0.3.5`, then the
 unnumbered `0.3.x` themes and the lines that follow.  The 0.2 line is complete
 and archived in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); this file
 records the 0.3 themes, ordering, settled scope and exit criteria.  Settled
 decisions for the `0.3.0.x` series are in
 [`design/release-0.3.0.md`](design/release-0.3.0.md); the fine-grained
 implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md),
-[`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md) and
-[`design/0.3.0.2-plan.md`](design/0.3.0.2-plan.md).
+[`design/0.3.0.1-plan.md`](design/0.3.0.1-plan.md),
+[`design/0.3.0.2-plan.md`](design/0.3.0.2-plan.md) and
+[`design/0.3.0.4-plan.md`](design/0.3.0.4-plan.md).
 
 ## Release overview
 
@@ -20,8 +21,9 @@ implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md),
 | `0.3.0.1` | The command `marran` | executable component `marran`, tools, documentation, release assets, smoke job and VS Code extension; `marran-exe` is not kept as an alias | callers use `marran` |
 | `0.3.0.2` | Imports and packages | qualified-only imports, `[_]`, `@p`, `p::m::d`, `@native` as a scope marker and on-demand loading; `@package` imports, the `ImportDir` slash fix and removal of `#`; built-in row aliases `Mutation`, `Io` and `Main`; migration diagnostics and parser/resolver/formatter/LSP/examples/stdlib/guide updates; `README.md` refresh from the 0.2 line | old import spellings migrate with diagnostics |
 | `0.3.0.3` | Top-level constants and provisional stdlib | `module val` constants and `GLOB` initialization; omitted `val` field qualifiers in records and enums; record literal shorthand and qualified export groups; `Bytes.empty`, `Math.pi`, `Math.e`, `Format.empty`, `Path.separator`, `Http.default_limits`; `Random.random_int`; opaque `net.Socket`/`Listener` and `format.Builder`; `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of 0.3 | no provisional changes left in those modules |
-| `0.3.0.4` | Stabilization and documentation | documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; optional migration leftovers, removal of old spellings after the warning window, deprecation notes | documentation pages have distinct roles and no near-duplicate pages; the site has a Release notes page; optional migration scope may close earlier |
+| `0.3.0.4` | Stabilization and documentation | documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; native module and standard-library name cleanup (`length` for sequences, `size` for collections, `neg.`/`abs.`/`min.`/`max.`, eager `and`/`or`, removal of the equality specializations in favour of `Conv::==`/`!=`); optional migration leftovers, removal of old spellings after the warning window, deprecation notes | documentation pages have distinct roles and no near-duplicate pages; the site has a Release notes page; native names migrated; released 2026-12-28 |
 | `0.3.0.5` | Hover and documentation comments | structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`) | hover shows formatted signature, module/name, description and attached docs; doc comments survive interfaces and re-exports |
+| `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern in arr if pred ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals; no infinite arrays and no record spread | constructors, comprehension, range literal and array spread work in the interpreter and TROLL/BAMSE; no infinite array or record spread |
 | `0.3.0.9` | Release candidate and versioned documentation | the release candidate for the `0.3.0` theme; documentation versioning is introduced with it | documentation versions follow `0.x.y` lines and the RC ships with them |
 | `0.3.1` | Graphics on FFI | the `graphics` package through SDL2; `morko.av` native tables, target support and native artifacts in package tarballs | first native-artifact package; supported targets resolve |
 | `0.3.2` | Opaque containers | `Map` and `Set` hide their representation; `map::show`/`map::equal` and `set::show`/`set::equal` are the only interface | containers cannot be forged or depended on structurally |
@@ -33,6 +35,11 @@ implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md),
 The order after `0.3.5` is `0.4.x` (Lean prover), `0.5.0` (first-class
 patterns), `0.6.0–0.7.0` (native backend BAMSE → C), then `1.0+` (WASM/JS and
 Haxe).  These are described below and in the linked design records.
+`0.5.0` also carries effect/row parameters on types, effects and rows, with the
+grouped application form `T#[t1; ...; tn] {e1; ...; en | r1; ...; rn}` (also
+`T {e1; ...; en | r1; ...; rn}` and `T#[t1; ...; tn]`; at least one group is
+required), once the principal ACUI row solver with `welds` and `lacks` lands
+(`fuses` stays deferred).
 
 ## Decisions behind the 0.3 line
 
@@ -162,6 +169,10 @@ Haxe).  These are described below and in the linked design records.
 - **First-class patterns need a row solver.**  `0.5.0` depends on ACUI rows
   with `lacks`, a principal solver and rows in `TypeArg`; the current
   exact-`Eq` matcher is sound but not principal.
+- **Fused Float/String comparisons are in the backlog.**  `0.3.0.4` specialises
+  `Conv::==`/`!=` on `Int` with the existing `IEQ`/`INEQ` opcodes; `Float` and
+  `String` comparisons stay on the generic native call until fused opcodes are
+  added to BAMSE (and the schema/format version is reviewed).
 - **Concurrency may be research.**  The scheduler, effects and `resume` stay
   experimental and time-boxed under `0.3.x`.
 
@@ -175,9 +186,10 @@ Haxe).  These are described below and in the linked design records.
 - [x] `0.3.0.2` makes imports qualified-only and removes `#`.
 - [x] `0.3.0.3` adds `module val` constants and stabilizes the provisional
       standard-library modules.
-- [ ] `0.3.0.4` audits the documentation site, adds the Release notes page and
+- [x] `0.3.0.4` audits the documentation site, adds the Release notes page and
       removes or merges near-duplicate pages.
 - [ ] `0.3.0.5` ships structured hover and declaration documentation comments.
+- [ ] `0.3.0.6` ships collection constructors, array comprehensions, finite range literals and array spread.
 - [ ] `0.3.0.9` ships the release candidate and versioned documentation.
 - [ ] `0.3.1` ships graphics on FFI and native package artifacts.
 - [ ] `0.3.2` makes `Map` and `Set` opaque.
@@ -189,11 +201,12 @@ Haxe).  These are described below and in the linked design records.
 
 ## Backlog
 
-- **Republish the `std.*` packages for `0.3.0`.**  The source manifests now
-  declare `marr ">=0.2.9.5 <=0.3.0.1"`, but the published `0.2.9.5` tarballs
-  and index entries are immutable and keep the `<0.3` range.  Publishing new
-  package versions with the updated manifests lets the index check move to
-  `0.3.0` and unify `MORKO_CHECK_RELEASE` with `MORKO_SITE_RELEASE`.
+- **Republish the `std.*` packages for `0.3.0.4`.**  The source manifests now
+  carry version `0.3.0.4` and `marr ">=0.3.0.4 <=0.3.0.4"`, but the published
+  `0.2.9.5` tarballs and index entries are immutable and keep the `<0.3`
+  range.  Publishing the `0.3.0.4` package versions with the updated manifests
+  lets the index check move to `0.3.0.4` and unify `MORKO_CHECK_RELEASE` with
+  `MORKO_SITE_RELEASE`; `range` is prepared for a new release as well.
 
 The 0.2 history is in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); the
 released `0.2.9.9` record is also in `CHANGELOG.md` and the reference manual.

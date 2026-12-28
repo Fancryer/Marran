@@ -1,43 +1,25 @@
 module Bytes [
   Bytes
-  empty
-  length
-  at
-  slice
-  concat
-  repeat
-  append
-  find
-  split
-  starts_with
-  of_array
-  to_array
+  Bytes [
+    empty
+    length
+    at
+    slice
+    concat
+    repeat
+    of_array
+    to_array
+    append
+    find
+    split
+    starts_with
+  ]
   is_byte
   check
   compare
 ]
 
-//| Byte strings.
-//|
-//|   `Bytes` is opaque: it is backed by one contiguous buffer and cannot be
-//|   built by consing an `Int` at a time.  `of_array` and `check` are the way
-//|   in, `to_array` the way out, and the remaining operations stay on the
-//|   buffer.  `show` prints the canonical hex form `[0x00, 0x0a, 0xff]`.
-
-import @native Bytes [
-  empty
-  length
-  at
-  slice
-  concat
-  repeat
-  of_array
-  to_array
-  append
-  find
-  split
-  starts_with
-]
+import @native Bytes
 import @native Numbers [+ < <= >]
 import @native Booleans [not &&]
 import @native Strings [++]
@@ -47,6 +29,12 @@ import either [Either Left Right]
 import maybe [Maybe Some None]
 import ordering [Ordering LT EQ GT]
 
+//| Byte strings.
+//|
+//|   `Bytes` is opaque: it is backed by one contiguous buffer and cannot be
+//|   built by consing an `Int` at a time.  `of_array` and `check` are the way
+//|   in, `to_array` the way out, and the remaining operations stay on the
+//|   buffer.  `show` prints the canonical hex form `[0x00, 0x0a, 0xff]`.
 type Bytes = Bytes
 
 funct is_byte (n Int) : Boolean = (0 `<=` n) `&&` (n `<=` 255)
@@ -59,7 +47,7 @@ funct first_bad (i Int) (xs [Int]) : Maybe#[Int] =
 funct check (xs [Int]) : Either#[String; Bytes] =
   match first_bad 0 xs to
   | #Some i => Left $ 'byte at index ' `++` (show i `++` ' is not in 0..255')
-  | #None => try {Right $ of_array xs} Left
+  | #None => try {Right $ Bytes::of_array xs} Left
 
 funct compare (a Bytes) (b Bytes) : Ordering =
   val n = Bytes::compare a b; if n `<` 0 then LT else if n `>` 0 then GT else EQ

@@ -3,7 +3,7 @@
 The quickstart used one command and one file.  This chapter passes arguments
 and standard input to a program, then stores the defaults in a project
 configuration.  The complete reference is
-[Command line and configuration](../cli.md).
+[Command line and configuration](../reference-manual/12-cli.md).
 
 ## 1. Two programs
 
@@ -14,9 +14,9 @@ The argument example prints what it received:
 ```
 
 `System` in the effect row is what provides `args`: `args ()` returns the
-program's own arguments as `[String]` and `alen` returns the length of an
+program's own arguments as `[String]` and `length` returns the length of an
 array.  `$` applies a function to everything on its right, so
-`sayn $ alen $ args ()` is `sayn (alen (args ()))`.
+`sayn $ length $ args ()` is `sayn (length (args ()))`.
 
 Run it with two arguments.  Everything after `--` goes to the program and not
 to the compiler:
@@ -140,7 +140,7 @@ enabled, `check`, `run`, `test` and `build` print `warning:` lines to standard
 error without changing standard output or exit codes; warnings have no error
 code and never fail a command.
 An unknown group is `E0022`.  The reference lists
-[all groups and their exact rules](../cli.md#45-unused-warnings).
+[all groups and their exact rules](../reference-manual/12-cli.md#125-unused-warnings).
 
 ## 4. Exit codes
 

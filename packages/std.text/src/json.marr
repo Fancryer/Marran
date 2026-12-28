@@ -12,12 +12,12 @@ module Json [
   as_boolean
 ]
 
-import @native Strings [++ slen sub chars join ord chr]
-import @native Numbers [+ - * / -. <. < <= > >= neg abs to_int to_float feq fabs]
+import @native Strings [++ length as string_length sub chars join ord chr]
+import @native Numbers [+ - * / -. <. < <= > >= neg abs abs. to_int to_float]
 import @native Booleans [not && ||]
 import @native Conv [show parse ==]
 import @native Pairs [fst snd]
-import array [map len drop concat]
+import array [map length drop concat]
 import @native Error [error]
 import text
 import either [Either Left Right]
@@ -42,7 +42,7 @@ funct char_of (n Int) : String = under Error to chr n handle | error e => ''
 //| The offset of the remaining input, for an error message.  Every parser
 //| works on a suffix of the original character array, so the total length
 //| minus the remaining length is the offset.
-funct pos (n Int) (cs [String]) : Int = n `-` len cs
+funct pos (n Int) (cs [String]) : Int = n `-` length cs
 
 funct err (i Int) (what String) : String = 'at ' `++` show i `++` ': ' `++` what
 
@@ -217,7 +217,7 @@ funct pair_float (x Float) (rest [String]) : (Float, [String]) = (x, rest)
 
 funct parse_number (n Int) (cs [String]) : Either#[String; Float, [String]] =
   val tok = take_number Nil cs;
-  val rest = drop (slen tok) cs;
+  val rest = drop (string_length tok) cs;
   if number_ok $ chars tok then
     match token_float tok to
     | #Some f => Right $ pair_float f rest
@@ -318,7 +318,7 @@ funct parse_object (n Int) (cs [String]) (acc List#[String, Json])
     | [] => Left $ err (pos n go) 'unterminated object'
     | [c; rest] =>
       match c to
-      | '}' => Right (JObject (reverse_pairs acc), rest)
+      | '}' => Right (JObject $ reverse_pairs acc, rest)
       | '"' =>
         (match str_go n Nil rest to
           | #Left e => Left e
@@ -375,7 +375,7 @@ funct object_after_comma
 
 funct parse_json (s String) : Either#[String; Json] =
   val cs = chars s;
-  val n = len cs;
+  val n = length cs;
   match parse_value n cs to
   | #Left e => Left e
   | #Right (j, rest) =>
@@ -422,11 +422,11 @@ funct as_float (j Json) : Either#[String; Float] =
   match j to | #JNumber x => Right x | _ => Left 'as_float: the value is not a number'
 
 //| A finite `Float`?  Any finite value subtracted from itself is zero;
-//| an infinity or a NaN gives a NaN, and the IEEE `feq` of it is false.
-funct is_finite (x Float) : Boolean = feq (x `-.` x) (x `-.` x)
+//| an infinity or a NaN gives a NaN, and the IEEE equality of it is false.
+funct is_finite (x Float) : Boolean = (x `-.` x) `==` (x `-.` x)
 
 funct int_or_fail (x Float) : {Error} Int =
-  val k = to_int x; if feq (to_float k) x then k else error 'not integral'
+  val k = to_int x; if (to_float k) `==` x then k else error 'not integral'
 
 funct as_int (j Json) : Either#[String; Int] =
   match j to
@@ -476,7 +476,7 @@ funct quote (s String) : String = '"' `++` escape_chars (chars s) `++` '"'
 
 funct number_text (x Float) : String =
   if is_finite x then
-    (val a = fabs x;
+    (val a = abs. x;
      if a `<.` 1.0e308 then
        under Error to int_text x handle | error e => show x
      else
@@ -486,7 +486,7 @@ funct number_text (x Float) : String =
     'null'
 
 funct int_text (x Float) : {Error} String =
-  val k = to_int x; if feq (to_float k) x then show k else show x
+  val k = to_int x; if (to_float k) `==` x then show k else show x
 
 funct show_json (j Json) : String =
   match j to

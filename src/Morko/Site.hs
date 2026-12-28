@@ -120,7 +120,9 @@ renderPackagePage page =
 versionBlock :: IndexEntry -> Text
 versionBlock entry =
   T.unlines
-    ( [ "<section class=\"version\">"
+    ( [ "<section class=\"version\" id=\""
+          <> escapeHtml (renderVersion (entryVersion entry))
+          <> "\">"
       , "<h3>" <> versionCell entry <> "</h3>"
       , "<dl>"
       , "<dt>Compiler</dt><dd><code>" <> escapeHtml (renderRange (entryMarr entry)) <> "</code></dd>"

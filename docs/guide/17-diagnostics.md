@@ -31,7 +31,7 @@ They are a trace, not a second error.
 The process exit code for a rejected program is `3`.  A program that fails
 while running exits with `1`; a usage or configuration mistake exits with `2`.
 A successful run exits with `0`.  The full table is in the
-[command line reference](../cli.md#5-exit-codes).
+[command line reference](../reference-manual/12-cli.md#126-exit-codes).
 
 ## 2. A type error
 
@@ -113,7 +113,7 @@ first, then at the operation that introduced the missing label.
 | `E0024` | a BAMSE archive is invalid or stale |
 
 The full descriptions, including the module and import errors that have no
-code, are in the [diagnostics reference](../errors.md).
+code, are in the [diagnostics chapter](../reference-manual/11-diagnostics.md).
 
 ## 5. Warnings
 
@@ -138,7 +138,7 @@ Each leaf is a group: `bindings`, `parameters`, `patterns`, `declarations`,
 `fields`.  A group not set in any layer is false, and layers merge per leaf;
 the command line overrides the configuration files.  An unknown group is
 `E0022`.  The full list of what each group checks is in the
-[command line reference](../cli.md#45-unused-warnings).
+[command line reference](../reference-manual/12-cli.md#125-unused-warnings).
 
 With a group enabled, `check`, `run`, `test` and `build` print `warning: ...`
 lines to standard error; standard output and exit codes stay unchanged, and

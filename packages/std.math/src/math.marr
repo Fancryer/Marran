@@ -1,53 +1,32 @@
 module Math [
   pi
   e
-  sqrt
-  cbrt
-  pow
-  exp
-  log
-  log2
-  log10
-  sin
-  cos
-  tan
-  asin
-  acos
-  atan
-  atan2
-  floor
-  ceil
-  round
-  trunc
+  Numbers [
+    sqrt
+    cbrt
+    exp
+    log
+    log2
+    log10
+    pow
+    sin
+    cos
+    tan
+    asin
+    acos
+    atan
+    atan2
+    floor
+    ceil
+    round
+    trunc
+  ]
   clamp
   sign
 ]
 
-import @native Numbers [
-  sqrt
-  cbrt
-  exp
-  log
-  log2
-  log10
-  pow
-  sin
-  cos
-  tan
-  asin
-  acos
-  atan
-  atan2
-  floor
-  ceil
-  round
-  trunc
-  <.
-  <=.
-  >.
-  >=.
-  feq
-]
+import @native Numbers [<. <=. >. >=.]
+import @native Conv [==]
 import @native Booleans [not]
 import ordering [Ordering LT EQ GT]
 
@@ -62,4 +41,4 @@ funct clamp (lo Float) (hi Float) (x Float) : Float =
 
 //| `LT` for a negative number, `EQ` for zero and `GT` for a positive one.
 //| A NaN takes the `GT` branch, as it does in the total order of D10.
-funct sign (x Float) : Ordering = if x `<.` 0.0 then LT else if feq x 0.0 then EQ else GT
+funct sign (x Float) : Ordering = if x `<.` 0.0 then LT else if x `==` 0.0 then EQ else GT

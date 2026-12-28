@@ -33,7 +33,7 @@ import Morko.Cache (indexPagePath, tarballCacheDir)
 import Morko.Fetch
 import Morko.Index (IndexEntry(..))
 import Morko.Page (CatalogEntry(..), PackagePage(..), renderCatalog, renderPage)
-import Version (Range, Version, mkVersion, parseRange)
+import Version (Range, Version, mkVersion, parseRange, renderRange)
 
 morkoFetchSpec :: Spec
 morkoFetchSpec = describe "fetch" $ do
@@ -101,6 +101,8 @@ morkoFetchSpec = describe "fetch" $ do
         map catalogName <$> result `shouldBe` Right ["range", "tui"]
         map catalogVersion <$> result `shouldBe`
           Right [mkVersion 0 1 0 [], mkVersion 0 2 0 []]
+        map (renderRange . catalogMarr) <$> result `shouldBe`
+          Right [">=0.2.9 <0.3.0", ">=0.2.9 <0.3.0"]
 
     it "returns the text it read, so `list --format av` prints the page" $
       withTempDir $ \dir -> do
@@ -294,8 +296,8 @@ writeCatalog :: FilePath -> IO ()
 writeCatalog registry = do
   createDirectoryIfMissing True registry
   BS.writeFile (registry </> "index.av") (TE.encodeUtf8 (renderCatalog
-    [ CatalogEntry "range" (mkVersion 0 1 0 []) "Intervals."
-    , CatalogEntry "tui" (mkVersion 0 2 0 []) "Terminal."
+    [ CatalogEntry "range" (mkVersion 0 1 0 []) (range ">=0.2.9 <0.3.0") "Intervals."
+    , CatalogEntry "tui" (mkVersion 0 2 0 []) (range ">=0.2.9 <0.3.0") "Terminal."
     ]))
 
 writePage :: FilePath -> T.Text -> IO ()

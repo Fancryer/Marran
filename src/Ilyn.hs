@@ -5,7 +5,7 @@
 --   the per-unit emitter.
 --
 --   The document envelope and the file layout are described in
---   @docs/av-profile.md@ §3; the payload schema is in @docs/ilyn-schema.md@.
+--   @docs/reference-manual/13-artifacts.md@ §13.1–§13.2.
 --   The writer is deterministic: UTF-8, LF, no BOM, sorted collections and
 --   canonical binder names.  The same bytes are written to a file and hashed.
 module Ilyn

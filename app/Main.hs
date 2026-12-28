@@ -5,7 +5,7 @@ module Main (main) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (forM_, unless)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.ByteString as BS
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -57,7 +57,7 @@ dispatchWith style cli = case cliCommand cli of
   CommandEdges rest ->
     withArgs (criterionArgs rest) runEdgeSweepBenchmarks
   CommandSuite
-    | cliConfig cli == Nothing && cliInputFile cli == Nothing ->
+    | isNothing (cliConfig cli) && isNothing (cliInputFile cli) ->
         runSuite >>= unlessOk
     | otherwise ->
         runCommand style cli Nothing []

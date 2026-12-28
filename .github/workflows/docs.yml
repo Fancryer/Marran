@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "app/marr/guide/**"
+      - "CHANGELOG.md"
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
@@ -14,6 +15,7 @@ on:
     paths:
       - "docs/**"
       - "app/marr/guide/**"
+      - "CHANGELOG.md"
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
@@ -44,6 +46,9 @@ jobs:
 
       - name: Test the Mårran lexer
         run: python -m unittest discover -s docs/tools/pygments-marran -p "test_*.py"
+
+      - name: Check the release notes page
+        run: python docs/tools/release_notes.py --check
 
       - name: Build
         env:

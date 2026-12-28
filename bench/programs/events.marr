@@ -6,7 +6,7 @@ module Main
 
 import @native Output [sayn]
 import @native Strings [++]
-import @native Arrays [alen]
+import @native Arrays [length]
 import @native Conv [show ==]
 import @native System [args]
 import @native Numbers [+]
@@ -91,7 +91,7 @@ funct report (xs [Json]) : {Output; Error} () =
   val s = scan xs (empty_stats ());
   sayn (format
     'RESULT events={} users={} tags={} view={} click={} buy={} value={} idsum={}'
-    [ show (alen xs)
+    [ show (length xs)
     , show (size s@users)
     , show (size s@tags)
     , show s@view

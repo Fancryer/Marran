@@ -7,7 +7,7 @@ module Main
 //|   typed record + nested record + map path.
 
 import @native Output [sayn]
-import @native Strings [++ slen]
+import @native Strings [++ length]
 import @native Conv [parse show ==]
 import @native System [args]
 import @native Numbers [+ >]
@@ -56,7 +56,7 @@ funct empty_acc () : Acc =
   }
 
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle | error e => default
+  under Error to parse with [Int] text handle | error e => default
 
 funct bump (key String) (amount Int) (m Map#[String; Int]) : Map#[String; Int] =
   match lookup key m to
@@ -73,7 +73,7 @@ funct step (acc Acc) (line String) : Acc =
       val rows = + acc@rows 1;
       val total = + acc@total person@amount;
       val heavy = if person@amount `>` 50000 then + acc@heavy 1 else acc@heavy;
-      val namechars = + acc@namechars (slen person@name);
+      val namechars = + acc@namechars (length person@name);
       val cities = bump person@home@city 1 acc@cities;
       val regions = bump person@home@region 1 acc@regions;
       val first = if acc@rows `==` 0 then person@name else acc@first;

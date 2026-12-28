@@ -12,7 +12,7 @@ module Encoding [
 import @native Numbers [+ - * / quot rem < <= > >= neg]
 import @native Booleans [not && ||]
 import list [List Nil Cons reverse to_array]
-import @native Strings [++ slen chars join ord chr sub replace]
+import @native Strings [++ length as string_length chars join ord chr sub replace]
 import @native Conv [show == !=]
 import bytes [Bytes empty length at of_array]
 import either [Either Left Right]
@@ -321,21 +321,21 @@ funct b64_decode_go (url Boolean) (i Int) (cs [String]) (acc List#[Int])
 
 //| Drop trailing `=` and count it.
 funct pad_count (s String) : Int =
-  val n = slen s;
+  val n = string_length s;
   if n `==` 0 then
     0
   else if (sub (n `-` 1) 1 s) `==` '=' then 1 `+` pad_count (sub 0 (n `-` 1) s) else 0
 
 funct b64_decode (url Boolean) (s String) : Either#[String; [Int]] =
   val pad = pad_count s;
-  val n = slen s;
+  val n = string_length s;
   if pad `>` 2 then
     Left 'too much base64 padding'
   else if (pad `>` 0) `&&` ((n `rem` 4) `!=` 0) then
     Left 'base64 padding does not complete a block'
   else
     (val data = sub 0 (n `-` pad) s;
-     if (slen data `rem` 4) `==` 1 then
+     if (string_length data `rem` 4) `==` 1 then
        Left 'bad base64 length'
      else
        b64_decode_go url 0 (chars data) Nil

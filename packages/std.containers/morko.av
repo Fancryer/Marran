@@ -1,7 +1,7 @@
 name "std.containers"
-version "0.2.9.5"
-marr ">=0.2.9.5 <=0.3.0.3"
+version "0.3.0.4"
+marr ">=0.3.0.4 <=0.3.0.4"
 description "Arrays, lists, maps, sets, iterators and sorting."
 license "BSD-3-Clause"
 repository "https://github.com/Fancryer/Marran"
-deps { registry { "std.core" "=0.2.9.5" } }
+deps { registry { "std.core" "=0.3.0.4" } }

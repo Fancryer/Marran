@@ -4,9 +4,9 @@ Status: normative for release `0.3.0`.
 
 This chapter gives the complete concrete grammar of Mårran in `0.3.0` in one
 place.  EBNF notation: `[x]` is optional, `{x}` is zero or more repetitions,
-`x | y` is a choice, and quoted text is a literal token.  Where this chapter
-and the reference note [`syntax.md`](../syntax.md) agree they describe the same
-surface; this chapter is normative.
+`x | y` is a choice, and quoted text is a literal token.  This chapter is the
+single normative description of the concrete grammar; the lexical tokens are
+in [chapter 2](02-lexical.md).
 
 ## 3.1. Program and module
 

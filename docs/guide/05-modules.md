@@ -133,7 +133,7 @@ installed by the package manager.  A project declares what it needs in its own
 ```av
 name "app"
 version "0.1.0"
-marr ">=0.2.9.5 <=0.3.0.3"
+marr ">=0.3.0.4 <=0.3.0.4"
 
 deps {
   registry { tui "^0.1.0" }

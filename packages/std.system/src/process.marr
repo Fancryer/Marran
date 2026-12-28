@@ -20,9 +20,9 @@ import @native Strings [++]
 import @native Pairs [fst snd]
 import either [Either Left Right]
 
-type Result = #{val code Int; val stdout String; val stderr String}
+type Result = #{code Int; stdout String; stderr String}
 
-type ResultBytes = #{val code Int; val stdout Bytes; val stderr Bytes}
+type ResultBytes = #{code Int; stdout Bytes; stderr Bytes}
 
 funct run (command String) (args [String]) : {Process} Either#[String; Result] =
   try {force $ Right $ to_result $ Process::run command args} Left
@@ -49,9 +49,7 @@ funct check (r Result) : Either#[String; Result] =
   if r@code `==` 0 then Right r else Left $ 'command failed with code ' `++` show r@code
 
 funct to_result (r Int, String, String) : Result =
-  val streams = snd r;
-  #{val code = fst r; val stdout = fst streams; val stderr = snd streams}
+  val streams = snd r; #{code = fst r; stdout = fst streams; stderr = snd streams}
 
 funct to_result_bytes (r Int, Bytes, Bytes) : ResultBytes =
-  val streams = snd r;
-  #{val code = fst r; val stdout = fst streams; val stderr = snd streams}
+  val streams = snd r; #{code = fst r; stdout = fst streams; stderr = snd streams}

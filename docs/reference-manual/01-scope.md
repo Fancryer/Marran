@@ -39,9 +39,10 @@ and signed numeric literals to the language described by the `0.2` line.
 qualified-only by default, adds module and package aliases, `@package` imports
 and three-segment `p::m::d` names, removes `#` import selectors and the native
 operation prefixes, and makes `Mutation`, `Io` and `Main` built-in row aliases,
-and `0.3.0.3` adds `module val` constants, record shorthand, omitted `val`
+`0.3.0.3` adds `module val` constants, record shorthand, omitted `val`
 field qualifiers and qualified export groups, and stabilizes the provisional
-`net`, `http`, `format`, `path`, `bytes` and `math` modules.
+`net`, `http`, `format`, `path`, `bytes` and `math` modules, and `0.3.0.4`
+cleans up the native and standard-library names with a migration note.
 Later `0.3.x` milestones (graphics, contracts, protocols and the rest of the
 plan of [chapter 14](14-compatibility.md) §14.5) are outside this manual.  In particular `pattern`, `demands`, `ensures`, `unwinds`,
 `${` and `<-` remain reserved tokens without a production.

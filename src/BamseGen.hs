@@ -645,6 +645,10 @@ data CallTarget
   = TLocal (Text, Text)          -- ^ module path and function name, this unit
   | TImported (Text, Text, Text) -- ^ target unit key, module key and exported name
   | TNative (Text, Text) NativeKind Word32
+  -- | A polymorphic comparison specialized to @Int@: the native key is kept
+  --   for partial and delayed applications, while a saturated eager call uses
+  --   the fused opcode.
+  | TIntCompare (Text, Text) Opcode
   deriving (Eq, Show)
 
 data NativeKind = NValue | NOperation Text
@@ -1176,6 +1180,7 @@ analyzeTypeValue ana sp ctx n typ
       (target, _) <- resolveCall ana n typ
       case target of
         TNative {} -> pure (PECall sp target [] Forced Now)
+        TIntCompare {} -> pure (PECall sp target [] Forced Now)
         TImported {} -> pure (PECall sp target [] Forced Now)
         TLocal {} -> pure (PECall sp target [] Forced Now)
 
@@ -1435,6 +1440,7 @@ analyzeExprNow ana ctx = \case
                 TLocal key -> pure (PEValue (ValueImport
                   (anOwnKey ana, fst key, snd key)))
                 TNative key NValue arity -> pure (PEValue (ValueNative key arity))
+                TIntCompare key _ -> pure (PEValue (ValueNative key 2))
                 TNative key (NOperation _) arity ->
                   pure (PEOperationValue (IR.teSpan e) key (fromIntegral arity)
                     OpDynamic)
@@ -1447,6 +1453,7 @@ analyzeExprNow ana ctx = \case
             TImported key -> pure (PEValue (ValueImport key))
             TNative (m, native) NValue arity ->
               pure (PEValue (ValueNative (m, native) arity))
+            TIntCompare key _ -> pure (PEValue (ValueNative key 2))
             TLocal key -> pure (PEValue (ValueImport
               (anOwnKey ana, fst key, snd key)))
             -- A native operation is a binding of the interpreter's root
@@ -2468,6 +2475,8 @@ builtinTarget :: Text -> Text -> Types.Typ -> Either Text (CallTarget, Int)
 builtinTarget moduleName n t = case findBuiltin moduleName n of
   Just b -> case Builtins.bKind b of
     Builtins.Native
+      | Just prim <- comparisonOp moduleName n t ->
+          pure (TIntCompare (Builtins.bModule b, Builtins.bName b) prim, 2)
       | Set.member n pureNatives || Set.member n impureNatives ->
           nativeOf (Builtins.bModule b, Builtins.bName b) NValue t
     -- A type-directed native is a value that needs its type arguments
@@ -2533,26 +2542,26 @@ findBuiltinAny n = case [ b | b <- Builtins.builtins, Builtins.bName b == n ] of
 pureNatives :: Set Text
 pureNatives = Set.fromList $
   [ "+", "-", "*", "pred", "neg", "abs", "max", "min"
-  , "ieq", "ineq", ">", "<", "<=", ">="
-  , "+.", "-.", "*.", "/.", "%.", "fneg", "fabs", "fmax", "fmin"
-  , "feq", "fneq", "<.", ">.", "<=.", ">=.", "compare_float_total"
+  , ">", "<", "<=", ">="
+  , "+.", "-.", "*.", "/.", "%.", "neg.", "abs.", "max.", "min."
+  , "<.", ">.", "<=.", ">=.", "compare_float_total"
   , "to_float"
   -- The floating-point library: the host functions are total over every
   -- `Float`, including the infinities and NaN, and no result is an `Error`.
   , "sqrt", "cbrt", "pow", "exp", "log", "log2", "log10"
   , "sin", "cos", "tan", "asin", "acos", "atan", "atan2"
-  , "not", "||", "&&", "^", "nor", "nand", "and"
+  , "not", "||", "&&", "^", "nor", "nand"
   -- Strings are flat: a `String` holds no cells, so forcing one never runs a
   -- program's computation.
-  , "++", "slen", "is_empty", "starts_with", "ends_with", "index_of"
+  , "++", "length", "is_empty", "starts_with", "ends_with", "index_of"
   , "sub", "split", "trim", "upper", "lower", "contains", "replace"
-  , "seq", "sneq", "compare", "chars"
+  , "compare", "chars"
   -- Bytes are flat as well.  `split` and `to_array` build fresh cells of
   -- their own, and `length`/`slice`/... only read the buffer.
   , "length", "slice", "repeat", "to_array", "find"
   -- An array's length and emptiness do not depend on its elements; `empty`
-  -- and `alen` force the array value itself and nothing inside it.
-  , "alen", "empty"
+  -- and `length` force the array value itself and nothing inside it.
+  , "empty"
   -- `id` and `const` return an argument untouched, so they never force one.
   -- A call over a cell that may hold an effect takes the delayed form like any
   -- other call over such an argument.
@@ -2586,6 +2595,7 @@ impureNatives = Set.fromList $
   , "parse", "try", "assert"
   , "fst", "snd", "take", "drop", "prepend", "append", "concat", "zip"
   , "force", "whnf", "join", "concat", "show", "==", "!=", "===", "!=="
+  , "and", "or"
   , "map", "filter", "any", "all", "foldl", "foldr"
   , "flip", "compose", "apply", "curry", "uncurry"
   -- Converting a Mårran number to a C scalar can fail through `Error`.
@@ -2635,7 +2645,7 @@ lazyNativeArguments = Map.fromList
   , (("Functions", "const"), [0, 1])
   -- A short-circuit connective forces the second argument only when the
   -- first does not decide the result.
-  , (("Booleans", "||"), [1]), (("Booleans", "&&"), [1]), (("Booleans", "and"), [1])
+  , (("Booleans", "||"), [1]), (("Booleans", "&&"), [1])
   , (("Bytes", "empty"), [0])
   , (("Functions", "apply"), [1])
   , (("Functions", "flip"), [1, 2])
@@ -2669,6 +2679,7 @@ forcingOperations = Set.fromList
 forcesArgument :: CallTarget -> Int -> Bool
 forcesArgument = \case
   TNative key NValue _ -> nativeForces key
+  TIntCompare _ _ -> const True
   TNative key (NOperation _) _ ->
     const (Set.member key forcingOperations)
   _ -> const False
@@ -2697,6 +2708,7 @@ impureTarget :: CallTarget -> Bool
 impureTarget = \case
   TNative _ (NOperation _) _ -> True
   TNative (_, n) NValue _ -> Set.member n impureNatives
+  TIntCompare _ _ -> False
   TImported _ -> True
   _ -> False
 
@@ -3386,6 +3398,7 @@ genTailExpr expr cg = case expr of
       TLocal _ -> True
       TImported _ -> True
       TNative _ _ _ -> False
+      TIntCompare _ _ -> False
 
 genExpr :: PlanExpr -> CG -> Either Text CG
 genExpr = \case
@@ -3743,6 +3756,22 @@ forkVar name cg
       pure (emitOp OpForkCapVar [OWord 0, OWord (fromIntegral i)] cg)
   | otherwise = Left ("no slot or capture for " <> name)
 
+-- | A polymorphic comparison whose instantiated call type is
+--   @Int -> Int -> Boolean@.  Only @Conv::==@ and @Conv::!=@ have a fused
+--   instruction; other element types stay on the generic native call.
+comparisonOp :: Text -> Text -> Types.Typ -> Maybe Opcode
+comparisonOp moduleName n t
+  | moduleName == "Conv"
+  , Just prim <- lookup n [("==", OpIntEq), ("!=", OpIntNeq)]
+  , isIntComparison t = Just prim
+  | otherwise = Nothing
+
+isIntComparison :: Types.Typ -> Bool
+isIntComparison
+  (Types.TFunct (Types.Funct Types.TInt
+    (Types.TFunct (Types.Funct Types.TInt Types.TBoolean _)) _)) = True
+isIntComparison _ = False
+
 -- | The fused instruction for a saturated call of an integer native, or
 --   'Nothing' for a name that has none.  Only the operators whose native body
 --   is exactly "force the two arguments left to right, check the shape,
@@ -3754,8 +3783,6 @@ fusedIntOp = \case
   "+" -> Just OpIntAdd
   "-" -> Just OpIntSub
   "*" -> Just OpIntMul
-  "ieq" -> Just OpIntEq
-  "ineq" -> Just OpIntNeq
   "<" -> Just OpIntLt
   ">" -> Just OpIntGt
   "<=" -> Just OpIntLe
@@ -3792,6 +3819,7 @@ genCall tailCall target args deferred cg0 = do
             [OImport (cg0.cgOwnKey, fst key, snd key), OWord 0] cg0)
     TImported key -> pure (emitOp OpClosure [OImport key, OWord 0] cg0)
     TNative _ _ _ -> pure cg0
+    TIntCompare _ _ -> pure cg0
   cg2 <- foldM (\cg e -> genExpr e cg) cg1 args
   let n = fromIntegral (length args)
       flag = case deferred of
@@ -3810,6 +3838,12 @@ genCall tailCall target args deferred cg0 = do
       | deferred == Now
       , fromIntegral (length args) == arity
       , Just prim <- fusedIntOp nativeNm ->
+          emitOp prim [] cg2
+      | otherwise ->
+          emitOpF flag OpNative [ONative key, OWord n] cg2
+    TIntCompare key prim
+      | deferred == Now
+      , length args == 2 ->
           emitOp prim [] cg2
       | otherwise ->
           emitOpF flag OpNative [ONative key, OWord n] cg2
@@ -3958,9 +3992,12 @@ genUnit unitOf ownKey publishedNames programEnums moduleKeys modules =
              <> concatMap targetsIn globalBlocks
              <> concatMap valueTargetsIn globalBlocks
       natives = nub
-        [ GNative m n a
-        | TNative (m, n) NValue a <- targets
-        ]
+        ( [ GNative m n a
+          | TNative (m, n) NValue a <- targets
+          ]
+          <> [ GNative m n 2
+             | TIntCompare (m, n) _ <- targets
+             ] )
       effects = effectTable
         ([ (eff, n, a)
          | TNative (eff, n) (NOperation _) a <- targets ]

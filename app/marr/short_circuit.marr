@@ -1,0 +1,11 @@
+module Main
+import @native Booleans [&&]
+import @native Output [sayn]
+
+//| `&&` короткозамыкает: если первый аргумент уже решает результат, второй
+//| не трогается.  `spin` не завершается, но `&& false (spin 1)` — да.  `and` и
+//| `or` — обычные строгие функции и вычисляют оба аргумента.
+//| Ожидается вывод: false
+funct spin (n Int) : Boolean = spin n
+
+funct main () : {Output} () = sayn (&& false (spin 1))

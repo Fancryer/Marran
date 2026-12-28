@@ -30,7 +30,7 @@ The lines exercise the whole array module:
 
 | Call | Result |
 |---|---|
-| `alen xs` | `4` |
+| `length xs` | `4` |
 | `at xs 1` | `2`, the element at index 1 |
 | `map {x = * x 2} xs` | `[2, 4, 6, 8]` |
 | `filter {x = == 0 (% x 2)} xs` | `[2, 4]` |

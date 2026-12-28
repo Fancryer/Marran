@@ -1,21 +1,23 @@
 module Array [
-  len
-  empty
-  head
-  tail
-  map
-  filter
-  any
-  all
-  foldl
-  foldr
-  concat
-  zip
-  at
-  take
-  drop
-  prepend
-  append
+  Arrays [
+    length
+    empty
+    head
+    tail
+    map
+    filter
+    any
+    all
+    foldl
+    foldr
+    concat
+    zip
+    at
+    take
+    drop
+    prepend
+    append
+  ]
   reverse
   last
   find
@@ -23,31 +25,13 @@ module Array [
   index_of
 ]
 
-import @native Arrays [
-  alen as len
-  empty
-  head
-  tail
-  map
-  filter
-  any
-  all
-  foldl
-  foldr
-  concat
-  zip
-  at
-  take
-  drop
-  prepend
-  append
-]
+import @native Arrays
 import list [reverse of_array to_array]
 import @native Numbers [- +]
 import @native Conv [==]
 import maybe [Maybe]
 
-funct last [A] (a [A]) : {Error} A = at a (len a `-` 1)
+funct last [A] (a [A]) : {Error} A = Arrays::at a $ Arrays::length a `-` 1
 
 //| Reverse in linear time through the list representation; a direct
 //|   index-by-index copy would read `at` in a loop and stay quadratic.

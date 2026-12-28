@@ -7,7 +7,7 @@ module Main
 
 import @native Output [sayn]
 import @native Strings [++]
-import @native Arrays [alen]
+import @native Arrays [length]
 import @native Conv [show ==]
 import @native System [args]
 import @native Numbers [+ >]
@@ -32,8 +32,8 @@ funct scan (ls [String]) (emailRe Regex) (errorRe Regex) (s Stats) : Stats =
   match ls to
   | [] => s
   | [line; rest] =>
-    val emailHits = alen (find_all emailRe line);
-    val errorHits = alen (find_all errorRe line);
+    val emailHits = length (find_all emailRe line);
+    val errorHits = length (find_all errorRe line);
     val s1 = #{s | val lines = (s@lines) `+` 1};
     val s2 = #{s1 | val emails = (s1@emails) `+` emailHits};
     val s3 = #{s2 | val error_matches = (s2@error_matches) `+` errorHits};

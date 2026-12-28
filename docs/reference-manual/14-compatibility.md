@@ -72,7 +72,16 @@ dedicated migration diagnostics for the old spellings.  `0.3.0.3` adds
 `module val` constants and replaces the nullary standard-library constants
 (`Bytes.empty`, `Math.pi`, `Math.e`, `Format.empty`, `Path.separator`,
 `Http.default_limits`) with top-level values; calling an old `name ()` spelling
-is rejected with a diagnostic pointing to the constant.  In particular, the
+is rejected with a diagnostic pointing to the constant.  `0.3.0.4` is a breaking
+library change with no deprecated aliases: sequence lengths use `length`
+(`Arrays::length`, `Strings::length`, `Bytes::length`; `array::length`), the
+collection length is `size`, `alen`/`slen` and `array.len` are removed,
+`Numbers::ieq`/`ineq`/`feq`/`fneq` and `Strings::seq`/`sneq` are replaced by
+`Conv::==`/`!=`, `Numbers::fneg`/`fabs`/`fmax`/`fmin` become
+`neg.`/`abs.`/`max.`/`min.`, and `Booleans::and`/`or` are eager while `&&`/`||`
+stay short-circuiting.  A module that imports two natives exporting `length`
+unqualified must alias one with `as`.  The BAMSE `builtinVersion` becomes 2,
+so an index or unit built for the old native table is rejected as stale.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -116,6 +125,12 @@ The language work after `0.2.9.9` is fixed as follows.
   their nullary functions, `net.Socket`, `net.Listener` and `format.Builder`
   become opaque, and `net`, `http`, `format`, `path`, `bytes` and `math`
   become stable for the rest of `0.3`.
+- **`0.3.0.4` — stabilization and native naming.**  The native modules and
+  standard library use `length` for ordered sequences and `size` for
+  collections, remove the equality specialisations and the old float names,
+  make `and`/`or` eager, and specialise `Conv::==`/`!=` on `Int` to the
+  existing `IEQ`/`INEQ` opcodes.  The change is a library change with a
+  migration note and no deprecated aliases.
 - **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
   of FFI on a real task, and the first package with a native artifact that Mörkö
   distributes.
@@ -162,8 +177,9 @@ The interface and archive formats state their supported versions:
   back as a cache, so a stale interface does not skip checking.
 - BAMSE `formatVersion` 3 is the archive format; any other version is refused
   (`E0024`).
-- `marr.bamse` index `formatVersion` 1 and `builtinVersion` 1 are the index
-  format; a mismatch is `E0024`.
+- `marr.bamse` index `formatVersion` 1 and `builtinVersion` 2 are the index
+  format; a mismatch is `E0024`.  `builtinVersion` 1 names the table before
+  `0.3.0.4`.
 - `morko.lock` versions 1 and 2 are read; 2 is written.
 - `compilerVersion` records the compiler that wrote an artifact.  A mismatch
   makes the artifact stale for a consumer that checks it (BAMSE checks it and

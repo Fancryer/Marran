@@ -687,7 +687,7 @@ allNativeEntries = do
           , poly "tail" [tailT] [tailR] $
               TFunct (Funct (arr tailT tailR) (arr tailT tailR) Eff.fxError)
           , poly "empty" [emptyT] [emptyR] $ fn (arr emptyT emptyR) TBoolean
-          , poly "alen" [alenT] [alenR] $ fn (arr alenT alenR) TInt
+          , poly "length" [alenT] [alenR] $ fn (arr alenT alenR) TInt
           -- The element row of the input is its own variable, not the row the
           -- function costs: tying them together would make the result of
           -- `map sayn []` depend on the order the two are unified in.
@@ -817,11 +817,9 @@ allNativeEntries = do
         , ("%", tfunc TInt (TFunct $ Funct TInt TInt Eff.fxError))
         , ("quot", i2i), ("rem", i2i)
         , ("neg", i1i), ("abs", i1i), ("max", i2i), ("min", i2i)
-        , ("ieq", i2b), ("ineq", i2b)
         , (">", i2b), ("<", i2b), ("<=", i2b), (">=", i2b)
         , ("+.", f2f), ("-.", f2f), ("*.", f2f), ("/.", f2f), ("%.", f2f)
-        , ("fneg", f1f), ("fabs", f1f), ("fmax", f2f), ("fmin", f2f)
-        , ("feq", f2b), ("fneq", f2b)
+        , ("neg.", f1f), ("abs.", f1f), ("max.", f2f), ("min.", f2f)
         , ("<.", f2b), (">.", f2b), ("<=.", f2b), (">=.", f2b)
         , ("to_int", tfunc TFloat TInt), ("to_float", tfunc TInt TFloat)
         , ("compare_float_total", tfunc TFloat (tfunc TFloat TInt))
@@ -836,7 +834,7 @@ allNativeEntries = do
 
       stringsFields = field "Strings"
         [ ("++", tfunc TString s2s)
-        , ("slen", tfunc TString TInt)
+        , ("length", tfunc TString TInt)
         , ("is_empty", tfunc TString TBoolean)
         , ("starts_with", s2b), ("ends_with", s2b)
         , ("index_of", tfunc TString (tfunc TString TInt))
@@ -847,7 +845,6 @@ allNativeEntries = do
         , ("join", tfunc TString (tfunc strings TString))
         , ("trim", s2s), ("upper", s2s), ("lower", s2s)
         , ("contains", s2b), ("replace", s3s)
-        , ("seq", s2b), ("sneq", s2b)
         , ("compare", tfunc TString (tfunc TString TInt))
         , ("chars", tfunc TString strings)
         , ("ord", TFunct $ Funct TString TInt Eff.fxError)
@@ -860,6 +857,7 @@ allNativeEntries = do
         , ("^", tfunc TBoolean b2b), ("nor", tfunc TBoolean b2b)
         , ("nand", tfunc TBoolean b2b)
         , ("and", tfunc TBoolean b2b)
+        , ("or", tfunc TBoolean b2b)
         ]
 
       -- Byte strings.  The operations work on the opaque `Bytes` type and

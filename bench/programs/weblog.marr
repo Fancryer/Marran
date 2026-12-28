@@ -59,10 +59,10 @@ funct report (ls [String]) : {Output; Error} () =
 type Line = #{val route String; val status Int; val bytes Int}
 
 funct field (i Int) (ws [String]) : Maybe#[String] =
-  under Error to (Some (at ws i)) handle | error e => None
+  under Error to Some (at ws i) handle | error e => None
 
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle | error e => default
+  under Error to parse with [Int] text handle | error e => default
 
 funct make_line (route String) (statusText String) (sizeText String) : Line =
   #{

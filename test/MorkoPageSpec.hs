@@ -28,13 +28,29 @@ morkoPageSpec = describe "index page" $ do
   it "writes a catalog sorted by name" $ do
     let catalog =
           renderCatalog
-            [ CatalogEntry "tui" (mkVersion 0 2 0 []) "Widgets"
-            , CatalogEntry "map" (mkVersion 1 0 0 []) "Maps"
+            [ CatalogEntry "tui" (mkVersion 0 2 0 []) (range ">=0.2.9 <0.3.0") "Widgets"
+            , CatalogEntry "map" (mkVersion 1 0 0 []) (range ">=0.2.9 <0.3.0") "Maps"
             ]
     catalog `shouldSatisfy` T.isInfixOf "packages: ["
     catalog `shouldSatisfy` T.isInfixOf "name: \"map\""
+    catalog `shouldSatisfy` T.isInfixOf "marr: \">=0.2.9 <0.3.0\""
     let (_, afterMap) = T.breakOn "name: \"map\"" catalog
     afterMap `shouldSatisfy` T.isInfixOf "name: \"tui\""
+
+  it "reads a catalog back and requires the compiler range" $ do
+    let entries =
+          [ CatalogEntry "tui" (mkVersion 0 2 0 []) (range ">=0.2.9 <0.3.0") "Widgets"
+          ]
+    parseCatalog "index.av" (renderCatalog entries) `shouldBe` Right entries
+    catalogMessageOf
+      (T.unlines
+        [ "{"
+        , "  packages: ["
+        , "    { name: \"tui\" version: \"0.2.0\" description: \"Widgets\" }"
+        , "  ]"
+        , "}"
+        ])
+      `shouldSatisfy` T.isInfixOf "no `marr`"
 
   it "rejects an entry of another package" $
     messageOf (pageWith [entry "core" (mkVersion 0 1 0 [])])
@@ -134,6 +150,11 @@ messageOf :: T.Text -> T.Text
 messageOf text = case parsePage "index/tui.av" text of
   Left err -> meMessage err
   Right page -> error ("expected an error, got a page with " <> show (length (pageVersions page)) <> " versions")
+
+catalogMessageOf :: T.Text -> T.Text
+catalogMessageOf text = case parseCatalog "index.av" text of
+  Left err -> meMessage err
+  Right entries -> error ("expected an error, got " <> show (length entries) <> " catalog entries")
 
 range :: T.Text -> Range
 range = either (error . T.unpack) id . parseRange

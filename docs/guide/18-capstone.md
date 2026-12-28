@@ -106,12 +106,12 @@ what the program can do, and a handler removes exactly the effect it handles.
 
 ## 7. Where to go from here
 
-- [The syntax reference](../syntax.md) is the complete frozen surface.
-- [The standard library reference](../stdlib.md) lists every native name and
+- [The grammar](../reference-manual/03-grammar.md) and [lexical structure](../reference-manual/02-lexical.md) are the complete frozen surface.
+- [The standard library chapter](../reference-manual/10-standard-library.md) lists every native name and
   signature.
-- [Diagnostics](../errors.md) explains every code, including the loader errors
+- [Diagnostics](../reference-manual/11-diagnostics.md) explains every code, including the loader errors
   that have no code.
-- [Command line and configuration](../cli.md) covers `run`, `check`, `dump`,
+- [Command line and configuration](../reference-manual/12-cli.md) covers `run`, `check`, `dump`,
   the configuration file and the exit codes.
 - [The editor](../guide/04-editor.md) connects the language server to VS Code.
 

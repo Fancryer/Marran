@@ -51,20 +51,19 @@ import either [Either Left Right]
 import encoding [encode_utf8 decode_utf8]
 import either [either]
 
-opaque type Socket = #{val raw Int}
+opaque type Socket = #{raw Int}
 
-opaque type Listener = #{val raw Int}
+opaque type Listener = #{raw Int}
 
-type Address = #{val host String; val port Int}
+type Address = #{host String; port Int}
 
 //| A record literal carries an open row; typed helpers keep every branch at
 //| the same type.
-funct make_socket (raw Int) : Socket = #{val raw = raw}
+funct make_socket (raw Int) : Socket = #{raw}
 
-funct make_listener (raw Int) : Listener = #{val raw = raw}
+funct make_listener (raw Int) : Listener = #{raw}
 
-funct make_address (host String) (port Int) : Address =
-  #{val host = host; val port = port}
+funct make_address (host String) (port Int) : Address = #{host; port}
 
 funct connection (sock Socket) (address Address) : (Socket, Address) = (sock, address)
 

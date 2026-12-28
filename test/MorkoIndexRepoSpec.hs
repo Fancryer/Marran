@@ -40,6 +40,7 @@ morkoIndexRepoSpec = describe "index repository" $ do
       catalog `shouldSatisfy` T.isInfixOf "packages: ["
       catalog `shouldSatisfy` T.isInfixOf "name: \"tui\""
       catalog `shouldSatisfy` T.isInfixOf "version: \"0.2.0\""
+      catalog `shouldSatisfy` T.isInfixOf "marr: \">=0.3.0 <0.4.0\""
 
   it "drops a page whose entries are gone" $
     withRepositoryFixture $ \root -> do

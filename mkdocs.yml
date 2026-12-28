@@ -88,6 +88,7 @@ not_in_nav: |
 
 nav:
   - Home: index.md
+  - Release notes: release-notes.md
   - Guide:
       - Installation: guide/01-installation.md
       - Quickstart: guide/02-quickstart.md
@@ -125,13 +126,6 @@ nav:
           - 13. Artifacts and formats: reference-manual/13-artifacts.md
           - 14. Compatibility and versioning: reference-manual/14-compatibility.md
           - 15. Index: reference-manual/15-index.md
-      - Syntax: syntax.md
       - Names: names.md
-      - Standard library: stdlib.md
-      - Diagnostics: errors.md
-      - Command line: cli.md
-      - Av profile: av-profile.md
       - Packages: morko.md
-      - Package formats: morko-formats.md
-      - Ilyn schema: ilyn-schema.md
       - Known limitations: limitations.md

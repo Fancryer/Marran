@@ -1085,7 +1085,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , "  sayn (float_of_cfloat (cfloat_of_float 0.1));"
         , "  sayn (float_of_cdouble (cdouble_of_float (0.0 `/.` 0.0)));"
         , "  sayn (float_of_cdouble (cdouble_of_float (1.0 `/.` 0.0)));"
-        , "  sayn (float_of_cdouble (cdouble_of_float ((fneg 1.0) `/.` 0.0)));"
+        , "  sayn (float_of_cdouble (cdouble_of_float ((neg. 1.0) `/.` 0.0)));"
         , "  sayn (float_of_cfloat (cfloat_of_float (0.0 `/.` 0.0)))"
         ]
       case r of
@@ -1607,8 +1607,8 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       r <- runSourceWithInput "print_literals.marr" "" $ T.unlines
         [ "funct main () : {Output} () ="
         , "  sayn (to_int 1e3);"
-        , "  sayn (slen 'a\\nb');"
-        , "  sayn (slen 'a\\tb')"
+        , "  sayn (length 'a\\nb');"
+        , "  sayn (length 'a\\tb')"
         ]
       case r of
         Left err -> expectationFailure $ "the literals must parse and run: " ++ err
@@ -1644,7 +1644,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , "  sayn (add 1);"
         , "  sayn (map {x = + x 1});"
         , "  sayn (add 1 2);"
-        , "  sayn (seq (show (add 1)) '<partial: add>')"
+        , "  sayn (== (show (add 1)) '<partial: add>')"
         ]
       case r of
         Left err -> expectationFailure $ "printing a partial application must work: " ++ err
@@ -1778,7 +1778,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
     it "are visible without a local row declaration" $ do
       r <- runSourceWithInput "builtin_rows.marr" "" $ T.unlines
         [ "module Main"
-        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [_] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
         , ""
         , "funct io () : Io () = sayn 'io'"
         , ""
@@ -2265,26 +2265,35 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           "shorthand with an annotation must be rejected; got output: " ++ take 300 out
 
   describe "builtins are as lazy as the language" $ do
-    it "`and false x` never touches `x`" $ do
-      -- `and` used to force its second argument unconditionally, so a program
-      -- that short-circuited diverged instead.
-      r <- runSourceWithInput "lazy_and.marr" "" $ T.unlines
-        [ "funct spin (n Int) : Boolean = spin n"
+    it "`and` and `or` force both arguments left to right" $ do
+      -- Unlike `&&` and `||`, the word connectives are ordinary eager
+      -- natives: both arguments are forced, left to right, even when the
+      -- first one decides the result.
+      r <- runSourceWithInput "eager_boolean.marr" "" $ T.unlines
+        [ "funct no () : {Output} Boolean ="
+        , "  sayn 'no';"
+        , "  false"
+        , ""
+        , "funct yes () : {Output} Boolean ="
+        , "  sayn 'yes';"
+        , "  true"
         , ""
         , "funct main () : {Output} () ="
-        , "  sayn (and false (spin 1))"
+        , "  sayn (and (no ()) (yes ()));"
+        , "  sayn (or (yes ()) (no ()))"
         ]
       case r of
-        Left err -> expectationFailure $ "`and` must short-circuit: " ++ err
-        Right out -> filter (not . isReport) (lines out) `shouldBe` ["false"]
+        Left err -> expectationFailure $ "`and` and `or` must force both arguments: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["no", "yes", "false", "yes", "no", "true"]
 
     it "`and true x` is the value of `x`" $ do
       r <- runSourceWithInput "lazy_and_true.marr" "" $ T.unlines
         [ "funct spin (n Int) : Int = spin n"
         , ""
         , "funct main () : {Output} () ="
-        , "  sayn (and true (ieq 1 1));"
-        , "  sayn (and true (ieq 1 2))"
+        , "  sayn (and true (== 1 1));"
+        , "  sayn (and true (== 1 2))"
         ]
       case r of
         Left err -> expectationFailure $ "`and true x` must be `x`: " ++ err
@@ -2350,7 +2359,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       r <- runSourceWithInput "match_guard.marr" "" $ T.unlines
         [ "funct classify (n Int) : String ="
         , "  match (n) to"
-        , "    | x if (ieq x 0) => 'zero'"
+        , "    | x if (== x 0) => 'zero'"
         , "    | 1 => 'one'"
         , "    | 2 3 => 'two or three'"
         , "    | _ => 'other'"
@@ -2563,7 +2572,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
   --   it "a long tail-recursive loop finishes and prints its result" $ do
   --     r <- runSourceWithInput "long_loop.marr" "" $ T.unlines
   --       [ "funct step (i Int) (acc Int) : Int ="
-  --       , "  if ieq i 0 then acc else step (pred i) (+ acc 1)"
+  --       , "  if == i 0 then acc else step (pred i) (+ acc 1)"
   --       , ""
   --       , "funct main () : {Output} () ="
   --       , "  sayn (step 1000000 0)"
@@ -2577,9 +2586,9 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
   --     -- table of cells this loop is the one that used to exhaust the heap.
   --     r <- runSourceWithInput "gc_records.marr" "" $ T.unlines
   --       [ "funct burn (i Int) : Int ="
-  --       , "  if ieq i 0 then 0 else"
+  --       , "  if == i 0 then 0 else"
   --       , "    let garbage = #{ val left = i; val right = - i 1 } in"
-  --       , "    if ieq garbage@left 0 then 0 else burn (pred i)"
+  --       , "    if == garbage@left 0 then 0 else burn (pred i)"
   --       , ""
   --       , "funct main () : {Output} () ="
   --       , "  sayn (burn 200000)"
@@ -2634,14 +2643,14 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["3", "4"]
 
     it "refuses a native name of a module that was not imported" $ do
-      -- `slen` belongs to `Strings`, which this module did not import, so the
+      -- `length` belongs to `Strings`, which this module did not import, so the
       -- checker reports it although the interpreter has the value below.
       r <- runSource "native_hidden.marr" "" $ T.unlines
         [ "module Main"
         , "import @native Numbers"
         , ""
         , "funct main () : {Output} () ="
-        , "  sayn (slen 'abc')"
+        , "  sayn (length 'abc')"
         ]
       case r of
         Left err -> err `shouldSatisfy` isInfixOf "E0007"
@@ -2695,7 +2704,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       r <- runSourceWithInput "decimal_remainder.marr" "" $ T.unlines
         [ "funct main () : {Output} () ="
         , "  sayn (5.7 `%.` 6.28);"
-        , "  sayn (fneg 7.5 `%.` 2.0);"
+        , "  sayn (neg. 7.5 `%.` 2.0);"
         , "  sayn (6.28 `%.` 2.0)"
         ]
       case r of
@@ -2709,9 +2718,9 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (1.0 `/.` 0.0);"
-        , "  sayn ((fneg 1.0) `/.` 0.0);"
+        , "  sayn ((neg. 1.0) `/.` 0.0);"
         , "  sayn (0.0 `/.` 0.0);"
-        , "  sayn (feq (0.0 `/.` 0.0) (0.0 `/.` 0.0));"
+        , "  sayn (== (0.0 `/.` 0.0) (0.0 `/.` 0.0));"
         , "  sayn (compare_float (0.0 `/.` 0.0) (0.0 `/.` 0.0));"
         , "  sayn (compare_float (1.0 `/.` 0.0) 100.0);"
         , "  sayn (compare_float (0.0 `/.` 0.0) (1.0 `/.` 0.0))"
@@ -2772,7 +2781,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , "  sayn (sub 1 3 'abcdef');"
         , "  sayn (sub 0 100 'abc');"
         , "  sayn (sub 10 2 'abc');"
-        , "  sayn (slen (sub 2 0 'abc'))"
+        , "  sayn (length (sub 2 0 'abc'))"
         ]
       case r of
         Left err -> expectationFailure $ "`sub` must not fail on a long length: " ++ err
@@ -2787,7 +2796,7 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (const 1 (spin 2));"
-        , "  sayn (alen (map {x = spin x} []))"
+        , "  sayn (array_length (map {x = spin x} []))"
         ]
       case r of
         Left err -> expectationFailure $ "`const` and `map` must not force: " ++ err
@@ -2852,11 +2861,11 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       -- mentions it.  A conditional Read must not turn that into a definite
       -- one: the declaration only decides it after the signature is known.
       r <- runSourceWithInput "read_unresolved_pure.marr" "" $ T.unlines
-        [ "import array [foldl len]"
+        [ "import array [foldl length as array_length]"
         , "funct myempty [K] () : [K] = []"
         , ""
         , "funct main () : {Output} () ="
-        , "  sayn (len (foldl {acc p = acc} (myempty ()) [(1, 2), (3, 4)]))"
+        , "  sayn (array_length (foldl {acc p = acc} (myempty ()) [(1, 2), (3, 4)]))"
         ]
       case r of
         Left err -> expectationFailure $
@@ -2865,14 +2874,14 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "accepts a mention whose local val resolves to a pure type" $ do
       r <- runSourceWithInput "read_local_pure.marr" "" $ T.unlines
-        [ "import array [len]"
+        [ "import array [length as array_length]"
         , "funct myempty [K] () : [K] = []"
         , ""
         , "funct f () : {} Int ="
         , "  val m = myempty ();"
         , "  val g = {(u) = m};"
         , "  val y : [Int] = m;"
-        , "  len (g ())"
+        , "  array_length (g ())"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (f ())"
@@ -2884,11 +2893,11 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "charges Read when the unsolved type becomes a state array" $ do
       r <- runSourceWithInput "read_unresolved_state.marr" "" $ T.unlines
-        [ "import array [foldl len]"
+        [ "import array [foldl length as array_length]"
         , "funct emptyState () : {} [#{var n : Int}] = []"
         , ""
         , "funct f () : {} Int ="
-        , "  len (foldl {acc p = acc} (emptyState ()) (emptyState ()))"
+        , "  array_length (foldl {acc p = acc} (emptyState ()) (emptyState ()))"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (f ())"
@@ -2900,14 +2909,14 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
 
     it "charges Read when a local val resolves to a state array" $ do
       r <- runSourceWithInput "read_local_state.marr" "" $ T.unlines
-        [ "import array [len]"
+        [ "import array [length as array_length]"
         , "funct myempty [K] () : [K] = []"
         , ""
         , "funct f () : {} Int ="
         , "  val m = myempty ();"
         , "  val g = {(u) = m};"
         , "  val y : [#{var n : Int}] = m;"
-        , "  len (g ())"
+        , "  array_length (g ())"
         , ""
         , "funct main () : {Output} () ="
         , "  sayn (f ())"

@@ -3,7 +3,7 @@ module Random [random_float random_boolean random_string seed random_int choose 
 import @native Random [random_float random_boolean random_string random_seed]
 import @native Numbers [+ - >]
 import @native Conv [==]
-import array [len at]
+import array [length as array_length at]
 import @native Error [error]
 import list [List Nil Cons length reverse of_array to_array]
 import maybe [Maybe Some None]
@@ -19,10 +19,10 @@ funct random_int (lo Int) (hi Int) : {Random; Error} Int =
     Random::random_int lo hi
 
 funct choose [A] (xs [A]) : {Random; Error} A =
-  if len xs `==` 0 then
+  if array_length xs `==` 0 then
     error 'choose: the array is empty'
   else
-    at xs $ Random::random_int 0 $ len xs `-` 1
+    at xs $ Random::random_int 0 $ array_length xs `-` 1
 
 //| Remove the element at @i@, if there is one.  The shuffle only asks for an
 //| index that exists; the `Maybe` keeps the helper total without an `Error`.

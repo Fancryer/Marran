@@ -93,7 +93,7 @@ call:
 
 ```marr
 sayn $ add_two 41;        //| 43
-sayn $ alen $ args ();    //| the same as sayn (alen (args ()))
+sayn $ length $ args ();  //| the same as sayn (length (args ()))
 ```
 
 A backtick pair writes a function infix: ``a `add` b`` is `add a b`.  It is

@@ -996,13 +996,17 @@ instance Pretty TopLevelStat where
   pretty = \case
     SFunctDef _ f -> pretty f
     SConstDef _ c -> pretty c
+    STypeDef _ n ps t -> T.concat
+      [ "type ", n
+      , if null ps then "" else T.concat [" [", T.unwords ps, "]"]
+      , " = ", pretty t
+      ]
     SRowDef _ r -> pretty r
     SEffDef _ e -> pretty e
     SForeignEffectDef _ e -> pretty e
     SForeignTypeDef _ d -> T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
     SOpaqueDef _ d -> T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
     SEnumDef _ e -> pretty e
-    s -> T.pack $ show s
 
 data FunctDecl = FunctDecl {
   fName  :: Text,

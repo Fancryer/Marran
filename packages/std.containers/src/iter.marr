@@ -26,7 +26,7 @@ import @native Booleans [&& ||]
 import list [List Nil Cons reverse to_array]
 import maybe [Maybe]
 
-enum Iter [T] | Done | Yield (val item T) (val rest Iter#[T])
+enum Iter [T] | Done | Yield (item T) (rest Iter#[T])
 
 funct of_array [A] (a [A]) : Iter#[A] =
   match a to | [] => Done | [h; t] => Yield h $ of_array t
@@ -106,5 +106,5 @@ funct to_array [A] (it Iter#[A]) : [A] = to_array_go it Nil
 //|   gigabytes.
 funct to_array_go [A] (it Iter#[A]) (acc List#[A]) : [A] =
   match it to
-  | #Done => list::to_array (reverse acc)
-  | #Yield x xs => to_array_go xs (Cons x acc)
+  | #Done => list::to_array $ reverse acc
+  | #Yield x xs => to_array_go xs $ Cons x acc

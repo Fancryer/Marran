@@ -36,6 +36,11 @@ morkoSiteSpec = describe "index site" $ do
     let pageSource = siteFile "tui.html" [page "tui" [sample, newer]]
     pageSource `shouldSatisfy` inOrder ["<h3>0.2.0</h3>", "<h3>0.1.0</h3>"]
 
+  it "gives every version an anchor equal to its version" $ do
+    let pageSource = siteFile "tui.html" [page "tui" [sample, newer]]
+    pageSource `shouldSatisfy` has "<section class=\"version\" id=\"0.2.0\">"
+    pageSource `shouldSatisfy` has "<section class=\"version\" id=\"0.1.0\">"
+
   it "names the compiler range, the digest and the tarball of every version" $ do
     let pageSource = siteFile "tui.html" [page "tui" [sample, newer]]
     pageSource `shouldSatisfy` has "<code>&gt;=0.2.9 &lt;0.3.0</code>"

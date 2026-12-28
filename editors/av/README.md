@@ -1,6 +1,6 @@
 # Mårran Av
 
-Syntax highlighting for the two [Av profiles](https://github.com/Fancryer/Marran/blob/0.3/docs/av-profile.md)
+Syntax highlighting for the two [Av profiles](https://github.com/Fancryer/Marran/blob/0.3/docs/reference-manual/13-artifacts.md#131-the-av-data-profiles)
 used by Mårran:
 
 - `av` — the configuration profile used by `marr.av` and `morko.av`, and the

@@ -1,6 +1,6 @@
 """A Pygments lexer for the two Av profiles of Mårran.
 
-Both profiles share the data core in ``docs/av-profile.md``: maps, lists,
+Both profiles share the data core in ``docs/reference-manual/13-artifacts.md`` §13.1: maps, lists,
 strings, integers, atoms and ``;`` comments.  The profiles differ in whether
 the colon is required and whether the document is one map, but those are parser
 rules; lexically they are the same language.  This lexer is presentation only.

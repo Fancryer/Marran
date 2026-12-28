@@ -8,7 +8,7 @@ module Args [Spec Parsed parse has_flag option positional]
 //|   starts with a single `-` is rejected rather than guessed at.  A later
 //|   occurrence of an option wins.
 
-import @native Strings [++ slen sub]
+import @native Strings [++ length sub]
 import array [concat any filter]
 import @native Conv [==]
 import @native Booleans [not]
@@ -18,9 +18,9 @@ import either [Either Left Right]
 import maybe [Maybe Some None]
 import text [starts_with index_of]
 
-type Spec = #{val flags [String]; val options [String]}
+type Spec = #{flags [String]; options [String]}
 
-type Parsed = #{val flags [String]; val options [String, String]; val positional [String]}
+type Parsed = #{flags [String]; options [String, String]; positional [String]}
 
 funct parse (spec Spec) (args [String]) : Either#[String; Parsed] =
   match duplicate spec to
@@ -38,14 +38,14 @@ funct duplicate (spec Spec) : Maybe#[String] =
   match spec@flags to
   | [] => None
   | [name; rest] =>
-    if member name spec@options then Some name else duplicate #{spec | val flags = rest}
+    if member name spec@options then Some name else duplicate #{spec | flags = rest}
 
 //| A record literal carries an open row until something closes it; building
 //|   `Parsed` in a typed helper keeps the `Right` branches from arguing over
 //|   the row variable.
 funct make_parsed (flags [String]) (options [String, String]) (positional [String])
   : Parsed
-  = #{val flags = flags; val options = options; val positional = positional}
+  = #{flags; options; positional}
 
 funct go
   (spec Spec)
@@ -56,8 +56,8 @@ funct go
   : Either#[String; Parsed]
   =
     match tokens to
-    | [] => Right (make_parsed flags options positional)
-    | ['--'; rest] => Right (make_parsed flags options (concat [positional, rest]))
+    | [] => Right $ make_parsed flags options positional
+    | ['--'; rest] => Right $ make_parsed flags options $ concat [positional, rest]
     | [token; rest] =>
       if starts_with '--' token then
         parse_long spec token rest flags options positional
@@ -75,11 +75,11 @@ funct parse_long
   (positional [String])
   : Either#[String; Parsed]
   =
-    val body = sub 2 (slen token `-` 2) token;
+    val body = sub 2 (length token `-` 2) token;
     match index_of '=' body to
     | #Some i =>
       val name = sub 0 i body;
-      val value = sub (i `+` 1) (slen body `-` i `-` 1) body;
+      val value = sub (i `+` 1) (length body `-` i `-` 1) body;
       if member name spec@flags then
         Left $ '`--' `++` name `++` '` is a flag, not an option with a value'
       else if member name spec@options then

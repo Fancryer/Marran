@@ -3,7 +3,7 @@
 Status: reference for `0.3.0`.  The design decisions behind it are in
 `design/morko-0.2.9.1.md`; this page is the user-facing reference, and the
 exact bytes of every file are in
-[Package file formats](morko-formats.md).
+[chapter 13](reference-manual/13-artifacts.md#134-package-files) of the reference manual.
 
 The commands here work against an index you point at yourself
 (`MORKO_REGISTRY`, section 5).  The hosted registry ships with the first
@@ -75,7 +75,8 @@ a consumer runs.  Dependencies of a package being built are resolved against
 
 `morko index site --out DIR` renders the human half of the same repository:
 `index.html` with every package, its newest version and its description, and
-one `<name>.html` per package with every version, its compiler range, licence,
+one `<name>.html` per package with every version (each section carries an
+anchor equal to its version, for example `#0.2.0`), its compiler range, licence,
 repository, dependencies, tarball link and digest.  It reads `entries/` like
 `index build`, and the output is deterministic, so two runs over the same tree
 are the same bytes.  It writes only `*.html`: a page whose entries are gone is
@@ -103,7 +104,8 @@ two.  Alone, it prints one row per package in the lock: the name, the version,
 the source and whether the tree is on disk — `present` under
 `.marran/packages/`, `missing` (`morko fetch` restores it), `in place` for a path
 dependency and `—` for a builtin the compiler carries.  `--registry` prints the
-catalog the index publishes: one row per name with its newest version and its
+catalog the index publishes as `NAME`, `VERSION`, `MARR` and `DESCRIPTION`: one
+row per name with its newest version, that version's compiler range and its
 description.  A name argument means the versions of that package, newest first,
 with each entry's compiler range and whether it is yanked; `--local <name>` asks
 the same question about the project's lock instead.  `--format av` prints a
@@ -293,9 +295,11 @@ with a fourth.
 The HTML a person reads is generated from `entries/` at deploy time by
 `morko index site` (section 1), not committed.  The root of the same site is
 `index.av`, a catalog sorted by name:
-`{ packages: [ { name, version, description } ] }`, where `version` is the
-newest one the package has.  It is for the site and for a future search; a
-resolution never reads it.
+`{ packages: [ { name, version, marr, description } ] }`, where `version` is the
+newest one the package has and `marr` is that version's compiler range; `marr`
+is required, so an index built before the field existed is rejected until
+`morko index build` rewrites it.  It is for the site, `morko list --registry`
+and a future search; a resolution never reads it.
 
 Nothing is ever deleted from a cache:
 
@@ -353,7 +357,7 @@ morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
   paths, fixed timestamps and owners, no symlinks, no `..`), so the same tree
   has the same `sha256`; `.git/`, `.marran/` and `morko.lock` are not part of a
   package.  The exact archive is in
-  [Package file formats §4.4](morko-formats.md#44-the-tarball).
+  [the package tarball](reference-manual/13-artifacts.md#1345-the-package-tarball).
 - The release is `v<version>` in the repository named by `repository`
   (`https://github.com/<owner>/<repo>`).  An existing release is used, a
   missing one is created, and a published version is immutable: an asset with

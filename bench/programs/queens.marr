@@ -45,7 +45,7 @@ funct place (n Int) (depth Int) (placed List#[Int]) : Int =
   if depth `==` n then 1 else scan_cols n 0 depth placed
 
 funct int_or (default Int) (text String) : Int =
-  under Error to (parse with [Int] text) handle | error e => default
+  under Error to parse with [Int] text handle | error e => default
 
 funct run (body String) : {Output} () =
   val n = int_or 0 (trim body);

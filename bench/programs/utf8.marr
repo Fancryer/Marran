@@ -5,7 +5,7 @@ module Main
 //| back to text.  This is the Encoding + Bytes + Text path.
 
 import @native Output [sayn]
-import @native Strings [++ slen]
+import @native Strings [++ length as string_length]
 import @native Conv [show ==]
 import @native Booleans [&&]
 import @native System [args]
@@ -49,9 +49,9 @@ funct report (text String) : {Output; Error} () =
   sayn (format
     'RESULT bytes={} chars={} hex={} b64={} roundtrip={}'
     [ show n
-    , show (slen text)
-    , show (slen hex)
-    , show (slen b64)
+    , show (string_length text)
+    , show (string_length hex)
+    , show (string_length b64)
     , show (roundtrip bs text)
     ])
 

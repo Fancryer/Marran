@@ -69,17 +69,12 @@ for the conformance model and the scope of the conformance suite.
 
 ## Related reference pages
 
-The descriptive pages linked below describe the same surface from a different
-angle and remain useful for orientation; the corresponding chapters of this
-manual are normative.
+The pages linked below have distinct roles outside the chapters: they are a
+usage guide, a conventions note and the consolidated limitation record.  The
+chapters of this manual are normative wherever they overlap.
 
-- [Syntax](syntax.md)
-- [Names](names.md)
-- [Standard library](stdlib.md)
-- [Diagnostics](errors.md)
-- [Command line](cli.md)
-- [Av profile](av-profile.md)
 - [Packages and `morko`](morko.md)
-- [Package formats](morko-formats.md)
-- [`ilyn` schema](ilyn-schema.md)
+- [Names in Mårran](names.md) — naming conventions and orientation; chapters 2
+  and 4 are normative
 - [Known limitations and deprecations](limitations.md)
+- [Release notes](release-notes.md) — generated from `CHANGELOG.md`

@@ -28,7 +28,7 @@ import @native Booleans [not]
 import @native Error [error]
 import maybe [Maybe]
 
-enum Either [L R] | Left (val value L) | Right (val value R)
+enum Either [L R] | Left (value L) | Right (value R)
 
 funct is_left [L R] (e Either#[L; R]) : Boolean =
   match e to | #Left _ => true | _ => false

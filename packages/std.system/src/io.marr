@@ -1,13 +1,14 @@
 module Io [
-  read_line
+  Input [
+    read_string as read_line
+    read_all_lines as read_lines
+    read_all
+    read_int
+    read_float
+    read_boolean
+  ]
   read_line_opt
-  read_lines
-  read_all
-  read_int
-  read_float
-  read_boolean
-  esay
-  esayn
+  Output [esay esayn]
 ]
 
 //| The standard streams.
@@ -20,24 +21,14 @@ module Io [
 //|   `say` and `sayn`.  Standard error is still the `Output` effect: there is
 //|   no separate row.
 
-import @native Input [read_string input_eof read_int read_float read_boolean]
-
+import @native Input
 import @native Output
 
 import maybe [Maybe Some None]
 
-funct read_line () : {Input} String = read_string ()
-
 funct read_line_opt () : {Input} Maybe#[String] =
-  if input_eof () then None else Some $ read_line ()
+  if Input::input_eof () then None else Some $ Input::read_string ()
 
 //| Read until end of input.  The loop lives in the native operation: a loop
 //| written here keeps one interpreter frame per line, which is what made a
 //| large file exhaust the heap.
-funct read_lines () : {Input} [String] = Input::read_all_lines ()
-
-funct read_all () : {Input} String = Input::read_all ()
-
-funct esay (s String) : {Output} () = Output::esay s
-
-funct esayn (s String) : {Output} () = Output::esayn s

@@ -1,7 +1,7 @@
 module Main
 import @native Numbers [% * +]
 import @native Arrays [
-  alen
+  length
   at
   concat
   drop
@@ -23,7 +23,7 @@ import @native Output [sayn]
 funct main () : {Output; Error} () =
   val xs = [1, 2, 3, 4];
   sayn xs;
-  sayn (alen xs);
+  sayn (length xs);
   sayn (at xs 1);
   sayn (map {x = * x 2} xs);
   sayn (filter {x = == 0 (% x 2)} xs);

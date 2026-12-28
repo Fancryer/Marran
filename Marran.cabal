@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.3.0.3
+version:        0.3.0.4
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://fancryer.github.io/Marran/
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -22,12 +22,9 @@ extra-source-files:
     test-ffi/mock.c
     CHANGELOG.md
     CITATION.cff
-    docs/syntax.md
     docs/names.md
-    docs/av-profile.md
     docs/patterns.md
-    docs/ilyn-schema.md
-    docs/cli.md
+    docs/release-notes.md
     packages/std.containers/marr.av
     packages/std.core/marr.av
     packages/std.math/marr.av

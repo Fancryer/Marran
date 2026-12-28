@@ -1,5 +1,6 @@
 module Main
-import @native Numbers [+ < ieq pred]
+import @native Numbers [+ < pred]
+import @native Conv [==]
 import @native Booleans [not]
 import @native Memory [force]
 import @native Output [say sayn]
@@ -21,7 +22,7 @@ funct guess_game () : Main () =
     {
       val guess = force $ read_int ();
       attempts := + 1 attempts;
-      if ieq guess secret then
+      if guess `==` secret then
         (guessed := true; say 'Correct! You took '; say attempts; sayn ' attempts.')
       else if < guess secret then sayn 'Too low!' else sayn 'Too high!'
     }

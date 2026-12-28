@@ -1,7 +1,7 @@
 module Main
 import @native Numbers [* + /]
 import @native Strings [++]
-import @native Arrays [alen map]
+import @native Arrays [length map]
 import @native Conv [show]
 import @native Output [sayn]
 import @native Error [try]
@@ -43,4 +43,4 @@ funct main () : {Output} () =
   ];
   val reports = map report exprs;
   map {r = sayn (r@source `++` ' = ' `++` r@result)} reports;
-  sayn ('total expressions: ' `++` show (alen reports))
+  sayn ('total expressions: ' `++` show (length reports))

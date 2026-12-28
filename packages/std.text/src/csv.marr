@@ -1,6 +1,6 @@
 module Csv [parse_csv show_csv]
 
-import @native Strings [++ slen sub join contains replace ord chars]
+import @native Strings [++ length sub join contains replace ord chars]
 import @native Numbers [+ - <]
 import @native Conv [== show]
 import @native Booleans [not && ||]

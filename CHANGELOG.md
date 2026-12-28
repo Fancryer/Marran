@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.4 - 2026-12-28
+
+Stabilization, documentation cleanup and the native/standard-library naming
+cleanup.
+
+- Ordered sequences use `length`: `Arrays::length` replaces `alen`,
+  `Strings::length` replaces `slen`, `array::length` replaces `array.len`, and
+  `bytes::length` is the length of a `Bytes` value; `map`, `set` and `file`
+  keep `size`.  `Numbers::ieq`, `ineq`, `feq`, `fneq` and `Strings::seq`,
+  `sneq` are removed in favour of `Conv::==` and `Conv::!=`; the float
+  unary/min/max names become `neg.`, `abs.`, `max.` and `min.`.  The change
+  ships with migration notes and no deprecated aliases.
+- `Booleans::and` and the new `Booleans::or` force both arguments left to right;
+  `&&` and `||` remain short-circuiting.  `Conv::==` and `Conv::!=` with the
+  instantiated type `Int -> Int -> Boolean` compile to the existing `IEQ` and
+  `INEQ` opcodes; `Float` and `String` comparisons stay on the generic native
+  call.  Fused `Float`/`String` comparison opcodes are recorded in the backlog.
+- The BAMSE `builtinVersion` is 2, naming the new native table; an index or unit
+  built for the old table is rejected as stale.
+- The standard-library packages move to version `0.3.0.4` with compiler
+  range `>=0.3.0.4 <=0.3.0.4` and exact `=0.3.0.4` dependency pins; the
+  `0.2.9.5` tarballs stay for older compilers.
+- `morko list --registry` prints `NAME`, `VERSION`, `MARR` and `DESCRIPTION`;
+  the compiler range is the newest version's range.  The catalog `index.av`
+  now carries `marr` as a required field, so an older index must be rebuilt
+  with `morko index build`.  Each version section of a generated package page
+  has an anchor equal to its version (`#0.2.0`).
+- The documentation site is audited: the near-duplicate companion pages for the
+  standard library, CLI, diagnostics, syntax, Av profiles, the `ilyn` schema and
+  package formats are removed and the guide links to the normative reference
+  chapters.  A Release notes page generated from this file by
+  `docs/tools/release_notes.py` is linked from the home page and checked in CI.
+- The parser, checker, interpreter, TROLL/BAMSE generation, tests, examples,
+  benchmarks and documentation use the new names and semantics.  The
+  standard-library manifests accept compiler `0.3.0.4`.
+
 ## 0.3.0.3 - 2026-12-26
 
 Top-level constants and stabilization of the provisional standard-library

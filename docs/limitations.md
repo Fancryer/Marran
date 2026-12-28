@@ -141,8 +141,10 @@ stable name still ships with a migration note in `0.3` per chapter 14 §14.4.
 The native `File`, `Process` and `Time` modules are provisional for the rest
 of `0.3` because their operation prefixes were removed in `0.3.0.2`; the
 unprefixed names are normative for `0.3.0.2`.  `net`, `http`, `format`,
-`path`, `bytes` and `math` are stable from `0.3.0.3` on.  The eight packages
-remain at version `0.2.9.5` while the compiler release is `0.3.0`.
+`path`, `bytes` and `math` are stable from `0.3.0.3` on.  From `0.3.0.4` on
+the eight packages carry version `0.3.0.4` and the compiler range
+`>=0.3.0.4 <=0.3.0.4`; the `0.2.9.5` packages remain the snapshot for older
+compilers.
 
 ### Guide and manual examples
 
@@ -152,6 +154,23 @@ CI by `GuideSpec`.  The reference-manual examples live under
 `ReferenceManualSpec`, which also requires each example to appear verbatim in
 its chapter of the manual.  Snippets that are fragments rather than complete
 programs remain illustrative; the normative rules are in the prose and tables.
+
+### Migration to native and standard-library names
+
+`0.3.0.4` is a breaking library change with migration notes and no deprecated
+aliases.  Ordered sequences use `length`: `Arrays::length` replaces `alen`,
+`Strings::length` replaces `slen`, `array::length` replaces `array.len`, and
+`bytes::length` returns the length of a `Bytes` value; collections keep `size`
+(`map::size`, `set::size`, `file::size`).  `Numbers::ieq`, `ineq`, `feq`, `fneq`
+and `Strings::seq`/`sneq` are removed; use `Conv::==` and `Conv::!=`.  The
+integer `Conv::==`/`!=` compile to `IEQ`/`INEQ`; `Float` and `String` comparisons
+stay on the generic native call.  The float unary and min/max names are
+`neg.`, `abs.`, `max.` and `min.`.  `Booleans::and` and the new
+`Booleans::or` force both arguments left to right; `&&` and `||` remain
+short-circuiting.  A module that imports both `Strings` and `Arrays`
+unqualified now has two `length` names and must alias one with `as`.
+`builtinVersion` becomes 2, so rebuild a `marr.bamse` tree written for the old
+native table.  Separate `Length` and `Size` protocols are planned for `0.3.4`.
 
 ### Migration to module constants
 
@@ -176,7 +195,10 @@ spellings in the `0.3` line.
 
 ## Deprecations
 
-The `0.3.0` surface contains no names marked deprecated.  The deprecation
+The `0.3.0` surface contains no names marked deprecated.  The optional
+migration scope of `0.3.0.4` is closed: the native and standard-library renames
+are an immediate breaking library change with migration notes and no deprecated
+aliases, and no old spelling waits for a warning window.  The deprecation
 policy and support window are in
 [chapter 14](reference-manual/14-compatibility.md) §14.3–§14.4: before `1.0`,
 language and library changes land in minor releases; a name to be removed is

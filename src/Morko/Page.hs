@@ -31,7 +31,7 @@ import Ilyn (list, obj, renderDocument, text)
 import Morko.Av (asList, asMap, findEntry, knownKeys, noDuplicateKeys)
 import Morko.Error (MorkoError, morkoErrorAt, morkoErrorNoSpan)
 import Morko.Index (IndexEntry(..), entryAsValue, parseEntryValue)
-import Version (Version, parseVersion, renderVersion)
+import Version (Range, Version, parseRange, parseVersion, renderRange, renderVersion)
 
 -- | Every version of one package, oldest first.
 data PackagePage = PackagePage
@@ -87,12 +87,14 @@ parsePage file source = do
         )
   pure (PackagePage name versions)
 
--- | One line of the index catalog: the name, its newest version and what the
---   package says it is.  The catalog is for the site's front page and a future
---   search; a resolution never reads it.
+-- | One line of the index catalog: the name, its newest version, that
+--   version's compiler range and what the package says it is.  The catalog is
+--   for the site's front page, @morko list --registry@ and a future search; a
+--   resolution never reads it.
 data CatalogEntry = CatalogEntry
   { catalogName :: Text
   , catalogVersion :: Version
+  , catalogMarr :: Range
   , catalogDescription :: Text
   } deriving (Eq, Show)
 
@@ -123,8 +125,13 @@ parseCatalog file source = do
       Left problem -> Left (morkoErrorAt file source
         (Av.valueSpan item) ("`version` is " <> problem))
       Right parsed -> Right parsed
+    marrText <- required "marr" itemFields
+    marr <- case parseRange marrText of
+      Left problem -> Left (morkoErrorAt file source
+        (Av.valueSpan item) ("`marr` is " <> problem))
+      Right parsed -> Right parsed
     description <- required "description" itemFields
-    pure (CatalogEntry name version description)
+    pure (CatalogEntry name version marr description)
   let names = map catalogName entries
   unless (length (nub names) == length names) $
     Left (morkoErrorAt file source packagesSpan "a package is written twice")
@@ -144,7 +151,7 @@ catalogKeys :: [Text]
 catalogKeys = ["packages"]
 
 catalogEntryKeys :: [Text]
-catalogEntryKeys = ["name", "version", "description"]
+catalogEntryKeys = ["name", "version", "marr", "description"]
 
 -- | The canonical text the index generator writes.
 renderPage :: PackagePage -> Text
@@ -170,5 +177,6 @@ renderCatalog entries =
       obj
         [ ("name", text (catalogName entry))
         , ("version", text (renderVersion (catalogVersion entry)))
+        , ("marr", text (renderRange (catalogMarr entry)))
         , ("description", text (catalogDescription entry))
         ]

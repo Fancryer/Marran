@@ -1,6 +1,6 @@
 module Main
 import @native Numbers [* +]
-import @native Strings [slen]
+import @native Strings [length]
 import @native Output [sayn]
 
 //| resume transforms an operation, a clause without resume aborts and `then`
@@ -16,7 +16,8 @@ funct guarded () : {Ask} Int = val n = ask 'only'; val never = abort 0; + n neve
 
 funct main () : {Output} () =
   sayn
-    (under Ask to sum_asked () handle | ask label => resume (slen label) | abort n => n);
+    (under Ask to sum_asked () handle | ask label => resume (length label) | abort n => n
+    );
   sayn (under Ask to guarded () handle | ask label => resume 4 | abort n => n);
   sayn
     (under Ask to sum_asked ()
