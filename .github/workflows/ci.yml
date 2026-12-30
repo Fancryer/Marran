@@ -32,25 +32,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-stack-root-
 
-      - name: Set up Stack
+      - name: Set up Haskell
         uses: haskell-actions/setup@v2
         id: setup
         with:
           enable-stack: true
           stack-version: "latest"
           ghc-version: "9.12.4"
-          stack-no-global: true
-          stack-setup-ghc: false
-
-      - name: Install GHC
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            stack setup 9.12.4 && exit 0
-            echo "stack setup failed (attempt $attempt)"
-            sleep 10
-          done
-          exit 1
+          cabal-update: false
 
       - name: Cache the build
         uses: actions/cache@v5
@@ -62,28 +51,28 @@ jobs:
             ${{ runner.os }}-stack-
 
       - name: Build
-        run: stack build --no-terminal
+        run: stack --system-ghc --no-install-ghc build --no-terminal
 
       # The tree is canonical, so a file that is written in a shape the
       # formatter would change says so here rather than in a review diff.
       - name: Canonical layout
-        run: stack exec -- marran fmt --check app packages
+        run: stack --system-ghc --no-install-ghc exec -- marran fmt --check app packages
 
       # The LSP smoke test drives a real server over pipes; it is skipped
       # when MARRAN_EXE points at nothing, and the built binary is right here.
       - name: Test
         shell: bash
-        run: MARRAN_EXE="$(stack path --local-install-root)/bin/marran" stack test --no-terminal
+        run: MARRAN_EXE="$(stack --system-ghc --no-install-ghc path --local-install-root)/bin/marran" stack --system-ghc --no-install-ghc test --no-terminal
 
       - name: Package manager
         shell: bash
         # The two binaries as a user runs them, with `--locked` and `--offline`,
         # against a path dependency: no registry and no network (design §10).
-        run: bash .github/scripts/morko-smoke.sh "$(stack path --local-install-root)/bin"
+        run: bash .github/scripts/morko-smoke.sh "$(stack --system-ghc --no-install-ghc path --local-install-root)/bin"
 
       - name: Frozen documents
         shell: bash
         run: test -s docs/reference-manual/03-grammar.md && test -s docs/names.md
 
       - name: Conformance suite
-        run: stack test --no-terminal --test-arguments "--match conformance"
+        run: stack --system-ghc --no-install-ghc test --no-terminal --test-arguments "--match conformance"

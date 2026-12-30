@@ -78,25 +78,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-stack-root-
 
-      - name: Set up Stack
+      - name: Set up Haskell
         uses: haskell-actions/setup@v2
         id: setup
         with:
           enable-stack: true
           stack-version: "latest"
           ghc-version: "9.12.4"
-          stack-no-global: true
-          stack-setup-ghc: false
-
-      - name: Install GHC
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            stack setup 9.12.4 && exit 0
-            echo "stack setup failed (attempt $attempt)"
-            sleep 10
-          done
-          exit 1
+          cabal-update: false
 
       - name: Cache the build
         uses: actions/cache@v5
@@ -108,11 +97,11 @@ jobs:
             ${{ runner.os }}-${{ matrix.target }}-stack-
 
       - name: Build and install the executable
-        run: stack build --no-terminal --copy-bins --local-bin-path dist
+        run: stack --system-ghc --no-install-ghc build --no-terminal --copy-bins --local-bin-path dist
 
       - name: Test
         if: matrix.target == 'linux-x64'
-        run: stack test --no-terminal
+        run: stack --system-ghc --no-install-ghc test --no-terminal
 
       - name: Pack the executables
         run: >-
