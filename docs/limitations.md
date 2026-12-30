@@ -141,10 +141,10 @@ stable name still ships with a migration note in `0.3` per chapter 14 §14.4.
 The native `File`, `Process` and `Time` modules are provisional for the rest
 of `0.3` because their operation prefixes were removed in `0.3.0.2`; the
 unprefixed names are normative for `0.3.0.2`.  `net`, `http`, `format`,
-`path`, `bytes` and `math` are stable from `0.3.0.3` on.  From `0.3.0.4` on
-the eight packages carry version `0.3.0.4` and the compiler range
-`>=0.3.0.4 <0.4.0`; the `0.2.9.5` packages remain the snapshot for older
-compilers.
+`path`, `bytes` and `math` are stable from `0.3.0.3` on.  From `0.3.0.6` on
+the eight packages carry version `0.3.0.6` and the compiler range
+`>=0.3.0.6 <0.4.0`; the `0.3.0.4` and `0.2.9.5` packages remain older
+snapshots for their compilers.
 
 ### Guide and manual examples
 
@@ -171,6 +171,11 @@ short-circuiting.  A module that imports both `Strings` and `Arrays`
 unqualified now has two `length` names and must alias one with `as`.
 `builtinVersion` becomes 2, so rebuild a `marr.bamse` tree written for the old
 native table.  Separate `Length` and `Size` protocols are planned for `0.3.4`.
+
+`0.3.0.6` adds collection constructors, array comprehensions, range literals
+and functions, and array spread.  The new surface is additive; the BAMSE
+`builtinVersion` becomes 3 for the range natives, so a `marr.bamse` tree
+written for an older native table must be rebuilt.
 
 ### Migration to module constants
 

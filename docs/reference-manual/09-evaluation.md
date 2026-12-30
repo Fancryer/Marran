@@ -58,6 +58,36 @@ corresponding expressions are evaluated or forced:
   the current environment.  A pair literal allocates delayed cells for both
   components.  No element or component is evaluated while the aggregate is
   built.
+- An array literal with a spread entry evaluates its entries left to right:
+  an ordinary entry becomes one delayed cell, while a spread source expression
+  is evaluated and forced to array WHNF immediately.  Its element cells are
+  inserted into the result array unchanged and shared, with no per-element
+  copy and no forcing of those elements.  An empty spread contributes nothing;
+  the result is a new array, not an alias of the source.  A source's own
+  effects happen when the literal's WHNF is demanded, while an ordinary
+  element's evaluation stays delayed until that element is forced.
+- A range literal `[start, step; bound]` is sugar for the corresponding native
+  `Arrays::range` or `Arrays::range.` call.  When its WHNF is demanded, the
+  three operands are evaluated once from left to right and checked before the
+  result array is built; the check is a catchable `Error` for a zero step, and
+  for `Float` also for `NaN` or either infinity in any operand.  A valid range
+  walks upwards for a positive step and downwards for a negative step while
+  the value is at most or at least the inclusive bound; a direction mismatch
+  is empty and `start == bound` gives one element.  The result is a finite,
+  eagerly built array; there are no infinite or lazy arrays.
+- A comprehension `[ element | p1 in s1 if g1 | ... ]` evaluates its
+  generators as nested loops from left to right.  The first source is
+  evaluated once to an array; each later source is evaluated once per
+  surviving combination of earlier patterns, with those binders in scope.  For
+  each element the generator binds its pattern with `let` pattern rules
+  (forcing the parts it inspects) and evaluates its optional guard to a
+  `Boolean`.  A `false` guard skips the rest of that iteration: no later source
+  is evaluated and no element is produced.  A `true` guard continues with the
+  next generator, or in the last generator evaluates the element expression to
+  WHNF and appends the result.  Effects run per combination in the order
+  pattern, guard, next source, ..., element.  The result is a new array of the
+  produced elements in outer-to-inner order; it is not a lazy view of the
+  source.
 - A record literal allocates a delayed cell for each field first; if any field
   is `var`, it logs a `Create` event.  Field initializers stay delayed.
 - Field access `r@f` evaluates and forces `r` to WHNF.  It then takes the
@@ -98,6 +128,21 @@ corresponding expressions are evaluated or forced:
   forces that result to WHNF while the handler is still installed.  It removes
   the handler before applying `then`.  Operations are dispatched as described
   in [chapter 8](08-effects.md) §8.4.
+
+The collection constructors in `array`, `list` and `iter` follow these rules.
+All three force `n` once when the constructor result is demanded; `n <= 0`
+gives `[]`, `Nil` or `Done` without evaluating `x` or `f`.  `init n x`
+evaluates `x` once to WHNF and puts the same value/cell in every element, so a
+mutation through one mutable element is visible through all the others; use
+`make` for distinct copies.  `make n f` calls `f` with `0 .. n - 1` from left
+to right, forcing each result to WHNF before the next index, so the callback's
+effects happen in that order and its row `R` is the result row.  `array` and
+`list` are eager: producing their WHNF runs every callback (or forces `x`) and
+the array/list elements are already produced.  `iter` is lazy: forcing it to
+WHNF forces only `n`; `iter::make` calls `f i` only when the `i`-th item is
+demanded, and `iter::init` forces `x` when the first item is demanded and
+reuses that one evaluated value/cell thereafter.  `array::init` and
+`array::make` do not introduce `Error`.
 
 ## 9.3. Blocks and statements
 

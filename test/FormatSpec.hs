@@ -543,7 +543,29 @@ shapes =
 --   a signature that fits and one that does not, every expression with a fixed
 --   shape (D12, D13, D30), comments in every gap, and blank lines.
 corpus :: [T.Text]
-corpus = [header, decls, newSyntax, importSyntax, exportGroups, expressions, commentsEverywhere, oneLine, fieldQualifiers, recordShorthand, moduleVals]
+corpus = [header, decls, newSyntax, importSyntax, exportGroups, expressions, collectionLiterals, commentsEverywhere, oneLine, fieldQualifiers, recordShorthand, moduleVals]
+
+-- | The collection literals of 0.3.0.6: range, comprehension and spread,
+--   with comments inside the new syntactic forms.
+collectionLiterals :: T.Text
+collectionLiterals = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "funct main () : {Output; Error} () ="
+  , "  sayn [0, 1; 5];"
+  , "  sayn [0.0, 0.5; 1.0];"
+  , "  //| before the comprehension"
+  , "  sayn [ x `+` 1 | x in [1, 2, 3] if x `<` 3 ];"
+  , "  sayn [ n | #{n} in [#{n = 1}, #{n = 2}] ];"
+  , "  sayn [ y | x in [1, 2] if x `<` 2 | y in [x, 3] if y `>` 1 ];"
+  , "  //| before the spread"
+  , "  sayn [... [1, 2], ... [3], 4];"
+  , "  sayn ["
+  , "    ... [1, 2],"
+  , "    3,"
+  , "  ]"
+  ]
 
 -- | Every import form of the 0.3.0.2 surface, so formatting keeps each one.
 importSyntax :: T.Text

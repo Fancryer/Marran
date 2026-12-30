@@ -2,6 +2,8 @@ module Iter [
   Iter
   of_array
   repeat
+  init
+  make
   map
   filter
   take
@@ -32,6 +34,14 @@ funct of_array [A] (a [A]) : Iter#[A] =
   match a to | [] => Done | [h; t] => Yield h $ of_array t
 
 funct repeat [A] (a A) : Iter#[A] = Yield a $ repeat a
+
+funct init [A] (n Int) (x A) : Iter#[A] =
+  if n `<` 1 then Done else Yield x $ init (n `-` 1) x
+
+funct make [A] {| R} (n Int) (f Int -> `R A) : `R Iter#[A] = make_go n f 0
+
+funct make_go [A] {| R} (n Int) (f Int -> `R A) (i Int) : `R Iter#[A] =
+  if i `<` n then Yield (f i) $ make_go n f (i `+` 1) else Done
 
 //| `a`, `f a`, `f (f a)`, ... forever.
 funct iterate [A] (f A -> A) (a A) : Iter#[A] = Yield a $ iterate f $ f a

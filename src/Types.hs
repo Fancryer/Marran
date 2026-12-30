@@ -19,6 +19,8 @@ module Types (
   EffDef(..),
   Expr(..),
   ExprNode(..),
+  ArrayExprEntry(..),
+  ComprehensionGenerator(..),
   pattern Int,
   pattern Float,
   pattern Boolean,
@@ -41,6 +43,9 @@ module Types (
   pattern IfElse,
   pattern Annot,
   pattern Match,
+  pattern Range,
+  pattern ArraySpread,
+  pattern Comprehension,
   atSpan,
   -- Scope(..),
   Block,
@@ -452,7 +457,24 @@ data ExprNode =
   | AnnotNode Expr Typ
   -- | @match e to clauses@.
   | MatchNode Expr [MatchClause]
+  -- | @[start, step; bound]@: a finite range literal.
+  | RangeNode Expr Expr Expr
+  -- | An array literal with at least one spread entry.
+  | ArraySpreadNode [ArrayExprEntry]
+  -- | @[ element | pattern1 in source1 [if guard1] | ... ]@: an eager array
+  --   comprehension with one or more generators and a result expression.
+  | ComprehensionNode [ComprehensionGenerator] Expr
   deriving (Eq, Ord, Show)
+
+-- | One generator of a comprehension: the pattern, its array source and the
+--   optional guard that sees this pattern and every earlier one.
+data ComprehensionGenerator = ComprehensionGenerator LetPattern Expr (Maybe Expr)
+  deriving (Eq, Ord, Show)
+
+-- | One entry of an array literal before typing: an ordinary element or a
+--   shallow spread of another array.
+data ArrayExprEntry = AEEExp Expr | AEESpread Expr
+  deriving (Eq, Ord, Show, Generic)
 
 pattern Int :: Integer -> Expr
 pattern Int i <- MkExpr _ (IntNode i) where
@@ -544,9 +566,34 @@ pattern Match :: Expr -> [MatchClause] -> Expr
 pattern Match e cs <- MkExpr _ (MatchNode e cs) where
   Match e cs = MkExpr (exprSpan e) (MatchNode e cs)
 
+pattern Range :: Expr -> Expr -> Expr -> Expr
+pattern Range start step bound <- MkExpr _ (RangeNode start step bound) where
+  Range start step bound =
+    MkExpr (mergeSpan (exprSpan start) (mergeSpan (exprSpan step) (exprSpan bound)))
+      (RangeNode start step bound)
+
+pattern ArraySpread :: [ArrayExprEntry] -> Expr
+pattern ArraySpread entries <- MkExpr _ (ArraySpreadNode entries) where
+  ArraySpread entries =
+    MkExpr (mergeSpans [exprSpan e | e <- map entryExpr entries]) (ArraySpreadNode entries)
+
+entryExpr :: ArrayExprEntry -> Expr
+entryExpr (AEEExp e) = e
+entryExpr (AEESpread e) = e
+
+pattern Comprehension :: [ComprehensionGenerator] -> Expr -> Expr
+pattern Comprehension gens element <- MkExpr _ (ComprehensionNode gens element) where
+  Comprehension gens element =
+    MkExpr (mergeSpans (map genSpan gens <> [exprSpan element]))
+      (ComprehensionNode gens element)
+
+genSpan :: ComprehensionGenerator -> Span
+genSpan (ComprehensionGenerator _ source guard) =
+  mergeSpan (exprSpan source) (maybe noSpan exprSpan guard)
+
 {-# COMPLETE Int, Float, Boolean, String, Nil, XVar, Array, Pair, XLambda
    , NLambda, Apply, Record, With, Handle, Paren, Resume, Let, Using, PropAccess
-   , IfElse, Annot, Match #-}
+   , IfElse, Annot, Match, Range, ArraySpread, Comprehension #-}
 
 -- | Move an expression to a different span.  Used by the elaborator, which
 --   knows the span of the AST node a node came from.
@@ -588,6 +635,25 @@ instance Pretty ExprNode where
     MatchNode e cs -> T.concat [
         "match ", pretty e, " to ", T.concat (map ((" " <>) . pretty) cs)
       ]
+    RangeNode start step bound ->
+      T.concat ["[", pretty start, ", ", pretty step, "; ", pretty bound, "]"]
+    ArraySpreadNode entries ->
+      T.concat ["[", T.intercalate ", " (map prettyEntry entries), "]"]
+      where
+        prettyEntry (AEEExp e) = pretty e
+        prettyEntry (AEESpread e) = "... " <> pretty e
+    ComprehensionNode gens element ->
+      T.concat [
+        "[", pretty element,
+        T.concat (map prettyGen gens),
+        "]"
+      ]
+      where
+        prettyGen (ComprehensionGenerator pat source guard) =
+          T.concat [
+            " | ", prettyLetPattern pat, " in ", pretty source,
+            maybe "" (\g -> " if " <> pretty g) guard
+          ]
 
 prettyERecordProp :: ERecordProp -> Text
 prettyERecordProp p = T.concat [

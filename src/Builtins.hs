@@ -185,6 +185,8 @@ builtins = [
     Builtin "Arrays" "drop" Native,
     Builtin "Arrays" "prepend" Native,
     Builtin "Arrays" "append" Native,
+    Builtin "Arrays" "range" Native,
+    Builtin "Arrays" "range." Native,
 
     -- Pairs
     Builtin "Pairs" "fst" Native,

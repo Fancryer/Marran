@@ -6,6 +6,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.6 - 2026-12-30
+
+Collection constructors and literals.
+
+- `array`, `list` and `iter` gain `init n x` and `make n f`.  `n <= 0` gives
+  an empty result without evaluating `x` or `f`; `init` evaluates `x` once to
+  WHNF and shares that one value/cell in every element, while `make` calls `f`
+  with `0 .. n - 1` from left to right, forcing each result and carrying the
+  callback row `` `R ``.  `array` and `list` are eager and `iter` is lazy:
+  `iter::init` forces `x` when the first item is demanded and shares it
+  thereafter, and `iter::make` calls `f i` only when item `i` is demanded.
+  `array::init` and `array::make` do not introduce `Error`, and `array`
+  re-exports `Arrays::range`/`range.` as `range`/`range.`.
+- Array comprehensions are `[ expr | p1 in s1 [if g1] | ... | pn in sn [if gn] ]`.
+  The result expression comes first; one or more generators are separated by
+  `|`, and each generator has its own optional `if` guard that sees its own
+  pattern and every earlier pattern.  Generators run as nested loops left to
+  right: each later source can read earlier binders and is evaluated once per
+  surviving combination, and a false guard skips later sources and the element.
+  The comprehension is eager, returns a new array, and its row includes all
+  source rows and pending rows, all guards and the element expression.
+- `Arrays::range : Int -> Int -> Int -> {Error} [Int]` and
+  `Arrays::range. : Float -> Float -> Float -> {Error} [Float]` build finite
+  arrays with an inclusive bound.  `start`, `step` and `bound` are evaluated
+  once from left to right and checked when the result is forced: a zero step
+  performs `Error`, and for `Float` so does `NaN` or an infinity in any
+  operand.  A positive step walks upwards, a negative step downwards, a
+  direction mismatch is empty and `start == bound` gives one element.  The
+  range literal `[start, step; bound]` is sugar for the matching call and
+  carries `Error`; there is no separate static rejection of invalid constant
+  ranges, and no infinite array.
+- An array literal entry may be a spread `...expr`.  Spread is shallow and
+  allowed only in array literals: its source is evaluated and forced to WHNF
+  when the literal is evaluated, its element cells are inserted into the new
+  result array unchanged and shared, ordinary elements remain delayed, and an
+  empty source contributes nothing.  A spread source's pending row enters the
+  result's pending row; there is no record spread or spread in patterns,
+  comprehensions or range literals.
+- The BAMSE `builtinVersion` becomes 3, naming the native table with the
+  range natives; an index or unit built for the older table is rejected as
+  stale.  The interpreter and TROLL/BAMSE implement the constructors, pure
+  comprehensions and new literals; the standard library and documentation
+  cover the new surface.
+- The standard-library packages move to version `0.3.0.6` with compiler range
+  `>=0.3.0.6 <0.4.0` and exact `=0.3.0.6` dependency pins; the `0.3.0.4` and
+  `0.2.9.5` snapshots remain for older compilers.
+
 ## 0.3.0.5 - 2026-12-28
 
 Tooling patch for the package index.

@@ -833,8 +833,24 @@ collectExp (Ast.Exp sp node) = case node of
 collectLiteral :: Span -> Ast.Literal -> Collect ()
 collectLiteral sp = \case
   Ast.LAtom _ -> pure ()
-  Ast.LArray (Ast.ArrayLiteral entries) ->
-    forM_ entries $ \(Ast.AEExp e) -> collectExp e
+  Ast.LArray ar -> case ar of
+    Ast.ArrayLiteral entries ->
+      forM_ entries $ \case
+        Ast.AEExp e -> collectExp e
+        Ast.AESpread e -> collectExp e
+    Ast.ArrayRange start step bound -> do
+      collectExp start
+      collectExp step
+      collectExp bound
+    Ast.ArrayComprehension element gens -> collectGens gens
+      where
+        collectGens [] = collectExp element
+        collectGens (Ast.ArrayGenerator pat source guard : rest) = do
+          collectExp source
+          withScope $ do
+            collectLetPattern sp pat
+            forM_ guard collectExp
+            collectGens rest
   Ast.LLambda lambda -> collectLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base collectExp

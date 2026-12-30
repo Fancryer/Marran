@@ -873,8 +873,8 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.3.0.5"
-  builtinVersion: 2
+  compilerVersion: "0.3.0.6"
+  builtinVersion: 3
   units: [
     {
       unit: "src/Base.marr"

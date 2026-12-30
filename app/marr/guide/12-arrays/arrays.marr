@@ -14,8 +14,11 @@ import @native Arrays [
   tail
   take
   zip
+  range
+  range.
 ]
 import @native Pairs [fst snd]
+import array [init make]
 import @native Conv [==]
 import @native Output [sayn]
 
@@ -37,4 +40,12 @@ funct main () : {Output; Error} () =
   sayn (concat [[1], [2, 3]]);
   sayn (head xs);
   sayn (tail xs);
-  sayn (empty [])
+  sayn (empty []);
+  sayn [x | x in xs if == 0 (% x 2)];
+  sayn [(a, b) | a in [1, 2] if a `==` 1 | b in [3, 4]];
+  sayn [... [1, 2], ... [3, 4]];
+  sayn [0, 2; 6];
+  sayn [0.0, 0.5; 1.0];
+  sayn (range 0 1 3);
+  sayn (init 3 'a');
+  sayn (make 4 {i = * i i})

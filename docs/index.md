@@ -26,8 +26,11 @@ The site documents the `0.3.0` line.  It adds `foreign` effects and types,
 `opaque type`, `using` lifetimes, C scalar conversions and the `rec` and
 signed-literal surface to the `0.2` line, `0.3.0.2` adds the qualified-only
 import and package surface, `0.3.0.3` adds `module val` constants and
-stabilizes the provisional standard-library modules, and `0.3.0.4` cleans up
-the native and standard-library names and stabilizes the documentation.  The
+stabilizes the provisional standard-library modules, `0.3.0.4` cleans up the
+native and standard-library names and stabilizes the documentation, `0.3.0.5`
+adds the `morko index check` compatibility patch, and `0.3.0.6` adds the
+collection constructors, array comprehensions with multiple generators, finite
+range literals/functions and array spread.  The
 English normative [reference manual](reference-manual.md) specifies the
 language, its file formats and its tools; known limitations and the deprecation
 status are in [Known limitations and deprecations](limitations.md), and every

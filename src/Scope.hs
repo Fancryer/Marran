@@ -724,6 +724,10 @@ allNativeEntries = do
           -- `List.to_array`, which is chunked for that reason.
           , poly "prepend" [ppT] [ppR] $ fn (t ppT) (fn (arr ppT ppR) (arr ppT ppR))
           , poly "append" [apT] [apR] $ fn (t apT) (fn (arr apT apR) (arr apT apR))
+          , poly "range" [] [] $
+              fn TInt (fn TInt (TFunct $ Funct TInt (TArray TInt (RClosed [])) Eff.fxError))
+          , poly "range." [] [] $
+              fn TFloat (fn TFloat (TFunct $ Funct TFloat (TArray TFloat (RClosed [])) Eff.fxError))
           ]
 
         pairs =

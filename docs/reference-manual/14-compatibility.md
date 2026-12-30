@@ -84,8 +84,14 @@ unqualified must alias one with `as`.  The BAMSE `builtinVersion` becomes 2,
 so an index or unit built for the old native table is rejected as stale.
 `0.3.0.5` is a tooling patch: `morko index check --build` compiles only entries
 whose compiler range admits the running compiler, so historical entries stay
-in one index.  In particular, the transparent `Map` and `Set`
-representation of `0.2` is temporary: `0.3.2`
+in one index.  `0.3.0.6` adds the collection constructors (`init`/`make` in
+`array`, `list` and `iter`), array comprehensions with one or more generators
+and per-generator guards, finite range literals and the native
+`Arrays::range`/`Arrays::range.` functions, and shallow array spread; the
+BAMSE `builtinVersion` becomes 3, so an index or unit built for the older
+native table is rejected as stale, and the eight standard-library packages
+move to `0.3.0.6` with compiler range `>=0.3.0.6 <0.4.0`.  In particular, the
+transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
 that printed or compared a container structurally.
@@ -134,6 +140,13 @@ The language work after `0.2.9.9` is fixed as follows.
   make `and`/`or` eager, and specialise `Conv::==`/`!=` on `Int` to the
   existing `IEQ`/`INEQ` opcodes.  The change is a library change with a
   migration note and no deprecated aliases.
+- **`0.3.0.6` — collection constructors and literals.**  `array`, `list` and
+  `iter` gain `init` and `make`; array comprehensions accept one or more
+  generators `[ expr | p1 in s1 [if g1] | ... ]` with nested left-to-right
+  evaluation and per-generator guards; range literals `[start, step; bound]`
+  and native `Arrays::range`/`Arrays::range.` build finite inclusive arrays
+  with catchable `Error` checks; and array literals accept shallow spread
+  `...expr`.  Infinite arrays and record spread remain out of scope.
 - **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
   of FFI on a real task, and the first package with a native artifact that Mörkö
   distributes.
@@ -180,9 +193,10 @@ The interface and archive formats state their supported versions:
   back as a cache, so a stale interface does not skip checking.
 - BAMSE `formatVersion` 3 is the archive format; any other version is refused
   (`E0024`).
-- `marr.bamse` index `formatVersion` 1 and `builtinVersion` 2 are the index
+- `marr.bamse` index `formatVersion` 1 and `builtinVersion` 3 are the index
   format; a mismatch is `E0024`.  `builtinVersion` 1 names the table before
-  `0.3.0.4`.
+  `0.3.0.4`, 2 names the table of `0.3.0.4`–`0.3.0.5`, and 3 names the table
+  of `0.3.0.6` with the range natives.
 - `morko.lock` versions 1 and 2 are read; 2 is written.
 - `compilerVersion` records the compiler that wrote an artifact.  A mismatch
   makes the artifact stale for a consumer that checks it (BAMSE checks it and

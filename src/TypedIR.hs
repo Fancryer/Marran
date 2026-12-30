@@ -11,6 +11,9 @@ module TypedIR(
   TypedExprNode(..),
   pattern TEInt, pattern TEFloat, pattern TEBoolean, pattern TEString,
   pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
+  TArrayEntry(..),
+  TComprehensionGenerator(..),
+  pattern TERange, pattern TEArraySpread, pattern TEComprehension,
   pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
   pattern TEHandle, pattern TEParen, pattern TEResume, pattern TELet,
   pattern TEUsing, UsingRelease(..),
@@ -372,6 +375,15 @@ data TypedExprNode =
   | TEXVarNode Text Typ
   | TEArrayNode Typ EffRow [TypedExpr]
   | TEPairNode EffRow TypedExpr TypedExpr
+  -- | @[start, step; bound]@: the element type and the three operands.
+  | TERangeNode Typ TypedExpr TypedExpr TypedExpr
+  -- | An array literal with at least one spread entry.  Ordinary elements are
+  --   delayed cells; a spread source is forced to WHNF when the literal is
+  --   evaluated and contributes its element cells.
+  | TEArraySpreadNode Typ EffRow [TArrayEntry]
+  -- | @[ element | pattern1 in source1 [if guard1] | ... ]@: the generators
+  --   in source order, the element expression and the result array type.
+  | TEComprehensionNode [TComprehensionGenerator] TypedExpr Typ
   | TEXLambdaNode Lambda
   | TENLambdaNode NativeLambdaSign
   | TEApplyNode TypedExpr TypedExpr
@@ -401,6 +413,16 @@ data TypedExprNode =
   --   clauses, each with the patterns it accepts, an optional guard and the
   --   block it selects.
   | TEMatchNode TypedExpr Typ [TMatchClause]
+  deriving (Show)
+
+-- | One entry of a spread array literal.
+data TArrayEntry
+  = TAEElem TypedExpr
+  | TAESpread TypedExpr
+  deriving (Show)
+
+-- | One generator of a comprehension: its pattern, source and optional guard.
+data TComprehensionGenerator = TComprehensionGenerator LetPattern TypedExpr (Maybe TypedExpr)
   deriving (Show)
 
 pattern TEInt :: Integer -> TypedExpr
@@ -434,6 +456,32 @@ pattern TEArray t r es <- MkTypedExpr _ (TEArrayNode t r es) where
 pattern TEPair :: EffRow -> TypedExpr -> TypedExpr -> TypedExpr
 pattern TEPair r l e <- MkTypedExpr _ (TEPairNode r l e) where
   TEPair r l e = MkTypedExpr (mergeSpan (teSpan l) (teSpan e)) (TEPairNode r l e)
+
+pattern TERange :: Typ -> TypedExpr -> TypedExpr -> TypedExpr -> TypedExpr
+pattern TERange t start step bound <- MkTypedExpr _ (TERangeNode t start step bound) where
+  TERange t start step bound =
+    MkTypedExpr (mergeSpan (teSpan start) (mergeSpan (teSpan step) (teSpan bound)))
+      (TERangeNode t start step bound)
+
+pattern TEArraySpread :: Typ -> EffRow -> [TArrayEntry] -> TypedExpr
+pattern TEArraySpread t r entries <- MkTypedExpr _ (TEArraySpreadNode t r entries) where
+  TEArraySpread t r entries =
+    MkTypedExpr (mergeSpans [teSpan (teArrayEntryExpr e) | e <- entries])
+      (TEArraySpreadNode t r entries)
+
+teArrayEntryExpr :: TArrayEntry -> TypedExpr
+teArrayEntryExpr (TAEElem e) = e
+teArrayEntryExpr (TAESpread e) = e
+
+pattern TEComprehension :: [TComprehensionGenerator] -> TypedExpr -> Typ -> TypedExpr
+pattern TEComprehension gens element t <- MkTypedExpr _ (TEComprehensionNode gens element t) where
+  TEComprehension gens element t =
+    MkTypedExpr (mergeSpans (map teComprehensionGenSpan gens <> [teSpan element]))
+      (TEComprehensionNode gens element t)
+
+teComprehensionGenSpan :: TComprehensionGenerator -> Span
+teComprehensionGenSpan (TComprehensionGenerator _ source guard) =
+  mergeSpan (teSpan source) (maybe noSpan teSpan guard)
 
 pattern TEXLambda :: Lambda -> TypedExpr
 pattern TEXLambda l <- MkTypedExpr _ (TEXLambdaNode l) where
@@ -503,9 +551,9 @@ pattern TECoerce e t rep <- MkTypedExpr _ (TECoerceNode e t rep) where
   TECoerce e t rep = MkTypedExpr (teSpan e) (TECoerceNode e t rep)
 
 {-# COMPLETE TEInt, TEFloat, TEBoolean, TEString, TENil, TEXVar, TEArray
-   , TEPair, TEXLambda, TENLambda, TEApply, TERecord, TEHandle, TEParen
-   , TEResume, TELet, TEUsing, TEPropAccess, TEIfElse, TEAnnot, TEMatch, TEWith
-   , TECoerce #-}
+   , TEPair, TERange, TEArraySpread, TEComprehension, TEXLambda, TENLambda
+   , TEApply, TERecord, TEHandle, TEParen, TEResume, TELet, TEUsing
+   , TEPropAccess, TEIfElse, TEAnnot, TEMatch, TEWith, TECoerce #-}
 
 -- | Move a typed expression to the given span.
 atTypedSpan :: Span -> TypedExpr -> TypedExpr
@@ -521,6 +569,10 @@ instance Show TypedExpr where
     TEXVar v t -> "(XVar " <> show v <> " " <> show t <> ")"
     TEArray t r entries -> "(Array " <> show t <> " " <> show r <> " (" <> unwords (map show entries) <> "))"
     TEPair r l e -> "(Pair " <> show r <> " " <> show l <> " " <> show e <> ")"
+    TERange t s st b -> "(Range " <> show t <> " " <> show s <> " " <> show st <> " " <> show b <> ")"
+    TEArraySpread t r es -> "(ArraySpread " <> show t <> " " <> show r <> " " <> show es <> ")"
+    TEComprehension gens e t ->
+      "(Comprehension " <> show gens <> " " <> show e <> " " <> show t <> ")"
     TEXLambda lam -> "(XLambda " <> show lam <> ")"
     TENLambda lam -> "(NLambda " <> show lam <> ")"
     TEApply f x -> "(Apply " <> show f <> " " <> show x <> ")"
@@ -548,6 +600,24 @@ instance Pretty TypedExpr where
     TEXVar n _ -> n
     TEArray _ _ es -> T.concat ["[", T.concat $ map pretty es ,"]"]
     TEPair _ l r -> T.concat ["(", pretty l, ", ", pretty r, ")"]
+    TERange _ s st b -> T.concat ["[", pretty s, ", ", pretty st, "; ", pretty b, "]"]
+    TEArraySpread _ _ es ->
+      T.concat ["[", T.intercalate ", " (map prettyEntry es), "]"]
+      where
+        prettyEntry (TAEElem e) = pretty e
+        prettyEntry (TAESpread e) = "... " <> pretty e
+    TEComprehension gens e _ ->
+      T.concat [
+        "[", pretty e,
+        T.concat (map prettyGen gens),
+        "]"
+      ]
+      where
+        prettyGen (TComprehensionGenerator p s g) =
+          T.concat [
+            " | ", T.pack (show p), " in ", pretty s,
+            maybe "" (\x -> " if " <> pretty x) g
+          ]
     TEXLambda l -> pretty l
     TENLambda _ -> "!closure!"
     TEApply f e -> pretty f <> " " <> pretty e
@@ -873,6 +943,9 @@ typeOfTypedExpr = \case
   -- because its element type `Nothing` unifies with anything.
   TEArray t r _ -> Right (TArray t r)
   TEPair r l e -> TPair <$> typeOfTypedExpr l <*> typeOfTypedExpr e <*> pure r
+  TERange t _ _ _ -> Right (TArray t (RClosed []))
+  TEArraySpread t r _ -> Right (TArray t r)
+  TEComprehension _ _ t -> Right t
   TEXLambda (TypedIR.Lambda _ _ _ argT retT fxs _ _) -> Right . TFunct $ Funct argT retT fxs
   TENLambda (NativeLambdaSign _ argT retT fxs) -> Right . TFunct $ Funct argT retT fxs
   TEApply f _ ->

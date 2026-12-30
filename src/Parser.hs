@@ -1848,11 +1848,56 @@ number :: Parser Number
 number = try (NFloat <$> floatLiteral) <|> NInt <$> intLiteral
 
 array :: Parser ArrayLiteral
-array = brackets $
-  ArrayLiteral <$> sepByTrailing arrayEntry commasym
+array = brackets $ do
+  first <- optional (try arrayEntry)
+  case first of
+    Nothing -> pure (ArrayLiteral [])
+    Just entry@(AESpread _) -> ArrayLiteral <$> moreEntries [entry]
+    Just entry@(AEExp e1) -> do
+      comp <- optional $ try $ do
+        gens <- some arrayGenerator
+        pure (ArrayComprehension e1 gens)
+      case comp of
+        Just c -> pure c
+        Nothing -> do
+          range <- optional $ try $ do
+            commasym
+            step <- Parser.exp
+            semisym
+            bound <- Parser.exp
+            pure (ArrayRange e1 step bound)
+          case range of
+            Just r -> pure r
+            Nothing -> ArrayLiteral <$> moreEntries [entry]
+  where
+    moreEntries acc = do
+      m <- optional (try commasym)
+      case m of
+        Nothing -> pure (reverse acc)
+        Just _ -> do
+          end <- optional (lookAhead (symbol TSquareR))
+          case end of
+            Just _ -> pure (reverse acc)
+            Nothing -> do
+              e <- arrayEntry
+              moreEntries (e : acc)
 
 arrayEntry :: Parser ArrayEntry
-arrayEntry = AEExp <$> Parser.exp
+arrayEntry =
+  try (AESpread <$> (symbol TEllipsis *> Parser.exp))
+    <|> (AEExp <$> Parser.exp)
+
+-- | One generator of an array comprehension: @| pattern in source [if guard]@.
+--   The guard belongs to the nearest generator and sees its pattern and every
+--   earlier generator's pattern.
+arrayGenerator :: Parser ArrayGenerator
+arrayGenerator = do
+  pipesym
+  pat <- letPattern
+  keyword KWIn
+  src <- Parser.exp
+  guard <- optional (try (keyword KWIf *> Parser.exp))
+  pure (ArrayGenerator pat src guard)
 
 lambda :: Parser LambdaLiteral
 lambda = do

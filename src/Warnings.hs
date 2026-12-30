@@ -166,6 +166,8 @@ nativeValueEffects =
   , ("of_array", "Error")
   , ("assert", "Error")
   , ("parse", "Error")
+  , ("range", "Error")
+  , ("range.", "Error")
   ]
 
 -- ---------------------------------------------------------------------------
@@ -632,8 +634,29 @@ effectsLiteral :: Global -> Map (FilePath, Text) (Set EffectKey)
                -> FileCtx -> Set Text -> Ast.Literal -> Set EffectKey
 effectsLiteral g sums c locals = \case
   Ast.LAtom _ -> Set.empty
-  Ast.LArray (Ast.ArrayLiteral entries) -> Set.unions
-    [ effectsExp g sums c locals e | Ast.AEExp e <- entries ]
+  Ast.LArray ar -> case ar of
+    Ast.ArrayLiteral entries -> Set.unions
+      [ case entry of
+          Ast.AEExp e -> effectsExp g sums c locals e
+          Ast.AESpread e -> effectsExp g sums c locals e
+      | entry <- entries
+      ]
+    Ast.ArrayRange start step bound ->
+      Set.insert (EffectNative "Error") $ Set.unions
+        [ effectsExp g sums c locals start
+        , effectsExp g sums c locals step
+        , effectsExp g sums c locals bound
+        ]
+    Ast.ArrayComprehension element gens ->
+      let step (scoped, acc) (Ast.ArrayGenerator pat source guard) =
+            let names = Set.fromList (letPatternNames pat)
+                scoped' = scoped <> names
+                acc' = acc
+                  <> effectsExp g sums c scoped source
+                  <> maybe Set.empty (effectsExp g sums c scoped') guard
+            in (scoped', acc')
+          (finalScope, genEffects) = foldl step (locals, Set.empty) gens
+      in genEffects <> effectsExp g sums c finalScope element
   Ast.LLambda _ -> Set.empty
   Ast.LRecord (Ast.RecordLiteral base binds) ->
     maybe Set.empty (effectsExp g sums c locals) base
@@ -1596,8 +1619,24 @@ walkAtomLetPattern group region = \case
 walkLiteral :: Span -> Ast.Literal -> Walk ()
 walkLiteral sp = \case
   Ast.LAtom _ -> pure ()
-  Ast.LArray (Ast.ArrayLiteral entries) ->
-    forM_ entries $ \(Ast.AEExp e) -> walkExp e
+  Ast.LArray ar -> case ar of
+    Ast.ArrayLiteral entries ->
+      forM_ entries $ \case
+        Ast.AEExp e -> walkExp e
+        Ast.AESpread e -> walkExp e
+    Ast.ArrayRange start step bound -> do
+      walkExp start
+      walkExp step
+      walkExp bound
+    Ast.ArrayComprehension element gens -> walkGens gens
+      where
+        walkGens [] = walkExp element
+        walkGens (Ast.ArrayGenerator pat source guard : rest) = do
+          walkExp source
+          bindings <- walkLetPattern GBindings sp pat
+          withValueBindings bindings $ do
+            forM_ guard walkExp
+            walkGens rest
   Ast.LLambda lambda -> walkLambda sp lambda
   Ast.LRecord (Ast.RecordLiteral base binds) -> do
     forM_ base walkExp

@@ -269,13 +269,30 @@ mapQualified f chunk = runWriter (goChunk chunk)
     goLiteral :: Span -> Literal -> Writer [QualUse] Literal
     goLiteral sp = \case
       LAtom a -> pure (LAtom a)
-      LArray (ArrayLiteral entries) -> LArray . ArrayLiteral <$> mapM goEntry entries
+      LArray ar -> LArray <$> goArrayLiteral sp ar
       LLambda l -> LLambda <$> goLambda l
       LRecord (RecordLiteral base binds) ->
         LRecord <$> (RecordLiteral <$> traverse goExp base <*> mapM (goBind sp) binds)
 
+    goArrayLiteral :: Span -> ArrayLiteral -> Writer [QualUse] ArrayLiteral
+    goArrayLiteral sp = \case
+      ArrayLiteral entries -> ArrayLiteral <$> mapM goEntry entries
+      ArrayRange start step bound ->
+        ArrayRange <$> goExp start <*> goExp step <*> goExp bound
+      ArrayComprehension element gens ->
+        ArrayComprehension
+          <$> goExp element
+          <*> mapM goGenerator gens
+      where
+        goGenerator (ArrayGenerator pat source guard) =
+          ArrayGenerator
+            <$> goLetPattern sp pat
+            <*> goExp source
+            <*> traverse goExp guard
+
     goEntry :: ArrayEntry -> Writer [QualUse] ArrayEntry
     goEntry (AEExp e) = AEExp <$> goExp e
+    goEntry (AESpread e) = AESpread <$> goExp e
 
     goBind :: Span -> BindDef -> Writer [QualUse] BindDef
     goBind sp (BindDef isRec q p e short) = BindDef isRec q <$> goParam sp p <*> goExp e <*> pure short

@@ -63,9 +63,10 @@ import qualified TypedIR
 
 -- | The version of the builtin (native) table (BS11).  Version 2 is the
 --   table of 0.3.0.4, which renamed the length natives and removed the
---   equality specialisations.
+--   equality specialisations; version 3 adds the @Arrays::range@ and
+--   @Arrays::range.@ natives in 0.3.0.6.
 builtinVersion :: Word32
-builtinVersion = 2
+builtinVersion = 3
 
 -- | One unit the builder produced, before it is written.
 data BuiltUnit = BuiltUnit

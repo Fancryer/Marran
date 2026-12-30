@@ -49,6 +49,11 @@ import Types(
     pattern Resume, pattern Let, pattern Using, pattern PropAccess, pattern IfElse,
     pattern Annot,
     pattern Match,
+    pattern Range,
+    pattern ArraySpread,
+    pattern Comprehension,
+    ArrayExprEntry(..),
+    ComprehensionGenerator(..),
     exprSpan,
     Handler(..),
     Lambda,
@@ -140,6 +145,8 @@ import TypedIR (
     FunctDecl(..), ConstDecl(..), HandlerClause,
     pattern TEInt, pattern TEFloat, pattern TEBoolean, pattern TEString,
     pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
+    pattern TERange, pattern TEArraySpread, pattern TEComprehension,
+    TArrayEntry(..), TComprehensionGenerator(..),
     pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
     pattern TEHandle, pattern TEParen, pattern TEResume, pattern TELet,
     pattern TEUsing,
@@ -244,6 +251,27 @@ substituteNode scope = \case
     r' <- applyEffRowSubst scope r
     es' <- mapM (substituteTypedExpr scope) es
     pure $ TEArray t' r' es'
+  TERange t s st b -> do
+    t' <- applyTypeSubst scope t
+    s' <- substituteTypedExpr scope s
+    st' <- substituteTypedExpr scope st
+    b' <- substituteTypedExpr scope b
+    pure $ TERange t' s' st' b'
+  TEArraySpread t r entries -> do
+    t' <- applyTypeSubst scope t
+    r' <- applyEffRowSubst scope r
+    entries' <- mapM (subEntry scope) entries
+    pure $ TEArraySpread t' r' entries'
+  TEComprehension gens element t -> do
+    gens' <- mapM subGen gens
+    element' <- substituteTypedExpr scope element
+    t' <- applyTypeSubst scope t
+    pure $ TEComprehension gens' element' t'
+    where
+      subGen (TComprehensionGenerator pat source guard) =
+        TComprehensionGenerator pat
+          <$> substituteTypedExpr scope source
+          <*> mapM (substituteTypedExpr scope) guard
   TEPair r l e -> do
     r' <- applyEffRowSubst scope r
     TEPair r' <$> substituteTypedExpr scope l <*> substituteTypedExpr scope e
@@ -296,6 +324,10 @@ substituteNode scope = \case
       <$> applyTypeSubst scope i
       <*> applyTypeSubst scope o
       <*> applyEffRowSubst scope r)
+
+subEntry :: Scope -> TArrayEntry -> TypeCheckM TArrayEntry
+subEntry scope (TAEElem e) = TAEElem <$> substituteTypedExpr scope e
+subEntry scope (TAESpread e) = TAESpread <$> substituteTypedExpr scope e
 
 -- | Apply the substitution to the types a checked pattern carries.
 substituteTPattern :: Scope -> TPattern -> TypeCheckM TPattern
@@ -385,6 +417,20 @@ countResumeInStat = \case
 countResumeInExpr :: Expr -> ResumeInfo
 countResumeInExpr = \case
   Array es -> foldl (<>) NoResume $ map countResumeInExpr es
+  Range start step bound ->
+    countResumeInExpr start <> countResumeInExpr step <> countResumeInExpr bound
+  ArraySpread entries ->
+    foldl (<>) NoResume [countResumeEntry e | e <- entries]
+    where
+      countResumeEntry (AEEExp e) = countResumeInExpr e
+      countResumeEntry (AEESpread e) = countResumeInExpr e
+  Comprehension gens element ->
+    foldl (<>) NoResume
+      [ countResumeInExpr source
+          <> maybe NoResume countResumeInExpr guard
+      | ComprehensionGenerator _ source guard <- gens
+      ]
+      <> countResumeInExpr element
   Pair l r -> countResumeInExpr l <> countResumeInExpr r
   XLambda l -> countResumeInLambda l
   Apply f x -> countResumeInExpr f <> countResumeInExpr x
@@ -653,6 +699,20 @@ usedRuntimeTypes isValue = goBlock Set.empty
         (if calleeIsValue bound callee then fromArgs ts else Set.empty)
           <> goExpr bound callee
       Array es -> Set.unions (map (goExpr bound) es)
+      Range start step bound' ->
+        Set.unions [goExpr bound start, goExpr bound step, goExpr bound bound']
+      ArraySpread entries -> Set.unions
+        [ case e of
+            AEEExp x -> goExpr bound x
+            AEESpread x -> goExpr bound x
+        | e <- entries ]
+      Comprehension gens element ->
+        let goGens bound' [] = goExpr bound' element
+            goGens bound' (ComprehensionGenerator pat source guard : rest) =
+              goExpr bound' source
+                <> maybe Set.empty (goExpr (bound' <> letPatternNames pat)) guard
+                <> goGens (bound' <> letPatternNames pat) rest
+        in goGens bound gens
       Pair l r -> goExpr bound l <> goExpr bound r
       XLambda lam -> goLambda bound lam
       Apply f x -> goExpr bound f <> goExpr bound x
@@ -1687,6 +1747,110 @@ inferNode scope expr = withErrorStack (EFIr $ IrFrame (pretty expr) (exprSpan ex
     typedEntries' <- mapM (coerceExprTo finalScope' elemType) typedEntries
     wrapInferResultWithCell $
       InferResult (TEArray elemType pending typedEntries') finalFxs finalScope'
+  Range start step bound' -> do
+    InferResult startT startFxs sc1 <- inferExpr scope start
+    InferResult stepT stepFxs sc2 <- inferExpr sc1 step
+    InferResult boundT boundFxs sc3 <- inferExpr sc2 bound'
+    startTyp <- typeOfTypedExprIn sc3 startT
+    stepTyp <- typeOfTypedExprIn sc3 stepT
+    boundTyp <- typeOfTypedExprIn sc3 boundT
+    (t12, sc4) <- joinTypes sc3 startTyp stepTyp
+    (t123, sc5) <- joinTypes sc4 t12 boundTyp
+    resolved <- applyTypeSubst sc5 t123
+    elemT <- case resolved of
+      TInt -> pure TInt
+      TFloat -> pure TFloat
+      _ -> throwTypeCheckError $ TypeError
+        "the operands of a range literal must all have the same type, Int or Float"
+    startT' <- coerceExprTo sc5 elemT startT
+    stepT' <- coerceExprTo sc5 elemT stepT
+    boundT' <- coerceExprTo sc5 elemT boundT
+    let finalFxs = Eff.unionEffRows startFxs
+          (Eff.unionEffRows stepFxs (Eff.unionEffRows boundFxs Eff.fxError))
+    wrapInferResultWithCell $ InferResult
+      (TERange elemT startT' stepT' boundT') finalFxs sc5
+  ArraySpread entries -> do
+    (reversedEntries, evalFxs, ordinaryFxs, elemAcc, sc0) <- foldM inferEntry
+      ([], Eff.empty, Eff.empty, Nothing, scope) entries
+    let entryTypes = reverse reversedEntries
+        elemType = fromMaybe TNothing elemAcc
+    typedEntries <- mapM (coerceEntry sc0 elemType) entryTypes
+    let typedEntries' = map fst typedEntries
+        spreadRowsAll = [ r | (_, Just r) <- typedEntries ]
+    men <- mentionRow sc0 (Set.unions (map (fvTyped . entryPlan) typedEntries'))
+    pending <- freshMetaRowM
+    sc1 <- subsumesEffRow sc0 ordinaryFxs pending
+    sc2 <- subsumesEffRow sc1 men pending
+    sc3 <- foldM (\sc r -> do
+      r' <- applyEffRowSubst sc r
+      subsumesEffRow sc r' pending) sc2 spreadRowsAll
+    wrapInferResultWithCell $ InferResult
+      (TEArraySpread elemType pending typedEntries') evalFxs sc3
+    where
+      entryPlan (TAEElem e) = e
+      entryPlan (TAESpread e) = e
+      inferEntry (acc, evalFxs, ordinaryFxs, elemAcc, sc) entry = case entry of
+        AEEExp e -> do
+          InferResult eT eFxs sc' <- inferExpr sc e
+          eTyp <- typeOfTypedExprIn sc' eT
+          (joined, sc'') <- joinAcc sc' elemAcc eTyp
+          pure ((TAEElem eT, Nothing) : acc, Eff.unionEffRows evalFxs eFxs,
+                Eff.unionEffRows ordinaryFxs eFxs, Just joined, sc'')
+        AEESpread e -> do
+          InferResult eT eFxs sc' <- inferExpr sc e
+          eTyp <- typeOfTypedExprIn sc' eT
+          entryElem <- freshMetaTypeM
+          entryRow <- freshMetaRowM
+          sc'' <- unifyTypes sc' eTyp (TArray entryElem entryRow)
+          entryElem' <- applyTypeSubst sc'' entryElem
+          (joined, scA) <- joinAcc sc'' elemAcc entryElem'
+          pure ((TAESpread eT, Just entryRow) : acc, Eff.unionEffRows evalFxs eFxs,
+                ordinaryFxs, Just joined, scA)
+      joinAcc sc Nothing t = pure (t, sc)
+      joinAcc sc (Just accT) t = joinTypes sc accT t
+      coerceEntry sc elemType (entry, mrow) = case entry of
+        TAEElem e -> do
+          e' <- coerceExprTo sc elemType e
+          pure (TAEElem e', Nothing)
+        TAESpread e -> do
+          row' <- maybe (pure (RClosed [])) (applyEffRowSubst sc) mrow
+          e' <- coerceExprTo sc (TArray elemType row') e
+          pure (TAESpread e', Just row')
+  Comprehension gens element -> do
+    let inferGens sc acc [] = pure ([], sc, acc)
+        inferGens sc acc (ComprehensionGenerator pat source guard : rest) = do
+          InferResult sourceT sourceFxs sc1 <- inferExpr sc source
+          sourceTyp0 <- typeOfTypedExprIn sc1 sourceT
+          elemA <- freshMetaTypeM
+          srcPending <- freshMetaRowM
+          sc2 <- unifyTypes sc1 sourceTyp0 (TArray elemA srcPending)
+          elemA' <- applyTypeSubst sc2 elemA
+          srcPending' <- applyEffRowSubst sc2 srcPending
+          sourceT' <- coerceExprTo sc2 (TArray elemA' srcPending') sourceT
+          let inner = enterScope sc2
+          (patTyp, patScope) <- inferLetPattern srcPending' inner pat
+          sc3 <- unifyTypes patScope patTyp elemA'
+          (guardT, guardFxs, guardScope) <- case guard of
+            Nothing -> pure (Nothing, Eff.empty, sc3)
+            Just g -> do
+              InferResult gT gFxs gsc <- inferExpr sc3 g
+              gTyp <- typeOfTypedExprIn gsc gT
+              gsc' <- unifyTypes gsc TBoolean gTyp
+              gT' <- coerceExprTo gsc' TBoolean gT
+              pure (Just gT', gFxs, gsc')
+          let acc' = Eff.unionEffRows acc
+                (Eff.unionEffRows sourceFxs
+                  (Eff.unionEffRows srcPending' guardFxs))
+          (restGens, finalSc, finalFxs) <- inferGens guardScope acc' rest
+          pure (TComprehensionGenerator pat sourceT' guardT : restGens, finalSc, finalFxs)
+    (typedGens, finalSc, gensFxs) <- inferGens scope Eff.empty gens
+    InferResult elT elFxs elScope <- inferExpr finalSc element
+    elTyp <- typeOfTypedExprIn elScope elT
+    let resultType = TArray elTyp (RClosed [])
+        finalFxs = Eff.unionEffRows gensFxs elFxs
+        finalScope = Scope.keepSubst elScope scope
+    wrapInferResultWithCell $ InferResult
+      (TEComprehension typedGens elT resultType) finalFxs finalScope
   Pair l r -> do
     InferResult l' lRow scope' <- inferExpr scope l
     lTyp <- typeOfTypedExprIn scope' l'
@@ -4074,6 +4238,16 @@ isFrozenExpr :: TypedExpr -> Bool
 isFrozenExpr = \case
   TEArray _ _ es -> all isFrozenExpr es
   TEPair _ l r -> isFrozenExpr l && isFrozenExpr r
+  TERange _ s st b -> all isFrozenExpr [s, st, b]
+  TEArraySpread _ _ es -> all entryFrozen es
+    where
+      entryFrozen (TAEElem e) = isFrozenExpr e
+      entryFrozen (TAESpread e) = isFrozenExpr e
+  TEComprehension gens element _ ->
+    all genFrozen gens && isFrozenExpr element
+    where
+      genFrozen (TComprehensionGenerator _ source guard) =
+        isFrozenExpr source && maybe True isFrozenExpr guard
   TEXLambda lam -> isFrozenBlock lam.lBlock
   TEApply f x -> isFrozenExpr f && isFrozenExpr x
   TERecord me props _ ->
@@ -4329,6 +4503,18 @@ freeOccurs target = go Set.empty
       Nil -> False
       XVar n -> n == target && not (Set.member n bound)
       Array es -> any (go bound) es
+      Range start step bound' -> go bound start || go bound step || go bound bound'
+      ArraySpread entries -> any entryMentions entries
+        where
+          entryMentions (AEEExp e) = go bound e
+          entryMentions (AEESpread e) = go bound e
+      Comprehension gens element ->
+        let goGens bound' [] = go bound' element
+            goGens bound' (ComprehensionGenerator pat source guard : rest) =
+              go bound' source
+                || maybe False (go (Set.union (letPatternNames pat) bound')) guard
+                || goGens (Set.union (letPatternNames pat) bound') rest
+        in goGens bound gens
       Pair l r -> go bound l || go bound r
       XLambda l -> goBlock (Set.insert l.lArg bound) l.lBlock
       NLambda _ -> False
@@ -4444,6 +4630,24 @@ fvTyped :: TypedExpr -> Set.Set Text
 fvTyped = \case
   TEXVar n _ -> Set.singleton n
   TEArray _ _ es -> Set.unions (map fvTyped es)
+  TERange _ s st b -> Set.unions [fvTyped s, fvTyped st, fvTyped b]
+  TEArraySpread _ _ es -> Set.unions (map entryVars es)
+    where
+      entryVars (TAEElem e) = fvTyped e
+      entryVars (TAESpread e) = fvTyped e
+  TEComprehension gens element _ ->
+    fvGens Set.empty gens
+      <> Set.difference (fvTyped element) allNames
+    where
+      allNames = Set.unions
+        [ letPatternNames pat | TComprehensionGenerator pat _ _ <- gens ]
+      fvGens _ [] = Set.empty
+      fvGens bound (TComprehensionGenerator pat source guard : rest) =
+        let nextBound = Set.union bound (letPatternNames pat)
+        in Set.difference (fvTyped source) bound
+          <> maybe Set.empty
+               (\g -> Set.difference (fvTyped g) nextBound) guard
+          <> fvGens nextBound rest
   TEPair _ l r -> Set.union (fvTyped l) (fvTyped r)
   TEXLambda lam -> Set.delete lam.lArg (fvTypedBlock lam.lBlock)
   TEApply f x -> Set.union (fvTyped f) (fvTyped x)
@@ -4608,6 +4812,16 @@ createsCell :: TypedExpr -> Bool
 createsCell = \case
   TEParen _ -> False  -- Var/Cell блока учитывает inferBlock (phi)
   TEArray _ _ es -> any createsCell es
+  TERange _ s st b -> any createsCell [s, st, b]
+  TEArraySpread _ _ es -> any entryCell es
+    where
+      entryCell (TAEElem e) = createsCell e
+      entryCell (TAESpread e) = createsCell e
+  TEComprehension gens element _ ->
+    createsCell element || any genCell gens
+    where
+      genCell (TComprehensionGenerator _ source guard) =
+        createsCell source || maybe False createsCell guard
   TEPair _ l r -> createsCell l || createsCell r
   TEXLambda _ -> False  -- латентный ряд тела несёт Var/Cell
   TERecord me props _ ->
@@ -4648,6 +4862,17 @@ createsCell = \case
 freeze :: TypedExpr -> TypedExpr
 freeze = \case
   TEArray t r es -> TEArray t r $ map freeze es
+  TERange t s st b -> TERange t (freeze s) (freeze st) (freeze b)
+  TEArraySpread t r es -> TEArraySpread t r $ map entryFreeze es
+    where
+      entryFreeze (TAEElem e) = TAEElem (freeze e)
+      entryFreeze (TAESpread e) = TAESpread (freeze e)
+  TEComprehension gens element t ->
+    TEComprehension
+      [ TComprehensionGenerator pat (freeze source) (freeze <$> guard)
+      | TComprehensionGenerator pat source guard <- gens
+      ]
+      (freeze element) t
   TEPair r l e -> TEPair r (freeze l) $ freeze e
   TEXLambda l -> TEXLambda l {TypedIR.lBlock = freezeBlock l.lBlock}
   TEApply c e -> TEApply (freeze c) $ freeze e

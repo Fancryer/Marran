@@ -3,6 +3,8 @@ module List [
   is_empty
   cons
   singleton
+  init
+  make
   head
   tail
   length
@@ -27,6 +29,7 @@ module List [
 import @native Numbers [+ - <]
 import @native Conv [==]
 import @native Booleans [&& ||]
+import @native Memory [whnf]
 import maybe [Maybe]
 import array [append prepend concat]
 
@@ -37,6 +40,23 @@ funct is_empty [A] (l List#[A]) : Boolean = match l to | #Nil => true | _ => fal
 funct cons [A] (x A) (l List#[A]) : List#[A] = Cons x l
 
 funct singleton [A] (x A) : List#[A] = Cons x Nil
+
+funct init [A] (n Int) (x A) : List#[A] =
+  if n `<` 1 then Nil else (whnf x; init_go n x 0 Nil)
+
+funct init_go [A] (n Int) (x A) (i Int) (acc List#[A]) : List#[A] =
+  if i `<` n then
+    (val next = Cons x acc; whnf next; init_go n x (i `+` 1) next)
+  else
+    reverse acc
+
+funct make [A] {| R} (n Int) (f Int -> `R A) : `R List#[A] = make_go n f 0 Nil
+
+funct make_go [A] {| R} (n Int) (f Int -> `R A) (i Int) (acc List#[A]) : `R List#[A] =
+  if i `<` n then
+    (val x = f i; val next = Cons x acc; whnf x; whnf next; make_go n f (i `+` 1) next)
+  else
+    reverse acc
 
 funct head [A] (l List#[A]) : Maybe#[A] = match l to | #Nil => None | #Cons x _ => Some x
 

@@ -815,6 +815,16 @@ typedExpr :: TypedIR.TypedExpr -> [TypedIR.TypedExpr]
 typedExpr expr@(TypedIR.MkTypedExpr _ node) = expr : case node of
   TypedIR.TEArrayNode _ _ es -> concatMap typedExpr es
   TypedIR.TEPairNode _ a b -> typedExpr a <> typedExpr b
+  TypedIR.TERangeNode _ s st b -> typedExpr s <> typedExpr st <> typedExpr b
+  TypedIR.TEArraySpreadNode _ _ es -> concatMap entryExpr es
+    where
+      entryExpr (TypedIR.TAEElem e) = typedExpr e
+      entryExpr (TypedIR.TAESpread e) = typedExpr e
+  TypedIR.TEComprehensionNode gens element _ ->
+    concatMap genExpr gens <> typedExpr element
+    where
+      genExpr (TypedIR.TComprehensionGenerator _ source guard) =
+        typedExpr source <> maybe [] typedExpr guard
   TypedIR.TEXLambdaNode lam -> typedBlock (TypedIR.lBlock lam)
   TypedIR.TENLambdaNode _ -> []
   TypedIR.TEApplyNode f x -> typedExpr f <> typedExpr x
@@ -863,6 +873,16 @@ typedBlocks (Module _ stats) = concatMap top stats
     exprBlocks (TypedIR.MkTypedExpr _ node) = case node of
       TypedIR.TEArrayNode _ _ es -> concatMap exprBlocks es
       TypedIR.TEPairNode _ a b -> exprBlocks a <> exprBlocks b
+      TypedIR.TERangeNode _ s st b -> exprBlocks s <> exprBlocks st <> exprBlocks b
+      TypedIR.TEArraySpreadNode _ _ es -> concatMap entryBlocks es
+        where
+          entryBlocks (TypedIR.TAEElem e) = exprBlocks e
+          entryBlocks (TypedIR.TAESpread e) = exprBlocks e
+      TypedIR.TEComprehensionNode gens element _ ->
+        concatMap genBlocks gens <> exprBlocks element
+        where
+          genBlocks (TypedIR.TComprehensionGenerator _ source guard) =
+            exprBlocks source <> maybe [] exprBlocks guard
       TypedIR.TEXLambdaNode lam -> blockAndNested (TypedIR.lBlock lam)
       TypedIR.TENLambdaNode _ -> []
       TypedIR.TEApplyNode f x -> exprBlocks f <> exprBlocks x

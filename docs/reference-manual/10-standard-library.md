@@ -286,7 +286,20 @@ take    : Int -> [A] -> [A]
 drop    : Int -> [A] -> [A]
 prepend : A -> [A] -> [A]
 append  : A -> [A] -> [A]
+range   : Int -> Int -> Int -> {Error} [Int]
+range.  : Float -> Float -> Float -> {Error} [Float]
 ```
+
+`range start step bound` and `range. start step bound` return a finite array
+whose bound is inclusive.  When the result is forced, `start`, `step` and
+`bound` are evaluated once from left to right and checked before the array is
+built: a zero step performs `Error`; for `Float`, `NaN` or either infinity in
+any operand also performs `Error`.  A positive step walks upwards and a
+negative step downwards while the value is within the bound; a direction
+mismatch is empty and `start == bound` gives one element.  The checks are
+catchable with `try` or `under Error`; there is no separate static rejection
+of constant invalid ranges.  The `[start, step; bound]` literal is sugar for
+the matching call and carries `Error`.
 
 `last`, `reverse`, `find`, `find_index` and `index_of` are not native; they
 are defined by the Mårran `array` module described below.
@@ -891,13 +904,13 @@ meaning, with `as` when two of them meet.
 ### Array
 
 ```marr
-import array [last reverse find find_index index_of]
+import array [last reverse find find_index index_of init make range range.]
 ```
 
 `array` is a facade over the native `Arrays` module.  It re-exports `length`,
 `empty`, `head`, `tail`, `map`, `filter`, `any`, `all`, `foldl`, `foldr`,
-`concat`, `zip`, `at`, `take`, `drop`, `prepend` and `append` with their
-native signatures and behaviour, and adds:
+`concat`, `zip`, `at`, `take`, `drop`, `prepend`, `append`, `range` and
+`range.` with their native signatures and behaviour, and adds:
 
 ```marr
 last       : [A] -> {Error} A
@@ -905,6 +918,8 @@ reverse    : [A] -> [A]
 find       : (A -> `R Boolean) -> [A] -> `R Maybe[A]
 find_index : (A -> `R Boolean) -> [A] -> `R Maybe[Int]
 index_of   : A -> [A] -> Maybe[Int]
+init       : Int -> A -> [A]
+make       : Int -> (Int -> `R A) -> `R [A]
 ```
 
 `last xs` is ``at xs (len xs `-` 1)``, so an empty array performs `Error`.
@@ -913,6 +928,11 @@ index_of   : A -> [A] -> Maybe[Int]
 there; `find_index` returns its index; `index_of x xs` uses structural `==`.
 The predicate's row is the row of the call, and a match stops the walk, so a
 predicate that performs an effect pays only for the elements it visited.
+`init n x` is eager and total: `n <= 0` is `[]` without evaluating `x`, and
+otherwise it evaluates `x` once to WHNF and stores that same value/cell in
+every element.  `make n f` is eager and total: it calls `f` with `0 .. n-1` in
+order, forcing each result to WHNF before the next call, and carries the
+callback's row `` `R ``.  Neither constructor introduces `Error`.
 
 Importing the unqualified names of both `@native Arrays [_]` and `array [_]`
 brings `map`, `filter`, `foldl` and the rest twice; keep one spelling, or alias
@@ -935,6 +955,8 @@ enum List[T]
 is_empty  : List[A] -> Boolean
 cons      : A -> List[A] -> List[A]
 singleton : A -> List[A]
+init      : Int -> A -> List[A]
+make      : Int -> (Int -> `R A) -> `R List[A]
 
 head   : List[A] -> Maybe[A]
 tail   : List[A] -> Maybe[List[A]]
@@ -967,6 +989,12 @@ error.  `map`, `filter`, `take`, `drop` and `zip` are productive: they do not
 need the whole spine.  `length`, `append`, `concat`, `reverse`, `to_array`
 and `foldl` are strict in the whole spine.
 
+`init n x` and `make n f` are the eager list constructors: `n <= 0` is `Nil`
+without evaluating `x` or `f`; otherwise `init` evaluates `x` once to WHNF and
+shares that value/cell in every element, while `make` calls `f` with
+`0 .. n-1` from left to right, forcing each result and carrying its row `` `R ``.
+Neither constructor introduces `Error`.
+
 `take n` with `n <= 0` is `Nil`, and `drop n` with `n <= 0` is the original
 list; `iter` follows the same convention.  `zip` stops at the shorter list.
 `elem` compares with structural `==`; use `set` when membership should follow
@@ -998,6 +1026,8 @@ enum Iter[T]
 ```marr
 of_array    : [A] -> Iter[A]
 repeat      : A -> Iter[A]
+init        : Int -> A -> Iter[A]
+make        : Int -> (Int -> `R A) -> `R Iter[A]
 iterate     : (A -> A) -> A -> Iter[A]
 cycle       : Iter[A] -> Iter[A]
 
@@ -1024,6 +1054,13 @@ the stream, and `Done` ends it.  `repeat x` is infinite, so it is useful only
 through the productive operations; `take 3 (repeat 7)` terminates.  `iterate f
 a` is `a`, `f a`, `f (f a)`, ... forever.  `cycle it` repeats a finite
 iterator forever; `cycle` of `Done` is `Done`, not a busy loop.
+
+`init n x` and `make n f` are lazy: forcing the iterator to WHNF forces only
+`n` and yields `Done` for `n <= 0` or a `Yield` otherwise.  `init` forces `x`
+when the first item is demanded and reuses that one evaluated value/cell for
+every later item; `make` calls `f i` only when item `i` is demanded, in order,
+and carries the callback's row `` `R ``.  Stopping before an item is demanded
+never calls `f` for it.  Neither constructor introduces `Error`.
 
 `map`, `filter`, `take`, `drop`, `take_while`, `drop_while`, `zip`, `chain`
 and `enumerate` are productive.  `take n` with `n <= 0` is `Done`, and `drop
@@ -2399,9 +2436,9 @@ Mårran modules:
 | `maybe` | `Maybe`, maps, chaining, the unwraps, `to_array` | `unwrap`/`expect` perform `Error` |
 | `either` | `Either`, both-side maps, chaining, `either`, `bimap`, `swap`, the unwraps, the `Maybe` conversions | `unwrap_*`/`expect_*` perform `Error` |
 | `prelude` | the three types, their constructors and the unambiguous eliminators | none of its own |
-| `array` | the native `Arrays` names (including `length`) plus `last`, `reverse`, `find`, `find_index`, `index_of` | `last` and `at` may perform `Error`; `find*` carry the predicate's row |
-| `list` | `List`, its constructors, folds, conversions and the usual operations | callbacks carry their row |
-| `iter` | `Iter`, `of_array`, `repeat`, `iterate`, `cycle`, `enumerate`, `take_while`, `drop_while`, `chain` and the productive stream operations | callbacks carry their row |
+| `array` | the native `Arrays` names (including `length`, `range` and `range.`) plus `last`, `reverse`, `find`, `find_index`, `index_of`, `init` and `make` | `last`, `at`, `range` and `range.` may perform `Error`; `find*` carry the predicate's row |
+| `list` | `List`, its constructors, `init`/`make`, folds, conversions and the usual operations | callbacks carry their row |
+| `iter` | `Iter`, `of_array`, `repeat`, `init`/`make`, `iterate`, `cycle`, `enumerate`, `take_while`, `drop_while`, `chain` and the productive stream operations | callbacks carry their row |
 | `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `set` | `Set` with the comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
 | `text` | code-point operations, splitting, padding and comparison | none |

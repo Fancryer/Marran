@@ -60,6 +60,51 @@ later costs.  An empty array has the type `Nothing`, which is the bottom type
 for aggregate inference, and can be refined by an annotation or by the other
 branch of `if`/`match`.
 
+An array entry may also be a spread `... e`.  The spread expression must have
+type `[T]`; the containing array has element type `T`.  Spread is shallow and
+one level only.  A spread source is evaluated and forced to array WHNF when
+the literal is evaluated, so its own evaluation row is in the literal's row;
+its elements are not forced and their cells are inserted into the result
+array unchanged and shared.  Ordinary entries remain delayed cells.  The
+literal's pending row is bounded by the ordinary entries' rows and mention
+rows and by the pending rows of the spread sources, so forcing an inserted
+element pays the same costs as forcing it through its source array.  An empty
+spread contributes nothing; the result is a new vector, not an alias of the
+source.  There is no spread in patterns, records, comprehensions or range
+literals.
+
+A range literal `[start, step; bound]` requires all three operands to have the
+same type, `Int` or `Float`.  It has result type `[T]` and is sugar for the
+matching native call `Arrays::range start step bound` (for `Int`) or
+`Arrays::range. start step bound` (for `Float`).  Its evaluation row is the
+union of the three operand rows and `Error`; the literal therefore always
+carries `Error`, even when the operands are valid constants, and there is no
+separate static rejection of constant invalid ranges.  The operands are
+evaluated once from left to right and checked when the literal is forced.
+
+A comprehension `[ element | p1 in s1 [if g1] | ... | pn in sn [if gn] ]`
+has one or more generators separated by `|`, each with an optional guard.
+Every source must have an array type `[A_i]`; `List` and `Iter` are not
+accepted sources.  The first source is checked in the enclosing scope; each
+later source is checked with the binders of all earlier generators in scope,
+so an inner source may depend on an outer pattern.  Generator `i`'s pattern is
+checked against `A_i` with the rules of a `let` pattern; its binders are in
+scope in `g_i`, in every later source and guard, and in the element
+expression.  Each generator opens a nested `let` scope, so later patterns may
+shadow earlier binders as nested `let` bindings do.  Every guard has type
+`Boolean`, and the element expression has type `B`; the result is a new `[B]`.
+
+The comprehension is eager and walks the generators as nested loops left to
+right: the first source is evaluated once, each later source once per
+surviving combination of earlier binders, and the element expression once per
+combination that passes every guard.  Its evaluation row is the union of all
+sources' evaluation and pending rows, all guard rows and the element row.  An
+empty source produces no combinations and skips any sources to its right,
+while the element type is still inferred from the element expression or the
+expected type.  For each combination, pattern binding, each generator's guard
+and the element expression run in order; a false guard skips the remaining
+generators for that combination.
+
 A pair `(a, b)` has type `(A, B)` with a fresh pending row, built from the
 component rows and their mention rows in the same way.  Its expression row is
 the union of the component rows.

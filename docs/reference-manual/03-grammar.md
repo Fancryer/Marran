@@ -268,7 +268,11 @@ handler clause.
 ### Literals and aggregates
 
 ```marr-ebnf
-array  ::= '[' [ expr { ',' expr } [ ',' ] ] ']'
+array  ::= '[' [ array-item { ',' array-item } [ ',' ] ] ']'
+        | '[' expr ',' expr ';' expr ']'
+        | '[' expr '|' comp-generator { '|' comp-generator } ']'
+array-item ::= [ '...' ] expr
+comp-generator ::= let-pattern 'in' expr [ 'if' expr ]
 record ::= '#{' [ expr '|' ] record-field-def { ';' record-field-def } [ ';' ] '}'
 record-field-def ::= [ qualifier ] lambda-param '=' expr
                    | [ qualifier ] name
@@ -287,6 +291,23 @@ parenthesised ::= '(' exp ')'
 Arrays are comma-separated and may be empty or have a trailing comma.  A block
 expression used as an array element is written in parentheses:
 `[(val x = 1; x + 1), 2]`.
+
+An array entry may be a spread `... expr`; the expression is a full expression
+up to the next comma or `]`, so `[... f x]` spreads `f x`.  Spread is shallow
+and allowed only in array literals, not in patterns, records, comprehensions or
+range literals.
+
+A range literal `[start, step; bound]` has a semicolon before the inclusive
+bound.  Its three operands must all be `Int` or all `Float`; it is sugar for
+`Arrays::range start step bound` or `Arrays::range. start step bound` and
+carries `Error`.
+
+A comprehension `[ expr | pattern1 in source1 [if guard1] | ... ]` has one or
+more generators separated by `|`; each generator has an optional `if guard`
+attached to it.  The pattern is a `let` pattern and each `source` must be an
+array; a guard sees its own pattern and all earlier patterns, and later
+sources may refer to earlier patterns.  There is no reverse modifier.  A range
+or comprehension cannot be an array pattern.
 
 A record literal starts with `#{`.  The optional part before `|` is the base
 record; every field is a `val`, `var` or `imm` binding, separated by `;` with

@@ -72,6 +72,7 @@ module Ast (
   Number(..),
   ArrayLiteral(..),
   ArrayEntry(..),
+  ArrayGenerator(..),
   LambdaLiteral(..),
   LambdaHead(..),
   LambdaParam(..),
@@ -910,17 +911,44 @@ instance Pretty Number where
     NInt n -> T.pack $ show n
     NFloat f -> T.pack $ show f
 
-newtype ArrayLiteral = ArrayLiteral [ArrayEntry] deriving (Eq, Show, Generic)
+data ArrayLiteral =
+    ArrayLiteral [ArrayEntry]
+  | ArrayRange Exp Exp Exp
+  | ArrayComprehension Exp [ArrayGenerator]
+  deriving (Eq, Show, Generic)
 instance Sexp ArrayLiteral
 
 instance Pretty ArrayLiteral where
-  pretty (ArrayLiteral ar) = T.concat ["[", T.intercalate ", " (map pretty ar), "]"]
+  pretty = \case
+    ArrayLiteral ar -> T.concat ["[", T.intercalate ", " (map pretty ar), "]"]
+    ArrayRange start step bound ->
+      T.concat ["[", pretty start, ", ", pretty step, "; ", pretty bound, "]"]
+    ArrayComprehension element gens ->
+      T.concat [
+        "[", pretty element,
+        T.concat [" | " <> pretty gen | gen <- gens],
+        "]"
+      ]
 
-data ArrayEntry = AEExp Exp deriving (Eq, Show, Generic)
+-- | One generator of a comprehension: @pattern in source@ with an optional
+--   guard that sees this pattern and the patterns before it.
+data ArrayGenerator = ArrayGenerator LetPattern Exp (Maybe Exp)
+  deriving (Eq, Show, Generic)
+instance Sexp ArrayGenerator
+
+instance Pretty ArrayGenerator where
+  pretty (ArrayGenerator pat source guard) =
+    T.concat [
+      pretty pat, " in ", pretty source,
+      maybe "" (\g -> T.concat [" if ", pretty g]) guard
+    ]
+
+data ArrayEntry = AEExp Exp | AESpread Exp deriving (Eq, Show, Generic)
 instance Sexp ArrayEntry
 
 instance Pretty ArrayEntry where
   pretty (AEExp e) = pretty e
+  pretty (AESpread e) = T.concat ["... ", pretty e]
 
 data LambdaLiteral =
   LambdaLiteral (Maybe TypeParams) (Maybe EffParams) (Maybe LambdaHead) Block

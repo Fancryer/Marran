@@ -44,7 +44,7 @@ are the qualified spellings, and a bracket list adds the bare name.
 | `Strings` | concatenation, length, slicing, case, search | none |
 | `Booleans` | negation, conjunction, disjunction, xor | none |
 | `Functions` | `id`, `const`, `flip`, `compose`, `apply`, `curry`, `uncurry` | row-polymorphic |
-| `Arrays` | head/tail, map/filter, folds, zip, indexing | `head`, `tail` and `at` may perform `Error` |
+| `Arrays` | head/tail, map/filter, folds, zip, indexing, `range`/`range.` | `head`, `tail`, `at`, `range` and `range.` may perform `Error` |
 | `Pairs` | `fst`, `snd` | none |
 | `Conv` | `show`, `parse`, structural and identity comparison | `parse` may perform `Error` |
 | `Memory` | `force`, `whnf` | none |
@@ -74,9 +74,9 @@ The source modules add types and functions that the natives do not provide:
 | `maybe` | `Maybe`, `map`, `and_then`, `or_else`, the unwraps and `to_array` |
 | `either` | `Either`, both-side maps, `and_then`/`or_else`, `swap`, the conversions to `Maybe` |
 | `prelude` | the types, their constructors and the unambiguous predicates in one import |
-| `array` | the native array functions plus `last`, `reverse`, `find`, `find_index` and `index_of` |
-| `list` | a linked `List`, its folds and the usual list operations |
-| `iter` | a lazy `Iter` stream: `take`, `drop`, `take_while`, `drop_while`, `map`, `filter`, `zip`, `chain`, `enumerate`, `iterate`, `cycle` and folds |
+| `array` | the native array functions plus `last`, `reverse`, `find`, `find_index`, `index_of`, `init` and `make` |
+| `list` | a linked `List`, its `init`/`make` constructors, folds and the usual list operations |
+| `iter` | a lazy `Iter` stream: `init`/`make`, `take`, `drop`, `take_while`, `drop_while`, `map`, `filter`, `zip`, `chain`, `enumerate`, `iterate`, `cycle` and folds |
 | `map` | a key-value container that stores its key comparator |
 | `set` | the key-only counterpart of `map` |
 | `text` | code-point length, splitting, padding and comparison |
@@ -310,7 +310,31 @@ The groups are:
   function passed to `apply` keeps its effects.
 - **Arrays.**  The example shows `any`, `foldl`, `zip`, `fst`, `show` and
   `parse`; chapter 12 covers the rest.  `at` is zero-based and raises `Error`
-  outside the array.
+  outside the array.  The collection constructors and literals are:
+
+  ```marr
+  import array [init make range]
+  import list [List of_array to_array as list_to_array]
+  import iter [Iter to_array as iter_to_array]
+
+  val threes = init 3 7;                       //| [7, 7, 7]
+  val squares = make 4 {i = * i i};            //| [0, 1, 4, 9]
+  val evens = [x | x in [1, 2, 3, 4] if == 0 (% x 2)];  //| [2, 4]
+  val pairs = [ (x, y) | x in [1, 2] | y in [3, 4] ];   //| [(1, 3), (1, 4), (2, 3), (2, 4)]
+  val both = [... [1, 2], ... [3]];            //| [1, 2, 3]
+  val up = range 0 1 3;                        //| [0, 1, 2, 3]
+  val halves = [0.0, 0.5; 1.0];                //| [0.0, 0.5, 1.0]
+  ```
+
+  `init` shares one evaluated cell in every element; `make` calls its
+  callback for `0 .. n - 1` in order and builds distinct elements.  `list`
+  and `iter` expose the same two constructors, eager for `List` and lazy for
+  `Iter`.  A range literal `[start, step; bound]` is inclusive and carries
+  `Error` like the `range` functions; a zero step or a non-finite `Float`
+  operand is caught by `try` or `under Error`.  A comprehension is eager and
+  accepts only arrays; its generators run as left-to-right nested loops, each
+  with its own optional guard that sees earlier binders.  Spread is shallow
+  and accepts arrays only.
 - **Conv.**  `show` is the text form used by `sayn`; `parse with [T]` builds a
   value of a type from text.  `==` compares structure, while `===` compares the
   values themselves and is therefore `false` for two separately written `1`s.

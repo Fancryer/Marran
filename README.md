@@ -25,8 +25,11 @@ The current line is `0.3`: the compiler includes the native backend (TROLL and
 BAMSE), FFI and opaque types, the package manager `morko`, and the
 qualified-only import surface of `0.3.0.2`, the module constants of
 `0.3.0.3` and the native naming cleanup of `0.3.0.4`, followed by the `0.3.0.5`
-index-check patch in `morko`.  The compiler version is declared in
-`package.yaml` and `Marran.cabal`; the release history is in `CHANGELOG.md`.
+index-check patch in `morko` and the `0.3.0.6` collection constructors and
+literals: `init`/`make` constructors, array comprehensions with multiple
+generators, range literals and functions, and array spread.  The compiler
+version is declared in `package.yaml` and `Marran.cabal`; the release history
+is in `CHANGELOG.md`.
 
 ## Documentation
 

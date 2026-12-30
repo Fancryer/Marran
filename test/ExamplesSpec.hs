@@ -3076,6 +3076,211 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> err `shouldSatisfy` ("did you mean `Green`?" `isInfixOf`)
         Right _ -> expectationFailure "a misspelled constructor must be a diagnostic"
 
+  describe "collection constructors and literals" $ do
+    it "evaluates comprehensions eagerly in source, guard, element order" $ do
+      r <- runSourceWithInput "comprehension_order.marr" "" $ T.unlines
+        [ "funct source_val (n Int) : {Output} Int = (sayn n; n)"
+        , "funct guard_val (x Int) : {Output} Boolean = (sayn (+ 10 x); x `<` 3)"
+        , "funct elem_val (x Int) : {Output} Int = (sayn (+ 100 x); x `*` 2)"
+        , "funct main () : {Output} () ="
+        , "  sayn [ elem_val x | x in [source_val 1, source_val 2, source_val 3] if guard_val x ];"
+        , "  sayn [ x | x in (sayn 50; [1, 2]) ];"
+        , "  sayn [ x `+` 1 | x in [] ];"
+        , "  sayn [ (a, b) | (a, b) in [(1, 'x'), (2, 'y')] ];"
+        , "  sayn [ n | #{n} in [#{n = 3}, #{n = 4}] ]"
+        ]
+      case r of
+        Left err -> expectationFailure $ "comprehensions must run: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "1", "11", "101"
+          , "2", "12", "102"
+          , "3", "13"
+          , "[2, 4]"
+          , "50"
+          , "[1, 2]"
+          , "[]"
+          , "[(1, x), (2, y)]"
+          , "[3, 4]"
+          ]
+
+    it "runs multiple generators as nested loops with per-generator guards" $ do
+      r <- runSourceWithInput "comprehension_generators.marr" "" $ T.unlines
+        [ "funct source_val (n Int) : {Output} [Int] = (sayn (+ 100 n); [n, n `+` 1])"
+        , "funct guard_val (x Int) : {Output} Boolean = (sayn (+ 200 x); x `<` 3)"
+        , "funct elem_val (x Int) : {Output} Int = (sayn (+ 300 x); x)"
+        , "funct main () : {Output} () ="
+        , "  sayn [ y | x in [1, 2, 3] if x `<` 3 | y in [x, x `*` 10] if y `>` 1 ];"
+        , "  sayn [ c | a, b in [([1, 2], [3]), ([4], [4])] | c in concat [a, b] if (a `==` b) ];"
+        , "  sayn [ c | a, b in [([1, 2], [3]), ([4], [4])] if (a `==` b) | c in concat [a, b] ];"
+        , "  sayn [ y | x in [1, 2, 3] if x `<` 2 | y in source_val x ];"
+        , "  sayn [ y | x in [] | y in source_val x ];"
+        , "  sayn [ elem_val z | x in [1, 2] if guard_val x | y in [10, 20] | z in [x `+` y] if y `>` 10 ];"
+        , "  sayn [ y | () in [()] | y in [1, 2] ];"
+        , "  sayn [ x | x in [1, 2] | x in [x `*` 10] ]"
+        ]
+      case r of
+        Left err -> expectationFailure $ "multiple comprehension generators must run: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "[10, 2, 20]"
+          , "[4, 4]"
+          , "[4, 4]"
+          , "101"
+          , "[1, 2]"
+          , "[]"
+          , "201"
+          , "321"
+          , "202"
+          , "322"
+          , "[21, 22]"
+          , "[1, 2]"
+          , "[10, 20]"
+          ]
+
+    it "spreads sources eagerly while ordinary elements stay delayed and shared" $ do
+      r <- runSourceWithInput "spread_order.marr" "" $ T.unlines
+        [ "import array [at as array_at]"
+        , "funct src (n Int) : {Output} [Int] = (sayn (+ 100 n); [n, n `+` 1])"
+        , "funct val_eff (n Int) : {Output} Int = (sayn n; n)"
+        , "funct main () : {Output; Error; Read; Rebind; Var; Cell} () ="
+        , "  sayn [... [1, 2], 3, ... [], ... [4, 5]];"
+        , "  sayn [... (src 1), val_eff 9, ... (src 4)];"
+        , "  (val a = [(sayn 70; 7), (sayn 71; 8)];"
+        , "   val b = [... a, (sayn 72; 9)];"
+        , "   sayn 'made';"
+        , "   sayn b);"
+        , "  (var r = #{var n = 0};"
+        , "   val source = [r];"
+        , "   val out = [... source, r];"
+        , "   val first = array_at source 0;"
+        , "   first@n := 6;"
+        , "   sayn (array_at out 0)@n;"
+        , "   sayn (array_at out 1)@n)"
+        ]
+      case r of
+        Left err -> expectationFailure $ "spreads must run: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "[1, 2, 3, 4, 5]"
+          , "101"
+          , "104"
+          , "9"
+          , "[1, 2, 9, 4, 5]"
+          , "made"
+          , "70"
+          , "71"
+          , "72"
+          , "[7, 8, 9]"
+          , "6"
+          , "6"
+          ]
+
+    it "checks range literals and native range functions when forced" $ do
+      r <- runSourceWithInput "range_checks.marr" "" $ T.unlines
+        [ "import @native Arrays [range range.]"
+        , "funct tick (n Int) : {Output} Int = (sayn n; n)"
+        , "funct bad_int () : {Error} [Int] = [0, 0; 5]"
+        , "funct bad_native () : {Error} [Int] = Arrays::range 0 0 5"
+        , "funct bad_float_zero () : {Error} [Float] = Arrays::range. 0.0 0.0 5.0"
+        , "funct bad_float_nan () : {Error} [Float] = [0.0 `/.` 0.0, 1.0; 5.0]"
+        , "funct bad_float_inf () : {Error} [Float] = Arrays::range. (1.0 `/.` 0.0) 1.0 5.0"
+        , "funct bad_float_ninf () : {Error} [Float] = Arrays::range. 0.0 (neg. 1.0 `/.` 0.0) 5.0"
+        , "funct bad_float_ninf_bound () : {Error} [Float] = Arrays::range. 0.0 1.0 (neg. 1.0 `/.` 0.0)"
+        , "funct bad_lit_negzero () : {Error} [Float] = [1.0, -0.0; 3.0]"
+        , "funct main () : {Output; Error} () ="
+        , "  sayn [0, 1; 5];"
+        , "  sayn [5, -1; 0];"
+        , "  sayn [0, 2; 4];"
+        , "  sayn [2, 1; 2];"
+        , "  sayn [1.0, 0.5; 2.0];"
+        , "  sayn [0.0, 0.1; 0.3];"
+        , "  sayn [2.0, 1.0; 2.0];"
+        , "  sayn [1.0, 1.0; 0.0];"
+        , "  sayn (Arrays::range 0 2 4);"
+        , "  sayn (Arrays::range. 0.0 0.5 1.0);"
+        , "  sayn [tick 1, tick 1; tick 3];"
+        , "  sayn (try bad_int {m = []});"
+        , "  sayn (try bad_native {m = []});"
+        , "  sayn (try bad_float_zero {m = []});"
+        , "  sayn (try bad_float_nan {m = []});"
+        , "  sayn (try bad_float_inf {m = []});"
+        , "  sayn (try bad_float_ninf {m = []});"
+        , "  sayn (try bad_float_ninf_bound {m = []});"
+        , "  sayn (try bad_lit_negzero {m = []});"
+        , "  sayn (under Error to (Arrays::range 0 0 5) handle"
+        , "    | error m => [99]"
+        , "    | then xs => xs)"
+        ]
+      case r of
+        Left err -> expectationFailure $ "ranges must run: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          [ "[0, 1, 2, 3, 4, 5]"
+          , "[5, 4, 3, 2, 1, 0]"
+          , "[0, 2, 4]"
+          , "[2]"
+          , "[1.0, 1.5, 2.0]"
+          , "[0.0, 0.1, 0.2, 0.3]"
+          , "[2.0]"
+          , "[]"
+          , "[0, 2, 4]"
+          , "[0.0, 0.5, 1.0]"
+          , "1", "1", "3"
+          , "[1, 2, 3]"
+          , "[]", "[]", "[]", "[]", "[]", "[]", "[]", "[]"
+          , "[99]"
+          ]
+
+    it "rejects mixed range operand types and a range row without Error" $ do
+      r1 <- runSourceWithInput "range_mixed.marr" "" $ T.unlines
+        [ "funct main () : {Output} () = sayn [1, 1.0; 2]" ]
+      case r1 of
+        Left err -> err `shouldSatisfy` ("E0003" `isInfixOf`)
+        Right _ -> expectationFailure "mixed range operands must be rejected"
+      r2 <- runSourceWithInput "range_no_error.marr" "" $ T.unlines
+        [ "funct f () : {} [Int] = [0, 1; 2]"
+        , "funct main () : {Output} () = sayn (f ())"
+        ]
+      case r2 of
+        Left err -> do
+          err `shouldSatisfy` ("E0005" `isInfixOf`)
+          err `shouldSatisfy` ("Error" `isInfixOf`)
+        Right _ -> expectationFailure "a range literal must require Error in the row"
+
+    it "rejects non-array comprehension sources and spreads" $ do
+      r1 <- runSourceWithInput "comp_list.marr" "" $ T.unlines
+        [ "import list [of_array]"
+        , "funct main () : {Output} () = sayn [x | x in (of_array [1, 2])]"
+        ]
+      case r1 of
+        Left err -> err `shouldSatisfy` ("E0003" `isInfixOf`)
+        Right _ -> expectationFailure "a List comprehension source must be rejected"
+      r2 <- runSourceWithInput "comp_iter.marr" "" $ T.unlines
+        [ "import iter [of_array as iter_of_array]"
+        , "funct main () : {Output} () = sayn [x | x in (iter_of_array [1, 2])]"
+        ]
+      case r2 of
+        Left err -> err `shouldSatisfy` ("E0003" `isInfixOf`)
+        Right _ -> expectationFailure "an Iter comprehension source must be rejected"
+      r3 <- runSourceWithInput "spread_not_array.marr" "" $ T.unlines
+        [ "funct main () : {Output} () = sayn [... 1]" ]
+      case r3 of
+        Left err -> err `shouldSatisfy` ("E0003" `isInfixOf`)
+        Right _ -> expectationFailure "a non-array spread must be rejected"
+      r4 <- runSourceWithInput "spread_pending.marr" "" $ T.unlines
+        [ "funct bad () : {Output} [Int] = [... [(sayn 1; 1)]]"
+        , "funct main () : {Output} () = sayn (bad ())"
+        ]
+      case r4 of
+        Left err -> do
+          err `shouldSatisfy` ("E0005" `isInfixOf`)
+          err `shouldSatisfy` ("Output" `isInfixOf`)
+        Right _ -> expectationFailure "a spread source's pending row must reach the result pending row"
+
+    it "rejects record spread syntax" $ do
+      r <- runSourceWithInput "record_spread.marr" "" $ T.unlines
+        [ "funct main () : {Output} () = sayn #{... 1}" ]
+      case r of
+        Left _ -> pure ()
+        Right _ -> expectationFailure "record spread must not parse"
+
   where
     isReport l = "EVENTS:" `isInfixOf` l || "EVENT-VIOLATION" `isInfixOf` l
     isCodedHeader l =

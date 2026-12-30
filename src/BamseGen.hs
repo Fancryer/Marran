@@ -1498,6 +1498,21 @@ analyzeExprNow ana ctx = \case
   -- eagerly: creating the cells has no observable effect, and an impure call
   -- there takes the delayed form instead of running now.
   IR.TEArray _ _ es -> PEArray <$> mapM (analyzeExpr ana Delayed) es
+  e@(IR.TERange elemT start step bound) -> do
+    let name = case elemT of
+          Types.TFloat -> "range."
+          _ -> "range"
+        target = TNative ("Arrays", name) NValue 3
+    analyzeSaturated ana (IR.teSpan e) (IR.teSpan e) ctx target 3 [start, step, bound]
+  e@(IR.TEArraySpread _ _ entries) -> do
+    plans <- mapM (\case
+      IR.TAEElem x -> PEArray <$> ((:[]) <$> analyzeExpr ana Delayed x)
+      IR.TAESpread x -> analyzeExpr ana Delayed x) entries
+    let outer = PEArray plans
+        target = TNative ("Arrays", "concat") NValue 1
+    planNative (IR.teSpan e) ctx target [outer]
+  e@(IR.TEComprehension gens element _) ->
+    planComprehension ana ctx e gens element
   IR.TEPair _ l r -> PEPair
     <$> analyzeExpr ana Delayed l
     <*> analyzeExpr ana Delayed r
@@ -1533,6 +1548,92 @@ analyzeExprNow ana ctx = \case
     subjectPlan <- analyzeExpr ana (strictCtx ctx) subject
     PEMatch subjectPlan <$> mapM (analyzeMatchClause ana ctx) clauses
   _ -> Left "an expression the compiled subset does not compile"
+
+-- | Plan a native call whose arguments are already planned.  Spread builds
+--   one outer array of parts before calling @Arrays::concat@; the position
+--   rules are the ones 'analyzeSaturated' applies to an ordinary native call.
+planNative :: Span -> Forcedness -> CallTarget -> [PlanExpr] -> Either Text PlanExpr
+planNative sp ctx target plans = case (target, ctx) of
+  (TNative _ (NOperation _) _, Strict) -> Left "an effect in a strict position"
+  (TNative (_, n) NValue _, Strict)
+    | Set.member n impureNatives -> Left "an observable native in a strict position"
+  (TNative _ (NOperation _) _, Delayed) -> pure (PECall sp target plans Delayed Later)
+  (TNative (_, n) NValue _, Delayed)
+    | Set.member n impureNatives -> pure (PECall sp target plans Delayed Later)
+  (_, Strict) -> pure (PECall sp target plans Strict Now)
+  (_, Delayed) -> pure (PECall sp target plans Delayed Now)
+  (_, Forced) -> pure (PECall sp target plans Forced Now)
+
+-- | Plan an eager array comprehension as nested native @Arrays::foldl@
+--   calls.  Each generator binds its pattern, checks its guard and then runs
+--   the remaining generators; the innermost generator forces the element to
+--   WHNF and appends it to the accumulator.  The order is the interpreter's
+--   left-to-right nested order.
+planComprehension ::
+     Ana -> Forcedness -> IR.TypedExpr -> [IR.TComprehensionGenerator]
+  -> IR.TypedExpr -> Either Text PlanExpr
+planComprehension ana ctx whole gens element
+  | ctx == Strict = Left "an observable native in a strict position"
+  | otherwise = planGens ana ctx (PEArray []) gens
+  where
+    sp = IR.teSpan whole
+    planGens _ _ _ [] = Left "a comprehension without generators"
+    planGens anaCur ctxCur accExpr (IR.TComprehensionGenerator pat source guard : rest) = do
+      elemT <- case IR.typeOfTypedExpr source of
+        Right (Types.TArray t _) -> pure t
+        _ -> Left "a comprehension source that is not an array"
+      patPlan <- planComprehensionPattern elemT pat
+      let patNames = Set.fromList (planLetNames patPlan)
+          patMut = Set.fromList (planLetMut patPlan)
+          inner = anaCur
+            { anLocals = Set.union patNames (anLocals anaCur)
+            , anMut = Set.union patMut (anMut anaCur `Set.difference` patNames)
+            , anFixed = anFixed anaCur `Set.difference` patNames
+            , anDeferred = anDeferred anaCur `Set.difference` patNames
+            }
+          accName = "$comp_acc"
+          xName = "$comp_x"
+          foldlTarget = TNative ("Arrays", "foldl") NValue 3
+          sourcePlanCtx = case ctxCur of
+            Forced -> Forced
+            _ -> Delayed
+      sourcePlan <- analyzeExpr anaCur sourcePlanCtx source
+      truePlan <- if null rest
+        then do
+          elementPlan <- analyzeExpr inner Forced element
+          let forcedElement = PECall sp
+                (TNative ("Memory", "whnf") NValue 1)
+                [elementPlan] Forced Now
+              appendPlan = PECall sp
+                (TNative ("Arrays", "append") NValue 2)
+                [forcedElement, PELocal accName] Forced Now
+          pure appendPlan
+        else planGens inner Forced (PELocal accName) rest
+      bodyExpr <- case guard of
+        Nothing -> pure truePlan
+        Just g -> do
+          guardPlan <- analyzeExpr inner Forced g
+          pure (PEIf guardPlan truePlan (PELocal accName))
+      let bodyPlan = PELet patPlan (PELocal xName) bodyExpr (mayDefer inner bodyExpr)
+          free = Set.difference (freePlanExpr bodyPlan)
+            (Set.union patNames (Set.fromList [accName, xName]))
+          caps = Set.toList (Set.intersection free (anLocals anaCur))
+          callback = PELambda (PlanLambda
+            { plKey = (anModKey anaCur, "")
+            , plArgs = [accName, xName]
+            , plBody = PlanBlock [] bodyPlan
+            , plCaps = caps
+            })
+          form = case ctxCur of
+            Forced -> Now
+            _ -> Later
+      pure (PECall sp foldlTarget [callback, accExpr, sourcePlan] ctxCur form)
+
+planComprehensionPattern :: Types.Typ -> Types.LetPattern -> Either Text PlanLetPattern
+planComprehensionPattern typ = \case
+  Types.LPParam (Types.LambdaParam n _) -> pure (PLPName Types.Val n)
+  Types.LPRec (Types.LambdaParam n _) -> pure (PLPName Types.Val n)
+  Types.LPATom atom -> planLetPattern typ atom
 
 -- | Plan a @let@.  The interpreter evaluates the right-hand side where the
 --   @let@ stands, so it is planned in a forced position: a call there is
@@ -2592,6 +2693,7 @@ impureNatives :: Set Text
 impureNatives = Set.fromList $
   [ "/", "%", "quot", "rem", "to_int", "floor", "ceil", "round", "trunc"
   , "ord", "chr", "head", "tail", "at", "of_array"
+  , "range", "range."
   , "parse", "try", "assert"
   , "fst", "snd", "take", "drop", "prepend", "append", "concat", "zip"
   , "force", "whnf", "join", "concat", "show", "==", "!=", "===", "!=="

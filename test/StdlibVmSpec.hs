@@ -116,7 +116,8 @@ coverageSource = T.unlines $
   , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
   ]
   <> [ "import " <> T.pack modName <> " ["
-       <> name <> " as cov_" <> T.pack modName <> "]"
+       <> name <> " as cov_" <> T.pack modName <> "_"
+       <> T.replace "." "_" name <> "]"
      | (modName, name) <- coverageImports
      ]
   <> [ ""
@@ -139,7 +140,15 @@ offered :: T.Text -> T.Text
 offered name = name
 
 coverageDeclarations :: [(T.Text, T.Text)]
-coverageDeclarations = [ e | Just e <- map probeExpect probes ]
+coverageDeclarations =
+  [ e | Just e <- map probeExpect probes ]
+  <> [ stdlibUnit "array" "init"
+     , stdlibUnit "array" "make"
+     , stdlibUnit "list" "init"
+     , stdlibUnit "list" "make"
+     , stdlibUnit "iter" "init"
+     , stdlibUnit "iter" "make"
+     ]
 
 moduleName :: T.Text -> String
 moduleName key = case [ T.unpack name | (name, path) <- Map.toList StdlibSources.modulePaths, T.pack path == key ] of
@@ -176,6 +185,31 @@ probes =
       , "sayn (array_index_of 2 [1, 2, 3]);"
       , "sayn (array_index_of 9 [1, 2, 3]);"
       , "sayn (array_last [4, 5]);"
+      , "()"
+      ]
+
+  , probe "collections" Nothing
+      [ "import array ["
+      , "  init as array_init make as array_make"
+      , "  range as array_range range. as array_range_f"
+      , "]"
+      , "import list ["
+      , "  init as list_init make as list_make"
+      , "  to_array as list_to_array"
+      , "]"
+      , "import iter ["
+      , "  init as iter_init make as iter_make"
+      , "  take as iter_take to_array as iter_to_array"
+      , "]"
+      ]
+      [ "sayn (array_init 3 7);"
+      , "sayn (array_make 3 {i = i});"
+      , "sayn (array_range 0 1 3);"
+      , "sayn (array_range_f 0.0 0.5 1.0);"
+      , "sayn (list_to_array (list_init 2 8));"
+      , "sayn (list_to_array (list_make 2 {i = + i 1}));"
+      , "sayn (iter_to_array (iter_take 2 (iter_init 4 5)));"
+      , "sayn (iter_to_array (iter_make 2 {i = + i 10}));"
       , "()"
       ]
 

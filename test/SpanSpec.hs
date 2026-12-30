@@ -169,12 +169,18 @@ walkPattern (MkPattern sp n) =
 walkLiteral :: Literal -> [Bad]
 walkLiteral = \case
   LAtom _ -> []
-  LArray (ArrayLiteral entries) -> concatMap entryNode entries
+  LArray ar -> case ar of
+    ArrayLiteral entries -> concatMap entryNode entries
+    ArrayRange start step bound -> walkExp start <> walkExp step <> walkExp bound
+    ArrayComprehension element gens ->
+      walkExp element <> concatMap genNode gens
   LLambda (LambdaLiteral _ _ _ b) -> walkBlock b
   LRecord (RecordLiteral anchor props) ->
     maybe [] walkExp anchor <> concatMap walkBindDef props
   where
     entryNode (AEExp e) = walkExp e
+    entryNode (AESpread e) = walkExp e
+    genNode (ArrayGenerator _ source guard) = walkExp source <> maybe [] walkExp guard
 
 walkUnder :: Under -> [Bad]
 walkUnder (Under _ b clauses _ t) =

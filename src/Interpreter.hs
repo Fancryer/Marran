@@ -111,6 +111,8 @@ import TypedIR (
     TypedExpr(..),
     pattern TEInt, pattern TEFloat, pattern TEBoolean, pattern TEString,
     pattern TENil, pattern TEXVar, pattern TEArray, pattern TEPair,
+    pattern TERange, pattern TEArraySpread, pattern TEComprehension,
+    TArrayEntry(..), TComprehensionGenerator(..),
     pattern TEXLambda, pattern TENLambda, pattern TEApply, pattern TERecord,
     pattern TEHandle, pattern TEParen, pattern TEResume, pattern TELet,
     pattern TEUsing,
@@ -2628,6 +2630,12 @@ buildInitialEnv _cmdArgs = do
     withArray "prepend" a $ \xs -> alloc $ VArray (V.cons x xs)
   appendAddr <- native2 "append" $ \x a ->
     withArray "append" a $ \xs -> alloc $ VArray (V.snoc xs x)
+  rangeAddr <- nativeN "range" 3 $ \case
+    [a, b, c] -> rangeIntValue a b c
+    args -> arityError "range" 3 args
+  fRangeAddr <- nativeN "range." 3 $ \case
+    [a, b, c] -> rangeFloatValue a b c
+    args -> arityError "range." 3 args
 
   -- Byte strings.  The buffer stays contiguous: `slice` shares it,
   -- `concat` and `repeat` copy, and only `to_array` builds
@@ -2931,6 +2939,8 @@ buildInitialEnv _cmdArgs = do
           ("Arrays", "drop", dropAddr),
           ("Arrays", "prepend", prependAddr),
           ("Arrays", "append", appendAddr),
+          ("Arrays", "range", rangeAddr),
+          ("Arrays", "range.", fRangeAddr),
           ("Bytes", "empty", bytesEmptyAddr),
           ("Bytes", "length", bytesLengthAddr),
           ("Bytes", "at", bytesAtAddr),
@@ -2991,6 +3001,43 @@ buildInitialEnv _cmdArgs = do
       ]
 
   modifyCurrentEnv $ \e -> e {bindings = allBindings <> e.bindings}
+
+forceFloatArg :: Text -> Address -> Interp FloatValue
+forceFloatArg what addr = forceShallow addr >>= \case
+  VFloat f -> pure f
+  other -> rtError $ "`" <> what <> "` expected a Float, but got " <> describe other
+
+rangeIntValue :: Address -> Address -> Address -> Interp Address
+rangeIntValue startAddr stepAddr boundAddr = do
+  start <- forceIntArg "range" startAddr
+  step <- forceIntArg "range" stepAddr
+  bound <- forceIntArg "range" boundAddr
+  if step == 0
+    then callError "`range`: step must not be zero"
+    else do
+      let values =
+            if step > 0
+              then takeWhile (<= bound) (iterate (+ step) start)
+              else takeWhile (>= bound) (iterate (+ step) start)
+      addrs <- mapM (alloc . VInt) values
+      alloc $ VArray (V.fromList addrs)
+
+rangeFloatValue :: Address -> Address -> Address -> Interp Address
+rangeFloatValue startAddr stepAddr boundAddr = do
+  start <- forceFloatArg "range." startAddr
+  step <- forceFloatArg "range." stepAddr
+  bound <- forceFloatArg "range." boundAddr
+  case (start, step, bound) of
+    (Finite s, Finite st, Finite bnd)
+      | st == 0 -> callError "`range.`: step must not be zero"
+      | otherwise -> do
+          let values =
+                if st > 0
+                  then takeWhile (<= bnd) (iterate (+ st) s)
+                  else takeWhile (>= bnd) (iterate (+ st) s)
+          addrs <- mapM (alloc . VFloat . Finite) values
+          alloc $ VArray (V.fromList addrs)
+    _ -> callError "`range.`: start, step and bound must be finite"
 
 -- | Raise an error through the effect @Error@, so that a handler installed by
 --   the program sees it and the bottom handler turns it into a diagnostic when
@@ -3675,6 +3722,75 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       env <- currentEnv
       xs' <- mapM (\x -> alloc $ VThunk x env) xs
       cont =<< alloc (vArrayValue xs')
+    TERange elemT start step bound -> do
+      traceEval $ "evalExpr [TERange] | elem: " <> show elemT
+      env <- currentEnv
+      s <- alloc $ VThunk start env
+      st <- alloc $ VThunk step env
+      b <- alloc $ VThunk bound env
+      addr <- case elemT of
+        TFloat -> rangeFloatValue s st b
+        _ -> rangeIntValue s st b
+      cont addr
+    TEArraySpread _ _ entries -> do
+      traceEval "evalExpr [TEArraySpread]"
+      env <- currentEnv
+      cells <- fmap concat $ forM entries $ \case
+        TAEElem e -> (:[]) <$> alloc (VThunk e env)
+        TAESpread e -> do
+          srcAddr <- evalExpr e pure
+          forceShallow srcAddr >>= \case
+            VArray xs -> pure (V.toList xs)
+            other -> rtError $ "a spread source must be an array, but got " <> describe other
+      cont =<< alloc (vArrayValue cells)
+    TEComprehension gens element _ -> do
+      traceEval "evalExpr [TEComprehension]"
+      outer <- currentEnv
+      let evalGens :: EnvId -> [TComprehensionGenerator] -> [Address] -> Interp [Address]
+          evalGens baseEnv [] acc = pure acc
+          evalGens baseEnv (TComprehensionGenerator pat source guard : rest) acc = do
+            setCurrentEnv baseEnv
+            srcAddr <- evalExpr source pure
+            forceShallow srcAddr >>= \case
+              VArray xs -> do
+                let loop acc' [] = pure acc'
+                    loop acc' (cell : cells') = do
+                      setCurrentEnv baseEnv
+                      addr <- if needsValue pat then whnf cell else pure cell
+                      bindings' <- matchPattern pat addr
+                      letEnv <- newEnv Env {
+                        bindings = Map.fromList [(n, (m, a)) | (n, m, a) <- bindings'],
+                        parent = Just baseEnv,
+                        fieldCache = Nothing
+                      }
+                      setCurrentEnv letEnv
+                      guardOk <- case guard of
+                        Nothing -> pure True
+                        Just g -> do
+                          gAddr <- whnf =<< evalExpr g pure
+                          readCell gAddr >>= \case
+                            VBoolean b -> pure b
+                            _ -> rtError "the guard of an array comprehension is not a Boolean"
+                      if guardOk
+                        then do
+                          acc'' <- if null rest
+                            then do
+                              result <- whnf =<< evalExpr element pure
+                              setCurrentEnv baseEnv
+                              pure (result : acc')
+                            else do
+                              inner <- evalGens letEnv rest acc'
+                              setCurrentEnv baseEnv
+                              pure inner
+                          setCurrentEnv baseEnv
+                          loop acc'' cells'
+                        else do
+                          setCurrentEnv baseEnv
+                          loop acc' cells'
+                loop acc (V.toList xs)
+              other -> rtError $ "an array comprehension source must be an array, but got " <> describe other
+      results <- evalGens outer gens []
+      cont =<< alloc (vArrayValue (reverse results))
     TEPair _ l r -> do
       env <- currentEnv
       traceEval $ "evalExpr [TEPair] | l: " <> T.unpack (pretty l) <> ", r: " <> T.unpack (pretty r)
@@ -5901,6 +6017,21 @@ freeVars :: TypedExpr -> Set Text
 freeVars = \case
   TEXVar n _ -> Set.singleton n
   TEArray _ _ es -> Set.unions (map freeVars es)
+  TERange _ s st b -> Set.unions [freeVars s, freeVars st, freeVars b]
+  TEArraySpread _ _ es -> Set.unions (map entryVars es)
+    where
+      entryVars (TAEElem e) = freeVars e
+      entryVars (TAESpread e) = freeVars e
+  TEComprehension gens element _ ->
+    let allNames = Set.unions
+          [ letPatternVars pat | TComprehensionGenerator pat _ _ <- gens ]
+        go _ [] = Set.empty
+        go bound (TComprehensionGenerator pat source guard : rest) =
+          let nextBound = Set.union bound (letPatternVars pat)
+          in Set.difference (freeVars source) bound
+            <> maybe Set.empty (\g -> Set.difference (freeVars g) nextBound) guard
+            <> go nextBound rest
+    in go Set.empty gens <> Set.difference (freeVars element) allNames
   TEPair _ l r -> Set.union (freeVars l) (freeVars r)
   TEXLambda lam ->
     -- The argument and the lambda's own type parameters are bound by the

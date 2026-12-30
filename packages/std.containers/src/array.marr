@@ -17,7 +17,11 @@ module Array [
     drop
     prepend
     append
+    range
+    range.
   ]
+  init
+  make
   reverse
   last
   find
@@ -32,6 +36,10 @@ import @native Conv [==]
 import maybe [Maybe]
 
 funct last [A] (a [A]) : {Error} A = Arrays::at a $ Arrays::length a `-` 1
+
+funct init [A] (n Int) (x A) : [A] = to_array $ list::init n x
+
+funct make [A] {| R} (n Int) (f Int -> `R A) : `R [A] = to_array $ list::make n f
 
 //| Reverse in linear time through the list representation; a direct
 //|   index-by-index copy would read `at` in a loop and stay quadratic.

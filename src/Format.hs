@@ -1052,10 +1052,54 @@ docLiteral :: Literal -> R Doc
 docLiteral = \case
   LAtom ANil -> tnil
   LAtom _ -> atomTok
-  LArray (ArrayLiteral es) ->
-    enclosed TComma TSquareL TSquareR (map (\(AEExp e) -> docExp e) es)
+  LArray ar -> docArrayLiteral ar
   LRecord r -> docRecord r
   LLambda l -> docLambda l
+
+docArrayLiteral :: ArrayLiteral -> R Doc
+docArrayLiteral = \case
+  ArrayLiteral entries ->
+    enclosed TComma TSquareL TSquareR (map docArrayEntry entries)
+  ArrayRange start step bound -> do
+    o <- takeKind TSquareL
+    s <- docExp start
+    comma <- takeKind TComma
+    st <- docExp step
+    semi <- takeKind TSemi
+    b <- docExp bound
+    c <- takeKind TSquareR
+    pure $ Group $ Base
+      (txt o <> Nest 2 (SoftZero <> s <> txt comma <> Soft <> st <> txt semi <> Soft <> b)
+       <> SoftZero <> txt c)
+  ArrayComprehension element gens -> do
+    o <- takeKind TSquareL
+    el <- docExp element
+    gensD <- mconcat <$> mapM docGenerator gens
+    c <- takeKind TSquareR
+    pure $ Group $ Base
+      (txt o <> Nest 2 (SoftZero <> el <> gensD) <> SoftZero <> txt c)
+    where
+      docGenerator (ArrayGenerator pat source guard) = do
+        pipe <- takeKind TPipe
+        patD <- docLetPat pat
+        kwIn <- takeKind (TKW KWIn)
+        src <- docExp source
+        guardD <- case guard of
+          Nothing -> pure Empty
+          Just g -> do
+            kwIf <- takeKind (TKW KWIf)
+            gd <- docExp g
+            pure (txt " " <> txt kwIf <> txt " " <> gd)
+        pure (txt " " <> txt pipe <> txt " " <> patD
+          <> txt " " <> txt kwIn <> txt " " <> src <> guardD)
+
+docArrayEntry :: ArrayEntry -> R Doc
+docArrayEntry = \case
+  AEExp e -> docExp e
+  AESpread e -> do
+    dots <- takeKind TEllipsis
+    d <- docExp e
+    pure (txt dots <> txt " " <> d)
 
 docRecord :: RecordLiteral -> R Doc
 docRecord (RecordLiteral mtail props) = do

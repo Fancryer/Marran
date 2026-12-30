@@ -617,6 +617,19 @@ elaborateExpr :: RowEnv -> TypEnv -> ElabEnv -> Ast.Exp -> ElabM Types.Expr
 elaborateExpr renv tenv env e =
   Types.atSpan (Ast.expSpan e) <$> elaborateNode renv tenv env e
 
+elaborateArrayEntry :: RowEnv -> TypEnv -> ElabEnv -> Ast.ArrayEntry -> ElabM Types.ArrayExprEntry
+elaborateArrayEntry renv tenv env = \case
+  Ast.AEExp e -> Types.AEEExp <$> elaborateExpr renv tenv env e
+  Ast.AESpread e -> Types.AEESpread <$> elaborateExpr renv tenv env e
+
+isSpread :: Ast.ArrayEntry -> Bool
+isSpread (Ast.AESpread _) = True
+isSpread _ = False
+
+entryExpr :: Types.ArrayExprEntry -> Types.Expr
+entryExpr (Types.AEEExp e) = e
+entryExpr (Types.AEESpread e) = e
+
 elaborateNode :: RowEnv -> TypEnv -> ElabEnv -> Ast.Exp -> ElabM Types.Expr
 elaborateNode renv tenv env = \case
   Ast.EName n -> pure $ Types.XVar n
@@ -629,8 +642,27 @@ elaborateNode renv tenv env = \case
       Ast.ANumber (Ast.NFloat f) -> pure $ Types.Float f
       Ast.ANil -> pure Types.Nil
       Ast.ABoolean b -> pure $ Types.Boolean b
-    Ast.LArray (Ast.ArrayLiteral es) ->
-      Types.Array <$> traverse (\(Ast.AEExp e) -> elaborateExpr renv tenv env e) es
+    Ast.LArray ar -> case ar of
+      Ast.ArrayLiteral es -> do
+        entries <- traverse (elaborateArrayEntry renv tenv env) es
+        if any isSpread es
+          then pure (Types.ArraySpread entries)
+          else Types.Array <$> traverse (pure . entryExpr) entries
+      Ast.ArrayRange start step bound ->
+        Types.Range
+          <$> elaborateExpr renv tenv env start
+          <*> elaborateExpr renv tenv env step
+          <*> elaborateExpr renv tenv env bound
+      Ast.ArrayComprehension element gens ->
+        Types.Comprehension
+          <$> mapM elaborateGenerator gens
+          <*> elaborateExpr renv tenv env element
+        where
+          elaborateGenerator (Ast.ArrayGenerator pat source guard) =
+            Types.ComprehensionGenerator
+              <$> elaborateLetPattern renv tenv env pat
+              <*> elaborateExpr renv tenv env source
+              <*> traverse (elaborateExpr renv tenv env) guard
     Ast.LLambda l' -> elaborateLambdaLiteral renv tenv env l'
     Ast.LRecord (Ast.RecordLiteral e props) -> do
       e' <- mapM (elaborateExpr renv tenv env) e

@@ -27,7 +27,7 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.3` | Top-level constants and provisional stdlib | Constant form, migration of `Bytes.empty ()`, `Math.pi ()`, `Math.e ()`, `Format.empty ()`, `Path.separator ()`, `Http.default_limits ()` and native `bytes_empty`; the `Random.random_int` check; `net` opaque `Socket`/`Listener` and `format` opaque `Builder`.  `net`, `http`, `format`, `path`, `bytes` and `math` become stable for the rest of `0.3`; larger work (TLS/UDP, HTTP/2, Windows paths) moves beyond `0.3`. |
 | `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; native module and standard-library name cleanup (`length` for sequences, `size` for collections, `neg.`/`abs.`/`min.`/`max.`, eager `and`/`or`, removal of the equality specializations in favour of `Conv::==`/`!=`, with a migration note); optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
 | `0.3.0.5` | `morko` index-check patch | Patches `morko index check --build` to skip entries whose `marr` range excludes the checking compiler, so one index can hold historical `0.2.9.5` entries and `0.3.0.4` entries; the index workflow moves to the new compiler. |
-| `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern in arr if pred ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals.  No infinite arrays and no record spread. |
+| `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern1 in arr1 [if pred1] | ... ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals.  No infinite arrays and no record spread. |
 | `0.3.0.7` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`). |
 | `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it. |
 
@@ -457,23 +457,49 @@ Collection constructors and literals were assigned to `0.3.0.6` on
 
 ### 3.7 For collection constructors and literals (`0.3.0.6`)
 
-- [x] **Constructors `init` and `make`.**  Settled 2026-12-28.
+The full decision record is
+[`design/collection-literals-0.3.0.6.md`](collection-literals-0.3.0.6.md).
+
+- [x] **Constructors `init` and `make`.**  Settled 2026-12-28; refined
+  2026-12-29.
   - Decided 2026-12-28: `array`, `list` and `iter` gain `init n x` and
     `make n f`.  `n <= 0` gives an empty result; `init` evaluates `x` once
-    and repeats it; `make` calls `f` with indices `0 .. n - 1` left to right
-    and carries the callback's effect row.  `iter::make` and `iter::init` are
-    lazy and compute elements on demand; `array` and `list` are eager.
-- [x] **Array comprehension.**  Settled 2026-12-28.
+    and shares that value/cell in every element, not copies it; copies are
+    built with `make`.  `make` calls `f` with indices `0 .. n - 1` left to
+    right and forces each result to WHNF; the callback's effect row `` `R ``
+    is carried in the result row.  `iter::make` and `iter::init` are lazy and
+    compute elements on demand; `array` and `list` are eager.
+  - Decided 2026-12-29: the public names live in the Mårran modules `array`,
+    `list` and `iter` only (`@native Arrays` gains no `init`/`make`);
+    `array::init`/`make` must not leak `Error` from the fallible range
+    functions.  `iter::init` forces `x` on the first demanded element and
+    shares it thereafter.
+- [x] **Array comprehension.**  Settled 2026-12-28; refined 2026-12-29.
   - Decided 2026-12-28: the syntax is
-    `[ expr | pattern in arr if pred ]`, with `pattern` a `let_pattern`, a
-    required element expression and an optional Boolean guard.  The `|`/`in`
-    spelling avoids the split-arrow tokens `|->`/`<-|` and the reserved `<-`.
-    The source is evaluated once; elements and guard run left to right; the
-    effect rows of the source, element and guard enter the result row.  The
-    result is a new array; there is no reverse modifier, and generator order
-    is explicit left to right.  The first cut has one generator; multiple
-    generators may be added with the same explicit-order rule.
-- [x] **Finite range literal.**  Settled 2026-12-28.
+    `[ expr | pattern in arr if pred ]`, with the guard optional.  `pattern`
+    is a `let_pattern` (irrefutable: names, `_`, `()`, pairs and record
+    patterns), a required element expression and an optional Boolean guard.
+    The `|`/`in` spelling avoids the split-arrow tokens `|->`/`<-|` and the
+    reserved `<-`.  The source is evaluated once; elements and guard run left
+    to right; the effect rows of the source, element and guard enter the
+    result row.  The result is a new array; there is no reverse modifier, and
+    generator order is explicit left to right.  The first cut has one
+    generator; multiple generators may be added with the same explicit-order
+    rule.
+  - Decided 2026-12-29: the source is an array only, not `List` or `Iter`,
+    and evaluation is eager: for each source element, pattern binding, guard
+    and then the element expression run during construction; a false guard
+    skips the element expression.
+  - Decided 2026-12-30: a comprehension has one or more generators
+    `[ expr | p1 in s1 [if g1] | ... | pn in sn [if gn] ]`.  The result stays
+    first.  Each generator has its own optional `if` after its source; it sees
+    its own pattern and all earlier patterns.  Generators run as nested loops
+    left to right: each later source is evaluated per surviving combination of
+    earlier binders, can read those binders, and is skipped when an earlier
+    guard is false.  All source rows and pending rows, all guards and the
+    element row enter the comprehension row.
+- [x] **Finite range literal and native range functions.**  Settled
+  2026-12-28; refined 2026-12-29.
   - Decided 2026-12-28: the syntax is `[start, step; bound]`.  The second
     expression is the step, `bound` is inclusive, and `start`, `step` and
     `bound` are evaluated once left to right and must all have the same type,
@@ -482,7 +508,14 @@ Collection constructors and literals were assigned to `0.3.0.6` on
     empty, and `start == bound` gives one element.  `step = 0` and `NaN` are
     rejected.  Array literals stay finite: non-finite bounds are rejected
     rather than making a lazy array; infinite sequences belong to `Iter`.
-- [x] **Array spread.**  Settled 2026-12-28.
+  - Decided 2026-12-29: `Arrays::range : Int -> Int -> Int -> {Error} [Int]`
+    and `Arrays::range. : Float -> Float -> Float -> {Error} [Float]` are
+    native functions; `array` re-exports both.  `step == 0` and, for `Float`,
+    `NaN`/`±Infinity` in any operand, perform a catchable `Error` when the
+    result is forced.  The range literal is sugar for the corresponding call,
+    so it has the same `{Error}` row and runtime checks; there is no separate
+    static rejection of constant invalid ranges.
+- [x] **Array spread.**  Settled 2026-12-28; refined 2026-12-29.
   - Decided 2026-12-28: `... expr` is allowed as an entry of an array literal
     and requires `expr : [T]`.  It is a shallow, one-level insertion; nested
     arrays need an explicit inner spread (`... [... b, c]`).  Sources are
@@ -491,3 +524,7 @@ Collection constructors and literals were assigned to `0.3.0.6` on
     There is no spread in patterns and no record spread: record update
     literals already cover single-base copying, and multi-record merging
     would need its own duplicate-field and mutability rules.
+  - Decided 2026-12-29: `... expr` consumes a full expression up to the next
+    comma or `]`.  The source is forced to WHNF when the array literal is
+    evaluated to WHNF, while its elements remain delayed and shared; the
+    source's pending row enters the result array's pending row.
