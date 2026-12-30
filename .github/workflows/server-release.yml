@@ -62,7 +62,7 @@ jobs:
             target: darwin-x64
             executable: marran
             package-manager: morko-exe
-          - os: macos-15
+          - os: macos-26
             target: darwin-arm64
             executable: marran
             package-manager: morko-exe
