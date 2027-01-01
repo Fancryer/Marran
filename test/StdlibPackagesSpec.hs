@@ -143,6 +143,22 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
             leNotes err
               `shouldSatisfy` any (T.isInfixOf "pins the standard library at std.core 0.9.9")
 
+    it "reads a standard package through its package scope from the locked tree" $ do
+      withLockedProject $ \project -> do
+        TIO.writeFile (project </> "main.marr") $ T.unlines
+          [ "module Main"
+          , "import @std.containers list [map]"
+          , ""
+          , "funct main () : () = ()"
+          ]
+        result <- loadProgram (project </> "main.marr")
+        case result of
+          Left err -> expectationFailure (T.unpack (leMessage err))
+          Right program ->
+            map T.pack (concatMap unitPaths (progUnits program))
+              `shouldSatisfy` elem
+                (T.pack (project </> ".marran" </> "packages" </> "std.containers" </> "src" </> "list.marr"))
+
     it "reads a fixture package through its locked module directory" $
       withFixtureProject $ \_ project -> do
         result <- loadProgram (project </> "main.marr")

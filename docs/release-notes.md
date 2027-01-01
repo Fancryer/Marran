@@ -41,6 +41,14 @@ Structured hover and declaration documentation comments.
   reference manual are updated for structured hover, doc comments, the `ilyn`
   format and the new `morko` commands.  A new guide chapter 19 covers foreign
   functions and FFI.
+- Package-qualified imports resolve standard-library packages as well as
+  third-party packages: `import @std.system args` reads the module from the
+  snapshot compiled into the compiler, or from the locked tree when the lock
+  turns the snapshot off.  The package-scope error also lists the available
+  packages when the requested one is missing.
+- Source files with CRLF line endings no longer leave a carriage return in
+  line documentation comments, and hover `Source` links use `/` separators on
+  Windows as they do in site URLs.
 - `marran` with no command now runs the configured program (the same as `run`
   with no target) instead of executing the bundled example suite.
   `marran test` plans its target in memory through TROLL (or the interpreter

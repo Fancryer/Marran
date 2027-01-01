@@ -309,6 +309,21 @@ loaderPackageSpec = describe "package roots" $ do
       second <- loadProgram (dir </> "main.marr")
       either (const Nothing) (Just . length . progUnits) second `shouldBe` Just 2
 
+  it "reads a standard-library package through its package scope" $
+    withTempDir $ \dir -> do
+      writeMain dir $ T.unlines
+        [ "module Main"
+        , "import @std.system args"
+        , ""
+        , "funct main () : () = ()"
+        ]
+      result <- loadProgram (dir </> "main.marr")
+      case result of
+        Left err -> expectationFailure (T.unpack (leMessage err))
+        Right program ->
+          map T.pack (concatMap unitPaths (progUnits program))
+            `shouldSatisfy` any (T.isSuffixOf (T.pack ("std.system" </> "src" </> "args.marr")))
+
   it "reads a nested package directory with or without a trailing slash" $
     withProject $ \dir -> do
       writePackageModule dir "tui" ("widgets" </> "Buttons.marr") $ T.unlines

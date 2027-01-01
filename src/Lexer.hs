@@ -87,10 +87,13 @@ lineCommentTok = do
   _ <- string "//|"
   body <- many (satisfy (/= '\n'))
   end <- getSourcePos
+  -- A CRLF file leaves the carriage return at the end of the body; it is
+  -- part of the line ending, not the comment text.
+  let clean = T.dropWhileEnd (== '\r') (T.pack body)
   modify' (Comment LineComment
     (unPos (sourceLine start)) (unPos (sourceColumn start))
     (unPos (sourceLine end)) (unPos (sourceColumn end))
-    (T.pack body) :)
+    clean :)
 
 blockCommentTok :: Lexer ()
 blockCommentTok = do
@@ -98,10 +101,11 @@ blockCommentTok = do
   _ <- string "/|"
   body <- manyTill anySingle (string "|\\")
   end <- getSourcePos
+  let clean = T.replace "\r" "\n" (T.replace "\r\n" "\n" (T.pack body))
   modify' (Comment BlockComment
     (unPos (sourceLine start)) (unPos (sourceColumn start))
     (unPos (sourceLine end)) (unPos (sourceColumn end))
-    (T.pack body) :)
+    clean :)
 
 lexeme :: Lexer a -> Lexer a
 lexeme = L.lexeme sc

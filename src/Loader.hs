@@ -500,6 +500,11 @@ readGraph dirs layout mainPath mainSource mainChunk =
   go (Map.singleton mainPath (Node mainPath mainSource mainChunk [] [] Map.empty Map.empty)) [mainPath]
   where
     packages = layoutPackages layout
+    -- A package scope accepts both third-party packages and the standard
+    -- library: a built-in standard package resolves inside the snapshot the
+    -- compiler carries, while a lock that turns the snapshot off resolves it
+    -- inside the locked tree.
+    scoped = scopedPackages layout
 
     -- The lock's standard-library trees answer a bare import only when the
     -- built-in set is off (P9), and then after the bundled directories.
@@ -574,13 +579,13 @@ readGraph dirs layout mainPath mainSource mainChunk =
                         , nub (addedHere <> addedRest)
                         )
 
-    packageScopeExists sp pkg = case lookup pkg packages of
+    packageScopeExists sp pkg = case lookup pkg scoped of
       Just _ -> pure $ Right ()
       Nothing -> pure $ Left $ LoadError sp (T.concat [
           "the project has no package `", pkg, "`"
-        ]) [ case packages of
+        ]) [ case scoped of
                [] -> "`morko.lock` pins no packages"
-               _ -> "`morko.lock` pins: " <> T.intercalate ", " (map fst packages) ]
+               _ -> "`morko.lock` pins: " <> T.intercalate ", " (map fst scoped) ]
 
     scopeConflict scopes =
       find isConflict (nubBy sameScope scopes)
@@ -640,23 +645,24 @@ readGraph dirs layout mainPath mainSource mainChunk =
           src <- resolveLocalModule importer sp (isName spec)
           pure $ fmap (\s -> (spec, s)) src
 
-    resolvePackageModule sp pkg name = case lookup pkg packages of
+    resolvePackageModule sp pkg name = case lookup pkg scoped of
       Nothing -> pure $ Left $ LoadError sp (T.concat [
           "the project has no package `", pkg, "`"
-        ]) [ case packages of
+        ]) [ case scoped of
                [] -> "`morko.lock` pins no packages"
-               _ -> "`morko.lock` pins: " <> T.intercalate ", " (map fst packages) ]
+               _ -> "`morko.lock` pins: " <> T.intercalate ", " (map fst scoped) ]
       Just root -> do
         let rel = T.unpack name
             candidate = normalise (root </> (rel <> ".marr"))
         contained <- insideRootResolved root candidate
+        let embedded = layoutBuiltin layout && StdlibSources.isEmbeddedPath candidate
         if isAbsolute rel || not (insideRoot root candidate) || not contained
           then pure $ Left $ LoadError sp (T.concat [
               "`", name, "` leaves package `", pkg, "`"
             ]) [ "a package path stays inside " <> T.pack root ]
           else do
             exists <- doesFileExist candidate
-            if exists
+            if exists || embedded
               then pure $ Right $ SrcModule candidate
               else pure $ Left $ LoadError sp (T.concat [
                   "cannot find the module `", name, "` in package `", pkg, "`"
@@ -879,6 +885,22 @@ fromLock directory lock =
 
 isStd :: Text -> Bool
 isStd name = name `elem` [package | (package, _, _) <- StdlibSources.builtin]
+
+-- | The package roots a package scope can address.
+--
+--   Third-party packages come from the lock.  Standard packages come from the
+--   snapshot compiled into this compiler when the lock does not turn it off,
+--   and from the lock's own trees when it does.
+scopedPackages :: PackageLayout -> [(Text, FilePath)]
+scopedPackages layout = layoutPackages layout <> stdPackages
+  where
+    stdPackages
+      | layoutBuiltin layout =
+          [ (name, normalise (root </> directory))
+          | (name, root) <- StdlibSources.packages
+          , Just directory <- [Map.lookup name StdlibSources.packageModules]
+          ]
+      | otherwise = layoutStdDirs layout
 
 -- | The nearest @morko.lock@ at or above a directory.
 findLockFile :: FilePath -> IO (Maybe FilePath)

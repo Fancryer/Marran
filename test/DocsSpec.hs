@@ -35,6 +35,18 @@ docsSpec = describe "documentation comments" $ do
     map cmKind comments `shouldBe` [LineComment, BlockComment]
     map cmBody comments `shouldBe` [" line one", " block "]
 
+  it "reads documentation from CRLF source without a trailing carriage return" $ do
+    let src = T.replace "\n" "\r\n" $ T.unlines
+          [ "module Demo"
+          , "//| First line."
+          , "//| Second line."
+          , "funct f () : () = ()"
+          ]
+    (m, toks, cs) <- parseOk src
+    let sp = topLevelSpan (head (modDecls m))
+    docAt (docGroups toks cs) (spanStartLine sp, spanStartColumn sp)
+      `shouldBe` Just "First line.\nSecond line."
+
   it "attaches a line-comment run to the declaration below it" $ do
     let src = T.unlines
           [ "module Demo"

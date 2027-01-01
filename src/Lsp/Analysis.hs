@@ -297,10 +297,14 @@ sourceLink analysis file sp
   | otherwise = case sourceFor analysis file of
       Nothing -> Nothing
       Just _ -> Just HoverSource
-        { hoverSourceFile = file
+        { hoverSourceFile = sourcePath file
         , hoverSourceLine = spanStartLine sp
         , hoverSourceColumn = spanStartColumn sp
         }
+  where
+    -- Source links and site URLs use `/` separators everywhere, including
+    -- paths that came from a Windows build.
+    sourcePath = map (\c -> if c == '\\' then '/' else c)
 
 -- | A place another file (or the same one) declares a name.
 data Location = Location

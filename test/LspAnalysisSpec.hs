@@ -567,13 +567,14 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
     let libPath = normalise (dir </> "lib.marr")
         mainPath = normalise (dir </> "main.marr")
+        slashPath = map (\c -> if c == '\\' then '/' else c)
     case hoverAt analysisMain mainPath (positionAfter "f ()" 0 mainFile) of
       Nothing -> expectationFailure "no re-export hover"
       Just hover -> do
         hoverDoc hover `shouldBe` Just "f doc."
         hoverDefinedIn hover `shouldSatisfy` maybe False (T.isSuffixOf "lib.marr")
         hoverSource hover `shouldSatisfy` maybe False (\src ->
-          hoverSourceFile src == libPath)
+          hoverSourceFile src == slashPath libPath)
     removePathForcibly dir
 
   it "looks a declaration up for marran doc" $ do
