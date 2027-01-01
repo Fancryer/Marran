@@ -195,7 +195,7 @@ required), once the principal ACUI row solver with `welds` and `lacks` lands
       removes or merges near-duplicate pages.
 - [x] `0.3.0.5` ships the `morko index check` compatibility patch.
 - [x] `0.3.0.6` ships collection constructors, array comprehensions, finite range literals and array spread.
-- [ ] `0.3.0.7` ships structured hover, declaration documentation comments and reusable Stack caches on all platforms.
+- [x] `0.3.0.7` ships structured hover, declaration documentation comments and reusable Stack caches on all platforms.
 - [ ] `0.3.0.8` ships record patterns in `match` clauses and qualified infix names.
 - [ ] `0.3.0.9` ships the release candidate and versioned documentation.
 - [ ] `0.3.1` ships graphics on FFI, native package artifacts, and a simple desktop game dogfooding `graphics`.
