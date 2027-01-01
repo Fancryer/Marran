@@ -239,9 +239,9 @@ funct eat_word (n Int) (word String) (cs [String]) : Either#[String; [String]] =
       else
         Left $ err (pos n cs) 'invalid literal'
 
-funct reverse_json (l List#[Json]) : [Json] = to_array (reverse l)
+funct reverse_json (l List#[Json]) : [Json] = to_array $ reverse l
 
-funct reverse_pairs (l List#[String, Json]) : [String, Json] = to_array (reverse l)
+funct reverse_pairs (l List#[String, Json]) : [String, Json] = to_array $ reverse l
 
 funct parse_value (n Int) (cs [String]) : Either#[String; Json, [String]] =
   val go = skip_ws cs;
@@ -297,7 +297,7 @@ funct array_after_value (n Int) (cs [String]) (v Json) (acc List#[Json])
     | [d; rest] =>
       match d to
       | ',' => array_after_comma n (skip_ws rest) v acc
-      | ']' => Right (JArray (reverse_json $ Cons v acc), rest)
+      | ']' => Right (JArray $ reverse_json $ Cons v acc, rest)
       | _ => Left $ err (pos n cs) 'expected `,` or `]` in an array'
 
 funct array_after_comma (n Int) (cs [String]) (v Json) (acc List#[Json])
