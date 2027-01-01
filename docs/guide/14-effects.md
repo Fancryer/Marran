@@ -30,8 +30,7 @@ A function signature has an effect row before its result type:
 ```marr
 funct pure_add (a Int) (b Int) : Int = + a b
 
-funct calc (n Int) : {Math} Int =
-  + (add n 3) (scale 2 n)
+funct calc (n Int) : {Math} Int = + (add n 3) (scale 2 n)
 ```
 
 `pure_add` is pure: its row is empty and is left out.  `calc` performs `Math`,
@@ -44,8 +43,7 @@ A row alias names a row:
 ```marr
 row Console = {Output}
 
-funct report (label String) : Console () =
-  sayn label
+funct report (label String) : Console () = sayn label
 ```
 
 `Console` is not a new effect; it is a spelling for `{Output}` that keeps a
@@ -72,9 +70,7 @@ effects its caller puts in that tail.
 
 ```marr
 under Math to calc 4
-handle
-| add a b => resume (pure_add a b)
-| scale a b => resume (* a b)
+handle | add a b => resume (pure_add a b) | scale a b => resume (* a b)
 ```
 
 The clause name is the operation, and its arguments are the operation's
@@ -108,9 +104,7 @@ A function may perform several effects, and a handler removes exactly one of
 them:
 
 ```marr
-funct both (n Int) : {Math; Output} Int =
-  sayn 'computing';
-  add n 1
+funct both (n Int) : {Math; Output} Int = sayn 'computing'; add n 1
 ```
 
 Handling `Math` leaves `{Output}`.  Handling `Output` instead would not remove
@@ -149,7 +143,7 @@ one shared library:
 
 ```marr
 foreign 'sqlite' effect Sqlite
-  'sqlite3_open'  as open  : String -> Db;
+  'sqlite3_open' as open : String -> Db;
   'sqlite3_close' as close : Db -> CInt32
 end
 
@@ -168,7 +162,9 @@ handler is the runtime's native FFI handler.  `using db = open 'file' in ...`
 uses the type's `close` operation to release the handle on every exit.  A
 boundary parameter or result may also be a pure callback `A -> B` (empty
 effect row), passed to C as a libffi closure for the duration of the call;
-effectful callbacks and records are rejected statically.
+effectful callbacks and records are rejected statically.  Chapter 19,
+*Foreign functions and FFI*, covers the boundary types, manifest, handles and
+lifetimes in full.
 
 ## 6. Next
 

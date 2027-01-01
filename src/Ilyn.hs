@@ -202,13 +202,14 @@ obj fields =
 noSpan :: Span
 noSpan = Span T.empty 0 0 0 0
 
--- | Drop the entries whose key is @display@, recursively.  This is how the
---   public hash is computed from the same value the file stores.
-stripDisplay :: Value -> Value
-stripDisplay v = case valueNode v of
+-- | Drop the entries whose key is @display@ or @doc@, recursively.  This is
+--   how the public hash is computed from the same value the file stores.
+stripNonPublic :: Value -> Value
+stripNonPublic v = case valueNode v of
   VMap es -> Value (valueSpan v) (VMap
-    [ Entry k s (stripDisplay x) | Entry k s x <- es, k /= "display" ])
-  VList xs -> Value (valueSpan v) (VList (map stripDisplay xs))
+    [ Entry k s (stripNonPublic x)
+    | Entry k s x <- es, k /= "display", k /= "doc" ])
+  VList xs -> Value (valueSpan v) (VList (map stripNonPublic xs))
   node -> Value (valueSpan v) node
 
 -- ---------------------------------------------------------------------------
@@ -320,7 +321,7 @@ readEnvelope path src = case parseInterface path src of
     format <- stringField "format" entries
     unless (format == "ilyn") $ bad "the document is not an `ilyn` interface"
     version <- intField "formatVersion" entries
-    unless (version >= 1 && version <= 3) $
+    unless (version >= 1 && version <= 4) $
       bad "the interface `formatVersion` is not supported"
     compiler <- stringField "compilerVersion" entries
     pure Envelope
@@ -564,7 +565,7 @@ enumNamesOf = \case
   TPair a b _ -> enumNamesOf a <> enumNamesOf b
   TFunct (Funct i o _) -> enumNamesOf i <> enumNamesOf o
   TRecord props row ->
-    concatMap (\(Types.TRecordProp _ _ ft) -> enumNamesOf ft) props
+    concatMap (\(Types.TRecordProp _ _ ft _ _) -> enumNamesOf ft) props
       <> concatMap consNames rowConses
     where
       rowConses = case row of
@@ -625,7 +626,7 @@ encTyp r = \case
   TRecord props row -> do
     fields <- forM (sortBy (comparing Types.tName) props) $ \p -> do
       t' <- encTyp r (Types.tTyp p)
-      pure $ obj
+      pure $ withDoc (Types.tDoc p) $ obj
         [ ("mut", text (mutability (Types.tMut p)))
         , ("name", text (Types.tName p))
         , ("type", t')
@@ -870,9 +871,9 @@ addParamByName srt name = do
     Nothing -> fresh srt (Types.Bound name 0) True
 
 encEnum :: Resolver -> EnumDef -> State Binders (Value, Maybe Value)
-encEnum r (EnumDef name params cases) = do
+encEnum r (EnumDef name params cases _) = do
   ps <- mapM (addParam SortType) params
-  cases' <- forM (sortBy (comparing caseName) cases) $ \(EnumCase cname fields) -> do
+  cases' <- forM (sortBy (comparing caseName) cases) $ \(EnumCase _ cname fields caseDoc) -> do
     fs <- forM (sortBy (comparing fieldName) fields) $ \(m, fname, t) -> do
       t' <- encTyp r t
       pure $ obj
@@ -880,7 +881,7 @@ encEnum r (EnumDef name params cases) = do
         , ("name", text fname)
         , ("type", t')
         ]
-    pure $ obj [("name", text cname), ("fields", list fs)]
+    pure $ withDoc caseDoc $ obj [("name", text cname), ("fields", list fs)]
   env <- get
   pure ( obj
       [ ("kind", text "enum")
@@ -890,7 +891,7 @@ encEnum r (EnumDef name params cases) = do
       ]
     , displayValue env )
   where
-    caseName (EnumCase n _) = n
+    caseName (EnumCase _ n _ _) = n
     fieldName (_, n, _) = n
 
 -- | An opaque declaration publishes its name and parameters, never its
@@ -907,11 +908,12 @@ encOpaque _r def = do
     , displayValue env )
 
 encEffectDef :: Resolver -> EffDef -> State Binders (Value, Maybe Value)
-encEffectDef r (EffDef name params ops) = do
+encEffectDef r (EffDef name params ops _ opDocs _) = do
   ps <- mapM (addParam SortType) params
   ops' <- forM (sortBy (comparing fst) ops) $ \(opName, funct) -> do
     t' <- encTyp r (TFunct funct)
-    pure $ obj [("name", text opName), ("type", t')]
+    pure $ withDoc (Map.findWithDefault Nothing opName opDocs) $
+      obj [("name", text opName), ("type", t')]
   env <- get
   pure ( obj
       [ ("name", text name)
@@ -927,11 +929,12 @@ encForeignEffectDef r def = do
   ops' <- forM (sortBy (comparing (\(op, _, _) -> op)) (Types.foreignEffectOps def)) $
     \(opName, symbol, funct) -> do
       t' <- encTyp r (TFunct funct)
-      pure $ obj
-        [ ("name", text opName)
-        , ("symbol", text symbol)
-        , ("type", t')
-        ]
+      pure $ withDoc (Map.findWithDefault Nothing opName (Types.foreignEffectOpDocs def)) $
+        obj
+          [ ("name", text opName)
+          , ("symbol", text symbol)
+          , ("type", t')
+          ]
   env <- get
   pure ( obj
       [ ("kind", text "foreign-effect")
@@ -943,7 +946,7 @@ encForeignEffectDef r def = do
     , displayValue env )
 
 encRowDef :: Resolver -> RowDef -> State Binders (Value, Maybe Value)
-encRowDef r (RowDef name params body) = do
+encRowDef r (RowDef name params body _) = do
   ps <- mapM (addParamByName SortType) params
   body' <- encRow r body
   env <- get
@@ -960,6 +963,14 @@ declWithDisplay body display = case display of
   Just d -> Value (valueSpan body) $ case valueNode body of
     VMap es -> VMap (es <> [Entry "display" noSpan d])
     node -> node
+
+-- | Add the documentation entry to a record when the declaration has one.
+--   It is written before @display@, and the public hash strips it.
+withDoc :: Maybe Text -> Value -> Value
+withDoc Nothing v = v
+withDoc (Just d) v = case valueNode v of
+  VMap es -> Value (valueSpan v) (VMap (es <> [Entry "doc" noSpan (text d)]))
+  _ -> v
 
 -- ---------------------------------------------------------------------------
 -- Building one module
@@ -988,6 +999,7 @@ pubValue p = obj $
 data ModuleIface = ModuleIface
   { miKey        :: Text
   , miHeader     :: Text
+  , miDoc        :: Maybe Text
   , miNames      :: [Text]
   , miSource     :: Text
   , miSourceHash :: Text
@@ -1024,10 +1036,12 @@ supportValue (ts, es, rs) = obj
   ]
 
 moduleValue :: ModuleIface -> Value
-moduleValue m = obj
+moduleValue m = obj $
   [ ("key", text (miKey m))
   , ("header", text (miHeader m))
-  , ("names", list (map text (miNames m)))
+  ] <>
+  maybe [] (\d -> [("doc", text d)]) (miDoc m) <>
+  [ ("names", list (map text (miNames m)))
   , ("source", text (miSource m))
   , ("sourceHash", text (miSourceHash m))
   , ("publicHash", text (miPublicHash m))
@@ -1041,7 +1055,7 @@ moduleValue m = obj
   ]
 
 modulePublicHash :: ModuleIface -> Text
-modulePublicHash = hashText . renderDocument . stripDisplay . moduleHashValue
+modulePublicHash = hashText . renderDocument . stripNonPublic . moduleHashValue
 
 data UnitIface = UnitIface
   { uiKey      :: Text
@@ -1088,7 +1102,7 @@ emitProgramAt root0 opts program = do
 
     unitDoc u = obj
       [ ("format", text "ilyn")
-      , ("formatVersion", int 3)
+      , ("formatVersion", int 4)
       , ("compilerVersion", text (emitCompilerVersion opts))
       , ("units", list [unitValue u])
       ]
@@ -1096,14 +1110,14 @@ emitProgramAt root0 opts program = do
     indexDoc us = if emitBundle opts
       then obj
         [ ("format", text "ilyn")
-        , ("formatVersion", int 3)
+        , ("formatVersion", int 4)
         , ("compilerVersion", text (emitCompilerVersion opts))
         , ("index", list (indexEntries us))
         , ("units", list (map unitValue us))
         ]
       else obj
         [ ("format", text "ilyn")
-        , ("formatVersion", int 3)
+        , ("formatVersion", int 4)
         , ("compilerVersion", text (emitCompilerVersion opts))
         , ("index", list (indexEntries us))
         ]
@@ -1144,8 +1158,8 @@ interfaceUnits root0 program = units
       [ ((p, c), en)
       | Unit _ mods <- progUnits program
       , (p, Module _ decls) <- mods
-      , Types.SEnumDef _ (EnumDef en _ cases) <- decls
-      , EnumCase c _ <- cases
+      , Types.SEnumDef _ (EnumDef en _ cases _) _ <- decls
+      , EnumCase _ c _ _ <- cases
       ]
 
     nativeEff :: Set Text
@@ -1259,8 +1273,11 @@ buildModule keys ctorEnums globalOrigins nativeEff sourceOf (path, Module header
           && imName imp == name && imKind imp == kind)
         (tableEntries (mhPublished header))
       ownCtors = [ c | (_, c) <- allConstructors decls ]
+      valueDocs = Map.fromList
+        ( [ (Types.fName d, ddoc) | Types.SFunctDef _ d ddoc <- decls ]
+       <> [ (Types.constName d, ddoc) | Types.SConstDef _ d ddoc <- decls ] )
       publicValues =
-        [ (name, scheme)
+        [ (name, scheme, Map.findWithDefault Nothing name valueDocs)
         | (name, scheme) <- Map.toList (inValues face)
         , name `notElem` ownCtors
         , public name KindFunct || public name KindVal
@@ -1272,44 +1289,45 @@ buildModule keys ctorEnums globalOrigins nativeEff sourceOf (path, Module header
       modIface = ModuleIface
         { miKey = key
         , miHeader = headerName
+        , miDoc = mhDoc header
         , miNames = names
         , miSource = sourceHint keys path
         , miSourceHash = sourceHash source
         , miPublicHash = ""
         , miPublished = encPublished keys ctorEnums r (mhPublished header)
         , miValues =
-            [ encValue r name scheme
-            | (name, scheme) <- sortBy (comparing fst) publicValues
+            [ encValue r name scheme doc
+            | (name, scheme, doc) <- sortBy (comparing (\(n, _, _) -> n)) publicValues
             ]
         , miTypes = [ encTypeDecl r d | d <- sortedDecls, isPublicDecl public d ]
         , miEffects = [ encEffectDecl r d | d <- sortedDecls, isPublicEff public d ]
         , miRows = [ encRowDecl r d | d <- sortedDecls, isPublicRow public d ]
-        , miSupport = encSupport r decls public (map snd publicValues)
+        , miSupport = encSupport r decls public [s | (_, s, _) <- publicValues]
         , miSpans = encSpans public decls
         }
   in modIface
 
 -- | Build one value definition through the state monad.
-encValue :: Resolver -> Text -> Types.TypeScheme -> Value
-encValue r name scheme = evalState (do
+encValue :: Resolver -> Text -> Types.TypeScheme -> Maybe Text -> Value
+encValue r name scheme doc = evalState (do
   (s, display) <- encScheme r scheme
   pure $ declWithDisplay
-    (obj [("name", text name), ("scheme", s)])
+    (withDoc doc (obj [("name", text name), ("scheme", s)]))
     display) emptyBinders
 
 encTypeDecl :: Resolver -> Types.TopLevelStat -> Value
 encTypeDecl r = \case
-  Types.STypeDef _ name params body -> evalState (do
+  Types.STypeDef _ name params body doc -> evalState (do
     (v, display) <- encAlias r name params body
-    pure (declWithDisplay v display)) emptyBinders
-  Types.SEnumDef _ enumDef -> evalState (do
+    pure (declWithDisplay (withDoc doc v) display)) emptyBinders
+  Types.SEnumDef _ enumDef doc -> evalState (do
     (v, display) <- encEnum r enumDef
-    pure (declWithDisplay v display)) emptyBinders
-  Types.SOpaqueDef _ def -> evalState (do
+    pure (declWithDisplay (withDoc doc v) display)) emptyBinders
+  Types.SOpaqueDef _ def doc -> evalState (do
     (v, display) <- encOpaque r def
-    pure (declWithDisplay v display)) emptyBinders
-  Types.SForeignTypeDef _ def ->
-    obj
+    pure (declWithDisplay (withDoc doc v) display)) emptyBinders
+  Types.SForeignTypeDef _ def doc ->
+    withDoc doc $ obj
       [ ("kind", text "foreign")
       , ("name", text (Types.foreignName def))
       , ("library", text (Types.foreignLibrary def))
@@ -1319,80 +1337,80 @@ encTypeDecl r = \case
 
 encEffectDecl :: Resolver -> Types.TopLevelStat -> Value
 encEffectDecl r = \case
-  Types.SEffDef _ def -> evalState (do
+  Types.SEffDef _ def doc -> evalState (do
     (v, display) <- encEffectDef r def
-    pure (declWithDisplay v display)) emptyBinders
-  Types.SForeignEffectDef _ def -> evalState (do
+    pure (declWithDisplay (withDoc doc v) display)) emptyBinders
+  Types.SForeignEffectDef _ def doc -> evalState (do
     (v, display) <- encForeignEffectDef r def
-    pure (declWithDisplay v display)) emptyBinders
+    pure (declWithDisplay (withDoc doc v) display)) emptyBinders
   _ -> obj []
 
 encRowDecl :: Resolver -> Types.TopLevelStat -> Value
 encRowDecl r = \case
-  Types.SRowDef _ def -> evalState (do
+  Types.SRowDef _ def doc -> evalState (do
     (v, display) <- encRowDef r def
-    pure (declWithDisplay v display)) emptyBinders
+    pure (declWithDisplay (withDoc doc v) display)) emptyBinders
   _ -> obj []
 
 isPublicDecl :: (Text -> DeclKind -> Bool) -> Types.TopLevelStat -> Bool
 isPublicDecl public = \case
-  Types.STypeDef _ n _ _ -> public n KindType
-  Types.SEnumDef _ d -> public (enumNameOf d) KindEnum
-  Types.SOpaqueDef _ d -> public (Types.opaqueName d) KindType
-  Types.SForeignTypeDef _ d -> public (Types.foreignName d) KindType
+  Types.STypeDef _ n _ _ _ -> public n KindType
+  Types.SEnumDef _ d _ -> public (enumNameOf d) KindEnum
+  Types.SOpaqueDef _ d _ -> public (Types.opaqueName d) KindType
+  Types.SForeignTypeDef _ d _ -> public (Types.foreignName d) KindType
   _ -> False
 
 isPublicEff :: (Text -> DeclKind -> Bool) -> Types.TopLevelStat -> Bool
 isPublicEff public = \case
-  Types.SEffDef _ d -> public (effNameOf d) KindEffect
-  Types.SForeignEffectDef _ d -> public (Types.foreignEffectName d) KindEffect
+  Types.SEffDef _ d _ -> public (effNameOf d) KindEffect
+  Types.SForeignEffectDef _ d _ -> public (Types.foreignEffectName d) KindEffect
   _ -> False
 
 isPublicRow :: (Text -> DeclKind -> Bool) -> Types.TopLevelStat -> Bool
 isPublicRow public = \case
-  Types.SRowDef _ d -> public (rowNameOf d) KindRow
+  Types.SRowDef _ d _ -> public (rowNameOf d) KindRow
   _ -> False
 
 enumNameOf :: EnumDef -> Text
-enumNameOf (EnumDef n _ _) = n
+enumNameOf (EnumDef n _ _ _) = n
 
 effNameOf :: EffDef -> Text
-effNameOf (EffDef n _ _) = n
+effNameOf (EffDef n _ _ _ _ _) = n
 
 rowNameOf :: RowDef -> Text
-rowNameOf (RowDef n _ _) = n
+rowNameOf (RowDef n _ _ _) = n
 
 allConstructors :: [Types.TopLevelStat] -> [(Text, Text)]
 allConstructors = concatMap $ \case
-  Types.SEnumDef _ (EnumDef en _ cs) -> [ (en, c) | EnumCase c _ <- cs ]
+  Types.SEnumDef _ (EnumDef en _ cs _) _ -> [ (en, c) | EnumCase _ c _ _ <- cs ]
   _ -> []
 
 -- | The name a declaration introduces.
 statName :: Types.TopLevelStat -> Text
 statName = \case
-  Types.STypeDef _ n _ _ -> n
-  Types.SEnumDef _ (EnumDef n _ _) -> n
-  Types.SEffDef _ (EffDef n _ _) -> n
-  Types.SForeignEffectDef _ d -> Types.foreignEffectName d
-  Types.SForeignTypeDef _ d -> Types.foreignName d
-  Types.SOpaqueDef _ d -> Types.opaqueName d
-  Types.SRowDef _ (RowDef n _ _) -> n
-  Types.SFunctDef _ d -> Types.fName d
-  Types.SConstDef _ d -> Types.constName d
+  Types.STypeDef _ n _ _ _ -> n
+  Types.SEnumDef _ (EnumDef n _ _ _) _ -> n
+  Types.SEffDef _ (EffDef n _ _ _ _ _) _ -> n
+  Types.SForeignEffectDef _ d _ -> Types.foreignEffectName d
+  Types.SForeignTypeDef _ d _ -> Types.foreignName d
+  Types.SOpaqueDef _ d _ -> Types.opaqueName d
+  Types.SRowDef _ (RowDef n _ _ _) _ -> n
+  Types.SFunctDef _ d _ -> Types.fName d
+  Types.SConstDef _ d _ -> Types.constName d
 
 -- | The names a module declares, with the namespace each lives in.
 declaredKinds :: [Types.TopLevelStat] -> [(Text, DeclKind)]
 declaredKinds = concatMap $ \case
-  Types.STypeDef _ n _ _ -> [(n, KindType)]
-  Types.SEnumDef _ (EnumDef n _ cs) ->
-    (n, KindEnum) : [ (c, KindFunct) | EnumCase c _ <- cs ]
-  Types.SEffDef _ (EffDef n _ _) -> [(n, KindEffect)]
-  Types.SForeignEffectDef _ d -> [(Types.foreignEffectName d, KindEffect)]
-  Types.SForeignTypeDef _ d -> [(Types.foreignName d, KindType)]
-  Types.SOpaqueDef _ d -> [(Types.opaqueName d, KindType)]
-  Types.SRowDef _ (RowDef n _ _) -> [(n, KindRow)]
-  Types.SFunctDef _ d -> [(Types.fName d, KindFunct)]
-  Types.SConstDef _ d -> [(Types.constName d, KindVal)]
+  Types.STypeDef _ n _ _ _ -> [(n, KindType)]
+  Types.SEnumDef _ (EnumDef n _ cs _) _ ->
+    (n, KindEnum) : [ (c, KindFunct) | EnumCase _ c _ _ <- cs ]
+  Types.SEffDef _ (EffDef n _ _ _ _ _) _ -> [(n, KindEffect)]
+  Types.SForeignEffectDef _ d _ -> [(Types.foreignEffectName d, KindEffect)]
+  Types.SForeignTypeDef _ d _ -> [(Types.foreignName d, KindType)]
+  Types.SOpaqueDef _ d _ -> [(Types.opaqueName d, KindType)]
+  Types.SRowDef _ (RowDef n _ _ _) _ -> [(n, KindRow)]
+  Types.SFunctDef _ d _ -> [(Types.fName d, KindFunct)]
+  Types.SConstDef _ d _ -> [(Types.constName d, KindVal)]
 
 -- ---------------------------------------------------------------------------
 -- Published
@@ -1444,10 +1462,10 @@ encSupport r decls public schemes =
   , map (encRowDecl r) (sortBy declOrder (reverse supRows))
   )
   where
-    aliases = [ (n, aliasBody) | Types.STypeDef _ n _ aliasBody <- decls ]
-    enums = [ d | Types.SEnumDef _ d <- decls ]
-    effects = [ d | Types.SEffDef _ d <- decls ]
-    rows = [ d | Types.SRowDef _ d <- decls ]
+    aliases = [ (n, aliasBody) | Types.STypeDef _ n _ aliasBody _ <- decls ]
+    enums = [ d | Types.SEnumDef _ d _ <- decls ]
+    effects = [ d | Types.SEffDef _ d _ <- decls ]
+    rows = [ d | Types.SRowDef _ d _ <- decls ]
 
     aliasMap = Map.fromList aliases
     enumMap = Map.fromList [ (enumNameOf d, d) | d <- enums ]
@@ -1503,21 +1521,21 @@ encSupport r decls public schemes =
       (Map.lookup n byName)
     byName = Map.fromList [ (nameOf d, d) | d <- decls ]
 
-    cases (EnumDef _ _ cs) = cs
-    caseRefs (EnumCase _ fs) = concatMap (\(_, _, t) -> refsOfTyp t) fs
-    ops (EffDef _ _ os) = os
-    body (RowDef _ _ b) = b
+    cases (EnumDef _ _ cs _) = cs
+    caseRefs (EnumCase _ _ fs _) = concatMap (\(_, _, t) -> refsOfTyp t) fs
+    ops (EffDef _ _ os _ _ _) = os
+    body (RowDef _ _ b _) = b
 
     nameOf = \case
-      Types.STypeDef _ n _ _ -> n
-      Types.SEnumDef _ (EnumDef n _ _) -> n
-      Types.SEffDef _ (EffDef n _ _) -> n
-      Types.SForeignEffectDef _ d -> Types.foreignEffectName d
-      Types.SForeignTypeDef _ d -> Types.foreignName d
-      Types.SOpaqueDef _ d -> Types.opaqueName d
-      Types.SRowDef _ (RowDef n _ _) -> n
-      Types.SFunctDef _ d -> Types.fName d
-      Types.SConstDef _ d -> Types.constName d
+      Types.STypeDef _ n _ _ _ -> n
+      Types.SEnumDef _ (EnumDef n _ _ _) _ -> n
+      Types.SEffDef _ (EffDef n _ _ _ _ _) _ -> n
+      Types.SForeignEffectDef _ d _ -> Types.foreignEffectName d
+      Types.SForeignTypeDef _ d _ -> Types.foreignName d
+      Types.SOpaqueDef _ d _ -> Types.opaqueName d
+      Types.SRowDef _ (RowDef n _ _ _) _ -> n
+      Types.SFunctDef _ d _ -> Types.fName d
+      Types.SConstDef _ d _ -> Types.constName d
 
     declOrder = comparing nameOf
 
@@ -1566,26 +1584,26 @@ encSpans public decls =
   sortBy (comparing spanKey) (concatMap one decls)
   where
     one = \case
-      Types.SFunctDef sp d
+      Types.SFunctDef sp d _
         | public (Types.fName d) KindFunct -> spanValue "funct" (Types.fName d) sp
-      Types.SConstDef sp d
+      Types.SConstDef sp d _
         | public (Types.constName d) KindVal -> spanValue "val" (Types.constName d) sp
-      Types.STypeDef sp n _ _
+      Types.STypeDef sp n _ _ _
         | public n KindType -> spanValue "type" n sp
-      Types.SOpaqueDef sp d
+      Types.SOpaqueDef sp d _
         | public (Types.opaqueName d) KindType ->
             spanValue "type" (Types.opaqueName d) sp
-      Types.SForeignTypeDef sp d
+      Types.SForeignTypeDef sp d _
         | public (Types.foreignName d) KindType ->
             spanValue "type" (Types.foreignName d) sp
-      Types.SEnumDef sp d
+      Types.SEnumDef sp d _
         | public (enumNameOf d) KindEnum -> spanValue "enum" (enumNameOf d) sp
-      Types.SEffDef sp d
+      Types.SEffDef sp d _
         | public (effNameOf d) KindEffect -> spanValue "effect" (effNameOf d) sp
-      Types.SForeignEffectDef sp d
+      Types.SForeignEffectDef sp d _
         | public (Types.foreignEffectName d) KindEffect ->
             spanValue "effect" (Types.foreignEffectName d) sp
-      Types.SRowDef sp d
+      Types.SRowDef sp d _
         | public (rowNameOf d) KindRow -> spanValue "row" (rowNameOf d) sp
       _ -> []
 

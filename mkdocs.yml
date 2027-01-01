@@ -108,6 +108,7 @@ nav:
       - Standard library: guide/16-stdlib.md
       - Diagnostics: guide/17-diagnostics.md
       - A worked program: guide/18-capstone.md
+      - Foreign functions and FFI: guide/19-ffi.md
   - Reference:
       - Reference manual:
           - Overview: reference-manual.md

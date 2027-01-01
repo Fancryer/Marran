@@ -150,6 +150,7 @@ tokensFor analysis file = case A.sourceFor analysis file of
       R.TopLevel _ _ kind -> kindOfDecl kind
       R.Constructor {} -> TokenEnumMember
       R.Field {} -> TokenProperty
+      R.EffectOp {} -> TokenFunction
       R.TypeVariable {} -> TokenTypeParameter
       R.Local {} -> case R.occurrenceBinding occurrence of
         Just R.BindingParameter -> TokenParameter

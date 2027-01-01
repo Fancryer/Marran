@@ -12,6 +12,7 @@ module Ast (
   TopLevelStat(..),
   topLevelSpan,
   topLevelName,
+  topLevelDoc,
   declKindOf,
   EnumCase(..),
   EffectOp(..),
@@ -112,15 +113,28 @@ declKindOf = \case
 -- | The name a declaration publishes.
 topLevelName :: TopLevelStat -> Text
 topLevelName = \case
-  TypeDef _ n _ _ -> n
-  EffectDef _ n _ _ -> n
-  ForeignEffectDef _ _ n _ -> n
-  ForeignTypeDef _ _ n _ -> n
-  OpaqueTypeDef _ n _ _ -> n
-  RowDef _ n _ _ -> n
-  EnumDef _ n _ _ -> n
-  FunctDef _ n _ _ _ _ _ _ -> n
-  ConstDef _ n _ _ -> n
+  TypeDef _ n _ _ _ -> n
+  EffectDef _ n _ _ _ -> n
+  ForeignEffectDef _ _ n _ _ -> n
+  ForeignTypeDef _ _ n _ _ -> n
+  OpaqueTypeDef _ n _ _ _ -> n
+  RowDef _ n _ _ _ -> n
+  EnumDef _ n _ _ _ -> n
+  FunctDef _ n _ _ _ _ _ _ _ -> n
+  ConstDef _ n _ _ _ -> n
+
+-- | The documentation attached to a declaration, if any.
+topLevelDoc :: TopLevelStat -> Maybe Text
+topLevelDoc = \case
+  TypeDef _ _ _ _ d -> d
+  EffectDef _ _ _ _ d -> d
+  ForeignEffectDef _ _ _ _ d -> d
+  ForeignTypeDef _ _ _ _ d -> d
+  OpaqueTypeDef _ _ _ _ d -> d
+  RowDef _ _ _ _ d -> d
+  EnumDef _ _ _ _ d -> d
+  FunctDef _ _ _ _ _ _ _ _ d -> d
+  ConstDef _ _ _ _ d -> d
 
 -- | A parsed file.  The header is not optional: a file that says nothing about
 --   itself would not say what it is, and the module's name is what a reader
@@ -154,48 +168,48 @@ instance Pretty EffParams where
 --   are reported by the type checker, which never sees the parser's positions
 --   otherwise, so the span travels with the declaration.
 data TopLevelStat =
-  TypeDef Span Text TypeParams {-EffParams-} Typ
-  | EffectDef Span Text TypeParams [EffectOp]
+  TypeDef Span Text TypeParams {-EffParams-} Typ (Maybe Text)
+  | EffectDef Span Text TypeParams [EffectOp] (Maybe Text)
   -- | @foreign 'lib' effect Name 'c_symbol' as op : ... end@.  The library
   --   is the logical name; one block names one library.
-  | ForeignEffectDef Span Text Text [ForeignOperation]
+  | ForeignEffectDef Span Text Text [ForeignOperation] (Maybe Text)
   -- | @foreign 'lib' type Name close@: a handle with no Mårran
   --   representation.
-  | ForeignTypeDef Span Text Text Text
+  | ForeignTypeDef Span Text Text Text (Maybe Text)
   -- | @opaque type Name[params] = representation@.
-  | OpaqueTypeDef Span Text TypeParams Typ
-  | RowDef Span Text TypeParams EffRow
-  | EnumDef Span Text TypeParams [EnumCase]
-  | FunctDef Span Text TypeParams EffParams [FunctArg] (Maybe EffRow) Typ Block
+  | OpaqueTypeDef Span Text TypeParams Typ (Maybe Text)
+  | RowDef Span Text TypeParams EffRow (Maybe Text)
+  | EnumDef Span Text TypeParams [EnumCase] (Maybe Text)
+  | FunctDef Span Text TypeParams EffParams [FunctArg] (Maybe EffRow) Typ Block (Maybe Text)
   -- | @module val name : T = expr@: an immutable top-level constant.
-  | ConstDef Span Text Typ Exp
+  | ConstDef Span Text Typ Exp (Maybe Text)
   deriving (Eq, Show, Generic)
 instance Sexp TopLevelStat where sexp = show
 
 -- | The position of a declaration, whatever its kind.
 topLevelSpan :: TopLevelStat -> Span
 topLevelSpan = \case
-  TypeDef s _ _ _ -> s
-  EffectDef s _ _ _ -> s
-  ForeignEffectDef s _ _ _ -> s
-  ForeignTypeDef s _ _ _ -> s
-  OpaqueTypeDef s _ _ _ -> s
-  RowDef s _ _ _ -> s
-  EnumDef s _ _ _ -> s
-  FunctDef s _ _ _ _ _ _ _ -> s
-  ConstDef s _ _ _ -> s
+  TypeDef s _ _ _ _ -> s
+  EffectDef s _ _ _ _ -> s
+  ForeignEffectDef s _ _ _ _ -> s
+  ForeignTypeDef s _ _ _ _ -> s
+  OpaqueTypeDef s _ _ _ _ -> s
+  RowDef s _ _ _ _ -> s
+  EnumDef s _ _ _ _ -> s
+  FunctDef s _ _ _ _ _ _ _ _ -> s
+  ConstDef s _ _ _ _ -> s
 
 -- | One case of an @enum@: the constructor's name and its fields.
 --
 --   A field is a name, a mutability and a type; the mutability is @val@ when
 --   the declaration omits it, because a field of a constructor is a value the
 --   pattern reads, not a place the program may assign.
-data EnumCase = EnumCase Text [(Maybe ConstantQualifier, Text, Typ)]
+data EnumCase = EnumCase Span Text [(Maybe ConstantQualifier, Text, Typ)] (Maybe Text)
   deriving (Eq, Show, Generic)
 instance Sexp EnumCase where sexp = show
 
 instance Pretty EnumCase where
-  pretty (EnumCase n fs) = T.concat [
+  pretty (EnumCase _ n fs _) = T.concat [
       "| ", n, T.concat (map prettyField fs)
     ]
     where
@@ -291,21 +305,21 @@ instance Pretty MatchClause where
 
 instance Pretty TopLevelStat where
   pretty = \case
-    TypeDef _ n ts {-es-} t ->
+    TypeDef _ n ts {-es-} t _ ->
       T.concat ["type ", n, prettyTs ts, {-, prettyEs es-} " = ", pretty t]
-    EffectDef _ n ts ops ->
+    EffectDef _ n ts ops _ ->
       T.concat ["effect ", n, prettyTs ts, " ", T.unwords $ map pretty ops, " end"]
-    ForeignEffectDef _ lib n ops ->
+    ForeignEffectDef _ lib n ops _ ->
       T.concat ["foreign '", lib, "' effect ", n, " ", T.unwords $ map pretty ops, " end"]
-    ForeignTypeDef _ lib n close ->
+    ForeignTypeDef _ lib n close _ ->
       T.concat ["foreign '", lib, "' type ", n, " ", close]
-    OpaqueTypeDef _ n ts body ->
+    OpaqueTypeDef _ n ts body _ ->
       T.concat ["opaque type ", n, prettyTs ts, " = ", pretty body]
-    RowDef _ n ts row ->
+    RowDef _ n ts row _ ->
       T.concat ["row ", n, prettyTs ts, " = ", pretty row]
-    EnumDef _ n ts cs ->
+    EnumDef _ n ts cs _ ->
       T.concat ["enum ", n, prettyTs ts, T.concat (map ((" " <>) . pretty) cs)]
-    FunctDef _ n ts es args fxs t b ->
+    FunctDef _ n ts es args fxs t b _ ->
       T.concat [
         "funct ",
         n,
@@ -318,7 +332,7 @@ instance Pretty TopLevelStat where
         " = ",
         pretty b
       ]
-    ConstDef _ n t e ->
+    ConstDef _ n t e _ ->
       T.concat ["module val ", n, " : ", pretty t, " = ", pretty e]
     where
       prettyTs = \case
@@ -328,19 +342,19 @@ instance Pretty TopLevelStat where
         EffParams [] [] -> ""
         es -> " " <> pretty es
 
-data EffectOp = EffectOp Text Funct deriving (Eq, Show, Generic)
-instance Sexp EffectOp
+data EffectOp = EffectOp Span Text Funct (Maybe Text) deriving (Eq, Show, Generic)
+instance Sexp EffectOp where sexp = show
 
 instance Pretty EffectOp where
-  pretty (EffectOp n t) = T.concat [n, " : ", pretty t]
+  pretty (EffectOp _ n t _) = T.concat [n, " : ", pretty t]
 
 -- | One operation of a @foreign effect@: the C symbol to resolve and the
 --   Mårran operation name it becomes.
-data ForeignOperation = ForeignOperation Text Text Funct deriving (Eq, Show, Generic)
-instance Sexp ForeignOperation
+data ForeignOperation = ForeignOperation Span Text Text Funct (Maybe Text) deriving (Eq, Show, Generic)
+instance Sexp ForeignOperation where sexp = show
 
 instance Pretty ForeignOperation where
-  pretty (ForeignOperation symbol op t) =
+  pretty (ForeignOperation _ symbol op t _) =
     T.concat ["'", symbol, "' as ", op, " : ", pretty t]
 
 data FunctArg = NamedFunctArg Text Typ | NilArg deriving (Eq, Show, Generic)
@@ -394,11 +408,11 @@ instance Sexp RecordTyp
 instance Pretty RecordTyp where
   pretty (RecordTyp ps) = T.concat ["#{", T.intercalate "; " $ map pretty ps, "}"]
 
-data RecordTypProp = RecordTypProp (Maybe ConstantQualifier) Text Typ deriving (Eq, Show, Generic)
-instance Sexp RecordTypProp
+data RecordTypProp = RecordTypProp Span (Maybe ConstantQualifier) Text Typ (Maybe Text) deriving (Eq, Show, Generic)
+instance Sexp RecordTypProp where sexp = show
 
 instance Pretty RecordTypProp where
-  pretty (RecordTypProp cq n t) =
+  pretty (RecordTypProp _ cq n t _) =
     T.concat [maybe "" (\q -> T.concat [pretty q, " "]) cq, n, " : ", pretty t]
 
 data EffRow =

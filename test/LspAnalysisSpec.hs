@@ -18,6 +18,7 @@ import Module (Program(..))
 import Loader (diskModulesIn, loadText)
 import Morko.Lock (Lock(..), LockPackage(..), LockSource(..), renderLock)
 import Version (mkVersion)
+import qualified StdlibSources
 import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
 import Lsp.Position
@@ -39,31 +40,31 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     analysis <- successfulAnalysis goodSource
     let position = positionOf "add 1 2" goodSource
     hoverAt analysis "main.marr" position `shouldSatisfy` \case
-      Just hover -> "Int" `T.isInfixOf` hoverText hover
+      Just hover -> "Int" `T.isInfixOf` hoverSignature hover
       Nothing -> False
 
   it "describes a builtin type and effect" $ do
     intAnalysis <- successfulAnalysis goodSource
-    hoverTextOf intAnalysis (positionOf "Int" goodSource) `shouldBe`
-      Just "Int — whole numbers, without a bound"
+    builtinHoverOf intAnalysis (positionOf "Int" goodSource)
+      `shouldBe` Just ("Int", "whole numbers, without a bound")
     effectAnalysis <- successfulAnalysis boundLambdaSource
-    hoverTextOf effectAnalysis (positionOf "Output" boundLambdaSource) `shouldBe`
-      Just "Output — writes text to the output"
+    builtinHoverOf effectAnalysis (positionOf "Output" boundLambdaSource)
+      `shouldBe` Just ("Output", "writes text to the output")
 
   it "describes a built-in row alias" $ do
     analysis <- successfulAnalysis builtinRowSource
-    hoverTextOf analysis (positionOf "Mutation" builtinRowSource)
-      `shouldBe` Just "Mutation — row alias {Var; Cell; Read; Rebind}"
-    hoverTextOf analysis (positionAfter ": Main" 2 builtinRowSource)
-      `shouldBe` Just "Main — open row alias {...Mutation; ...Io | `R}"
+    builtinHoverOf analysis (positionOf "Mutation" builtinRowSource)
+      `shouldBe` Just ("Mutation", "row alias {Var; Cell; Read; Rebind}")
+    builtinHoverOf analysis (positionAfter ": Main" 2 builtinRowSource)
+      `shouldBe` Just ("Main", "open row alias {...Mutation; ...Io | `R}")
 
   it "describes an imported Bytes as the native type it is" $ do
     -- `std.text` re-exports `Bytes` as a one-line alias, but the elaborator
     -- reads the spelling as the built-in byte string.  The hover should say
     -- what `String` says, not "type Bytes".
     analysis <- successfulAnalysis bytesSource
-    hoverTextOf analysis (positionAfter "b Bytes" 2 bytesSource) `shouldBe`
-      Just "Bytes — an opaque, contiguous byte string"
+    builtinHoverOf analysis (positionAfter "b Bytes" 2 bytesSource)
+      `shouldBe` Just ("Bytes", "an opaque, contiguous byte string")
 
   it "points a standard-library name at the embedded source" $ do
     analysis <- successfulAnalysis bytesSource
@@ -81,10 +82,10 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         binderToken = Range binder (Position (posLine binder) (posCharacter binder + 4))
         useToken = Range use (Position (posLine use) (posCharacter use + 4))
     hoverAt analysis "main.marr" binder `shouldSatisfy` \case
-      Just hover -> T.strip (hoverText hover) == "Int" && hoverRange hover == Just binderToken
+      Just hover -> T.strip (hoverSignature hover) == "Int" && hoverRange hover == Just binderToken
       Nothing -> False
     hoverAt analysis "main.marr" use `shouldSatisfy` \case
-      Just hover -> T.strip (hoverText hover) == "Int" && hoverRange hover == Just useToken
+      Just hover -> T.strip (hoverSignature hover) == "Int" && hoverRange hover == Just useToken
       Nothing -> False
 
   it "hovers only the token under the cursor" $ do
@@ -141,17 +142,187 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     hoverTextOf analysis (positionAfter "val add = {a" 13 boundLambdaSource)
       `shouldBe` Just "Int"
 
-  it "does not answer for a keyword inside a handler" $ do
-    -- The typed-expression fallback answered for every position inside an
-    -- expression, so hovering `handle` or a `|` reported the type of the whole
-    -- handler.  A keyword is not a value.
+  it "hovers syntax targets and leaves branch pipes and match to alone" $ do
+    analysis <- successfulAnalysis syntaxHoverSource
+    let textAt p = maybe "" hoverSignature (hoverAt analysis "main.marr" p)
+        rangeAt p = hoverAt analysis "main.marr" p >>= hoverRange
+    textAt (positionOf "if true" syntaxHoverSource) `shouldBe` "Int"
+    rangeAt (positionOf "if true" syntaxHoverSource) `shouldBe`
+      Just (rangeOfText "if true then n else 0" syntaxHoverSource)
+    textAt (positionAfter "then n" 5 syntaxHoverSource) `shouldBe` "Int"
+    rangeAt (positionAfter "then n" 5 syntaxHoverSource) `shouldBe`
+      Just (rangeOfText "n else" syntaxHoverSource `rangeTaking` 1)
+    textAt (positionAfter "else 0" 5 syntaxHoverSource) `shouldBe` "Int"
+    rangeAt (positionAfter "else 0" 5 syntaxHoverSource) `shouldBe`
+      Just (rangeOfText "0" syntaxHoverSource `rangeTaking` 1)
+    textAt (positionOf "match n to" syntaxHoverSource) `shouldBe` "Int"
+    rangeAt (positionOf "match n to" syntaxHoverSource) `shouldBe`
+      Just (rangeSpanning (rangeOfText "match n to" syntaxHoverSource)
+        "| _ => n" syntaxHoverSource)
+    textAt (positionOf "if true =>" syntaxHoverSource) `shouldBe` "Boolean"
+    rangeAt (positionOf "if true =>" syntaxHoverSource) `shouldBe`
+      Just (rangeTaking (rangeOfText "true =>" syntaxHoverSource) 4)
+    textAt (positionAfter "| x if" 2 syntaxHoverSource) `shouldBe` "Int"
+    rangeAt (positionAfter "| x if" 2 syntaxHoverSource) `shouldBe`
+      Just (rangeOfText "x" syntaxHoverSource `rangeTaking` 1)
+    textAt (positionOf "let result" syntaxHoverSource) `shouldBe` "Int"
+    rangeAt (positionOf "let result" syntaxHoverSource) `shouldBe`
+      Just (rangeOfText "let result = n in result" syntaxHoverSource)
+    textAt (positionAfter "in result" 3 syntaxHoverSource) `shouldBe` "Int"
+    textAt (positionOf "=> n" syntaxHoverSource) `shouldBe` "Int"
+    let Position arrowLine arrowCol = positionOf "=> n" syntaxHoverSource
+    rangeAt (positionOf "=> n" syntaxHoverSource) `shouldBe`
+      Just (Range (Position arrowLine (arrowCol + 3)) (Position arrowLine (arrowCol + 4)))
+    -- `to` in `match ... to` is not a target; branch `|` stays in backlog.
+    hoverAt analysis "main.marr" (positionAfter "match n to" 8 syntaxHoverSource)
+      `shouldBe` Nothing
+    hoverAt analysis "main.marr" (positionOf "| x if" syntaxHoverSource)
+      `shouldBe` Nothing
+
+  it "hovers every path segment including the left of :=" $ do
+    analysis <- successfulAnalysis pathHoverSource
+    let docAt p = hoverAt analysis "main.marr" p >>= hoverDoc
+        sigAt p = fmap hoverSignature (hoverAt analysis "main.marr" p)
+    sigAt (positionOf "p@x" pathHoverSource) `shouldBe` Just "#{var x : Int; val y : Int}"
+    sigAt (positionAfter "p@x" 2 pathHoverSource) `shouldBe` Just "Int"
+    docAt (positionAfter "p@x" 2 pathHoverSource) `shouldBe` Just "X doc."
+    sigAt (positionOf "p@x :=" pathHoverSource) `shouldSatisfy` \case
+      Just signature -> "#{var x : Int; val y : Int}" `T.isPrefixOf` signature
+      Nothing -> False
+    sigAt (positionAfter "p@x :=" 2 pathHoverSource) `shouldBe` Just "Int"
+    docAt (positionAfter "p@x :=" 2 pathHoverSource) `shouldBe` Just "X doc."
+
+  it "hovers every segment of a nested path including left of :=" $ do
+    analysis <- successfulAnalysis nestedPathHoverSource
+    let docAt p = hoverAt analysis "main.marr" p >>= hoverDoc
+        sigAt p = fmap hoverSignature (hoverAt analysis "main.marr" p)
+    sigAt (positionOf "r@f1@f2" nestedPathHoverSource)
+      `shouldBe` Just "#{var f1 : #{var f2 : Int}}"
+    sigAt (positionAfter "r@f1@f2" 2 nestedPathHoverSource)
+      `shouldBe` Just "#{var f2 : Int}"
+    docAt (positionAfter "r@f1@f2" 2 nestedPathHoverSource) `shouldBe` Just "F1 doc."
+    sigAt (positionAfter "r@f1@f2" 5 nestedPathHoverSource) `shouldBe` Just "Int"
+    docAt (positionAfter "r@f1@f2" 5 nestedPathHoverSource) `shouldBe` Just "F2 doc."
+    sigAt (positionOf "r@f1@f2 :=" nestedPathHoverSource)
+      `shouldBe` Just "#{var f1 : #{var f2 : Int}}"
+    sigAt (positionAfter "r@f1@f2 :=" 2 nestedPathHoverSource)
+      `shouldBe` Just "#{var f2 : Int}"
+    docAt (positionAfter "r@f1@f2 :=" 2 nestedPathHoverSource) `shouldBe` Just "F1 doc."
+    sigAt (positionAfter "r@f1@f2 :=" 5 nestedPathHoverSource) `shouldBe` Just "Int"
+    docAt (positionAfter "r@f1@f2 :=" 5 nestedPathHoverSource) `shouldBe` Just "F2 doc."
+
+  it "hovers patterns in match, let, comprehension and lambda" $ do
+    analysis <- successfulAnalysis patternTargetSource
+    let textAt p = maybe "" hoverSignature (hoverAt analysis "main.marr" p)
+        rangeAt p = hoverAt analysis "main.marr" p >>= hoverRange
+    textAt (positionAfter "| 0 =>" 2 patternTargetSource) `shouldBe` "Int"
+    rangeAt (positionAfter "| 0 =>" 2 patternTargetSource) `shouldBe`
+      Just (rangeToken "| 0 =>" 2 1 patternTargetSource)
+    textAt (positionAfter "| x if" 2 patternTargetSource) `shouldBe` "Int"
+    rangeAt (positionAfter "| x if" 2 patternTargetSource) `shouldBe`
+      Just (rangeToken "| x if" 2 1 patternTargetSource)
+    textAt (positionOf "let (a, b)" patternTargetSource) `shouldBe` "Int"
+    textAt (positionAfter "let (a, b)" 5 patternTargetSource) `shouldBe` "Int"
+    rangeAt (positionAfter "let (a, b)" 5 patternTargetSource) `shouldBe`
+      Just (rangeToken "let (a, b)" 5 1 patternTargetSource)
+    textAt (positionAfter "let (a, b)" 8 patternTargetSource) `shouldBe` "String"
+    rangeAt (positionAfter "let (a, b)" 8 patternTargetSource) `shouldBe`
+      Just (rangeToken "let (a, b)" 8 1 patternTargetSource)
+    textAt (positionAfter "let #{val v}" 10 patternTargetSource) `shouldBe` "Int"
+    textAt (positionAfter "| y in" 2 patternTargetSource) `shouldBe` "Int"
+    rangeAt (positionAfter "| y in" 2 patternTargetSource) `shouldBe`
+      Just (rangeToken "| y in" 2 1 patternTargetSource)
+    textAt (positionAfter "xs if true" 3 patternTargetSource) `shouldBe` "Boolean"
+    rangeAt (positionAfter "xs if true" 3 patternTargetSource) `shouldBe`
+      Just (rangeToken "xs if true" 6 4 patternTargetSource)
+    textAt (positionAfter "{x = + x" 1 patternTargetSource) `shouldBe` "Int"
+    rangeAt (positionAfter "{x = + x" 1 patternTargetSource) `shouldBe`
+      Just (rangeToken "{x = + x" 1 1 patternTargetSource)
+    textAt (positionOf "if true =>" patternTargetSource) `shouldBe` "Boolean"
+    rangeAt (positionOf "if true =>" patternTargetSource) `shouldBe`
+      Just (rangeToken "if true =>" 3 4 patternTargetSource)
+
+  it "hovers using and in on the whole using expression" $ do
+    analysis <- successfulAnalysis usingHoverSource
+    let rangeAt p = hoverAt analysis "main.marr" p >>= hoverRange
+        textAt p = maybe "" hoverSignature (hoverAt analysis "main.marr" p)
+    textAt (positionOf "using db" usingHoverSource) `shouldBe` "CInt32"
+    rangeAt (positionOf "using db" usingHoverSource) `shouldBe`
+      Just (rangeOfText "using db = open 'file' in exec (db, 'select 1')" usingHoverSource)
+    textAt (positionOf "in exec" usingHoverSource) `shouldBe` "CInt32"
+    rangeAt (positionOf "in exec" usingHoverSource) `shouldBe`
+      Just (rangeOfText "using db = open 'file' in exec (db, 'select 1')" usingHoverSource)
+
+  it "hovers match and handler arrows on the whole right-hand side" $ do
+    matchAnalysis <- successfulAnalysis syntaxHoverSource
+    let matchArrow = positionOf "=> x" syntaxHoverSource
+        matchRange = hoverAt matchAnalysis "main.marr" matchArrow >>= hoverRange
+    hoverTextOf matchAnalysis matchArrow `shouldBe` Just "Int"
+    matchRange `shouldBe` Just (rangeToken "=> x" 3 1 syntaxHoverSource)
+    handlerAnalysis <- successfulAnalysis handlerSource
+    let clauseArrow = positionOf "=> resume" handlerSource
+    hoverTextOf handlerAnalysis clauseArrow `shouldBe` Just "Int"
+    (hoverAt handlerAnalysis "main.marr" clauseArrow >>= hoverRange)
+      `shouldBe` Just (rangeOfText "resume (length label)" handlerSource)
+    let thenArrow = positionOf "=> x)" handlerSource
+    hoverTextOf handlerAnalysis thenArrow `shouldBe` Just "Int"
+    (hoverAt handlerAnalysis "main.marr" thenArrow >>= hoverRange)
+      `shouldBe` Just (rangeToken "=> x)" 3 1 handlerSource)
+
+  it "preserves pending rows in every hover type" $ do
+    analysis <- successfulAnalysis pendingHoverSource
+    let textAt p = maybe "" hoverSignature (hoverAt analysis "main.marr" p)
+    textAt (positionOf "if true" pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionAfter "then xs" 5 pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionAfter "else xs" 5 pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionOf "match xs" pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionAfter "match xs" 6 pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionAfter "let rest" 4 pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionOf "in rest" pendingHoverSource) `shouldBe` "[Int]@{ | `R}"
+    textAt (positionOf "b@items" pendingHoverSource) `shouldSatisfy` T.isInfixOf "items"
+    textAt (positionAfter "b@items" 2 pendingHoverSource) `shouldBe` "[Int]@{Read}"
+    (hoverAt analysis "main.marr" (positionAfter "b@items" 2 pendingHoverSource) >>= hoverDoc)
+      `shouldBe` Just "Items doc."
+
+  it "hovers handler keywords without answering on the clause pipe" $ do
     analysis <- successfulAnalysis handlerSource
     let handle = positionOf "handle" handlerSource
         bar = positionOf "| then" handlerSource
         thenWord = positionAfter "| then" 2 handlerSource
-    hoverAt analysis "main.marr" handle `shouldBe` Nothing
+        toWord = positionOf "to use" handlerSource
+    hoverAt analysis "main.marr" handle `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "Int"
+        && fmap rangeStart (hoverRange hover) == Just (positionOf "under Ask" handlerSource)
+      Nothing -> False
+    hoverAt analysis "main.marr" (positionOf "under Ask" handlerSource) `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "Int"
+      Nothing -> False
+    let Range toStart _ = rangeOfText "to use ()" handlerSource
+        toRange = Range (Position (posLine toStart) (posCharacter toStart + 3))
+          (Position (posLine toStart) (posCharacter toStart + 9))
+    hoverAt analysis "main.marr" toWord `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "Int"
+        && hoverRange hover == Just toRange
+      Nothing -> False
+    hoverAt analysis "main.marr" thenWord `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "Int"
+        && hoverRange hover == Just (rangeOfText "then x" handlerSource)
+      Nothing -> False
+    let clauseArrow = positionOf "=> resume" handlerSource
+    hoverAt analysis "main.marr" clauseArrow `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "Int" && hoverRange hover /= Nothing
+      Nothing -> False
     hoverAt analysis "main.marr" bar `shouldBe` Nothing
-    hoverAt analysis "main.marr" thenWord `shouldBe` Nothing
+    let opPos = positionAfter "| ask label" 2 handlerSource
+        labelPos = positionAfter "| ask label" 6 handlerSource
+    hoverAt analysis "main.marr" opPos `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "String -> Int"
+        && hoverRange hover == Just (rangeTaking (rangeOfText "ask label" handlerSource) 3)
+      Nothing -> False
+    hoverAt analysis "main.marr" labelPos `shouldSatisfy` \case
+      Just hover -> hoverSignature hover == "String"
+        && hoverRange hover == Just (rangeTaking (rangeOfText "label =>" handlerSource) 5)
+      Nothing -> False
 
   it "reads a name up to a string, not into it" $ do
     -- A quote starts a string.  The scanner used to treat an apostrophe as a
@@ -215,10 +386,10 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     let valPosition = positionOf "unused" unusedBindingSource
         letPosition = positionOf "temporary" unusedBindingSource
     hoverAt analysis "main.marr" valPosition `shouldSatisfy` \case
-      Just hover -> T.strip (hoverText hover) == "Int"
+      Just hover -> T.strip (hoverSignature hover) == "Int"
       Nothing -> False
     hoverAt analysis "main.marr" letPosition `shouldSatisfy` \case
-      Just hover -> T.strip (hoverText hover) == "Int"
+      Just hover -> T.strip (hoverSignature hover) == "Int"
       Nothing -> False
 
   it "describes a top-level name by its scheme, not by an instantiated meta" $ do
@@ -228,8 +399,8 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     let position = positionOf "id x" polySource
     hoverAt analysis "main.marr" position `shouldSatisfy` \case
       Just hover ->
-        not ("`_" `T.isInfixOf` hoverText hover)
-          && "builtin" `T.isInfixOf` hoverText hover
+        not ("`_" `T.isInfixOf` hoverSignature hover)
+          && hoverDefinedIn hover == Just "@native Functions"
       Nothing -> False
 
   it "keeps the variables a signature writes" $ do
@@ -261,16 +432,166 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     let position = positionAfter "module Either" 7 polymorphicSource
     hoverAt analysis "main.marr" position `shouldSatisfy` \case
       Just hover ->
-        hoverText hover == "module Either"
+        hoverSignature hover == "module Either"
           && hoverRange hover == Just (Range (Position 0 7) (Position 0 13))
       Nothing -> False
     definitionAt analysis "main.marr" position `shouldBe` Nothing
 
+  it "resolves each declaration's own documentation" $ do
+    analysis <- successfulAnalysis docHoverSource
+    let docAt position = hoverAt analysis "main.marr" position >>= hoverDoc
+    docAt (positionAfter "module Main" 7 docHoverSource) `shouldBe` Just "Module doc."
+    docAt (positionAfter "funct value" 6 docHoverSource) `shouldBe` Just "Value doc."
+    docAt (positionAfter "enum Colour" 5 docHoverSource) `shouldBe` Just "Enum doc."
+    docAt (positionAfter "| Red" 2 docHoverSource) `shouldBe` Just "The red case."
+    docAt (positionAfter "effect Ping" 7 docHoverSource) `shouldBe` Just "Effect doc."
+    docAt (positionAfter "ping :" 0 docHoverSource) `shouldBe` Just "ping doc."
+    docAt (positionAfter "type Point" 5 docHoverSource) `shouldBe` Just "Record doc."
+    docAt (positionAfter "val x" 4 docHoverSource) `shouldBe` Just "X doc."
+
   it "wraps a hover in a code span that keeps backticks literal" $ do
     -- Markdown would read the backtick of `L as the start of a code span.
-    hoverMarkdown (Hover "Either#[`L; `R]" Nothing)
-      `shouldBe` "`` Either#[`L; `R] ``"
-    hoverMarkdown (Hover "Int" Nothing) `shouldBe` "` Int `"
+    hoverMarkdown (Hover
+      { hoverSignature = "Either#[`L; `R]"
+      , hoverDefinedIn = Nothing
+      , hoverDoc = Nothing
+      , hoverExamples = []
+      , hoverSource = Nothing
+      , hoverRange = Nothing
+      }) `shouldBe` "```\nEither#[`L; `R]\n```"
+    hoverMarkdown (Hover
+      { hoverSignature = "Int"
+      , hoverDefinedIn = Nothing
+      , hoverDoc = Nothing
+      , hoverExamples = []
+      , hoverSource = Nothing
+      , hoverRange = Nothing
+      }) `shouldBe` "```\nInt\n```"
+
+  it "renders structured hover sections in fixed order and escapes text" $ do
+    let hover = Hover
+          { hoverSignature = "funct f : Int"
+          , hoverDefinedIn = Just "Main.marr"
+          , hoverDoc = Just "Use `f` with *care*."
+          , hoverExamples = [HoverText "text", HoverCode "f 1"]
+          , hoverSource = Just (HoverSource "Main.marr" 1 1)
+          , hoverRange = Nothing
+          }
+        rendered = hoverMarkdown hover
+    T.isPrefixOf "```\nfunct f : Int\n```" rendered `shouldBe` True
+    T.isInfixOf "Defined in Main.marr" rendered `shouldBe` True
+    T.isInfixOf "Use \\`f\\` with \\*care\\*." rendered `shouldBe` True
+    T.isInfixOf "**Examples**\n\ntext\n\n```\nf 1\n```" rendered `shouldBe` True
+    T.isSuffixOf "[Source](vscode://file/Main.marr:1:1)" rendered `shouldBe` True
+    T.isInfixOf "Defined in" (hoverMarkdown hover {hoverDefinedIn = Nothing})
+      `shouldBe` False
+
+  it "fills Defined in, source links, native examples and re-export docs" $ do
+    analysis <- successfulAnalysis docHoverSource
+    let hoverAt' p = hoverAt analysis "main.marr" p
+    case hoverAt' (positionAfter "funct value" 6 docHoverSource) of
+      Nothing -> expectationFailure "no declaration hover"
+      Just hover -> do
+        hoverDefinedIn hover `shouldBe` Just "main.marr"
+        hoverDoc hover `shouldBe` Just "Value doc."
+        hoverSource hover `shouldBe` Just (HoverSource "main.marr" 6 1)
+    case hoverAt' (positionAfter "module Main" 7 docHoverSource) of
+      Nothing -> expectationFailure "no module hover"
+      Just hover -> do
+        hoverDefinedIn hover `shouldBe` Nothing
+        hoverDoc hover `shouldBe` Just "Module doc."
+        hoverSource hover `shouldBe` Just (HoverSource "main.marr" 2 1)
+    case hoverAt' (positionAfter "| Red" 2 docHoverSource) of
+      Nothing -> expectationFailure "no constructor hover"
+      Just hover -> do
+        hoverDoc hover `shouldBe` Just "The red case."
+        hoverDefinedIn hover `shouldBe` Just "main.marr"
+        fmap hoverSourceFile (hoverSource hover) `shouldBe` Just "main.marr"
+    case hoverAt' (positionAfter "val x" 4 docHoverSource) of
+      Nothing -> expectationFailure "no field hover"
+      Just hover -> do
+        hoverDoc hover `shouldBe` Just "X doc."
+        fmap hoverSourceFile (hoverSource hover) `shouldBe` Just "main.marr"
+    case hoverAt' (positionAfter "ping :" 0 docHoverSource) of
+      Nothing -> expectationFailure "no operation hover"
+      Just hover -> do
+        hoverDoc hover `shouldBe` Just "ping doc."
+        fmap hoverSourceFile (hoverSource hover) `shouldBe` Just "main.marr"
+    -- Native declarations use the native signature table and example table.
+    let numsSource = T.unlines
+          [ "module Main"
+          , "import @native Numbers [pred] import @native Output [sayn]"
+          , ""
+          , "funct main () : Int = pred 1"
+          ]
+    natAnalysis <- successfulAnalysis numsSource
+    case hoverAt natAnalysis "main.marr" (positionAfter "pred 1" 0 numsSource) of
+      Nothing -> expectationFailure "no native hover"
+      Just hover -> do
+        hoverDefinedIn hover `shouldBe` Just "@native Numbers"
+        hoverDoc hover `shouldBe` Just "decrements a whole number"
+        hoverExamples hover `shouldBe` [HoverCode "pred 1", HoverText "0"]
+        hoverSignature hover `shouldBe` "Int -> Int"
+        hoverSource hover `shouldBe` Nothing
+    -- A package declaration names its package and version.
+    pkgAnalysis <- successfulAnalysis bytesSource
+    case hoverAt pkgAnalysis "main.marr" (positionOf "compare a b" bytesSource) of
+      Nothing -> expectationFailure "no package hover"
+      Just hover -> do
+        hoverDefinedIn hover `shouldBe`
+          Just ("Bytes (std.text " <> StdlibSources.version <> ")")
+        hoverSource hover `shouldSatisfy` maybe False (\src ->
+          hoverSourceFile src == "packages/std.text/src/bytes.marr")
+    -- A re-export follows the origin declaration's doc and source.
+    dir <- freshDirectory
+    let nativeImports = "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+        lib = T.unlines
+          [ "module Lib [funct f]"
+          , nativeImports
+          , ""
+          , "//| f doc."
+          , "funct f () : Int = 1"
+          ]
+        mainFile = T.unlines
+          [ "module Main [funct f]"
+          , nativeImports
+          , "import lib [f]"
+          , ""
+          , "funct main () : Int = f ()"
+          ]
+    TIO.writeFile (dir </> "lib.marr") lib
+    TIO.writeFile (dir </> "main.marr") mainFile
+    result <- frontendSource (dir </> "main.marr") mainFile
+    analysisMain <- case result of
+      Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
+      Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
+    let libPath = normalise (dir </> "lib.marr")
+        mainPath = normalise (dir </> "main.marr")
+    case hoverAt analysisMain mainPath (positionAfter "f ()" 0 mainFile) of
+      Nothing -> expectationFailure "no re-export hover"
+      Just hover -> do
+        hoverDoc hover `shouldBe` Just "f doc."
+        hoverDefinedIn hover `shouldSatisfy` maybe False (T.isSuffixOf "lib.marr")
+        hoverSource hover `shouldSatisfy` maybe False (\src ->
+          hoverSourceFile src == libPath)
+    removePathForcibly dir
+
+  it "looks a declaration up for marran doc" $ do
+    analysis <- successfulAnalysis docHoverSource
+    case documentationByName analysis "value" of
+      Left problem -> expectationFailure (T.unpack problem)
+      Right hover -> do
+        hoverDoc hover `shouldBe` Just "Value doc."
+        hoverDefinedIn hover `shouldBe` Just "main.marr"
+        hoverSource hover `shouldBe` Just (HoverSource "main.marr" 6 1)
+        T.isInfixOf "```\n" (hoverMarkdown hover) `shouldBe` True
+        T.isInfixOf "Defined in main.marr" (hoverMarkdown hover) `shouldBe` True
+    case documentationByName analysis "Main::value" of
+      Left problem -> expectationFailure (T.unpack problem)
+      Right hover -> hoverDoc hover `shouldBe` Just "Value doc."
+    case documentationByName analysis "missing" of
+      Left problem -> problem `shouldSatisfy` T.isInfixOf "no declaration named"
+      Right _ -> expectationFailure "an unknown name resolved"
 
   it "does not read a name out of a comment" $ do
     -- A comment is text.  The hover fallback used to scan the line and find a
@@ -440,7 +761,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     let mainPath = normalise (dir </> "main.marr")
         position = positionAfter "T::W::draw" 6 mainSrc
     hoverAt analysis mainPath position `shouldSatisfy` \case
-      Just hover -> "Int" `T.isInfixOf` hoverText hover
+      Just hover -> "Int" `T.isInfixOf` hoverSignature hover
       Nothing -> False
     case definitionAt analysis mainPath position of
       Nothing -> expectationFailure "no definition for a package-qualified name"
@@ -603,7 +924,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
       Right front -> pure (analysisOf (frontElaborated front) (frontTyped front))
     let mainPath = normalise (dir </> "main.marr")
-        textAt position = fmap (T.strip . hoverText) (hoverAt analysis mainPath position)
+        textAt position = fmap (T.strip . hoverSignature) (hoverAt analysis mainPath position)
     textAt (positionAfter "import a [to_array]" 10 mainFile) `shouldBe` Just "Int -> String"
     textAt (positionAfter "funct to_array" 6 mainFile) `shouldBe` Just "Int -> Boolean"
     textAt (positionAfter "sayn (to_array 1)" 6 mainFile) `shouldBe` Just "Int -> Boolean"
@@ -698,6 +1019,35 @@ goodSource = T.unlines
   , "funct main () : Int = add 1 2"
   ]
 
+docHoverSource :: T.Text
+docHoverSource = T.unlines
+  [ "//| Module doc."
+  , "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "//| Value doc."
+  , "funct value () : Int = 1"
+  , ""
+  , "//| Enum doc."
+  , "enum Colour"
+  , "//| The red case."
+  , "| Red"
+  , "| Blue"
+  , ""
+  , "//| Effect doc."
+  , "effect Ping"
+  , "//| ping doc."
+  , "ping : () -> ()"
+  , "end"
+  , ""
+  , "//| Record doc."
+  , "type Point = #{"
+  , "  //| X doc."
+  , "  val x : Int;"
+  , "  val y : Int;"
+  , "}"
+  ]
+
 successfulAnalysis :: T.Text -> IO Analysis
 successfulAnalysis src = frontendSource "main.marr" src >>= \case
   Left failure -> expectationFailure (frontFailureText failure) >> fail "no analysis"
@@ -780,6 +1130,131 @@ infixSource = T.unlines
   ]
 
 -- | A handler whose keywords and clauses are not typed expressions.
+syntaxHoverSource :: T.Text
+syntaxHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "funct branch (n Int) : Int ="
+  , "  if true then n else 0"
+  , ""
+  , "funct guarded (n Int) : Int ="
+  , "  match n to"
+  , "  | x if true => x"
+  , "  | _ => n"
+  , ""
+  , "funct bound (n Int) : Int ="
+  , "  let result = n in result"
+  , ""
+  , "funct chosen (n Int) : Int ="
+  , "  match n to"
+  , "  | _ => n"
+  ]
+
+pathHoverSource :: T.Text
+pathHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "type Point = #{"
+  , "  //| X doc."
+  , "  var x : Int;"
+  , "  val y : Int;"
+  , "}"
+  , ""
+  , "funct read (p Point) : {Read} Int = p@x"
+  , ""
+  , "funct write () : {Var; Cell; Rebind; Read} Point ="
+  , "  var p : Point = #{var x = 1; val y = 2};"
+  , "  p@x := 5;"
+  , "  p"
+  ]
+
+nestedPathHoverSource :: T.Text
+nestedPathHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "type Inner = #{"
+  , "  //| F2 doc."
+  , "  var f2 : Int;"
+  , "}"
+  , ""
+  , "type Outer = #{"
+  , "  //| F1 doc."
+  , "  var f1 : Inner;"
+  , "}"
+  , ""
+  , "funct write (r Outer) : {Rebind; Read} Outer ="
+  , "  r@f1@f2 := 5;"
+  , "  r"
+  ]
+
+patternTargetSource :: T.Text
+patternTargetSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "funct matched (n Int) : Int ="
+  , "  match n to"
+  , "  | 0 => 1"
+  , "  | x if true => x"
+  , "  | _ => 0"
+  , ""
+  , "funct destructured () : Int ="
+  , "  let (a, b) = (1, 'x') in a"
+  , ""
+  , "funct recordLet (p #{val v : Int}) : Int ="
+  , "  let #{val v} = p in v"
+  , ""
+  , "funct comprehension (xs [Int]) : [Int] ="
+  , "  [y | y in xs if true]"
+  , ""
+  , "funct lambda () : Int ="
+  , "  val f = {x = + x 1};"
+  , "  f 2"
+  ]
+
+usingHoverSource :: T.Text
+usingHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "foreign 'sqlite' effect Sqlite"
+  , "  'sqlite3_open' as open : String -> Db;"
+  , "  'sqlite3_exec' as exec : (Db, String) -> CInt32;"
+  , "  'sqlite3_close' as close : Db -> CInt32"
+  , "end"
+  , ""
+  , "foreign 'sqlite' type Db close"
+  , ""
+  , "funct run () : {Sqlite} CInt32 ="
+  , "  using db = open 'file' in exec (db, 'select 1')"
+  ]
+
+pendingHoverSource :: T.Text
+pendingHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "funct choose (xs [Int]@`R) : [Int]@`R ="
+  , "  if true then xs else xs"
+  , ""
+  , "funct matched (xs [Int]@`R) : [Int]@`R ="
+  , "  match xs to"
+  , "  | all as ys => ys"
+  , ""
+  , "funct bound (xs [Int]@`R) : [Int]@`R ="
+  , "  let rest = xs in rest"
+  , ""
+  , "type Box = #{"
+  , "  //| Items doc."
+  , "  val items : [Int]@{Read};"
+  , "}"
+  , ""
+  , "funct field (b Box) : {Read} [Int]@{Read} = b@items"
+  ]
+
 handlerSource :: T.Text
 handlerSource = T.unlines
   [ "module Main"
@@ -990,10 +1465,35 @@ positionAfter needle offset src =
   let Position line column = positionOf needle src
   in Position line (column + offset)
 
+rangeOfText :: T.Text -> T.Text -> Range
+rangeOfText needle src =
+  let Position line column = positionOf needle src
+  in Range (Position line column) (Position line (column + T.length needle))
+
+rangeTaking :: Range -> Int -> Range
+rangeTaking (Range start _) n =
+  Range start (Position (posLine start) (posCharacter start + n))
+
+rangeToken :: T.Text -> Int -> Int -> T.Text -> Range
+rangeToken needle offset len src =
+  let Position line column = positionAfter needle offset src
+  in Range (Position line column) (Position line (column + len))
+
+rangeSpanning :: Range -> T.Text -> T.Text -> Range
+rangeSpanning (Range start _) needle src =
+  let range = rangeOfText needle src
+  in Range start (rangeEnd range)
+
 -- | The hover text with the surrounding whitespace removed.
 hoverTextOf :: Analysis -> Position -> Maybe T.Text
 hoverTextOf analysis position =
-  fmap (T.strip . hoverText) (hoverAt analysis "main.marr" position)
+  fmap (T.strip . hoverSignature) (hoverAt analysis "main.marr" position)
+
+builtinHoverOf :: Analysis -> Position -> Maybe (T.Text, T.Text)
+builtinHoverOf analysis position = do
+  hover <- hoverAt analysis "main.marr" position
+  doc <- hoverDoc hover
+  pure (T.strip (hoverSignature hover), doc)
 
 -- | The source map a failure diagnostic needs to turn a span into a range.
 failureAnalysisFor :: FilePath -> T.Text -> Analysis

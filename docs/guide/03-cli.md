@@ -61,6 +61,7 @@ target the compiler runs the configured `inputFile`, which defaults to
 ```marr-sh
 marran run hello          # the same as hello.marr
 marran run                # inputFile, normally main.marr
+marran                    # with no command, the same as marran run
 marran check hello.marr   # type-check only
 ```
 
@@ -71,8 +72,9 @@ normally uses explicit file names.
 
 The other commands are listed in the reference: `dump` stops after one phase,
 `build` writes the `ilyn` and BAMSE artifacts, `lsp` starts the language server
-for an editor, `completions` writes a script for bash, zsh, fish or PowerShell,
-`--help` prints the usage and `--version` prints the compiler version.  `run` and `test` use TROLL unless `--interpreter` is given, and
+for an editor, `doc` and `docs` print structured declaration documentation,
+`completions` writes a script for bash, zsh, fish or PowerShell, `--help`
+prints the usage and `--version` prints the compiler version.  `run` and `test` use TROLL unless `--interpreter` is given, and
 `--vm-trace` prints the instructions it executes.
 
 ## 3. Project configuration

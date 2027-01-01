@@ -9,10 +9,10 @@ output operations.
 
 ```marr
 module Main
-import @native Numbers [+]    //| add names to the unqualified scope
-import @native Output [sayn]  //| the module stays qualified too
-import @native Bytes          //| qualified only: Bytes::length, Bytes::at
-import maybe [Maybe Some]     //| a Mårran module, by file name
+import @native Numbers [+] //| add names to the unqualified scope
+import @native Output [sayn] //| the module stays qualified too
+import @native Bytes //| qualified only: Bytes::length, Bytes::at
+import maybe [Maybe Some] //| a Mårran module, by file name
 ```
 
 The native module and name table is part of the implementation; every name
@@ -362,14 +362,14 @@ without it the checker does not know what to build.  The supported types are
 enumerations.  Text at the top level is read as a value literal:
 
 ```marr
-parse with [Int] '42'                 //| 42
-parse with [Float] '2.5'              //| 2.5
-parse with [Boolean] 'true'           //| true
-parse with [[Int]] '[1, 2]'           //| [1, 2]
-parse with [(Int, String)] '(1, "one")'  //| (1, one)
-parse with [P] '#{x = 1; y = "one"}'  //| a record
-parse with [Maybe#[Int]] 'Some 5'     //| Some 5
-parse with [Bytes] '[0x00, 0x0a]'     //| [0x00, 0x0a]
+parse with [Int] '42' //| 42
+parse with [Float] '2.5' //| 2.5
+parse with [Boolean] 'true' //| true
+parse with [[Int]] '[1, 2]' //| [1, 2]
+parse with [(Int, String)] '(1, "one")' //| (1, one)
+parse with [P] '#{x = 1; y = "one"}' //| a record
+parse with [Maybe#[Int]] 'Some 5' //| Some 5
+parse with [Bytes] '[0x00, 0x0a]' //| [0x00, 0x0a]
 ```
 
 A `Bytes` value is read only in the canonical `show` form: comma-separated,
@@ -731,9 +731,9 @@ imported by file name, without `@native`, and the header spells the module
 with a capital:
 
 ```marr
-import list [List]             //| list.marr declares `module List`
+import list [List] //| list.marr declares `module List`
 import iter [of_array as iter_of_array]
-import prelude [_]             //| the types and small eliminators
+import prelude [_] //| the types and small eliminators
 ```
 
 A file next to the importer wins over the bundled copy, so a project can
@@ -781,9 +781,7 @@ import maybe [Maybe Some None is_some map as map_maybe unwrap]
 ```
 
 ```marr
-enum Maybe[T]
-| None
-| Some (val value T)
+enum Maybe [T] | None | Some (val value T)
 ```
 
 ```marr
@@ -831,9 +829,7 @@ import either [Either Left Right is_left is_right either map as map_either]
 ```
 
 ```marr
-enum Either[L R]
-| Left  (val value L)
-| Right (val value R)
+enum Either [L R] | Left (val value L) | Right (val value R)
 ```
 
 ```marr
@@ -946,9 +942,7 @@ import list [List Nil Cons of_array to_array map as list_map]
 ```
 
 ```marr
-enum List[T]
-| Nil
-| Cons (val x T) (val l List#[T])
+enum List [T] | Nil | Cons (val x T) (val l List#[T])
 ```
 
 ```marr
@@ -1018,9 +1012,7 @@ import iter [Iter of_array repeat take to_array]
 ```
 
 ```marr
-enum Iter[T]
-| Done
-| Yield (val item T) (val rest Iter#[T])
+enum Iter [T] | Done | Yield (val item T) (val rest Iter#[T])
 ```
 
 ```marr
@@ -1088,10 +1080,7 @@ import map [Map empty singleton of_array to_array lookup insert]
 ```
 
 ```marr
-type Map[K V] = #{
-  val cmp K -> K -> Ordering;
-  val m [K, V]
-}
+type Map [K V] = #{val cmp K -> K -> Ordering; val m [K, V]}
 ```
 
 The value is a sorted array of pairs with no duplicate keys, plus the key
@@ -1174,10 +1163,7 @@ import set [Set empty singleton of_array to_array member insert]
 ```
 
 ```marr
-type Set[T] = #{
-  val cmp T -> T -> Ordering;
-  val ts [T]
-}
+type Set [T] = #{val cmp T -> T -> Ordering; val ts [T]}
 ```
 
 `Set` is the key-only counterpart of `Map`: a sorted array of distinct values
@@ -1243,12 +1229,27 @@ on the way back, so they are O(n) near the front and O(n²) in the worst case
 
 ```marr
 import text [
-  length is_empty
-  append concat split join
-  sub trim upper lower
-  contains replace starts_with ends_with index_of
-  chars lines words
-  repeat pad_left pad_right
+  length
+  is_empty
+  append
+  concat
+  split
+  join
+  sub
+  trim
+  upper
+  lower
+  contains
+  replace
+  starts_with
+  ends_with
+  index_of
+  chars
+  lines
+  words
+  repeat
+  pad_left
+  pad_right
   compare
 ]
 ```
@@ -1318,10 +1319,22 @@ result.
 
 ```marr
 import bytes [
-  Bytes empty length at slice concat repeat
-  append find split starts_with
-  of_array to_array
-  is_byte check compare
+  Bytes
+  empty
+  length
+  at
+  slice
+  concat
+  repeat
+  append
+  find
+  split
+  starts_with
+  of_array
+  to_array
+  is_byte
+  check
+  compare
 ]
 ```
 
@@ -1354,8 +1367,8 @@ side cannot affect the other.  `show` prints the canonical form with lowercase,
 two-digit hex literals:
 
 ```marr
-show (of_array [0, 10, 255])   //| [0x00, 0x0a, 0xff]
-show (of_array [])             //| []
+show (of_array [0, 10, 255]) //| [0x00, 0x0a, 0xff]
+show (of_array []) //| []
 ```
 
 The native `Bytes` module offers the same operations: `empty`, `length`,
@@ -1391,10 +1404,14 @@ outside; `encoding` returns valid bytes by construction.
 
 ```marr
 import encoding [
-  encode_utf8 decode_utf8
-  encode_hex decode_hex
-  encode_base64 decode_base64
-  encode_base64url decode_base64url
+  encode_utf8
+  decode_utf8
+  encode_hex
+  decode_hex
+  encode_base64
+  decode_base64
+  encode_base64url
+  decode_base64url
 ]
 ```
 
@@ -1467,10 +1484,19 @@ the diagnostic writes `under Error` itself.
 ```marr
 import format [
   Builder
-  empty text int float boolean
-  pad_left pad_right
-  append concat build
-  format sayf sayfn
+  empty
+  text
+  int
+  float
+  boolean
+  pad_left
+  pad_right
+  append
+  concat
+  build
+  format
+  sayf
+  sayfn
 ]
 ```
 
@@ -1524,9 +1550,16 @@ There is no date or numeric-precision formatting in this release.
 ```marr
 import json [
   Json
-  parse_json show_json
-  field index
-  as_object as_array as_string as_float as_int as_boolean
+  parse_json
+  show_json
+  field
+  index
+  as_object
+  as_array
+  as_string
+  as_float
+  as_int
+  as_boolean
 ]
 ```
 
@@ -1607,10 +1640,7 @@ import regex [Regex compile matches full_match find find_all replace]
 ```
 
 ```marr
-type Regex = #{
-  val source String;
-  val program [Int]
-}
+type Regex = #{val source String; val program [Int]}
 ```
 
 ```marr
@@ -1653,11 +1683,28 @@ the module exports it as `matches`.
 
 ```marr
 import math [
-  pi e
-  sqrt cbrt pow exp log log2 log10
-  sin cos tan asin acos atan atan2
-  floor ceil round trunc
-  clamp sign
+  pi
+  e
+  sqrt
+  cbrt
+  pow
+  exp
+  log
+  log2
+  log10
+  sin
+  cos
+  tan
+  asin
+  acos
+  atan
+  atan2
+  floor
+  ceil
+  round
+  trunc
+  clamp
+  sign
 ]
 ```
 
@@ -1751,10 +1798,7 @@ is O(n) and the list sort is O(n log n).
 ### Random
 
 ```marr
-import random [
-  random_int random_float random_boolean random_string
-  seed choose shuffle
-]
+import random [random_int random_float random_boolean random_string seed choose shuffle]
 ```
 
 ```marr
@@ -1877,9 +1921,17 @@ this module renames and wraps them as total `Either` values.
 
 ```marr
 import path [
-  separator join join_all split normalize
-  basename dirname extension stem
-  is_absolute is_relative
+  separator
+  join
+  join_all
+  split
+  normalize
+  basename
+  dirname
+  extension
+  stem
+  is_absolute
+  is_relative
 ]
 ```
 
@@ -1919,10 +1971,7 @@ import args [Spec Parsed parse has_flag option positional]
 ```
 
 ```marr
-type Spec = #{
-  val flags [String];
-  val options [String]
-}
+type Spec = #{val flags [String]; val options [String]}
 
 type Parsed = #{
   val flags [String];
@@ -1971,24 +2020,13 @@ names; the order is not specified.
 ### Process
 
 ```marr
-import process [
-  Result ResultBytes
-  run run_in run_bytes run_bytes_in run_with_stdin check
-]
+import process [Result ResultBytes run run_in run_bytes run_bytes_in run_with_stdin check]
 ```
 
 ```marr
-type Result = #{
-  val code Int;
-  val stdout String;
-  val stderr String
-}
+type Result = #{val code Int; val stdout String; val stderr String}
 
-type ResultBytes = #{
-  val code Int;
-  val stdout Bytes;
-  val stderr Bytes
-}
+type ResultBytes = #{val code Int; val stdout Bytes; val stderr Bytes}
 ```
 
 ```marr
@@ -2018,33 +2056,28 @@ interactive children and a process handle wait for the concurrency work.
 
 ```marr
 import time [
-  Date Clock DateTime
-  cpu_ms monotonic_ms unix_ms sleep_ms
-  local_offset_minutes now
-  of_unix_ms to_unix_ms
-  to_iso8601 to_rfc3339
+  Date
+  Clock
+  DateTime
+  cpu_ms
+  monotonic_ms
+  unix_ms
+  sleep_ms
+  local_offset_minutes
+  now
+  of_unix_ms
+  to_unix_ms
+  to_iso8601
+  to_rfc3339
 ]
 ```
 
 ```marr
-type Date = #{
-  val year Int;
-  val month Int;
-  val day Int
-}
+type Date = #{val year Int; val month Int; val day Int}
 
-type Clock = #{
-  val hour Int;
-  val minute Int;
-  val second Int;
-  val millisecond Int
-}
+type Clock = #{val hour Int; val minute Int; val second Int; val millisecond Int}
 
-type DateTime = #{
-  val date Date;
-  val clock Clock;
-  val offset_minutes Int
-}
+type DateTime = #{val date Date; val clock Clock; val offset_minutes Int}
 ```
 
 ```marr
@@ -2083,22 +2116,23 @@ not the offset of a historical or future date.
 
 ```marr
 import test [
-  Case Report test
-  assert_eq assert_ne assert_true assert_false assert_error
-  run run_main
+  Case
+  Report
+  test
+  assert_eq
+  assert_ne
+  assert_true
+  assert_false
+  assert_error
+  run
+  run_main
 ]
 ```
 
 ```marr
-type Case = #{
-  val name String;
-  val body () -> {Error; Output | `R} ()
-}
+type Case = #{val name String; val body () -> {Error; Output | `R} ()}
 
-type Report = #{
-  val passed Int;
-  val failed Int
-}
+type Report = #{val passed Int; val failed Int}
 ```
 
 ```marr
@@ -2153,21 +2187,13 @@ does not use it; a positional `FILE` or `--input-file` overrides the default.
 ### Log
 
 ```marr
-import log [
-  Level Logger
-  level_of_string default enabled
-  debug info warn error
-]
+import log [Level Logger level_of_string default enabled debug info warn error]
 ```
 
 ```marr
-enum Level
-| Debug
-| Info
-| Warn
-| Error
+enum Level | Debug | Info | Warn | Error
 
-type Logger = #{ val level Level }
+type Logger = #{val level Level}
 ```
 
 ```marr
@@ -2201,17 +2227,31 @@ started with a different level from the shell.
 
 ```marr
 import net [
-  Socket Listener Address
-  connect listen accept local_port resolve
-  send_bytes send_text send_all recv_bytes recv_all recv_line recv_text
-  peer_address close close_listener
+  Socket
+  Listener
+  Address
+  connect
+  listen
+  accept
+  local_port
+  resolve
+  send_bytes
+  send_text
+  send_all
+  recv_bytes
+  recv_all
+  recv_line
+  recv_text
+  peer_address
+  close
+  close_listener
 ]
 ```
 
 ```marr
-opaque type Socket   = #{ val raw Int }
-opaque type Listener = #{ val raw Int }
-type Address  = #{ val host String; val port Int }
+opaque type Socket = #{val raw Int}
+opaque type Listener = #{val raw Int}
+type Address = #{val host String; val port Int}
 ```
 
 ```marr
@@ -2269,17 +2309,34 @@ twice.
 
 ```marr
 import http [
-  Url Request Response Limits
+  Url
+  Request
+  Response
+  Limits
   default_limits
-  parse_url show_url
-  request request_text get post
+  parse_url
+  show_url
+  request
+  request_text
+  get
+  post
   body_text
-  make_request make_response
+  make_request
+  make_response
   header
-  parse_request parse_request_text parse_request_with
-  parse_response parse_response_text parse_response_with
-  show_request show_response
-  serve_once serve_once_with serve_n serve close
+  parse_request
+  parse_request_text
+  parse_request_with
+  parse_response
+  parse_response_text
+  parse_response_with
+  show_request
+  show_response
+  serve_once
+  serve_once_with
+  serve_n
+  serve
+  close
 ]
 ```
 
@@ -2307,10 +2364,7 @@ type Response = #{
   val body Bytes
 }
 
-type Limits = #{
-  val max_headers Int;
-  val max_body Int
-}
+type Limits = #{val max_headers Int; val max_body Int}
 ```
 
 ```marr

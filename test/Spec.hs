@@ -13,6 +13,7 @@ import ReferenceManualSpec (referenceManualSpec)
 import SpanSpec (spanSpec)
 import DiagnosticSpec (dSpec)
 import ParserSpec (pSpec)
+import DocsSpec (docsSpec)
 import SuggestSpec (sSpec)
 import BuiltinSpec (bSpec)
 import ImportSpec (iSpec)
@@ -80,6 +81,7 @@ main = hspec $ do
   describe "spans" spanSpec
   describe "diagnostics" dSpec
   describe "syntax" pSpec
+  describe "documentation comments" docsSpec
   describe "suggestions" sSpec
   describe "builtins" bSpec
   describe "imports" iSpec

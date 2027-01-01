@@ -69,10 +69,10 @@ default, so `import Lib` makes `Lib::identify` available and leaves the bare
 narrowing the qualified table, and `[_]` adds every export:
 
 ```marr
-import Base              //| qualified only
+import Base //| qualified only
 import Base [map filter as keep]
 import Base [_]
-import Base as B [map]   //| B::map and map
+import Base as B [map] //| B::map and map
 ```
 
 A local declaration of the importing module takes only the unqualified

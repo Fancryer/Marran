@@ -177,7 +177,7 @@ import ErrorContext (IrFrame (IrFrame), ErrorFrame (..))
 import Suggest (privateNote, qualifiedNote, qualifiedOnlyNote, suggestionNote)
 import Module (Module(..), ModuleHeader(..), Imported(..), ImportOrigin(..), DeclKind(..), Unit(..), Program(..), tableEntries, QualifiedAlias(..), qualifiedAliases, importUnits)
 import System.FilePath (takeFileName, dropExtension)
-import Span (Span)
+import Span (Span, noSpan)
 import Data.Set (Set)
 
 data InferResult a = InferResult {
@@ -503,7 +503,7 @@ instantiateOps params ops args
             TArray t r -> TArray (go t) (goRow r)
             TPair l r fx -> TPair (go l) (go r) (goRow fx)
             TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) (goRow fxs))
-            TRecord props fx -> TRecord [TRecordProp m n (go t) | TRecordProp m n t <- props] (goRow fx)
+            TRecord props fx -> TRecord [TRecordProp m n (go t) d sp | TRecordProp m n t d sp <- props] (goRow fx)
             TEnum n as -> TEnum n (map goArg as)
             TOpaque m n as -> TOpaque m n (map goArg as)
             TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
@@ -545,7 +545,7 @@ typNeedsCoercion scope = go
       TForeign {} -> True
       TArray t _ -> go seen t
       TPair l r _ -> go seen l || go seen r
-      TRecord props _ -> any (\(TRecordProp _ _ t) -> go seen t) props
+      TRecord props _ -> any (\(TRecordProp _ _ t _ _) -> go seen t) props
       TEnum n args
         | Set.member n seen -> any (goArg seen) args
         | otherwise -> case Scope.findEnum True scope n of
@@ -792,22 +792,22 @@ declaredInterface (Module header stats) =
   Interface
     { inName = mhName header
     , inValues = Map.fromList $
-        [ (d.fName, functScheme d) | Types.SFunctDef _ d <- stats ]
-        <> [ (d.constName, monoScheme d.constType) | Types.SConstDef _ d <- stats ]
-        <> concatMap constructors [ d | Types.SEnumDef _ d <- stats ]
+        [ (d.fName, functScheme d) | Types.SFunctDef _ d _ <- stats ]
+        <> [ (d.constName, monoScheme d.constType) | Types.SConstDef _ d _ <- stats ]
+        <> concatMap constructors [ d | Types.SEnumDef _ d _ <- stats ]
     , inEnums = Map.fromList
-        [ (enumName d, d) | Types.SEnumDef _ d <- stats ]
+        [ (enumName d, d) | Types.SEnumDef _ d _ <- stats ]
     , inEffects = Map.fromList
-        [ (effName d, d) | Types.SEffDef _ d <- stats ]
+        [ (effName d, d) | Types.SEffDef _ d _ <- stats ]
     , inTypeDirected = Set.fromList
         [ d.fName
-        | Types.SFunctDef _ d <- stats
+        | Types.SFunctDef _ d _ <- stats
         , not (Set.null (usedRuntimeTypes (const True) d.fBlock))
         ]
-    , inOpaques = Map.fromList [ (Types.opaqueName d, d) | Types.SOpaqueDef _ d <- stats ]
-    , inForeigns = Map.fromList [ (Types.foreignName d, d) | Types.SForeignTypeDef _ d <- stats ]
+    , inOpaques = Map.fromList [ (Types.opaqueName d, d) | Types.SOpaqueDef _ d _ <- stats ]
+    , inForeigns = Map.fromList [ (Types.foreignName d, d) | Types.SForeignTypeDef _ d _ <- stats ]
     , inForeignEffects = Map.fromList
-        [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d <- stats ]
+        [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d _ <- stats ]
     }
 
 -- | The constructors of an enumeration, as the schemes of ordinary functions.
@@ -843,7 +843,7 @@ validateConstantType scope = go Set.empty
       TArray t _ -> go seen t
       TPair a b _ -> go seen a >> go seen b
       TRecord props _ ->
-        forM_ props $ \(TRecordProp m _ t) -> do
+        forM_ props $ \(TRecordProp m _ t _ _) -> do
           when (m == Var) $ bad "a `var` field"
           go seen t
       TEnum name args -> do
@@ -880,13 +880,13 @@ validateConstantType scope = go Set.empty
 validateForeignDecls :: Scope -> [Types.TopLevelStat] -> TypeCheckM ()
 validateForeignDecls scope stats =
   forM_ stats $ \case
-    Types.SForeignEffectDef sp def ->
+    Types.SForeignEffectDef sp def _ ->
       withDeclFrame ("foreign effect " <> Types.foreignEffectName def) sp $
         forM_ (Types.foreignEffectOps def) $ \(op, _, f) ->
           checkForeignOperation scope
             ("the foreign operation `" <> op <> "` of `"
               <> Types.foreignEffectName def <> "`") f
-    Types.SForeignTypeDef sp def ->
+    Types.SForeignTypeDef sp def _ ->
       withDeclFrame ("foreign type " <> Types.foreignName def) sp $
         validateForeignClose scope def
     _ -> pure ()
@@ -1081,7 +1081,7 @@ instantiateOpaqueRepr params args repr
       TArray t r -> TArray (go t) (goRow r)
       TPair l r fx -> TPair (go l) (go r) (goRow fx)
       TFunct (Funct i o fxs) -> TFunct (Funct (go i) (go o) (goRow fxs))
-      TRecord props fx -> TRecord [TRecordProp m n (go t) | TRecordProp m n t <- props] (goRow fx)
+      TRecord props fx -> TRecord [TRecordProp m n (go t) d sp | TRecordProp m n t d sp <- props] (goRow fx)
       TEnum n as -> TEnum n (map goArg as)
       TOpaque m n as -> TOpaque m n (map goArg as)
       TForall ts es rs els rls t -> TForall ts es rs els rls (go t)
@@ -1278,25 +1278,28 @@ moduleScope args tables path header = do
     -- An import may rename a declaration.  The declaration's own parameters and
     -- operations are unchanged; only the name a use writes is the local one,
     -- and the enumerations its types mention take their local spelling too.
-    renameEnum renames local (EnumDef _ params cases) =
+    renameEnum renames local (EnumDef _ params cases d) =
       EnumDef local params
-        [ EnumCase (enumCaseName c)
+        [ EnumCase (Types.enumCaseSpan c) (enumCaseName c)
             [ (m, n, renameTypeName renames t) | (m, n, t) <- enumCaseFields c ]
+            (Types.enumCaseDoc c)
         | c <- cases
-        ]
-    renameEffect renames local (EffDef _ params ops) =
+        ] d
+    renameEffect renames local (EffDef _ params ops d docs spans) =
       EffDef local params
         [ (n, Funct (renameTypeName renames i) (renameTypeName renames o)
                     (renameEffRow renames fxs))
         | (n, Funct i o fxs) <- ops
-        ]
+        ] d docs spans
 
-    renameForeignEffect renames local (Types.ForeignEffectDef _ lib ops) =
-      Types.ForeignEffectDef local lib
-        [ (n, sym, Funct (renameTypeName renames i) (renameTypeName renames o)
+    renameForeignEffect renames local def =
+      def { Types.foreignEffectName = local
+          , Types.foreignEffectOps =
+              [ (n, sym, Funct (renameTypeName renames i) (renameTypeName renames o)
                         (renameEffRow renames fxs))
-        | (n, sym, Funct i o fxs) <- ops
-        ]
+              | (n, sym, Funct i o fxs) <- Types.foreignEffectOps def
+              ]
+          }
 
     renameScheme renames (Scheme ts es rs els rls t) =
       Scheme ts es rs els rls (renameTypeName renames t)
@@ -1365,7 +1368,7 @@ inferModule path globalScope (Module header chunk) = do
   let programScope = enterScope (Scope.setCurrentModule (T.pack path) globalScope)
   -- Первый проход: регистрируем только эффекты и функции (с предварительными схемами)
   (scope1, funSigs) <- foldM (\(sc, sigs) stat -> case stat of
-      Types.SEnumDef sp enumDef -> withDeclFrame ("enum " <> enumName enumDef) sp $ do
+      Types.SEnumDef sp enumDef _ -> withDeclFrame ("enum " <> enumName enumDef) sp $ do
         sc' <- Scope.addEnum enumDef sc
         -- The constructors are ordinary functions of the program's scope: a
         -- value is built as `Some 5`, and nothing marks it as an enum at the
@@ -1382,26 +1385,26 @@ inferModule path globalScope (Module header chunk) = do
           ) sc' (enumCases enumDef)
         >>= \sc'' -> pure (sc'', sigs)
 
-      Types.SEffDef sp effDef -> withDeclFrame ("effect " <> effName effDef) sp $ do
+      Types.SEffDef sp effDef _ -> withDeclFrame ("effect " <> effName effDef) sp $ do
         when (Scope.hasEff False sc (effName effDef)) $
           throwTypeCheckError $ DuplicateDefinition $ "the effect `" <> effName effDef <> "` is defined twice"
         sc' <- Scope.addEffect effDef sc
         pure (sc', sigs)
 
-      Types.SOpaqueDef sp def -> withDeclFrame ("opaque type " <> Types.opaqueName def) sp $ do
+      Types.SOpaqueDef sp def _ -> withDeclFrame ("opaque type " <> Types.opaqueName def) sp $ do
         sc' <- Scope.addOpaque (Types.opaqueName def) def sc
         pure (sc', sigs)
 
-      Types.SForeignTypeDef sp def -> withDeclFrame ("foreign type " <> Types.foreignName def) sp $ do
+      Types.SForeignTypeDef sp def _ -> withDeclFrame ("foreign type " <> Types.foreignName def) sp $ do
         sc' <- Scope.addForeign (Types.foreignName def) def sc
         pure (sc', sigs)
 
-      Types.SForeignEffectDef sp def ->
+      Types.SForeignEffectDef sp def _ ->
         withDeclFrame ("foreign effect " <> Types.foreignEffectName def) sp $ do
           sc' <- Scope.addForeignEffect (Types.foreignEffectName def) def sc
           pure (sc', sigs)
 
-      Types.SConstDef sp constDecl -> withDeclFrame ("module val " <> constDecl.constName) sp $ do
+      Types.SConstDef sp constDecl _ -> withDeclFrame ("module val " <> constDecl.constName) sp $ do
         when (Scope.hasBinding False sc constDecl.constName) $
           throwTypeCheckError $ DuplicateDefinition $
             "the constant `" <> constDecl.constName <> "` is defined twice"
@@ -1409,7 +1412,7 @@ inferModule path globalScope (Module header chunk) = do
         sc' <- Scope.addBinding constDecl.constName scheme (XVar constDecl.constName) Val sc
         pure (Scope.setConstant constDecl.constName sc', sigs)
 
-      Types.SFunctDef sp functDecl -> withDeclFrame ("funct " <> functDecl.fName) sp $ do
+      Types.SFunctDef sp functDecl _ -> withDeclFrame ("funct " <> functDecl.fName) sp $ do
         let (retFxs, retTyp) = functDecl.fRet
             argTypes = map snd functDecl.fArgs
             -- fullTyp = buildCurried argTypes retFxs retTyp
@@ -1457,7 +1460,7 @@ inferModule path globalScope (Module header chunk) = do
       scope1' = foldl (\sc n -> Scope.setTypeDirected n True sc) scope1 (Set.toList tdNames)
 
   -- Второй проход: типизируем константы и тела функций и обновляем схемы.
-  let constDecls = [ d | Types.SConstDef _ d <- chunk ]
+  let constDecls = [ d | Types.SConstDef _ d _ <- chunk ]
   (constScope, typedConsts) <- foldM (\(sc, acc) constDecl -> do
       let frame = EFIr $ IrFrame ("module val " <> constDecl.constName)
             (Types.exprSpan (constDecl.constExpr))
@@ -1577,15 +1580,15 @@ inferModule path globalScope (Module header chunk) = do
 
   -- Собираем остальные топ-левел статы
   otherStats <- forM chunk $ \case
-    Types.STypeDef _ name params typ -> pure $ Just $ TypedIR.STypeDef name params typ
-    Types.SEffDef _ effDef -> pure $ Just $ TypedIR.SEffDef effDef
-    Types.SForeignEffectDef _ d -> pure $ Just $ TypedIR.SForeignEffectDef d
-    Types.SForeignTypeDef _ d -> pure $ Just $ TypedIR.SForeignTypeDef d
-    Types.SOpaqueDef _ d -> pure $ Just $ TypedIR.SOpaqueDef d
-    Types.SRowDef _ rowDef -> pure $ Just $ TypedIR.SRowDef rowDef
-    Types.SEnumDef _ enumDef -> pure $ Just $ TypedIR.SEnumDef enumDef
-    Types.SFunctDef _ _ -> pure Nothing
-    Types.SConstDef _ _ -> pure Nothing
+    Types.STypeDef _ name params typ _ -> pure $ Just $ TypedIR.STypeDef name params typ
+    Types.SEffDef _ effDef _ -> pure $ Just $ TypedIR.SEffDef effDef
+    Types.SForeignEffectDef _ d _ -> pure $ Just $ TypedIR.SForeignEffectDef d
+    Types.SForeignTypeDef _ d _ -> pure $ Just $ TypedIR.SForeignTypeDef d
+    Types.SOpaqueDef _ d _ -> pure $ Just $ TypedIR.SOpaqueDef d
+    Types.SRowDef _ rowDef _ -> pure $ Just $ TypedIR.SRowDef rowDef
+    Types.SEnumDef _ enumDef _ -> pure $ Just $ TypedIR.SEnumDef enumDef
+    Types.SFunctDef _ _ _ -> pure Nothing
+    Types.SConstDef _ _ _ -> pure Nothing
 
   -- What the module offers: the schemes the bodies were given, the enums and
   -- the effects.  A signature is mandatory, so this is the same interface
@@ -1594,7 +1597,7 @@ inferModule path globalScope (Module header chunk) = do
   let funNames = [ n | TypedIR.SFunctDef (TypedIR.FunctDecl n _ _ _ _ _ _) <- typedFuns ]
       constNames = [ TypedIR.tcName c | TypedIR.SConstDef c <- typedConsts ]
       valueNames = funNames <> constNames
-      enumDefs = [ d | Types.SEnumDef _ d <- chunk ]
+      enumDefs = [ d | Types.SEnumDef _ d _ <- chunk ]
       face = Interface
         { inName = mhName header
         , inValues = Map.fromList $
@@ -1605,12 +1608,12 @@ inferModule path globalScope (Module header chunk) = do
             <> concatMap constructors enumDefs
         , inEnums = Map.fromList [ (enumName d, d) | d <- enumDefs ]
         , inEffects = Map.fromList
-            [ (effName d, d) | Types.SEffDef _ d <- chunk ]
+            [ (effName d, d) | Types.SEffDef _ d _ <- chunk ]
         , inTypeDirected = Set.intersection tdNames (Set.fromList funNames)
-        , inOpaques = Map.fromList [ (Types.opaqueName d, d) | Types.SOpaqueDef _ d <- chunk ]
-        , inForeigns = Map.fromList [ (Types.foreignName d, d) | Types.SForeignTypeDef _ d <- chunk ]
+        , inOpaques = Map.fromList [ (Types.opaqueName d, d) | Types.SOpaqueDef _ d _ <- chunk ]
+        , inForeigns = Map.fromList [ (Types.foreignName d, d) | Types.SForeignTypeDef _ d _ <- chunk ]
         , inForeignEffects = Map.fromList
-            [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d <- chunk ]
+            [ (Types.foreignEffectName d, d) | Types.SForeignEffectDef _ d _ <- chunk ]
         }
 
   pure (Module header $ catMaybes (otherStats <> map Just typedConsts <> map Just typedFuns), face)
@@ -2253,7 +2256,7 @@ inferPattern scope subject (MkPattern sp node) = do
               curT' <- resolveOpaqueType sc curT
               case curT' of
                 TRecord props _ -> case find ((field ==) . tName) props of
-                  Just (TRecordProp _ _ ft) -> do
+                  Just (TRecordProp _ _ ft _ _) -> do
                     let next = atTypedSpan (teSpan cur) (TEPropAccess cur field ft)
                     buildPath sc next rest
                   Nothing -> throwTypeCheckErrorWithNotes
@@ -2421,7 +2424,7 @@ typeHoldsCell scope = go Set.empty Set.empty
               if hasVarField
                 then pure True
                 else or <$> mapM (go seenO (Set.insert n seenE)) fieldTypes
-      TRecord props _ -> or <$> mapM (\(TRecordProp m _ t) ->
+      TRecord props _ -> or <$> mapM (\(TRecordProp m _ t _ _) ->
           if m == Var then pure True else go seenO seenE t) props
       TArray t _ -> go seenO seenE t
       TPair l r _ -> (||) <$> go seenO seenE l <*> go seenO seenE r
@@ -2561,7 +2564,7 @@ inferLetPattern row scope = \case
                   (nestedT, nestedScope) <- inferLetPattern row scope'' (LPATom nested)
                   unifyTypes nestedScope t' nestedT
 
-            pure (accProps <> [TRecordProp m name t'], scope''')
+            pure (accProps <> [TRecordProp m name t' Nothing noSpan], scope''')
 
 -- | Is this binding a type-directed native?
 --
@@ -2913,7 +2916,7 @@ inferRecord scope (Just anchor) props = withNewLevel $ do
               pure (exprTyp, e', sc')
           -- Проверяем мутабельность и существование поля в скоупе
           case find ((name ==) . tName) baseProps of
-            Just (TRecordProp baseMut _ _) ->
+            Just (TRecordProp baseMut _ _ _ _) ->
               if baseMut /= mut then
                 throwTypeCheckError $ RecordError $ T.pack
                 $ printf "the field `%s` is %s in the record being updated, so it cannot become %s" name baseMut mut
@@ -2936,7 +2939,7 @@ inferRecord scope (Just anchor) props = withNewLevel $ do
       -- the field access on the base.
       let inherited =
             [ TERecordProp m n t (TEPropAccess anchorExpr n t)
-            | TRecordProp m n t <- baseProps
+            | TRecordProp m n t _ _ <- baseProps
             , not (any (\(ERecordProp _ n' _ _) -> n' == n) props)
             ]
           allProps = inherited <> recProps
@@ -2978,7 +2981,7 @@ inferHandler scope handler = withNewLevel $
           , ": its operations are performed by the runtime's native handler"
           ]
         Nothing -> pure ()
-      EffDef _ params declaredOps <- case effectDeclaration scope n of
+      EffDef _ params declaredOps _ _ _ <- case effectDeclaration scope n of
         Nothing -> throwTypeCheckErrorWithNotes
           (HandlerError $ "there is no effect named `" <> n <> "` in scope")
           (maybe [] pure (suggestionNote
@@ -3236,7 +3239,7 @@ withRowOperations scope typ = do
   addEffectOps (sc, seen) = \case
     EffCons (ECons name args) -> case effectDeclaration sc name of
       Nothing -> pure (sc, seen)
-      Just (EffDef _ params ops) ->
+      Just (EffDef _ params ops _ _ _) ->
         foldM (bindOp name) (sc, seen) (instantiateOps params ops args)
     EVar _ -> pure (sc, seen)
 
@@ -4946,7 +4949,7 @@ enumContentHasMutableState scope initialSeen = go Set.empty initialSeen
                     ]
               in any (\(m, t) -> m == Var || go seenO (Set.insert n seenE) t) fields
       TRecord props _ ->
-        any (\(TRecordProp m _ t) -> m == Var || go seenO seenE t) props
+        any (\(TRecordProp m _ t _ _) -> m == Var || go seenO seenE t) props
       TArray t _ -> go seenO seenE t
       TPair l r _ -> go seenO seenE l || go seenO seenE r
       TCScalar _ -> False

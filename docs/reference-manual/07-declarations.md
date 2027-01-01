@@ -51,9 +51,7 @@ to its uses in the receiving module.
 ## 7.3. Enumerations
 
 ```marr
-enum Maybe [T]
-| None
-| Some (val x : T)
+enum Maybe [T] | None | Some (val x : T)
 ```
 
 An enumeration declares a nominal type with one or more constructors (cases).
@@ -84,7 +82,7 @@ type, not the constructors ([chapter 4](04-names.md) §4.1).
 
 ```marr
 effect Math
-  add   : Int -> Int -> Int;
+  add : Int -> Int -> Int;
   scale : Int -> Int -> Int
 end
 ```
@@ -195,7 +193,7 @@ names to C symbols:
 
 ```marr
 foreign 'sqlite' effect Sqlite
-  'sqlite3_open'  as open  : String -> Db;
+  'sqlite3_open' as open : String -> Db;
   'sqlite3_close' as close : Db -> CInt32
 end
 
@@ -254,7 +252,61 @@ with an initializer block, and reads use `LOADGLOBAL` ([chapter 13](13-artifacts
 §13.3.3).  Constants are values in the value namespace and are imported and
 exported under the kind `val` ([chapter 4](04-names.md) §4.1).
 
-## 7.10. Declarations and effect-checking summary
+## 7.10. Documentation comments
+
+The two comment forms of [chapter 2](02-lexical.md) §2.1 are also the
+documentation forms.  A comment is documentation according to its position,
+not its spelling:
+
+- a run of adjacent `//|` line comments immediately above a declaration,
+  enumeration case, effect operation, record field or `module` header is its
+  documentation; each line loses `//|` and one following space;
+- a single `/| … |\` block comment immediately above such a position is
+  documentation; its delimiters are removed and its relative indentation and
+  blank lines are kept;
+- a blank line between the comment and the declaration breaks the attachment;
+- a line run and a block comment are never combined: when both stand adjacent
+  to the anchor, the nearest single group is the documentation and the other
+  group is an ordinary comment;
+- a comment anywhere else — inside a body, between statements or after an
+  expression — is an ordinary comment and is not stored in the interface.
+
+```marr
+//| Geometry primitives.
+module Geometry
+
+//| A point in the plane.
+type Point = #{
+  //| Horizontal coordinate.
+  var x : Int;
+  //| Vertical coordinate.
+  var y : Int;
+}
+
+//| The result of a lookup.
+enum Lookup
+//| The key was found.
+| Found (value String)
+//| The key is absent.
+| Missing
+
+//| A small key-value store.
+effect Store
+  //| Returns the stored value for a key.
+  read : String -> Int
+end
+```
+
+A declaration's documentation does not include the documentation of its cases
+or operations.  A record type and each field carry independent docs; a
+single-line record has no place for per-field comments, so its fields have no
+docs.  A module header's doc is the group immediately above its `module` line.
+Documentation is plain text, with no markup, and every consumer escapes it.
+It is stored in the `ilyn` interface (`doc`, format version 4) and excluded
+from `publicHash`; its storage and the registry documentation file are in
+[chapter 13](13-artifacts.md) §13.2 and §13.4.7.
+
+## 7.11. Declarations and effect-checking summary
 
 | Declaration | Namespace | Parameters | Recursive? | Checked duplicate |
 |---|---|---|---|---|

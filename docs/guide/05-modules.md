@@ -86,11 +86,11 @@ An import is qualified-only by default.  The bracketed forms add unqualified
 names, and `as` after the module renames its qualifier:
 
 ```marr
-import Base              //| qualified only: Base::map
-import Base [map]        //| map and Base::map
+import Base //| qualified only: Base::map
+import Base [map] //| map and Base::map
 import Base [map filter as keep]
-import Base [_]          //| every export unqualified
-import Base as B [map]   //| B::map and map
+import Base [_] //| every export unqualified
+import Base as B [map] //| B::map and map
 ```
 
 The bracket list takes the same export items as a module header, so
@@ -109,10 +109,10 @@ error; `as` in one of the lists resolves the clash.
 qualified-only there too:
 
 ```marr
-import @native               //| every native module, qualified only
-import @native Numbers       //| Numbers::+ and Numbers::pred
+import @native //| every native module, qualified only
+import @native Numbers //| Numbers::+ and Numbers::pred
 import @native Output [sayn] //| sayn and Output::sayn
-import @native Numbers [_]   //| every Numbers export unqualified
+import @native Numbers [_] //| every Numbers export unqualified
 ```
 
 That is how a program gets `sayn` and `Output` (module `Output`), `args`
@@ -146,9 +146,9 @@ names the package explicitly; the unit after it is a module or directory
 relative to the package's module root:
 
 ```marr
-import @tui Widgets [draw]                  //| draw and Widgets::draw
-import @tui 'widgets/buttons/' [Buttons]    //| Buttons::draw
-import @tui as T Widgets as W               //| W::draw and T::W::draw
+import @tui Widgets [draw] //| draw and Widgets::draw
+import @tui 'widgets/buttons/' [Buttons] //| Buttons::draw
+import @tui as T Widgets as W //| W::draw and T::W::draw
 ```
 
 `import @tui` alone introduces the package qualifier for `tui::Widgets::draw`

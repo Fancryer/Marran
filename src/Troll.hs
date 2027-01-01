@@ -66,6 +66,7 @@ import Interpreter
   )
 import qualified Span as S
 import TypeText (decodeTypeText, decodeTypeTypWith)
+import Span (noSpan)
 import Types (ECons(..), Mutability(..))
 import qualified Types as Ty
 import TypedIR (TypeRep(..), TypeRepProp(..), TypeShape(..))
@@ -1440,8 +1441,8 @@ enumTableEntry strings typeTexts e = do
         Nothing -> Left "an enum field names a type outside TYPE"
       typ <- decodeTypeTypWith seed text
       pure (mutabilityOf (fieldMutability f), fname, typ)
-    pure (Ty.EnumCase cname fields)
-  pure (Ty.EnumDef name params cases)
+    pure (Ty.EnumCase noSpan cname fields Nothing)
+  pure (Ty.EnumDef name params cases Nothing)
   where
     stringOf i = case strings V.!? fromIntegral i of
       Just s -> pure s

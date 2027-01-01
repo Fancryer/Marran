@@ -58,8 +58,7 @@ It takes an extra unit argument so that it has the shape `() -> {Error} String`
 that `try` expects.  `report` builds a record:
 
 ```marr
-#{val source = render e;
-  val result = try (eval_text e) {msg = 'error: ' `++` msg}}
+#{val source = render e; val result = try (eval_text e) {msg = 'error: ' `++` msg}}
 ```
 
 `source` is always the rendered expression.  `result` is either the value or
@@ -89,10 +88,7 @@ shows that it processed the whole input.
 Change the input array and run the program again:
 
 ```marr
-val exprs = [
-  Mul (Add (Lit 1) (Lit 2)) (Lit 10),
-  Div (Lit 7) (Lit 2)
-];
+val exprs = [Mul (Add (Lit 1) (Lit 2)) (Lit 10), Div (Lit 7) (Lit 2)];
 ```
 
 The output follows the same rules.  Add a `Sub` constructor, or a `Neg`, and

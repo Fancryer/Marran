@@ -34,6 +34,7 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import qualified Data.Text as T
 import Test.Hspec
+import Span (noSpan)
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (
     Gen, conjoin, counterexample, elements, forAll, listOf, oneof, property,
@@ -527,7 +528,9 @@ genRecord depth = do
     (\n -> TRecordProp
       <$> lift (elements [Val, Var, Imm])
       <*> pure (T.pack n)
-      <*> genTyp depth)
+      <*> genTyp depth
+      <*> pure Nothing
+      <*> pure noSpan)
     names
   row <- genRow
   pure $ TRecord props row

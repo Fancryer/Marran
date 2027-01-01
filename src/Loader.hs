@@ -73,7 +73,7 @@ import qualified Ast
 import Ast (Chunk)
 import Builtins (Builtin(..), BuiltinKind(..), builtins, moduleNames)
 import Module
-import Parser (chunk, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn, sourceMapFor)
+import Parser (chunk, parseChunkFromTextInfo, parseFromTextInfo, ParseErrorInfo(..), renderParseErrorIn, sourceMapFor)
 import Qualified (UseKind(..), QualUse(..), qualUses, mapQualified)
 import Span (Span, noSpan)
 import Utils (splitQualifiedParts, qualifyName, simpleModuleName)
@@ -343,7 +343,7 @@ loadTextWith requireMain dirs path src =
 --   rather than to the first character of the file.
 parseSource :: FilePath -> Text -> Either LoadError Chunk
 parseSource path src =
-  case parseFromTextInfo path chunk src of
+  case parseChunkFromTextInfo path src of
     Left info -> Left $ LoadError (peSpan info)
       (renderParseErrorIn (sourceMapFor path src) info) (peNotes info)
     Right c -> Right c
@@ -1009,8 +1009,8 @@ effectsOf :: Map FilePath Node -> Map FilePath (Map Text [Text])
 effectsOf nodes = Map.map ofNode nodes
   where
     ofNode n = Map.fromList
-      [ (name, [ op | Ast.EffectOp op _ <- ops ])
-      | Ast.EffectDef _ name _ ops <- Ast.modDecls (nChunk n)
+      [ (name, [ op | Ast.EffectOp _ op _ _ <- ops ])
+      | Ast.EffectDef _ name _ ops _ <- Ast.modDecls (nChunk n)
       ]
 
 -- | What a resolved qualified name asks the file to do with the spelling.
@@ -1168,14 +1168,20 @@ resolveUse info visible imports sources sp kind q = do
   where
     findSource segs x =
       case nubBy sameSource [s | s <- sources, qsSegments s == segs] of
-        [] -> missingSource segs
+        [] -> missingSource segs x
         [s] -> pure (qsSource s)
         matches@(_ : _ : _) -> ambiguous segs x matches
       where
         sameSource a b = qsSource a == qsSource b
 
-    missingSource segs = case segs of
+    missingSource segs x = case segs of
       [pkgSeg, moduleSeg]
+        | pkgSeg == "native" ->
+            Left $ LoadError sp "`native` is not a package; `@native` is a scope marker"
+              [ T.concat [
+                  "write `", moduleSeg, "::", x,
+                  "` for the native module; `@native` is a scope marker, not a package qualifier"
+                ] ]
         | packageQualifierImported pkgSeg ->
             Left $ notImportedModule sp (T.intercalate "::" segs) writtenNames
         | otherwise -> Left $ LoadError sp (T.concat [
@@ -1183,6 +1189,9 @@ resolveUse info visible imports sources sp kind q = do
           ]) [ T.concat [
                 "write `import @", pkgSeg, "` or `import @", pkgSeg, " ", moduleSeg, "`"
               ] ]
+      ["native"] ->
+        Left $ LoadError sp "`native` is not a module; `@native` is a scope marker"
+          ["write the native module's name, such as `Output::sayn`"]
       _ -> Left $ notImportedModule sp (T.intercalate "::" segs) writtenNames
 
     packageQualifierImported pkgSeg =
@@ -1430,9 +1439,9 @@ declared c = concatMap one (Ast.modDecls c)
   where
     one stat = (Ast.topLevelName stat, Ast.declKindOf stat)
              : case stat of
-                 Ast.EnumDef _ _ _ cases -> [ (caseName ec, KindFunct) | ec <- cases ]
+                 Ast.EnumDef _ _ _ cases _ -> [ (caseName ec, KindFunct) | ec <- cases ]
                  _ -> []
-    caseName (Ast.EnumCase n _) = n
+    caseName (Ast.EnumCase _ n _ _) = n
 
 -- | The constructors of each enumeration a file declares.
 --
@@ -1449,10 +1458,10 @@ enumsOf nodes = Map.map enumsOfChunk nodes
 enumsOfChunk :: Node -> Map Text [Text]
 enumsOfChunk n = Map.fromList
   [ (Ast.topLevelName stat, map caseName cases)
-  | stat@(Ast.EnumDef _ _ _ cases) <- Ast.modDecls (nChunk n)
+  | stat@(Ast.EnumDef _ _ _ cases _) <- Ast.modDecls (nChunk n)
   ]
   where
-    caseName (Ast.EnumCase c _) = c
+    caseName (Ast.EnumCase _ c _ _) = c
 
 -- | The constructors one name brings when it denotes an enumeration.
 --

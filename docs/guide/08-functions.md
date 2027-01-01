@@ -48,7 +48,7 @@ result type, followed by `=`; the body is a block:
 
 ```marr
 val twice = {x = * 2 x};
-val inc   = {(x Int) : Int = + x 1};
+val inc = {(x Int) : Int = + x 1};
 ```
 
 `twice` infers `Int -> Int` from its use.  `inc` states the parameter and the
@@ -70,7 +70,7 @@ value keeps that binding, so it still works after the block has returned:
 ```marr
 val base = 10;
 val offset = {x = + x base};
-sayn (offset 5);   //| 15
+sayn (offset 5); //| 15
 ```
 
 This is a closure.  It captures the binding, not a copy of the source text.
@@ -84,7 +84,7 @@ argument at a time.  Supplying fewer arguments returns a new function:
 
 ```marr
 val add_two = add 2;
-sayn (add_two 40);   //| 42
+sayn (add_two 40); //| 42
 ```
 
 `$` is a low-precedence application operator: `f $ x` is `f x`, and it
@@ -92,8 +92,8 @@ associates to the right.  It removes the trailing parentheses of a nested
 call:
 
 ```marr
-sayn $ add_two 41;        //| 43
-sayn $ length $ args ();  //| the same as sayn (length (args ()))
+sayn $ add_two 41; //| 43
+sayn $ length $ args (); //| the same as sayn (length (args ()))
 ```
 
 A backtick pair writes a function infix: ``a `add` b`` is `add a b`.  It is

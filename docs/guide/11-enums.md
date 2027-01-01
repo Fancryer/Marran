@@ -7,9 +7,7 @@ binds the fields; it is the only way to take an enumeration apart.
 ## 1. Declaring an enumeration
 
 ```marr
-enum Maybe[a]
-  | None
-  | Some (value a)
+enum Maybe [a] | None | Some (value a)
 ```
 
 `Maybe` takes one type parameter.  `None` has no fields; `Some` has one field
@@ -18,8 +16,8 @@ and the default; write `var` or `imm` when the field needs another mutability.
 A constructor is used like a function in an expression:
 
 ```marr
-Some 5       //| a Maybe#[Int]
-None         //| a Maybe#[Int], if the context fixes the parameter
+Some 5 //| a Maybe#[Int]
+None //| a Maybe#[Int], if the context fixes the parameter
 ```
 
 The `#` is not part of a constructor expression; it belongs to the pattern that
@@ -33,9 +31,7 @@ interpreter builds values of any finite depth.
 
 ```marr
 funct from_default (m Maybe#[Int]) (d Int) : Int =
-  match (m) to
-  | #Some x => x
-  | #None => d
+  match (m) to | #Some x => x | #None => d
 ```
 
 The clauses are checked from top to bottom.  A constructor pattern names the

@@ -25,6 +25,7 @@ import Data.List (nub, sort, sortOn)
 import qualified Data.Set as Set
 import qualified Data.Text as T
 import Test.Hspec
+import Span (noSpan)
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (
     Gen, elements, forAll, oneof, property, sublistOf, (===)
@@ -287,7 +288,9 @@ genRecord depth = do
     (\n -> TRecordProp
       <$> lift (elements [Val, Var, Imm])
       <*> pure (T.pack n)
-      <*> genTyp depth)
+      <*> genTyp depth
+      <*> pure Nothing
+      <*> pure noSpan)
     names
   row <- genRow depth
   pure $ TRecord props row
@@ -377,7 +380,7 @@ genWithVar v depth
       , do
           t <- genWithVar v (depth - 1)
           r <- genRow (depth - 1)
-          pure $ TRecord [TRecordProp Val "x" t] r
+          pure $ TRecord [TRecordProp Val "x" t Nothing noSpan] r
       ]
 
 genTypeArg :: Int -> GenM TypeArg

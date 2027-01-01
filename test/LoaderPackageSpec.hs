@@ -74,6 +74,22 @@ loaderPackageSpec = describe "package roots" $ do
           leNotes err `shouldSatisfy` any (T.isInfixOf "import @tui Tui")
         Right _ -> expectationFailure "the 0.2 package path prefix is no longer a surface"
 
+  it "explains that native is a scope marker, not a package" $
+    withTempDir $ \dir -> do
+      writeMain dir $ T.unlines
+        [ "module Main"
+        , "import @native Output [sayn]"
+        , ""
+        , "funct main () : {Output} () = sayn (native::Output::sayn ())"
+        ]
+      result <- loadProgram (dir </> "main.marr")
+      case result of
+        Left err -> do
+          leMessage err `shouldSatisfy`
+            T.isInfixOf "`native` is not a package; `@native` is a scope marker"
+          leNotes err `shouldSatisfy` any (T.isInfixOf "Output::sayn")
+        Right _ -> expectationFailure "native:: was accepted as a package qualifier"
+
   it "says which module a package is missing" $
     withProject $ \dir -> do
       writeMain dir $ mainImporting "import @tui Tui" "Tui::value ()"

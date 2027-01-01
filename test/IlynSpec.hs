@@ -71,6 +71,24 @@ ilynSpec = describe "ilyn writer" $ do
       Left err -> expectationFailure (show err)
       Right parsed -> renderDocument parsed `shouldBe` renderDocument doc
 
+  it "round-trips documentation fields through the interface parser" $ do
+    let doc = obj
+          [ ("format", text "ilyn")
+          , ("formatVersion", int 4)
+          , ("compilerVersion", text "0.3.0.7")
+          , ("units", list
+              [ obj
+                  [ ("key", text "src/Base.marr")
+                  , ("doc", text "Line `one`\nsecond *line*")
+                  ]
+              ])
+          ]
+    case parseInterface "test.ilyn" (renderDocument doc) of
+      Left err -> expectationFailure (show err)
+      Right parsed -> do
+        renderDocument parsed `shouldBe` renderDocument doc
+        renderDocument parsed `shouldSatisfy` T.isInfixOf "doc: \"Line `one`\\nsecond *line*\""
+
   it "is deterministic and ends with one newline" $ do
     let doc = obj [("a", int 1)]
         once = renderDocument doc
@@ -168,7 +186,7 @@ ilynSpec = describe "ilyn writer" $ do
           emitProgram (EmitOptions defaultCompilerVersion dir False) program
           doc <- TIO.readFile
             (dir </> ".marran" </> "ilyn" </> "Main.ilyn")
-          doc `shouldSatisfy` T.isInfixOf "formatVersion: 3"
+          doc `shouldSatisfy` T.isInfixOf "formatVersion: 4"
           doc `shouldSatisfy` T.isInfixOf "tag: \"bytes\""
       removePathForcibly dir
 
@@ -216,7 +234,7 @@ ilynSpec = describe "ilyn writer" $ do
           emitProgram (EmitOptions defaultCompilerVersion dir False) program
           doc <- TIO.readFile
             (dir </> ".marran" </> "ilyn" </> "Lib.ilyn")
-          doc `shouldSatisfy` T.isInfixOf "formatVersion: 3"
+          doc `shouldSatisfy` T.isInfixOf "formatVersion: 4"
           doc `shouldSatisfy` T.isInfixOf "kind: \"opaque\""
           doc `shouldSatisfy` T.isInfixOf "name: \"Id\""
           doc `shouldNotSatisfy` T.isInfixOf "body:"
@@ -239,6 +257,128 @@ ilynSpec = describe "ilyn writer" $ do
           doc `shouldSatisfy` T.isInfixOf "index:"
           doc `shouldSatisfy` T.isInfixOf "units:"
           doc `shouldSatisfy` T.isInfixOf "module: \"Main.marr\""
+      removePathForcibly dir
+
+    it "writes declaration documentation and omits absent docs" $ do
+      dir <- freshDirectory
+      let imports = "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          source = T.unlines
+            [ "//| Module doc."
+            , "module Main"
+            , imports
+            , ""
+            , "//| Value doc."
+            , "funct documented () : Int = 1"
+            , ""
+            , "funct plain () : Int = 2"
+            , ""
+            , "//| Enum doc."
+            , "enum Color"
+            , "//| Red doc."
+            , "| Red"
+            , "| Blue"
+            , ""
+            , "//| Effect doc."
+            , "effect Ping"
+            , "//| ping doc."
+            , "ping : () -> ()"
+            , "end"
+            , ""
+            , "//| Record doc."
+            , "type Point = #{"
+            , "  //| X doc."
+            , "  val x : Int;"
+            , "  val y : Int;"
+            , "}"
+            ]
+      TIO.writeFile (dir </> "Main.marr") source
+      prepareInterfaces (dir </> "Main.marr") source >>= \case
+        Left failure -> expectationFailure (failureText failure)
+        Right program -> do
+          emitProgram (EmitOptions defaultCompilerVersion dir False) program
+          doc <- TIO.readFile (dir </> ".marran" </> "ilyn" </> "Main.ilyn")
+          mapM_ (\d -> doc `shouldSatisfy` T.isInfixOf ("doc: \"" <> d <> "\""))
+            [ "Module doc.", "Value doc.", "Enum doc.", "Red doc."
+            , "Effect doc.", "ping doc.", "Record doc.", "X doc." ]
+          doc `shouldSatisfy` T.isInfixOf "formatVersion: 4"
+      removePathForcibly dir
+
+    it "omits doc when there is none" $ do
+      dir <- freshDirectory
+      let source = T.unlines
+            [ "module Main"
+            , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+            , ""
+            , "funct plain () : Int = 1"
+            ]
+      TIO.writeFile (dir </> "Main.marr") source
+      prepareInterfaces (dir </> "Main.marr") source >>= \case
+        Left failure -> expectationFailure (failureText failure)
+        Right program -> do
+          emitProgram (EmitOptions defaultCompilerVersion dir False) program
+          doc <- TIO.readFile (dir </> ".marran" </> "ilyn" </> "Main.ilyn")
+          doc `shouldNotSatisfy` T.isInfixOf "doc:"
+      removePathForcibly dir
+
+    it "excludes doc from publicHash" $ do
+      dir <- freshDirectory
+      let imports = "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          mk doc = T.unlines
+            [ doc
+            , "module Main"
+            , imports
+            , ""
+            , doc <> " value"
+            , "funct f () : Int = 1"
+            ]
+          hashes src = do
+            TIO.writeFile (dir </> "Main.marr") src
+            prepareInterfaces (dir </> "Main.marr") src >>= \case
+              Left failure -> expectationFailure (failureText failure) >> error "unreachable"
+              Right program -> pure
+                [ miPublicHash m
+                | u <- interfaceUnits dir program
+                , m <- uiModules u
+                , miKey m == "Main.marr"
+                ]
+      h1 <- hashes (mk "//| First")
+      h2 <- hashes (mk "//| Second")
+      h1 `shouldBe` h2
+      h1 `shouldSatisfy` (not . null)
+      removePathForcibly dir
+
+    it "keeps re-export docs at the declaring module" $ do
+      dir <- freshDirectory
+      let imports = "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          lib = T.unlines
+            [ "module Lib [funct f]"
+            , imports
+            , ""
+            , "//| f doc."
+            , "funct f () : Int = 1"
+            ]
+          mainSrc = T.unlines
+            [ "module Main [funct f]"
+            , imports
+            , "import Lib [f]"
+            , ""
+            , "funct main () : Int = f ()"
+            ]
+      TIO.writeFile (dir </> "Lib.marr") lib
+      TIO.writeFile (dir </> "Main.marr") mainSrc
+      prepareInterfaces (dir </> "Main.marr") mainSrc >>= \case
+        Left failure -> expectationFailure (failureText failure)
+        Right program -> do
+          emitProgram (EmitOptions defaultCompilerVersion dir False) program
+          libDoc <- TIO.readFile (dir </> ".marran" </> "ilyn" </> "Lib.ilyn")
+          libDoc `shouldSatisfy` T.isInfixOf "doc: \"f doc.\""
+          let mainModule = head
+                [ m | u <- interfaceUnits dir program, m <- uiModules u
+                    , miKey m == "Main.marr" ]
+              pubs = [ p | p <- miPublished mainModule, pubName p == "f" ]
+          map pubTarget pubs `shouldBe` ["f"]
+          map pubOrigin pubs `shouldBe` ["Lib.marr"]
+          map pubOriginPath pubs `shouldBe` [Just (dir </> "Lib.marr")]
       removePathForcibly dir
 
   describe "reading an envelope" $ do
@@ -278,10 +418,19 @@ ilynSpec = describe "ilyn writer" $ do
       fmap envFormatVersion (readEnvelope "test.ilyn" (renderDocument doc))
         `shouldBe` Right 3
 
-    it "rejects a newer formatVersion with E0023" $ do
+    it "accepts formatVersion 4" $ do
       let doc = obj
             [ ("format", text "ilyn")
             , ("formatVersion", int 4)
+            , ("compilerVersion", text "0.3.0.7")
+            ]
+      fmap envFormatVersion (readEnvelope "test.ilyn" (renderDocument doc))
+        `shouldBe` Right 4
+
+    it "rejects a newer formatVersion with E0023" $ do
+      let doc = obj
+            [ ("format", text "ilyn")
+            , ("formatVersion", int 5)
             , ("compilerVersion", text "9.9.9")
             ]
       either ieCode (const "") (readEnvelope "test.ilyn" (renderDocument doc))

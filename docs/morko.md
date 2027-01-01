@@ -30,6 +30,8 @@ morko add --git <url> --rev <rev> <name>
 morko init [DIR]
 morko index build|check [--build]
 morko index site --out DIR
+morko doc <name>
+morko docs --out DIR
 morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko yank <name>@<version> [--dry-run] [--token TOKEN] [--index GIT-URL]
 morko completions bash|zsh|fish|pwsh
@@ -56,7 +58,9 @@ same number the compiler next to it reports.
 | `morko init [DIR]` | writes a package project: manifest, configuration, a program, a test and a lock resolved without the network. |
 | `morko index build` | in a registry checkout, renders `index/<name>.av` and `index.av` from `entries/`. |
 | `morko index check [--build]` | in a registry checkout, proves that the generated pages match `entries/`, downloads every tarball, verifies its digest and its `morko.av`; `--build` also builds each package. |
-| `morko index site --out DIR` | in a registry checkout, renders the human-facing HTML site from `entries/` into `DIR`. |
+| `morko index site --out DIR` | in a registry checkout, renders the human-facing HTML site from `entries/` and the optional `docs/` documentation files into `DIR`. |
+| `morko doc <name>` | shows the structured documentation of one project declaration or cached dependency. |
+| `morko docs --out DIR` | writes the package's documentation file `DIR/<name>/<version>.av`. |
 | `morko publish` | builds the tarball, uploads it to the author's release and opens the index pull request. |
 | `morko yank <name>@<version>` | opens the index pull request that marks one version yanked. |
 | `morko completions bash|zsh|fish|pwsh` | writes a completion script to standard output. |
@@ -87,6 +91,26 @@ removed, so a deploy that reuses a directory cannot serve a deleted package,
 and other files in the directory are left alone, which is what lets the deploy
 put the `.av` files beside the HTML.  The site is written at deploy time
 rather than committed, so no generated HTML is reviewed in a pull request.
+
+When `docs/<name>/<version>.av` exists beside `entries/`, the package page
+shows the declaration documentation recorded for that version: each
+declaration carries its signature, `Defined in ...`, description, examples and
+optional `Source` link, rendered with the same section order and escaping as
+editor hover.  A `Source` link points to the package repository at
+`<repository>/blob/HEAD/<file>#L<line>`, using the source path recorded in the
+documentation file; it is omitted when the declaration has no source
+location.  A missing documentation file means that version has no recorded API
+documentation; a present but unreadable file is a site error.  The format is
+specified in [chapter 13](reference-manual/13-artifacts.md#1347-documentation-files).
+
+`morko doc NAME` runs the compiler's `doc` command as a child process and
+prints the same structured hover for one declaration of the project, or for a
+dependency already in the cache without a network request.  `NAME` is a bare
+name, `M::name` for a module, or `pkg::M::name` for a package.  `morko docs --out DIR`
+runs the compiler's `docs` command for the checked project and writes the
+package documentation file at `DIR/<package name>/<version>.av`, ready to be
+placed in a registry's `docs/` directory beside `entries/`; the package name
+and version come from the project manifest.
 
 `morko init [DIR]` writes a package project at `DIR` — the current directory
 when the name is omitted — and resolves its lock once without the network:

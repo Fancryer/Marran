@@ -122,8 +122,8 @@ A write failure is `E0023`.
 ```av
 {
   format: "ilyn"
-  formatVersion: 2
-  compilerVersion: "0.3.0"
+  formatVersion: 4
+  compilerVersion: "0.3.0.7"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -133,8 +133,10 @@ A write failure is `E0023`.
 - A working `marr.ilyn` has `index` and no `units`.
 - A distribution `marr.ilyn` has both: the index and the full units.
 - `formatVersion` is the schema version.  Version `1` is the original schema;
-  version `2` adds the `bytes` type tag, and the current writer emits `2`.  A
-  reader accepts versions 1 and 2 and rejects any other version (`E0023`).
+  version `2` adds the `bytes` type tag; version `3` adds opaque types; version
+  `4` adds declaration documentation fields (`doc`), and the current writer
+  emits `4`.  A reader accepts versions 1–4 and rejects any other version
+  (`E0023`).
 - `compilerVersion` is the package version of the compiler that wrote the
   file.  A consumer of an interface treats a different `compilerVersion` as a
   stale file; `0.3.0` writes interfaces but does not read them back as a
@@ -157,6 +159,7 @@ A module record:
 {
   key: "src/Base.marr"
   header: "Base"
+  doc: "..."?
   names: ["Base"]
   source: "src/Base.marr"
   sourceHash: "sha256:..."
@@ -175,6 +178,8 @@ A module record:
   outside the root gets a logical key (for example `external/<sha256>`) and a
   `source` hint.
 - `header` is the name written in `module ...`.
+- `doc` is the documentation attached to the module header, omitted when
+  absent (formatVersion 4 and later).
 - `names` is the header name plus the file's base name, deduplicated; these
   are the spellings `import` and `M::x` may use.
 - `source` is the source path, relative to the project root when possible.
@@ -269,7 +274,7 @@ type :=
 
 type-arg := the grammar of `type` without the `forall` case
 
-field := { mut: "val" | "var" | "imm", name: "x", type: type }
+field := { mut: "val" | "var" | "imm", name: "x", type: type, doc: "..."? }
 ```
 
 `type-arg` is `forall`-free.  A `type` field, array element, pair component or
@@ -318,24 +323,29 @@ Declarations:
 ```text
 type-def :=
     { kind: "alias", name: "Pair", vars: vars, body: type,
-      display: display? }
+      doc: "..."?, display: display? }
   | { kind: "enum", name: "Maybe", vars: vars, cases: [case],
-      display: display? }
+      doc: "..."?, display: display? }
+  | { kind: "opaque", name: "Id", vars: vars,
+      doc: "..."?, display: display? }
+  | { kind: "foreign", name: "Db", library: "db", close: "close",
+      doc: "..."? }
 
-case := { name: "Some", fields: [field] }
+case := { name: "Some", fields: [field], doc: "..."? }
 
 effect-def := {
   name: "State"
   vars: vars
   operations: [operation]
+  doc: "..."?
   display: display?
 }
 
-operation := { name: "get", type: type }   ; a funct type
+operation := { name: "get", type: type, doc: "..."? }   ; a funct type
 
-row-def := { name: "Console", vars: vars, body: row, display: display? }
+row-def := { name: "Console", vars: vars, body: row, doc: "..."?, display: display? }
 
-value-def := { name: "id", scheme: scheme, display: display? }
+value-def := { name: "id", scheme: scheme, doc: "..."?, display: display? }
 ```
 
 An alias stores its body, not its expansion.  An enumeration is nominal and
@@ -373,7 +383,7 @@ permission to change the schema.
 - Argument groups keep the order `types`, `effects`, `rows`; within a group
   the order is positional.  Every `vars` and every nominal application writes
   all three groups, even when empty.
-- `display` and `spans` are stored but never hashed.
+- `display`, `doc` and `spans` are stored but never hashed.
 
 `sourceHash` is `sha256:` plus the lowercase hex SHA-256 of the normalized
 source text: UTF-8 without BOM, LF line endings.  Comments and whitespace are
@@ -873,7 +883,7 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.3.0.6"
+  compilerVersion: "0.3.0.7"
   builtinVersion: 3
   units: [
     {
@@ -935,8 +945,9 @@ and resolution rules are in `docs/morko.md`; the normative bytes are here.
 | `entries/<name>/<version>.av` | interface | a person, or `morko publish`/`yank` | `morko index build`, `morko index check` |
 | `index/<name>.av` | interface | `morko index build` | the resolver |
 | `index.av` | interface | `morko index build` | the site; never a resolution |
+| `docs/<name>/<version>.av` | interface | `marran docs` / `morko docs` | `morko index site` |
 
-All five are closed schemas: an unknown key, a repeated key and a value of the
+All six are closed schemas: an unknown key, a repeated key and a value of the
 wrong type are errors, never defaults.  Every list the tool writes has one
 fixed order that its reader checks.  A `git` or `path` list in a manifest is
 the author's and is read in the order written.  A generated file is not edited
@@ -1170,6 +1181,69 @@ directory.
 - `morko list --format av` prints a document naming itself (`format
   "morko-list"`, `formatVersion 1`); it is printed, never written, and nothing
   reads it back.
+- `morko-docs` documentation files name their format and version; only
+  `formatVersion 1` is read and any other version is a read error.
+
+### 13.4.7. Documentation files
+
+A registry may keep declaration documentation beside its entries at
+`docs/<name>/<version>.av`, one file per package version.  `marran docs` writes
+the document for the checked project to standard output; `morko docs --out DIR`
+captures it into `DIR/<name>/<version>.av` using the name and version of the
+project manifest.  The file is optional: a missing file means that version has
+no recorded API documentation, while a present but unreadable or invalid file
+is a site error.
+
+The document is in the interface profile:
+
+```av
+{
+  format: "morko-docs"
+  formatVersion: 1
+  declarations: [
+    {
+      name: "Widgets::greeting"
+      signature: "() -> String"
+      definedIn: "Widgets (tui 0.1.0)"
+      doc: "Says hello."
+      examples: [
+        {
+          kind: "code"
+          text: "greeting ()"
+        }
+        {
+          kind: "text"
+          text: "hello"
+        }
+      ]
+      source: {
+        module: "src/widgets.marr"
+        line: 4
+        column: 1
+      }
+    }
+  ]
+}
+```
+
+The top-level keys are exactly `format`, `formatVersion` and `declarations`.
+`format` is `"morko-docs"`; `formatVersion` is the integer `1`; `declarations`
+is a list of declaration records, each with:
+
+| key | type | required | meaning |
+|---|---|---|---|
+| `name` | string | yes | the declaration's name, normally qualified as `Module::name` |
+| `signature` | string | yes | the canonical signature or declaration text |
+| `definedIn` | string | no | the `Defined in ...` provenance line without the label |
+| `doc` | string | no | the attached documentation as plain text |
+| `examples` | list | no | ordered blocks of `{ kind: "code" \| "text", text }` |
+| `source` | map | no | `{ module, line, column }`, where `module` is the source path recorded for the declaration and `line` and `column` are one-based |
+
+An absent optional key means the declaration has no such section; an empty
+`examples` list is written as absent by the current writer.  `morko index site`
+renders the declarations beside the signatures on the package page, sorts them
+by name for display, escapes every string, and turns a `source` location into
+a link to the package repository at `/blob/HEAD/<module>#L<line>`.
 
 ## 13.5. Package caches and containment
 

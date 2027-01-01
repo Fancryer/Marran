@@ -19,14 +19,16 @@ marran --version | -V
 
 | Command | Meaning |
 |---|---|
-| *(no command)* | run the bundled example suite |
+| *(no command)* | run the configured program (the same as `run` with no target) |
 | `run [FILE] [-- ARGS...]` | elaborate, type-check and run a program |
 | `--run [FILE] [-- ARGS...]` | the long spelling of `run` |
-| `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr` |
+| `test [FILE] [-- ARGS...]` | run a test program, defaulting to `tests.marr`; needs no built tree |
 | `check [FILE]` | elaborate and type-check without running; the file may be a library |
 | `build [FILE]` | write the `ilyn` and BAMSE artifacts of a program |
 | `new NAME` | write a project: `marr.av`, `main.marr` and `.gitignore` |
 | `fmt [--check] PATH...` | rewrite sources in the canonical layout, or report the files that are not |
+| `doc NAME` | print the structured documentation of one declaration |
+| `docs` | print the package documentation document for the checked project |
 | `dump PHASE [--format FORMAT] [FILE]` | stop after one phase and print the result |
 | `dump bamse [--check] [FILE|DIR]` | disassemble a BAMSE unit or tree, or validate it silently |
 | `lsp` | run the language server on stdin/stdout |
@@ -43,8 +45,10 @@ the registry.  The script completes the commands, the flags, their fixed values
 (the phases of `dump`, the two formats, the three colour modes) and file paths.
 `--help` lists the same commands and flags, generated from the same table.
 
-The target is `FILE` when given, otherwise the configured `inputFile`, and
-otherwise `main.marr`.  A bare name is tried as written and then under the
+With no command at all, `marran` behaves like `run` with no target: it runs the
+configured `inputFile` (or `main.marr` when none is configured).  The target is
+`FILE` when given, otherwise the configured `inputFile`, and otherwise
+`main.marr`.  A bare name is tried as written and then under the
 bundled example directories (`app/marr`, `../app/marr`, `../../app/marr`); a
 name that contains a path separator is used exactly as written.  The `.marr`
 suffix is added when the target omits it.
@@ -171,7 +175,22 @@ uses LF on every platform: a file with CRLF is rewritten with LF.
 The editor gets the same layout through `textDocument/formatting`; whether a
 save formats is the editor's setting, not the server's.
 
-### 12.1.5. `lsp`
+### 12.1.5. `doc` and `docs`
+
+`marran doc NAME` checks the project the same way `check` does and prints the
+structured hover of one declaration as the Markdown the language server would
+return, without running the program or writing artifacts.  `NAME` is `name`,
+`M::name` for a module declaration or `pkg::M::name` for a package
+declaration; an unknown or ambiguous name is reported on standard error and
+exits 2.  `morko doc NAME` runs this command as a child process, so a project
+declaration and a cached dependency use the same text and structure.
+
+`marran docs` checks the project and writes the `morko-docs` documentation
+document of all its declarations to standard output; `morko docs --out DIR`
+captures that output into `DIR/<name>/<version>.av`.  The format is specified
+in [chapter 13](13-artifacts.md) §13.4.7.
+
+### 12.1.6. `lsp`
 
 `marran lsp` speaks the Language Server Protocol over stdin/stdout.  It
 takes no arguments and is meant to be started by an editor, not by hand; the
@@ -192,7 +211,17 @@ already running is not published if the document has moved on.  A
 This release provides:
 
 - diagnostics for open documents and the files they import;
-- hover with the inferred type, with the exact name token as its range;
+- structured hover for declarations, types, effects, enums, constructors,
+  effect operations, record fields, module headers, natives and built-ins:
+  canonical signature, `Defined in ...`, full documentation, optional native
+  `Examples`, optional `Source` link, with the exact name token as its range;
+  code-only type hover for local bindings and expressions, and syntax-target
+  hover on `if`/`then`/`else`, `match`, guards, patterns, `=>`, `handle`/
+  `under`/`to`, handler `then`, operation and argument names and `let`/
+  `using`/`in`, with the range of the highlighted construct or token
+  ([`design/hover.md`](https://github.com/Fancryer/Marran/blob/0.3/design/hover.md));
+  path segments answer on their own tokens, including on the left of `:=`,
+  and pending rows are preserved in the rendered type;
 - go to definition for names the elaborator resolved;
 - completion for declarations and builtins;
 - document symbols for top-level declarations, with the name token as the
@@ -236,9 +265,11 @@ Hover uses the value scope, so a parameter, `val`, `let`, match pattern or
 handler argument describes itself and not a built-in of the same spelling.  A
 top-level name shows its declared scheme rather than the type instantiated at
 that use; a binder that no expression uses takes its type from the bound
-expression.  Hover and go to definition only answer on a lexer name token, so a
-word inside a comment or a string is not mistaken for a name.  A parse failure
-is reported at the token that caused it, not at the start of the parse.
+expression.  Name hover and go to definition only answer on a lexer name
+token, so a word inside a comment or a string is not mistaken for a name;
+syntax-target hover answers only on the tokens of its settled construct.  A
+parse failure is reported at the token that caused it, not at the start of the
+parse.
 
 Names are resolved from the parsed syntax and the loader's tables.  Value
 scopes are precise: a parameter, a `val`, a match pattern or a handler argument
@@ -264,8 +295,8 @@ working directory:
 
 A library writes the same interfaces as a program: they describe the unit, not
 a run.  `build` writes the same `ilyn/` tree and then the BAMSE tree.  The
-directory is generated and is not committed.  `dump` and the bundled example
-suite do not write interfaces.  A write failure is reported as `E0023` and
+directory is generated and is not committed.  `dump` does not write
+interfaces.  A write failure is reported as `E0023` and
 exits 2; the file format and hashing rules are in
 [chapter 13](13-artifacts.md) §13.2.
 
@@ -307,11 +338,14 @@ it; `--color=always` prints them anyway.  An explicit `--color=always` or
 server and a pipe are plain, so a redirected diagnostic is byte-for-byte what
 earlier releases wrote.
 
-`run` and `test` read the tree `build` wrote under `.marran/bamse` and check
-it against the current sources; a missing, stale or invalid tree is `E0024`
-with a request to run `build`, not a silent rebuild, and exits 1.  With a
-fresh tree they execute TROLL when the code generator compiled the entry
-unit's `main`, and fall back to the interpreter otherwise.  `--interpreter`
+`run` reads the tree `build` wrote under `.marran/bamse` and checks it against
+the current sources; a missing, stale or invalid tree is `E0024` with a request
+to run `build`, not a silent rebuild, and exits 1.  With a fresh tree it
+executes TROLL when the code generator compiled the entry unit's `main`, and
+falls back to the interpreter otherwise.  `test` plans its target in memory
+instead and needs no built tree: the default `tests.marr` is not the tree
+`build` writes for the configured input file, so it runs TROLL when compiled
+and falls back to the interpreter otherwise.  `--interpreter`
 deselects TROLL, needs no artifacts and runs the interpreter directly.
 `--vm-trace` adds an instruction trace on standard error for a run that TROLL
 performs, and reports the fallback there.  Neither flag changes standard
@@ -502,7 +536,7 @@ Unnecessary and source `marran`.
 | Code | Meaning |
 |---|---|
 | `0` | success |
-| `1` | the program failed at run time; a BAMSE artifact is missing, stale, invalid or cannot be built (`E0024`); `fmt --check` found a file that is not canonical; or the bundled example suite failed |
+| `1` | the program failed at run time; a BAMSE artifact is missing, stale, invalid or cannot be built (`E0024`); `fmt --check` found a file that is not canonical |
 | `2` | a usage or configuration error; a target or program was not found; `new` failed; or a filesystem error writing the interfaces (`E0023`) or the BAMSE tree |
 | `3` | a lexer, parser, loader, elaboration or type error; or `fmt` cannot read, decode or parse a source |
 

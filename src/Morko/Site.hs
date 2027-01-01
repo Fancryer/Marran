@@ -18,23 +18,31 @@
 --   escaped on the way out; a description that says @\<script\>@ is shown as
 --   those characters and not as an element.
 module Morko.Site (
-  renderSite
+  renderSite,
+  renderSiteWithDocs
 ) where
 
 import Data.List (sortOn)
+import qualified Data.Map.Strict as Map
+import Data.Map.Strict (Map)
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Documentation (Hover(..), HoverSource(..), hoverHtml)
+import Morko.Docs (DocDecl(..))
 import Morko.Index (IndexEntry(..))
 import Morko.Page (PackagePage(..))
-import Version (renderRange, renderVersion)
+import Version (Version, renderRange, renderVersion)
 
 -- | Every file of the site, relative to its root: the catalog first, then one
 --   page per package.
 renderSite :: [PackagePage] -> [(FilePath, Text)]
-renderSite pages =
+renderSite = renderSiteWithDocs Map.empty
+
+renderSiteWithDocs :: Map (Text, Version) [DocDecl] -> [PackagePage] -> [(FilePath, Text)]
+renderSiteWithDocs docs pages =
   ("index.html", renderFrontPage ordered)
-    : [ (T.unpack (pageName page) <> ".html", renderPackagePage page)
+    : [ (T.unpack (pageName page) <> ".html", renderPackagePage docs page)
       | page <- ordered
       ]
   where
@@ -90,8 +98,8 @@ packageTable pages
 -- One package
 -- ---------------------------------------------------------------------------
 
-renderPackagePage :: PackagePage -> Text
-renderPackagePage page =
+renderPackagePage :: Map (Text, Version) [DocDecl] -> PackagePage -> Text
+renderPackagePage docs page =
   document
     (pageName page)
     ( [ "<h1>" <> escapeHtml (pageName page) <> "</h1>" ]
@@ -101,7 +109,7 @@ renderPackagePage page =
               <> "</code>.</p>"
            , "<h2>Versions</h2>"
            ]
-        <> map versionBlock (reverse (sortOn entryVersion (pageVersions page)))
+        <> map versionBlock' (reverse (sortOn entryVersion (pageVersions page)))
         <> [ footer ]
         <> [ "<p class=\"back\"><a href=\"index.html\">All packages</a></p>" ]
     )
@@ -113,6 +121,30 @@ renderPackagePage page =
             <> escapeHtml (entryDescription (last versions))
             <> "</p>"
         ]
+    versionBlock' entry =
+      versionBlock entry
+        <> declarationsBlock entry
+          (Map.findWithDefault [] (pageName page, entryVersion entry) docs)
+
+declarationsBlock :: IndexEntry -> [DocDecl] -> Text
+declarationsBlock _ [] = ""
+declarationsBlock entry decls =
+  "<div class=\"documentation\"><h4>Documentation</h4>\n"
+    <> T.concat (map one (sortOn docName decls))
+    <> "</div>\n"
+  where
+    one decl =
+      let hover = docHover decl
+          href src = Just
+            ( T.dropWhileEnd (== '/') (entryRepository entry)
+                <> "/blob/HEAD/"
+                <> T.pack (hoverSourceFile src)
+                <> "#L" <> T.pack (show (hoverSourceLine src))
+            )
+      in "<article class=\"declaration\" id=\"decl-" <> escapeHtml (docName decl) <> "\">"
+        <> "<h5>" <> escapeHtml (docName decl) <> "</h5>"
+        <> hoverHtml href hover
+        <> "</article>\n"
 
 -- | One version, newest first.  Everything the entry says about that version
 --   is here: a page that showed the newest licence for an older version would

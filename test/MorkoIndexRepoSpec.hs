@@ -22,9 +22,11 @@ import System.Info (os)
 import Test.Hspec
 
 import GitRepository (withTemporary)
+import Morko.Docs (DocDecl(..), renderDocsFile)
 import Morko.Fetch (Fetcher(..))
 import Morko.Index (IndexEntry(..), renderEntry)
 import Morko.IndexRepo (buildIndex, buildSite, checkIndex)
+import Documentation (Hover(..), HoverBlock(..), HoverSource(..))
 import Version (Range, mkVersion, mkVersion4, parseRange, renderVersion)
 
 morkoIndexRepoSpec :: Spec
@@ -59,6 +61,36 @@ morkoIndexRepoSpec = describe "index repository" $ do
       page <- TIO.readFile (out </> "tui.html")
       page `shouldSatisfy` T.isInfixOf "0.2.0"
       doesFileExist (root </> "index.html") `shouldReturn` False
+
+  it "renders declaration documentation from docs/<name>/<version>.av" $
+    withRepositoryFixture $ \root -> do
+      let docs = [DocDecl
+            { docName = "greeting"
+            , docHover = Hover
+                { hoverSignature = "() -> String"
+                , hoverDefinedIn = Just "Widgets (tui 0.1.0)"
+                , hoverDoc = Just "Says <hello>."
+                , hoverExamples = [HoverCode "greeting ()", HoverText "hello"]
+                , hoverSource = Just (HoverSource "src/widgets.marr" 4 1)
+                , hoverRange = Nothing
+                }
+            }]
+      createDirectoryIfMissing True (root </> "docs" </> "tui")
+      writeFile (root </> "docs" </> "tui" </> "0.1.0.av")
+        (T.unpack (renderDocsFile docs))
+      let out = root </> "_site"
+      buildSite root out `shouldReturn` Right ()
+      page <- TIO.readFile (out </> "tui.html")
+      page `shouldSatisfy` T.isInfixOf "<pre><code>() -&gt; String</code></pre>"
+      page `shouldSatisfy` T.isInfixOf "Defined in Widgets (tui 0.1.0)"
+      page `shouldSatisfy` T.isInfixOf "Says &lt;hello&gt;."
+      page `shouldSatisfy` T.isInfixOf "<h4>Examples</h4>"
+      page `shouldSatisfy` T.isInfixOf "<pre><code>greeting ()</code></pre>"
+      page `shouldSatisfy` T.isInfixOf "<p>hello</p>"
+      page `shouldSatisfy` T.isInfixOf
+        "href=\"https://example.test/tui/blob/HEAD/src/widgets.marr#L4\""
+      page `shouldSatisfy` (not . T.isInfixOf "<hello>")
+      page `shouldSatisfy` T.isInfixOf ">Source</a>"
 
   it "removes a site page the registry no longer has" $
     withRepositoryFixture $ \root -> do

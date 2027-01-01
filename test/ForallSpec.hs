@@ -129,12 +129,12 @@ elaborate src = do
 
 typeDef :: T.Text -> Chunk -> Maybe Typ
 typeDef name (Module _ decls) =
-  case [ t | STypeDef _ n _ t <- decls, n == name ] of
+  case [ t | STypeDef _ n _ t _ <- decls, n == name ] of
     t : _ -> Just t
     [] -> Nothing
 
 functDef :: T.Text -> Chunk -> Maybe FunctDecl
 functDef name (Module _ decls) =
-  case [ d | SFunctDef _ d <- decls, fName d == name ] of
+  case [ d | SFunctDef _ d _ <- decls, fName d == name ] of
     d : _ -> Just d
     [] -> Nothing

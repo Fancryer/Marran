@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 150
     env:
       STACK_ROOT: ${{ github.workspace }}/.stack-root
+      # Cache schema plus GHC version.  Changing either must miss the old
+      # precompiled cache instead of restoring entries keyed to another GHC.
+      STACK_CACHE_SCHEMA: stack-cache-v2-ghc-9.12.4
     strategy:
       fail-fast: false
       matrix:
@@ -28,9 +31,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .stack-root
-          key: ${{ runner.os }}-stack-root-${{ hashFiles('stack.yaml', 'stack.yaml.lock') }}
+          key: ${{ runner.os }}-${{ env.STACK_CACHE_SCHEMA }}-stack-root-${{ hashFiles('stack.yaml', 'stack.yaml.lock') }}
           restore-keys: |
-            ${{ runner.os }}-stack-root-
+            ${{ runner.os }}-${{ env.STACK_CACHE_SCHEMA }}-stack-root-
 
       - name: Set up Haskell
         uses: haskell-actions/setup@v2
@@ -45,10 +48,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .stack-work
-          key: ${{ runner.os }}-build-${{ hashFiles('stack.yaml', 'stack.yaml.lock', 'package.yaml', 'Marran.cabal') }}
+          key: ${{ runner.os }}-${{ env.STACK_CACHE_SCHEMA }}-build-${{ hashFiles('stack.yaml', 'stack.yaml.lock', 'package.yaml', 'Marran.cabal') }}
           restore-keys: |
-            ${{ runner.os }}-build-
-            ${{ runner.os }}-stack-
+            ${{ runner.os }}-${{ env.STACK_CACHE_SCHEMA }}-build-
 
       - name: Build
         run: stack --system-ghc --no-install-ghc build --no-terminal

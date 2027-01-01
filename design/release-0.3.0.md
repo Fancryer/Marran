@@ -5,8 +5,10 @@ the numbering decision for `0.3.0.x` and the decisions that freeze the series.
 Nothing here changes the `0.2.9.9` surface or implements a `0.3` feature.  The
 fine-grained implementation checklist is in `design/0.3.0-plan.md`; the
 `0.3.0.1` checklist is in `design/0.3.0.1-plan.md`, the `0.3.0.2` checklist
-is in `design/0.3.0.2-plan.md` and the `0.3.0.4` checklist is in
-`design/0.3.0.4-plan.md`.
+is in `design/0.3.0.2-plan.md`, the `0.3.0.4` checklist is in
+`design/0.3.0.4-plan.md`, the `0.3.0.7` checklist is in
+`design/0.3.0.7-plan.md` and the `0.3.0.8` checklist is in
+`design/0.3.0.8-plan.md`.
 
 ## 1. Numbering
 
@@ -28,7 +30,8 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; native module and standard-library name cleanup (`length` for sequences, `size` for collections, `neg.`/`abs.`/`min.`/`max.`, eager `and`/`or`, removal of the equality specializations in favour of `Conv::==`/`!=`, with a migration note); optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
 | `0.3.0.5` | `morko` index-check patch | Patches `morko index check --build` to skip entries whose `marr` range excludes the checking compiler, so one index can hold historical `0.2.9.5` entries and `0.3.0.4` entries; the index workflow moves to the new compiler. |
 | `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern1 in arr1 [if pred1] | ... ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals.  No infinite arrays and no record spread. |
-| `0.3.0.7` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types: canonically formatted signature code block (no colour yet), module and name, description and optional examples; documentation comments attached to declarations, carried in the `ilyn` interface and shown in hover (`design/doc-comments.md`). |
+| `0.3.0.7` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types, plus control-flow/clause targets (`if`/`else`, `match`/`handle`, patterns, `=>`, `to`, handler operation/arguments): canonically formatted signature code block (no colour yet), `Defined in`, full description, native `Examples`, `Source` link (`design/hover.md`); documentation comments attached to declarations, cases, operations, record fields and module headers, carried in the `ilyn` interface (version 4) and shown in hover (`design/doc-comments.md`); `morko doc` and the registry site consume the same structure; CI Stack caches keyed by toolchain. |
+| `0.3.0.8` | Record patterns in `match` | Record patterns in `match … to` clauses: field destructuring with nested patterns, matching/typing, exhaustiveness, interpreter and TROLL/BAMSE support, hover and documentation.  Exact grammar and semantics are settled before implementation. |
 | `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it. |
 
 The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
@@ -40,7 +43,9 @@ documentation comments are a separate `0.3.0.5` milestone.  The Release notes
 page and the versioning milestone were settled on 2026-12-26 (§3.6).
 Collection constructors and literals were assigned to `0.3.0.6` on
 2026-12-28 (§3.7), and structured hover and documentation comments moved to
-`0.3.0.7` when `0.3.0.5` became the `morko` index-check patch.
+`0.3.0.7` when `0.3.0.5` became the `morko` index-check patch.  Tuutikki, the
+compiler toolchain manager and compiler-aware package resolution, is scheduled
+for `0.3.1.1` after `0.3.1` (`design/tuutikki.md`).
 
 ## 3. Settled decisions
 
@@ -317,6 +322,12 @@ Collection constructors and literals were assigned to `0.3.0.6` on
     resolve for the target.  A lock resolved on another target is diagnosed
     by `morko check`/`fetch`.  Native artifacts are distributed inside the
     package tarball.
+  - Decided 2026-12-30: `0.3.1.x` dogfoods `graphics` with one simple desktop
+    game, chosen later.  The game is an acceptance exercise for the package:
+    window, renderer, primitive drawing, text, keyboard/window events and
+    timing; it should build and run on the supported targets.  The exact game
+    and any later audio/network/asset requirements are not part of this
+    decision.
 - [x] **`0.3.3` contracts.**  Settled 2026-12-22.  Collected in
   `design/contracts.md`.
   - Decided 2026-12-22: contract clauses stand between the signature and
@@ -528,3 +539,69 @@ The full decision record is
     comma or `]`.  The source is forced to WHNF when the array literal is
     evaluated to WHNF, while its elements remain delayed and shared; the
     source's pending row enters the result array's pending row.
+
+### 3.8 For hover and documentation comments (`0.3.0.7`)
+
+The full decision record is [`design/doc-comments.md`](doc-comments.md).
+
+- [x] **Documentation comments.**  Settled 2026-12-14; refined 2026-12-30.
+  - Decided 2026-12-14: a run of adjacent `//|` line comments or a single
+    `/| … |\` block comment immediately above a declaration is its
+    documentation; a blank line breaks the attachment; comments elsewhere are
+    ordinary.  The `doc` field is carried in the `ilyn` interface, excluded
+    from `publicHash`, and follows the declaration through re-exports; adding
+    the field bumps `formatVersion`, while older versions read as no docs.
+  - Decided 2026-12-30: enumeration cases and effect operations may carry
+    their own documentation by the same attachment rule, stored per case or
+    operation in the interface and shown in hover.  A line-comment run and a
+    block comment are never combined: the nearest single group attaches.
+- [x] **Structured hover.**  Scope recorded in §2 and `ROADMAP.md`; the
+  presentation, coverage table and improvements are in
+  [`design/hover.md`](hover.md).
+  - Settled 2026-12-30: hover is a structured result rendered as Markdown in
+    fixed order: canonically formatted signature code block (no colour yet),
+    `Defined in ...` (module, plus package and version for a package
+    declaration), the full attached doc as description, optional `Examples`
+    as ordered code/text blocks (in `0.3.0.7` only native declarations, from
+    the native table), and an optional clickable `Source` link to the
+    declaration location.  The same structure is used by LSP hover, `morko
+    doc` and the registry site, all included in `0.3.0.7`.  Examples for
+    ordinary modules and clickable `Documentation` links are deferred until
+    the comment-markup design or a separate structured field.
+  - Coverage extends from declared declarations to imported/re-exported
+    declarations, enum constructors, effect operations, record fields, module
+    headers, natives and language builtins; local binders, expressions and
+    type fallbacks stay code-only.  Attached docs, origin and escaping follow
+    the declaration chain.  Documentation attachment also covers record
+    fields and module headers.
+  - Control-flow and clause syntax also has hover targets: `if`/`then`/`else`,
+    `match`, `handle`/`under`, `let`/`in`, `using`/`in`, guard `if`, patterns,
+    clause `=>`, handle `to`, and handler operation/argument/`then` names
+    highlight their own range and show its type (`design/hover.md` §2.1).
+    Path expressions answer per segment (including left of `:=`), and pending
+    rows are never dropped from hover types (`design/hover.md` §2.2–§2.3).
+    Branch-start `|` hover waits for first-class patterns.
+  - Settled 2026-12-30: `ilyn` baseline is version `3`; adding `doc` writes
+    version `4` and reads versions `1`–`4`, correcting the stale manual claim
+    that the writer emits `2`.
+- [x] **CI Stack cache.**  Settled 2026-12-30.
+  - The `.stack-root` and `.stack-work` cache keys in CI and the release
+    workflow carry an explicit cache schema/toolchain version, so a cache built
+    with a different GHC build is not restored, and the first build saves a
+    fresh cache containing Stack's precompiled packages and snapshot.  After
+    that, unchanged dependencies must be reused on Linux, macOS and Windows
+    instead of being rebuilt on every run.
+
+### 3.9 For record patterns and infix names (`0.3.0.8`)
+
+- [x] **Record patterns in `match`.**  Settled 2026-12-30: assigned to
+  `0.3.0.8`.  `match … to` clauses must support record patterns, which exist
+  for `let` today.  The exact pattern grammar, field subset/qualifiers, nested
+  refutable fields, matching/exhaustiveness/pending-row semantics, artifact
+  changes and engine coverage are open decisions in
+  [`design/0.3.0.8-plan.md`](design/0.3.0.8-plan.md) and must be settled before
+  implementation.
+- [x] **Qualified infix names.**  Settled 2026-12-30: backticked infix names
+  accept qualified references (`M::op`, `p::M::op`), matching ordinary
+  qualified names and the future protocol member spellings.  Record-field
+  paths as infix (`a `r@f` b`) are not part of `0.3.0.8`.

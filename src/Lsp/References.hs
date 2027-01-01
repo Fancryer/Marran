@@ -77,6 +77,7 @@ data Symbol
   | Native Text Text
   | Constructor FilePath Text
   | Field FilePath Text Text
+  | EffectOp FilePath Text Text
     -- | A type, effect or row variable bound by a signature.  It is not a
     --   value, so it lives in its own scope and is never looked up by a value
     --   use; the number is drawn from the same counter and its variant keeps
@@ -475,6 +476,14 @@ declareConstructor name region = do
   forM_ token $ \t ->
     emit (nameTokenSpan t) name (Constructor file name) True
 
+-- | An effect operation name belongs to the effect that declares it.
+declareEffectOp :: Text -> Text -> Span -> Collect ()
+declareEffectOp effectName opName region = do
+  file <- gets colFile
+  token <- takeToken region opName Nothing
+  forM_ token $ \t ->
+    emit (nameTokenSpan t) opName (EffectOp file effectName opName) True
+
 -- | Emit a record field, with the shape that tells two records apart.
 emitField :: Span -> Text -> Text -> Bool -> Collect ()
 emitField region shape name definition = do
@@ -710,35 +719,39 @@ importModuleEntries decl = case idUnit decl of
 
 collectDecl :: Ast.TopLevelStat -> Collect ()
 collectDecl = \case
-  Ast.TypeDef sp name tps typ -> do
+  Ast.TypeDef sp name tps typ _ -> do
     declareTop name KindType sp
     withVariables sp (typeParams tps) (collectTyp sp typ)
-  Ast.EffectDef sp name tps ops -> do
+  Ast.EffectDef sp name tps ops _ -> do
     declareTop name KindEffect sp
     withVariables sp (typeParams tps) $
-      forM_ ops $ \(Ast.EffectOp _ funct) -> collectFunct sp funct
-  Ast.ForeignEffectDef sp _ name ops -> do
+      forM_ ops $ \(Ast.EffectOp _ opName funct _) -> do
+        declareEffectOp name opName sp
+        collectFunct sp funct
+  Ast.ForeignEffectDef sp _ name ops _ -> do
     declareTop name KindEffect sp
-    forM_ ops $ \(Ast.ForeignOperation _ _ funct) -> collectFunct sp funct
-  Ast.ForeignTypeDef sp _ name _close ->
+    forM_ ops $ \(Ast.ForeignOperation _ _ opName funct _) -> do
+      declareEffectOp name opName sp
+      collectFunct sp funct
+  Ast.ForeignTypeDef sp _ name _close _ ->
     declareTop name KindType sp
-  Ast.OpaqueTypeDef sp name tps typ -> do
+  Ast.OpaqueTypeDef sp name tps typ _ -> do
     declareTop name KindType sp
     withVariables sp (typeParams tps) (collectTyp sp typ)
-  Ast.RowDef sp name tps row -> do
+  Ast.RowDef sp name tps row _ -> do
     declareTop name KindRow sp
     withVariables sp (typeParams tps) (collectRow sp row)
-  Ast.EnumDef sp name tps cases -> do
+  Ast.EnumDef sp name tps cases _ -> do
     declareTop name KindEnum sp
     withVariables sp (typeParams tps) $
-      forM_ cases $ \(Ast.EnumCase constructor fields) -> do
+      forM_ cases $ \(Ast.EnumCase _ constructor fields _) -> do
         declareConstructor constructor sp
         forM_ fields $ \(_, _, typ) -> collectTyp sp typ
-  Ast.ConstDef sp name typ expr -> do
+  Ast.ConstDef sp name typ expr _ -> do
     declareTop name KindVal sp
     collectTyp sp typ
     collectExp expr
-  Ast.FunctDef sp name tps eps args row ret body -> do
+  Ast.FunctDef sp name tps eps args row ret body _ -> do
     declareTop name KindFunct sp
     withVariables sp (variableNames tps eps) $ do
       forM_ args $ \case
@@ -778,8 +791,9 @@ collectStat (Ast.BlockStat sp node) = case node of
       else do
         collectExp rhs
         () <$ bindLocal (bindingOf qualifier) name sp
-  Ast.BAssignNode (Ast.Assign name _ rhs) -> do
+  Ast.BAssignNode (Ast.Assign name path rhs) -> do
     collectNameUse' sp UseValue Nothing name
+    forM_ path $ \field -> emitField sp "" field False
     collectExp rhs
 
 collectExp :: Ast.Exp -> Collect ()
@@ -973,7 +987,7 @@ collectTyp sp = \case
   Ast.TFunct funct -> collectFunct sp funct
   Ast.TRecord (Ast.RecordTyp props) -> do
     let shape = pretty (Ast.RecordTyp props)
-    forM_ props $ \(Ast.RecordTypProp _ name typ) -> do
+    forM_ props $ \(Ast.RecordTypProp _ _ name typ _) -> do
       emitField sp shape name True
       collectTyp sp typ
   Ast.TPending typ row -> collectTyp sp typ >> collectRow sp row

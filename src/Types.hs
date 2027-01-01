@@ -61,6 +61,7 @@ module Types (
   -- NativeLambda(..),
   TopLevelStat(..),
   topLevelSpan,
+  topLevelDoc,
   FunctDecl(..),
   ConstDecl(..),
   Handler(..),
@@ -79,6 +80,7 @@ module Types (
   TARecordProp(..),
   Funct(..),
   RowDef(..),
+  rowDoc,
   LambdaParam(..),
   LetPattern(..),
   LetPatternRecordProp(..),
@@ -93,6 +95,9 @@ module Types (
   enumCases,
   enumCaseName,
   enumCaseFields,
+  enumCaseDoc,
+  enumCaseSpan,
+  enumDoc,
   constructorTyp,
   TasteMap,
   tasteName,
@@ -104,6 +109,9 @@ module Types (
   pureTFunc,
   handlerCons,
   effName,
+  effDoc,
+  effOpDoc,
+  effOpSpan,
   countArgs,
   monoScheme,
   typeArgToTyp,
@@ -191,14 +199,16 @@ data OpaqueDef = OpaqueDef {
     opaqueModule :: Text,
     opaqueName   :: Text,
     opaqueParams :: [Taste],
-    opaqueRepr   :: Typ
+    opaqueRepr   :: Typ,
+    opaqueDoc    :: Maybe Text
   } deriving (Show, Eq, Ord)
 
 -- | A foreign handle declaration: its library, name and release operation.
 data ForeignTypeDef = ForeignTypeDef {
     foreignLibrary :: Text,
     foreignName    :: Text,
-    foreignClose   :: Text
+    foreignClose   :: Text,
+    foreignDoc     :: Maybe Text
   } deriving (Show, Eq, Ord)
 
 -- | A declared foreign effect: the logical library and the operation names
@@ -206,7 +216,10 @@ data ForeignTypeDef = ForeignTypeDef {
 data ForeignEffectDef = ForeignEffectDef {
     foreignEffectName    :: Text,
     foreignEffectLibrary :: Text,
-    foreignEffectOps     :: [(Text, Text, Funct)]
+    foreignEffectOps     :: [(Text, Text, Funct)],
+    foreignEffectDoc     :: Maybe Text,
+    foreignEffectOpDocs  :: Map Text (Maybe Text),
+    foreignEffectOpSpans :: Map Text Span
   } deriving (Show, Eq)
 
 -- | What a @using@ expression calls on every exit from its body: the release
@@ -341,12 +354,14 @@ monoScheme = Scheme [] [] [] Map.empty Map.empty
 data TRecordProp = TRecordProp {
     tMut :: Mutability,
     tName :: Text,
-    tTyp :: Typ
+    tTyp :: Typ,
+    tDoc :: Maybe Text,
+    tSpan :: Span
   }
   deriving (Show, Eq, Ord)
 
 instance Pretty TRecordProp where
-  pretty (TRecordProp m n t) =
+  pretty (TRecordProp m n t _ _) =
     T.unwords [pretty m, n, ":", pretty t]
 
 data EffRow =
@@ -397,13 +412,22 @@ instance Pretty EffCons where
 --   of the effect mention them by taste: a use site @Loop[Int]@ has to
 --   replace exactly the variables the declaration bound, and two different
 --   declarations may well use the same parameter name.
-data EffDef = EffDef Text [Taste] [(Text, Funct)] deriving Show
+data EffDef = EffDef Text [Taste] [(Text, Funct)] (Maybe Text) (Map Text (Maybe Text)) (Map Text Span) deriving Show
 
 effName :: EffDef -> Text
-effName (EffDef n _ _) = n
+effName (EffDef n _ _ _ _ _) = n
+
+effDoc :: EffDef -> Maybe Text
+effDoc (EffDef _ _ _ d _ _) = d
+
+effOpDoc :: EffDef -> Text -> Maybe Text
+effOpDoc (EffDef _ _ _ _ docs _) name = Map.findWithDefault Nothing name docs
+
+effOpSpan :: EffDef -> Text -> Maybe Span
+effOpSpan (EffDef _ _ _ _ _ spans) name = Map.lookup name spans
 
 instance Pretty EffDef where
-  pretty (EffDef n ts ops) =
+  pretty (EffDef n ts ops _ _ _) =
     T.concat [
       "effect ",
       n,
@@ -412,10 +436,13 @@ instance Pretty EffDef where
       " end"
     ]
 
-data RowDef = RowDef Text [Text] EffRow deriving (Show, Generic)
+data RowDef = RowDef Text [Text] EffRow (Maybe Text) deriving (Show, Generic)
+
+rowDoc :: RowDef -> Maybe Text
+rowDoc (RowDef _ _ _ d) = d
 
 instance Pretty RowDef where
-  pretty (RowDef n ts row) = T.concat [
+  pretty (RowDef n ts row _) = T.concat [
       "row ", n,
       if null ts then "" else T.concat ["[", T.intercalate "; " ts, "]"],
       " = ", pretty row
@@ -966,11 +993,17 @@ instance Pretty MatchClause where
 --   A field is a name, a mutability and a type.  The mutability is how the
 --   value the field holds is reached: @val@ is a value, @var@ is a cell the
 --   constructor creates, and @imm@ is a snapshot.
-data EnumCase = EnumCase Text [(Mutability, Text, Typ)]
+data EnumCase = EnumCase Span Text [(Mutability, Text, Typ)] (Maybe Text)
   deriving (Eq, Ord, Show)
 
+enumCaseDoc :: EnumCase -> Maybe Text
+enumCaseDoc (EnumCase _ _ _ d) = d
+
+enumCaseSpan :: EnumCase -> Span
+enumCaseSpan (EnumCase sp _ _ _) = sp
+
 instance Pretty EnumCase where
-  pretty (EnumCase n fs) = T.concat [
+  pretty (EnumCase _ n fs _) = T.concat [
       "| ", n,
       T.concat [T.concat [" (", pretty m, " ", f, " : ", pretty t, ")"]
                | (m, f, t) <- fs]
@@ -981,23 +1014,26 @@ instance Pretty EnumCase where
 --   The type parameters are the rigid variables their fields mention, so a
 --   constructor's scheme quantifies exactly them and `Maybe[Int]` substitutes
 --   the argument for the variable in every field at once.
-data EnumDef = EnumDef Text [Taste] [EnumCase]
+data EnumDef = EnumDef Text [Taste] [EnumCase] (Maybe Text)
   deriving (Eq, Ord, Show)
 
 enumName :: EnumDef -> Text
-enumName (EnumDef n _ _) = n
+enumName (EnumDef n _ _ _) = n
+
+enumDoc :: EnumDef -> Maybe Text
+enumDoc (EnumDef _ _ _ d) = d
 
 enumParams :: EnumDef -> [Taste]
-enumParams (EnumDef _ ps _) = ps
+enumParams (EnumDef _ ps _ _) = ps
 
 enumCases :: EnumDef -> [EnumCase]
-enumCases (EnumDef _ _ cs) = cs
+enumCases (EnumDef _ _ cs _) = cs
 
 enumCaseName :: EnumCase -> Text
-enumCaseName (EnumCase n _) = n
+enumCaseName (EnumCase _ n _ _) = n
 
 enumCaseFields :: EnumCase -> [(Mutability, Text, Typ)]
-enumCaseFields (EnumCase _ fs) = fs
+enumCaseFields (EnumCase _ _ fs _) = fs
 
 -- | The type of a constructor: one arrow per field, ending in the enum
 --   applied to the declaration's parameters.
@@ -1023,7 +1059,7 @@ constructorTyp def c =
       (t:ts) -> tfunc t (buildCurriedEnum ts out)
 
 instance Pretty EnumDef where
-  pretty (EnumDef n ps cs) = T.concat [
+  pretty (EnumDef n ps cs _) = T.concat [
       "enum ", n,
       if null ps then "" else T.concat ["[", T.unwords (map tasteName ps), "]"],
       T.concat (map ((" " <>) . pretty) cs)
@@ -1033,46 +1069,58 @@ instance Pretty EnumDef where
 --   type checker reports duplicates, which are found after elaboration has
 --   thrown the syntax away, so the position has to travel with the node.
 data TopLevelStat =
-  SFunctDef Span FunctDecl
-  | SConstDef Span ConstDecl
-  | STypeDef Span Text [Text] {-[String]-} Typ
-  | SEffDef Span EffDef
-  | SForeignEffectDef Span ForeignEffectDef
-  | SForeignTypeDef Span ForeignTypeDef
-  | SOpaqueDef Span OpaqueDef
-  | SRowDef Span RowDef
-  | SEnumDef Span EnumDef
+  SFunctDef Span FunctDecl (Maybe Text)
+  | SConstDef Span ConstDecl (Maybe Text)
+  | STypeDef Span Text [Text] {-[String]-} Typ (Maybe Text)
+  | SEffDef Span EffDef (Maybe Text)
+  | SForeignEffectDef Span ForeignEffectDef (Maybe Text)
+  | SForeignTypeDef Span ForeignTypeDef (Maybe Text)
+  | SOpaqueDef Span OpaqueDef (Maybe Text)
+  | SRowDef Span RowDef (Maybe Text)
+  | SEnumDef Span EnumDef (Maybe Text)
   deriving (Show, Generic)
 instance Sexp TopLevelStat where sexp = show
 
 -- | The position of a declaration, whatever its kind.
 topLevelSpan :: TopLevelStat -> Span
 topLevelSpan = \case
-  SFunctDef s _ -> s
-  SConstDef s _ -> s
-  STypeDef s _ _ _ -> s
-  SEffDef s _ -> s
-  SForeignEffectDef s _ -> s
-  SForeignTypeDef s _ -> s
-  SOpaqueDef s _ -> s
-  SRowDef s _ -> s
-  SEnumDef s _ -> s
+  SFunctDef s _ _ -> s
+  SConstDef s _ _ -> s
+  STypeDef s _ _ _ _ -> s
+  SEffDef s _ _ -> s
+  SForeignEffectDef s _ _ -> s
+  SForeignTypeDef s _ _ -> s
+  SOpaqueDef s _ _ -> s
+  SRowDef s _ _ -> s
+  SEnumDef s _ _ -> s
+
+topLevelDoc :: TopLevelStat -> Maybe Text
+topLevelDoc = \case
+  SFunctDef _ _ d -> d
+  SConstDef _ _ d -> d
+  STypeDef _ _ _ _ d -> d
+  SEffDef _ _ d -> d
+  SForeignEffectDef _ _ d -> d
+  SForeignTypeDef _ _ d -> d
+  SOpaqueDef _ _ d -> d
+  SRowDef _ _ d -> d
+  SEnumDef _ _ d -> d
 
 instance Pretty TopLevelStat where
   pretty = \case
-    SFunctDef _ f -> pretty f
-    SConstDef _ c -> pretty c
-    STypeDef _ n ps t -> T.concat
+    SFunctDef _ f _ -> pretty f
+    SConstDef _ c _ -> pretty c
+    STypeDef _ n ps t _ -> T.concat
       [ "type ", n
       , if null ps then "" else T.concat [" [", T.unwords ps, "]"]
       , " = ", pretty t
       ]
-    SRowDef _ r -> pretty r
-    SEffDef _ e -> pretty e
-    SForeignEffectDef _ e -> pretty e
-    SForeignTypeDef _ d -> T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
-    SOpaqueDef _ d -> T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
-    SEnumDef _ e -> pretty e
+    SRowDef _ r _ -> pretty r
+    SEffDef _ e _ -> pretty e
+    SForeignEffectDef _ e _ -> pretty e
+    SForeignTypeDef _ d _ -> T.concat ["foreign '", foreignLibrary d, "' type ", foreignName d, " ", foreignClose d]
+    SOpaqueDef _ d _ -> T.concat ["opaque type ", opaqueName d, " = ", pretty (opaqueRepr d)]
+    SEnumDef _ e _ -> pretty e
 
 data FunctDecl = FunctDecl {
   fName  :: Text,
@@ -1204,7 +1252,7 @@ typeArgToTyp = \case
   TAArray t -> TArray (typeArgToTyp t) (RClosed [])
   TAPair l r -> TPair (typeArgToTyp l) (typeArgToTyp r) (RClosed [])
   TAFunct i o -> TFunct (Funct (typeArgToTyp i) (typeArgToTyp o) (RClosed []))
-  TARecord props -> TRecord [TRecordProp m n (typeArgToTyp t) | TARecordProp m n t <- props] (RClosed [])
+  TARecord props -> TRecord [TRecordProp m n (typeArgToTyp t) Nothing noSpan | TARecordProp m n t <- props] (RClosed [])
   TAEnum n args -> TEnum n args
   TAOpaque m n args -> TOpaque m n args
   TAForeign l n -> TForeign l n
@@ -1230,7 +1278,7 @@ typToTypeArg = \case
   TPair l r (RClosed []) -> TAPair <$> typToTypeArg l <*> typToTypeArg r
   TFunct (Funct i o (RClosed [])) -> TAFunct <$> typToTypeArg i <*> typToTypeArg o
   TRecord props (RClosed []) ->
-    TARecord <$> traverse (\(TRecordProp m n t) -> TARecordProp m n <$> typToTypeArg t) props
+    TARecord <$> traverse (\(TRecordProp m n t _ _) -> TARecordProp m n <$> typToTypeArg t) props
   TEnum n args -> Just (TAEnum n args)
   TOpaque m n args -> Just (TAOpaque m n args)
   TForeign l n -> Just (TAForeign l n)

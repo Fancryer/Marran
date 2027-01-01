@@ -274,7 +274,7 @@ skolemEscapesType target = \case
   TFunct (Funct i o row) ->
     skolemEscapesType target i || skolemEscapesType target o || skolemEscapesRow target row
   TRecord props r ->
-    any (\(TRecordProp _ _ t) -> skolemEscapesType target t) props
+    any (\(TRecordProp _ _ t _ _) -> skolemEscapesType target t) props
       || skolemEscapesRow target r
   TEnum _ args -> any (skolemEscapesTypeArg target) args
   TOpaque _ _ args -> any (skolemEscapesTypeArg target) args
@@ -316,7 +316,7 @@ lowerTypeTo target = \case
   TFunct (Funct i o row) ->
     TFunct $ Funct (lowerTypeTo target i) (lowerTypeTo target o) $ lowerRowTo target row
   TRecord props r ->
-      TRecord [TRecordProp m n $ lowerTypeTo target t | TRecordProp m n t <- props] $ lowerRowTo target r
+      TRecord [TRecordProp m n (lowerTypeTo target t) d sp | TRecordProp m n t d sp <- props] $ lowerRowTo target r
   TEnum n args -> TEnum n $ map (lowerTypeArgTo target) args
   TOpaque m n args -> TOpaque m n $ map (lowerTypeArgTo target) args
   TForall ts es rs els rls t -> TForall ts es rs els rls $ lowerTypeTo target t
@@ -458,8 +458,8 @@ applyTypeSubst scope = go (0 :: Int)
    TFunct (Funct i o fxs) ->
      TFunct <$> (Funct <$> go fuel i <*> go fuel o <*> applyEffRowSubst scope fxs)
    TRecord props r -> do
-     props' <- traverse (\(TRecordProp mut name typ) ->
-         TRecordProp mut name <$> go fuel typ
+     props' <- traverse (\(TRecordProp mut name typ d sp) ->
+         TRecordProp mut name <$> go fuel typ <*> pure d <*> pure sp
        ) props
      r' <- applyEffRowSubst scope r
      pure $ TRecord props' r'
@@ -636,7 +636,7 @@ joinTypes scope t1 t2 = go (64 :: Int) scope t1 t2
     joinField :: ([TRecordProp], Scope) -> (TRecordProp, TRecordProp) -> TypeCheckM ([TRecordProp], Scope)
     joinField (acc, s) (a, b) = do
       (t, s') <- joinTypes s (tTyp a) (tTyp b)
-      pure (acc <> [TRecordProp (tMut a) (tName a) t], s')
+      pure (acc <> [TRecordProp (tMut a) (tName a) t (tDoc a) (tSpan a)], s')
 
 -- | The row of a joined aggregate: the union of the two, because the pending
 --   row of an aggregate bounds the rows of all its components, so it has to

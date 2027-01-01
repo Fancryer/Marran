@@ -75,7 +75,7 @@ unspannedNodes (Module header stats) =
     topLevel stat =
       spanCheck ("declaration at line " <> show (spanStartLine (topLevelSpan stat))) (topLevelSpan stat)
         <> case stat of
-          FunctDef _ n _ _ _ _ _ b -> prefix ("in funct " <> T.unpack n <> ": ") (walkBlock b)
+          FunctDef _ n _ _ _ _ _ b _ -> prefix ("in funct " <> T.unpack n <> ": ") (walkBlock b)
           _ -> []
 
 prefix :: String -> [Bad] -> [Bad]

@@ -42,6 +42,8 @@ data MorkoCommand
     --   package's versions.  It never resolves, fetches or writes.
     MorkoList List
   | MorkoInit (Maybe Text)
+  | MorkoDoc Text
+  | MorkoDocs FilePath
   | MorkoYank Text Text
   | MorkoCompletions Shell
   deriving (Eq, Show)
@@ -155,7 +157,7 @@ commandOf flags words'
   | flagVersion flags, null words' = Right MorkoVersion
   | flagVersion flags = Left "`--version` takes no command"
   | flagBuild flags, words' /= ["index", "check"] = Left "`--build` is only for `index check`"
-  | isJust (flagOut flags), words' /= ["index", "site"] = Left "`--out` is only for `index site`"
+  | isJust (flagOut flags), words' /= ["index", "site"] && words' /= ["docs"] = Left "`--out` is only for `index site` and `docs`"
   | flagDryRun flags, not remote = Left "`--dry-run` is only for `publish` and `yank`"
   | isJust (flagToken flags), not remote = Left "`--token` is only for `publish` and `yank`"
   | isJust (flagIndex flags), not remote = Left "`--index` is only for `publish` and `yank`"
@@ -181,6 +183,13 @@ commandOf flags words'
       ["init"] -> Right (MorkoInit Nothing)
       ["init", name] -> Right (MorkoInit (Just (T.pack name)))
       ("init" : _) -> Left "`init` takes at most one directory name"
+      ["doc", name] -> Right (MorkoDoc (T.pack name))
+      ["doc"] -> Left "`doc` needs a declaration name"
+      ("doc" : _) -> Left "`doc` takes one declaration name"
+      ["docs"] -> case flagOut flags of
+        Just directory -> Right (MorkoDocs directory)
+        Nothing -> Left "`docs` needs `--out DIR`"
+      ("docs" : _) -> Left "`docs` takes only `--out DIR`"
       "yank" : rest -> yankCommand rest
       "add" : rest -> addCommand flags rest
       ["remove", name] -> Right (MorkoRemove (T.pack name))
@@ -343,6 +352,7 @@ usageLines =
   , "       morko add --git <url> --rev <rev> <name>"
   , "       morko index build|check [--build] [--offline]"
   , "       morko index site --out DIR"
+  , "       morko docs --out DIR"
   , "       morko publish [--dry-run] [--token TOKEN] [--index GIT-URL]"
   , "       morko list [<name>] [--registry|--local] [--format av]"
   , "       morko init [NAME]"

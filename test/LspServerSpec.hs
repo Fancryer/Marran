@@ -122,7 +122,8 @@ smoke executable = do
       cleared `shouldSatisfy` isJust
 
       send hin (hoverRequest uri 2 2 7)
-      hover <- waitFor hout 60 (has "\"id\":2" .&&. has "contents")
+      hover <- waitFor hout 60
+        (has "\"id\":2" .&&. has "contents" .&&. has "```" .&&. has "Defined in")
       hover `shouldSatisfy` isJust
 
       send hin (definitionRequest uri 3 6 3)

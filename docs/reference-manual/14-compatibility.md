@@ -90,7 +90,13 @@ and per-generator guards, finite range literals and the native
 `Arrays::range`/`Arrays::range.` functions, and shallow array spread; the
 BAMSE `builtinVersion` becomes 3, so an index or unit built for the older
 native table is rejected as stale, and the eight standard-library packages
-move to `0.3.0.6` with compiler range `>=0.3.0.6 <0.4.0`.  In particular, the
+move to `0.3.0.6` with compiler range `>=0.3.0.6 <0.4.0`.  `0.3.0.7` adds
+structured hover and declaration documentation comments: documentation is
+attached to declarations, enumeration cases, effect operations, record fields
+and module headers, stored in the `ilyn` interface as format version 4
+(versions 1–3 are still read as having no documentation), and excluded from
+`publicHash`; `morko doc`, `morko docs` and the registry site consume the same
+structure.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -188,9 +194,10 @@ operator partially applied.
 
 The interface and archive formats state their supported versions:
 
-- `ilyn` `formatVersion` 1 and 2 are read; 2 is written; any other version is
-  refused (`E0023`).  The compiler writes interfaces but does not read them
-  back as a cache, so a stale interface does not skip checking.
+- `ilyn` `formatVersion` 1–4 are read; 4 is written; any other version is
+  refused (`E0023`).  Versions 1–3 have no documentation fields and read as
+  having no documentation.  The compiler writes interfaces but does not read
+  them back as a cache, so a stale interface does not skip checking.
 - BAMSE `formatVersion` 3 is the archive format; any other version is refused
   (`E0024`).
 - `marr.bamse` index `formatVersion` 1 and `builtinVersion` 3 are the index

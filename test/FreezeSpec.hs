@@ -11,6 +11,7 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Data.Text (Text)
 import Test.Hspec
+import Span (noSpan)
 
 import qualified Eff
 import qualified Infer
@@ -274,9 +275,11 @@ fSpec = do
       runWithScope (\scope -> do
         r <- freshMetaM
         let typ = TRecord
-              [ TRecordProp Var "callback" $
-                  TFunct $ Funct TInt TInt $
-                    ROpen [label "Cell", label "IO"] r
+              [ TRecordProp Var "callback"
+                  (TFunct $ Funct TInt TInt $
+                    ROpen [label "Cell", label "IO"] r)
+                  Nothing
+                  noSpan
               ]
               (RClosed [])
         (scope', frozen) <- Infer.freezeTyp scope typ
@@ -284,7 +287,7 @@ fSpec = do
       ) `expectRight` (\(r, scope', frozen) -> do
         case frozen of
           TRecord [TRecordProp Val "callback"
-            (TFunct (Funct TInt TInt (ROpen [io] tailVar)))] _ -> do
+            (TFunct (Funct TInt TInt (ROpen [io] tailVar))) _ _] _ -> do
               io `shouldBe` label "IO"
               tailVar `shouldBe` r
           _ -> expectationFailure $

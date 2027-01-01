@@ -26,11 +26,11 @@ import list [List Nil Cons reverse of_array to_array]
 
 enum Json
 | JNull
-| JBool (val value Boolean)
-| JNumber (val value Float)
-| JString (val value String)
-| JArray (val value [Json])
-| JObject (val value [String, Json])
+| JBool (value Boolean)
+| JNumber (value Float)
+| JString (value String)
+| JArray (value [Json])
+| JObject (value [String, Json])
 
 //| Character helpers.  `chars` and `chr` guarantee a valid code point, so the
 //| `Error` branch is unreachable here.

@@ -21,8 +21,7 @@ module Main
 import @native Numbers [+]
 import @native Output [sayn]
 
-funct main () : {Output} () =
-  sayn (+ 1 2)
+funct main () : {Output} () = sayn (+ 1 2)
 ```
 
 A native name resolves like a declared one: `Output::sayn` is the qualified
@@ -107,8 +106,7 @@ module Main
 import @native Output [sayn]
 import prelude [Maybe Some is_some]
 
-funct main () : {Output} () =
-  sayn (is_some (Some 1))
+funct main () : {Output} () = sayn (is_some (Some 1))
 ```
 
 `Map` and `Set` are records that store the comparator in the value.  The
@@ -317,13 +315,13 @@ The groups are:
   import list [List of_array to_array as list_to_array]
   import iter [Iter to_array as iter_to_array]
 
-  val threes = init 3 7;                       //| [7, 7, 7]
-  val squares = make 4 {i = * i i};            //| [0, 1, 4, 9]
-  val evens = [x | x in [1, 2, 3, 4] if == 0 (% x 2)];  //| [2, 4]
-  val pairs = [ (x, y) | x in [1, 2] | y in [3, 4] ];   //| [(1, 3), (1, 4), (2, 3), (2, 4)]
-  val both = [... [1, 2], ... [3]];            //| [1, 2, 3]
-  val up = range 0 1 3;                        //| [0, 1, 2, 3]
-  val halves = [0.0, 0.5; 1.0];                //| [0.0, 0.5, 1.0]
+  val threes = init 3 7; //| [7, 7, 7]
+  val squares = make 4 {i = * i i}; //| [0, 1, 4, 9]
+  val evens = [x | x in [1, 2, 3, 4] if == 0 (% x 2)]; //| [2, 4]
+  val pairs = [(x, y) | x in [1, 2] | y in [3, 4]]; //| [(1, 3), (1, 4), (2, 3), (2, 4)]
+  val both = [... [1, 2], ... [3]]; //| [1, 2, 3]
+  val up = range 0 1 3; //| [0, 1, 2, 3]
+  val halves = [0.0, 0.5; 1.0]; //| [0.0, 0.5, 1.0]
   ```
 
   `init` shares one evaluated cell in every element; `make` calls its
@@ -345,9 +343,7 @@ The groups are:
 The effect modules are ordinary operations with a row:
 
 ```marr
-funct ask_name () : {Input; Output} () =
-  say 'name? ';
-  sayn (read_string ())
+funct ask_name () : {Input; Output} () = say 'name? '; sayn (read_string ())
 ```
 
 `read_string` consumes one line, without interpreting quotes; `read_int`,

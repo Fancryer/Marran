@@ -200,7 +200,7 @@ shapeWith env = \case
   TArray el _ -> ShapeArray (typeRepWithEnums env el)
   TPair a b _ -> ShapePair (typeRepWithEnums env a) (typeRepWithEnums env b)
   TRecord props _ ->
-    ShapeRecord [TypeRepProp m n (typeRepWithEnums env t) | TRecordProp m n t <- props]
+    ShapeRecord [TypeRepProp m n (typeRepWithEnums env t) | TRecordProp m n t _ _ <- props]
   TEnum n args -> ShapeEnum n args
   TVar v -> ShapeVar (tasteName v)
   TFlat n -> ShapeUnsupported ("the opaque type `" <> n <> "`")
@@ -237,7 +237,7 @@ collectEnums lookupEnum = go Set.empty
       TArray el _ -> go seen el
       TPair a b _ -> Map.union (go seen a) (go seen b)
       TFunct (Funct i o _) -> Map.union (go seen i) (go seen o)
-      TRecord props _ -> Map.unions [go seen t | TRecordProp _ _ t <- props]
+      TRecord props _ -> Map.unions [go seen t | TRecordProp _ _ t _ _ <- props]
       _ -> Map.empty
 
 -- | The constructors of the enum a representation stands for, with each
@@ -952,7 +952,7 @@ typeOfTypedExpr = \case
     typeOfTypedExpr f >>= \case
       TFunct (Funct _ ret' _) -> pure ret'
       r -> Left $ "typeOfTypedExpr [TEApply]| Apply of non-function: " <> T.pack (show r)
-  TERecord _ props r -> Right $ TRecord [TRecordProp mut name t | TERecordProp mut name t _ <- props] r
+  TERecord _ props r -> Right $ TRecord [TRecordProp mut name t Nothing noSpan | TERecordProp mut name t _ <- props] r
   -- TEWith _ _ _ t -> t
   TEHandle _ t -> Right t
   TEParen block -> typeOfTypedBlock block

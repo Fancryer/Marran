@@ -28,9 +28,8 @@ marker stands immediately before the name; the type annotation is only a type
 and does not make a binding recursive:
 
 ```marr
-val rec fact : Int -> Int =
-  {(n Int) = if == n 0 then 1 else * n (fact (- n 1))};
-sayn (fact 5);   //| 120
+val rec fact : Int -> Int = {(n Int) = if == n 0 then 1 else * n (fact (- n 1))};
+sayn (fact 5); //| 120
 ```
 
 `rec` also works without an annotation: the name is inferred at a fresh
@@ -68,8 +67,8 @@ spell the same name.  The result is `2`.
 A `let` expression binds for its body only:
 
 ```marr
-sayn (let x = 20 in + x 1);   //| 21
-sayn x;                       //| 1
+sayn (let x = 20 in + x 1); //| 21
+sayn x; //| 1
 ```
 
 `let` accepts a small pattern: a name, `_`, `()`, a tuple of patterns, or a
@@ -80,9 +79,10 @@ to `match`, which chapter 11 covers.
 A single name may be marked `rec`, exactly as a `val` is:
 
 ```marr
-sayn (let rec fact : Int -> Int =
-        {(n Int) = if == n 0 then 1 else * n (fact (- n 1))} in
-      fact 5);   //| 120
+sayn
+  (let rec fact : Int -> Int = {(n Int) = if == n 0 then 1 else * n (fact (- n 1))} in
+   fact 5
+  ); //| 120
 ```
 
 `let rec x = e` where `e` does not mention `x` is an ordinary `let x = e`: the
@@ -100,7 +100,7 @@ The final expression is the value of the block.  Parentheses turn a block into
 an expression:
 
 ```marr
-val result = (val a = 2; val b = 3; * a b);   //| 6
+val result = (val a = 2; val b = 3; * a b); //| 6
 ```
 
 A function body is a block too, so `funct main () : ... = <block>` is the

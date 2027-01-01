@@ -15,8 +15,12 @@ module Lsp.Analysis
   , analysisOfElaborated
   , sourceFor
   , Hover(..)
+  , HoverBlock(..)
+  , HoverSource(..)
   , hoverAt
   , hoverMarkdown
+  , documentationByName
+  , allDocumentation
   , Location(..)
   , definitionAt
   , Completion(..)
@@ -54,10 +58,20 @@ import Data.Maybe (listToMaybe)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
-import System.FilePath (dropExtension, makeRelative, normalise, takeDirectory)
+import System.FilePath (dropExtension, makeRelative, normalise, splitDirectories, takeDirectory, takeFileName)
 
+import Documentation (Hover(..), HoverBlock(..), HoverSource(..), plainHover, hoverMarkdown)
+import qualified Ast
+import qualified Parser as P
+import Lexer (LToken(..))
+import Span (Span(..), isNoSpan, noSpan, mergeSpans)
+import Text.Megaparsec (SourcePos(..), unPos)
 import qualified BuiltinNames
 import qualified Builtins
+import qualified NativeDocs
+import qualified StdlibSources
+import Unify (TypeCheckState(..), evalTypeCheckM)
+import qualified Scope
 import ErrorContext (Diagnostic(..), Label(..))
 import Infer (Interface(..), declaredInterface)
 import Module (
@@ -65,7 +79,6 @@ import Module (
     ModuleHeader(..), Program(..), QualifiedAlias(..), moduleAt, namespaceOf,
     tableEntries, unitModules
   )
-import Span (Span(..), isNoSpan)
 import qualified Types
 import qualified TypedIR
 import Loader (DiskModule(..))
@@ -138,7 +151,7 @@ nameTablesOf elaborated typed = R.NameTables
   { R.tableConstructors = Map.fromList
       [ (normalise path, Set.fromList
           [ Types.enumCaseName constructor
-          | Types.SEnumDef _ declaration <- modDecls m
+          | Types.SEnumDef _ declaration _ <- modDecls m
           , constructor <- Types.enumCases declaration
           ])
       | unit <- progUnits elaborated
@@ -179,7 +192,7 @@ fieldShapesOf program = Map.fromList
       TypedIR.TERecordNode _ props _ ->
         let shape = pretty (Types.TRecord
               [ Types.TRecordProp (TypedIR.terMut prop) (TypedIR.terName prop)
-                  (TypedIR.terType prop)
+                  (TypedIR.terType prop) Nothing noSpan
               | prop <- props
               ] (Types.RClosed []))
         in [ ((TypedIR.teSpan (TypedIR.terExpr prop), TypedIR.terName prop), shape)
@@ -195,11 +208,99 @@ fieldShapesOf program = Map.fromList
 sourceFor :: Analysis -> FilePath -> Maybe Text
 sourceFor analysis file = Map.lookup (normalise file) (analysisSources analysis)
 
--- | What to show above a cursor.
-data Hover = Hover
-  { hoverText  :: Text
-  , hoverRange :: Maybe Range
-  } deriving (Eq, Show)
+-- | The native signatures, keyed by (module, declared name).  They are
+--   independent of the program being checked.
+nativeSchemes :: Map (Text, Text) Types.TypeScheme
+nativeSchemes = Map.fromList
+  [ friendlyNative entry
+  | entry <- either (const []) id
+      (evalTypeCheckM Scope.allNativeEntries
+        (TypeCheckState (0, 0, 0) 0 [] [] Set.empty))
+  ]
+
+friendlyNative :: (Text, Text, [Types.Taste], [Types.Taste], Types.Typ)
+  -> ((Text, Text), Types.TypeScheme)
+friendlyNative (m, n, tvs, rvs, typ) =
+  let typeSub = zip tvs [ Types.Bound (T.pack ("T" <> show i)) (-1 - i)
+                        | i <- [0 :: Int ..] ]
+      rowSub = zip rvs [ Types.Bound (T.pack ("R" <> show i)) (-1000 - i)
+                       | i <- [0 :: Int ..] ]
+      sub = typeSub <> rowSub
+      typ' = renameTypIn sub typ
+  in ((m, n), Types.Scheme (map snd typeSub) [] (map snd rowSub)
+        Map.empty Map.empty typ')
+  where
+    renameTaste sub t = maybe t id (lookup t sub)
+    renameTypIn sub = \case
+      Types.TVar t -> Types.TVar (renameTaste sub t)
+      Types.TArray t r -> Types.TArray (renameTypIn sub t) (renameRowIn sub r)
+      Types.TPair l r fx ->
+        Types.TPair (renameTypIn sub l) (renameTypIn sub r) (renameRowIn sub fx)
+      Types.TFunct (Types.Funct i o fx) ->
+        Types.TFunct (Types.Funct (renameTypIn sub i) (renameTypIn sub o)
+          (renameRowIn sub fx))
+      Types.TRecord props r ->
+        Types.TRecord [ p {Types.tTyp = renameTypIn sub (Types.tTyp p)} | p <- props ]
+          (renameRowIn sub r)
+      Types.TEnum name args -> Types.TEnum name (map (renameArgIn sub) args)
+      Types.TOpaque m' n' args -> Types.TOpaque m' n' (map (renameArgIn sub) args)
+      Types.TForall ts es rs els rls body ->
+        Types.TForall (map (renameTaste sub) ts) (map (renameTaste sub) es)
+          (map (renameTaste sub) rs) els rls (renameTypIn sub body)
+      t -> t
+    renameRowIn sub = \case
+      Types.RClosed cs -> Types.RClosed (map (renameConsIn sub) cs)
+      Types.ROpen cs t -> Types.ROpen (map (renameConsIn sub) cs) (renameTaste sub t)
+      Types.RVar t -> Types.RVar (renameTaste sub t)
+    renameConsIn sub = \case
+      Types.EffCons (Types.ECons name args) ->
+        Types.EffCons (Types.ECons name (map (renameArgIn sub) args))
+      Types.EVar t -> Types.EVar (renameTaste sub t)
+    renameArgIn sub = \case
+      Types.TAVar t -> Types.TAVar (renameTaste sub t)
+      Types.TAArray t -> Types.TAArray (renameArgIn sub t)
+      Types.TAPair l r -> Types.TAPair (renameArgIn sub l) (renameArgIn sub r)
+      Types.TAFunct i o -> Types.TAFunct (renameArgIn sub i) (renameArgIn sub o)
+      Types.TARecord props ->
+        Types.TARecord [ Types.TARecordProp m n (renameArgIn sub t)
+                       | Types.TARecordProp m n t <- props ]
+      Types.TAEnum name args -> Types.TAEnum name (map (renameArgIn sub) args)
+      Types.TAOpaque m' n' args -> Types.TAOpaque m' n' (map (renameArgIn sub) args)
+      arg -> arg
+
+nativeExamples :: Text -> [HoverBlock]
+nativeExamples name = map one (NativeDocs.examples name)
+  where
+    one (NativeDocs.NativeCode code) = HoverCode code
+    one (NativeDocs.NativeText text) = HoverText text
+
+-- | The package and version a module path belongs to, when it is one of the
+--   bundled standard-library modules.
+packageInfoPath :: FilePath -> Maybe (Text, Text)
+packageInfoPath path = case splitDirectories (normalise path) of
+  ("packages" : pkg : _)
+    | any (\(n, _, _) -> n == T.pack pkg) StdlibSources.builtin ->
+        Just (T.pack pkg, StdlibSources.version)
+  _ -> Nothing
+
+definedInFor :: Analysis -> FilePath -> Maybe Text
+definedInFor analysis path = do
+  m <- moduleAt (analysisElaborated analysis) path
+  pure $ case packageInfoPath path of
+    Just (pkg, version) ->
+      mhName (modHeader m) <> " (" <> pkg <> " " <> version <> ")"
+    Nothing -> T.pack path
+
+sourceLink :: Analysis -> FilePath -> Span -> Maybe HoverSource
+sourceLink analysis file sp
+  | isNoSpan sp = Nothing
+  | otherwise = case sourceFor analysis file of
+      Nothing -> Nothing
+      Just _ -> Just HoverSource
+        { hoverSourceFile = file
+        , hoverSourceLine = spanStartLine sp
+        , hoverSourceColumn = spanStartColumn sp
+        }
 
 -- | A place another file (or the same one) declares a name.
 data Location = Location
@@ -262,15 +363,15 @@ declsOf (Module _ stats) = concatMap declsOfStat stats
 
 declsOfStat :: Types.TopLevelStat -> [Decl]
 declsOfStat = \case
-  Types.SFunctDef sp d -> [Decl (Types.fName d) KindFunct sp]
-  Types.SConstDef sp d -> [Decl (Types.constName d) KindVal sp]
-  Types.STypeDef sp n _ _ -> [Decl n KindType sp]
-  Types.SEffDef sp d -> [Decl (Types.effName d) KindEffect sp]
-  Types.SForeignEffectDef sp d -> [Decl (Types.foreignEffectName d) KindEffect sp]
-  Types.SForeignTypeDef sp d -> [Decl (Types.foreignName d) KindType sp]
-  Types.SOpaqueDef sp d -> [Decl (Types.opaqueName d) KindType sp]
-  Types.SRowDef sp (Types.RowDef n _ _) -> [Decl n KindRow sp]
-  Types.SEnumDef sp d ->
+  Types.SFunctDef sp d _ -> [Decl (Types.fName d) KindFunct sp]
+  Types.SConstDef sp d _ -> [Decl (Types.constName d) KindVal sp]
+  Types.STypeDef sp n _ _ _ -> [Decl n KindType sp]
+  Types.SEffDef sp d _ -> [Decl (Types.effName d) KindEffect sp]
+  Types.SForeignEffectDef sp d _ -> [Decl (Types.foreignEffectName d) KindEffect sp]
+  Types.SForeignTypeDef sp d _ -> [Decl (Types.foreignName d) KindType sp]
+  Types.SOpaqueDef sp d _ -> [Decl (Types.opaqueName d) KindType sp]
+  Types.SRowDef sp (Types.RowDef n _ _ _) _ -> [Decl n KindRow sp]
+  Types.SEnumDef sp d _ ->
     Decl (Types.enumName d) KindEnum sp
       : [ Decl (Types.enumCaseName c) KindFunct sp
         | c <- Types.enumCases d ]
@@ -374,9 +475,648 @@ identifierAt src (Position line column)
 -- ---------------------------------------------------------------------------
 -- Hover
 
+-- | Hover on syntax positions that are not declarations or names: keywords,
+--   clause punctuation and patterns.  The AST supplies the construct's span;
+--   the typed program supplies its type.
+syntaxHover :: Analysis -> FilePath -> Position -> Maybe Hover
+syntaxHover analysis file position = do
+  src <- sourceFor analysis file
+  token <- tokenAtPosition file src position
+  ast <- either (const Nothing) Just (P.parseFromTextNamed file P.chunk src)
+  let word = synText token
+      exps = astExpressions ast
+      plain span' typ = (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src span') }
+      typeOfExp e = do
+        expr <- typedExprAt analysis file (Ast.expSpan e)
+        either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
+      typeOfBlock b = do
+        let Ast.Block _ result = b
+        typeOfExp result
+  case word of
+    "if" -> ifHover ast src token exps typeOfExp
+    "then" -> thenHover analysis file src token exps typeOfExp typeOfBlock
+    "else" -> elseHover src token exps typeOfExp
+    "match" -> do
+      e <- pickSmallest Ast.expSpan
+        [ e | e@(Ast.Exp _ (Ast.NMatch _ _)) <- exps
+            , withinPosition src (Ast.expSpan e) position ]
+      typ <- typeOfExp e
+      pure (plain (Ast.expSpan e) typ)
+    "let" -> wholeLetUsing src token exps typeOfExp
+    "using" -> wholeLetUsing src token exps typeOfExp
+    "in" -> wholeLetUsing src token exps typeOfExp
+    "under" -> underHover src token exps typeOfExp
+    "handle" -> underHover src token exps typeOfExp
+    "to" -> underToHover src token exps typeOfBlock
+    "=>" -> arrowHover src token ast typeOfBlock
+    _ -> handlerNameHover analysis file src token ast
+           <|> patternHover analysis file src token ast
+
+pickSmallest :: (a -> Span) -> [a] -> Maybe a
+pickSmallest spanOf = \case
+  [] -> Nothing
+  (x : xs) -> Just (foldl choose x xs)
+  where
+    choose a b
+      | spanSize (spanOf b) < spanSize (spanOf a) = b
+      | otherwise = a
+
+pickEarliest :: (a -> Position) -> [a] -> Maybe a
+pickEarliest keyOf = \case
+  [] -> Nothing
+  (x : xs) -> Just (foldl choose x xs)
+  where
+    choose a b
+      | keyOf b < keyOf a = b
+      | otherwise = a
+
+tokensOf :: FilePath -> Text -> Maybe [SynToken]
+tokensOf file src = map toSynToken <$> either (const Nothing) Just (P.parseTokensNamed file src)
+  where
+    toSynToken (LToken pos tok) =
+      let start = Position (unPos (sourceLine pos) - 1) (unPos (sourceColumn pos) - 1)
+          len = T.length (pretty tok)
+          range = Range start (Position (posLine start) (posCharacter start + len))
+      in SynToken (pretty tok) range
+
+tokenAtPosition :: FilePath -> Text -> Position -> Maybe SynToken
+tokenAtPosition file src position = do
+  toks <- tokensOf file src
+  tokenInPosition position toks
+
+tokenInPosition :: Position -> [SynToken] -> Maybe SynToken
+tokenInPosition position toks =
+  let candidates = [ t | t <- toks, containsPosition (synRange t) position ]
+      strict t = let Range start end = synRange t
+                 in start <= position && position < end
+  in find strict candidates <|> listToMaybe candidates
+
+data SynToken = SynToken
+  { synText  :: Text
+  , synRange :: Range
+  }
+
+synPos :: SynToken -> Position
+synPos token = rangeStart (synRange token)
+
+synEnd :: SynToken -> Position
+synEnd token = rangeEnd (synRange token)
+
+nextTokenAfter :: FilePath -> Text -> Position -> Maybe SynToken
+nextTokenAfter file src position = do
+  toks <- tokensOf file src
+  listToMaybe [ t | t <- toks, synPos t >= position ]
+
+withinPosition :: Text -> Span -> Position -> Bool
+withinPosition src sp position =
+  not (isNoSpan sp) && containsPosition (rangeOfSpan src sp) position
+
+spanSize :: Span -> (Int, Int)
+spanSize sp = (spanEndLine sp - spanStartLine sp, spanEndColumn sp - spanStartColumn sp)
+
+astExpressions :: Ast.Chunk -> [Ast.Exp]
+astExpressions (Module _ stats) = concatMap one stats
+  where
+    one = \case
+      Ast.FunctDef _ _ _ _ _ _ _ body _ -> blockExprs body
+      Ast.ConstDef _ _ _ e _ -> exprs e
+      _ -> []
+    blockExprs (Ast.Block stats' result) =
+      concatMap statExprs stats' <> exprs result
+    statExprs (Ast.BlockStat _ node) = case node of
+      Ast.BExpNode e -> exprs e
+      Ast.BBindDefNode (Ast.BindDef _ _ _ e _) -> exprs e
+      Ast.BAssignNode (Ast.Assign _ _ e) -> exprs e
+    exprs e@(Ast.Exp _ node) = e : case node of
+      Ast.NApply f x -> exprs f <> exprs x
+      Ast.NDollar f x -> exprs f <> exprs x
+      Ast.NLiteral literal -> literalExprs literal
+      Ast.NPair l r -> exprs l <> exprs r
+      Ast.NLet _ w b -> exprs w <> exprs b
+      Ast.NUsing _ w b -> exprs w <> exprs b
+      Ast.NBacktick _ l r -> exprs l <> exprs r
+      Ast.NPropAccess e' _ -> exprs e'
+      Ast.NIfThenElse c t f -> exprs c <> exprs t <> exprs f
+      Ast.NUnder u -> underExprs u
+      Ast.NResume e' -> exprs e'
+      Ast.NParen b -> blockExprs b
+      Ast.NWith e' _ _ -> exprs e'
+      Ast.NAnnot e' _ -> exprs e'
+      Ast.NMatch subj clauses -> exprs subj <> concatMap clauseExprs clauses
+      Ast.NName _ -> []
+      where
+        clauseExprs (Ast.MatchClause _ guard' body) =
+          maybe [] exprs guard' <> blockExprs body
+        underExprs (Ast.Under _ b clauses _ t) =
+          blockExprs b
+            <> concat [ blockExprs body | Ast.HandlerClause _ _ body <- clauses ]
+            <> blockExprs t
+    literalExprs = \case
+      Ast.LAtom _ -> []
+      Ast.LArray (Ast.ArrayLiteral entries) -> concatMap entry entries
+      Ast.LArray (Ast.ArrayRange a b c) -> exprs a <> exprs b <> exprs c
+      Ast.LArray (Ast.ArrayComprehension element gens) ->
+        exprs element <> concatMap gen gens
+      Ast.LLambda (Ast.LambdaLiteral _ _ _ body) -> blockExprs body
+      Ast.LRecord (Ast.RecordLiteral base binds) ->
+        maybe [] exprs base <> concatMap bind binds
+      where
+        entry (Ast.AEExp e) = exprs e
+        entry (Ast.AESpread e) = exprs e
+        gen (Ast.ArrayGenerator _ source guard') =
+          exprs source <> maybe [] exprs guard'
+        bind (Ast.BindDef _ _ _ e _) = exprs e
+
+typedExprAt :: Analysis -> FilePath -> Span -> Maybe TypedIR.TypedExpr
+typedExprAt analysis file sp = do
+  typed <- analysisTyped analysis
+  m <- moduleAt typed file
+  find (sameSpan sp . TypedIR.teSpan) (typedExprs m)
+  where
+    sameSpan a b =
+      (spanStartLine a, spanStartColumn a, spanEndLine a, spanEndColumn a)
+        == (spanStartLine b, spanStartColumn b, spanEndLine b, spanEndColumn b)
+
+ifHover :: Ast.Chunk -> Text -> SynToken -> [Ast.Exp] -> (Ast.Exp -> Maybe Types.Typ) -> Maybe Hover
+ifHover ast src token exps typeOfExp =
+  wholeIf <|> guardIf
+  where
+    wholeIf = do
+      e <- pickSmallest Ast.expSpan
+        [ e
+        | e@(Ast.Exp sp (Ast.NIfThenElse {})) <- exps
+        , rangeStart (rangeOfSpan src sp) == synPos token
+        ]
+      typ <- typeOfExp e
+      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
+    guardIf = do
+      guardExp <- pickEarliest (rangeStart . rangeOfSpan src . Ast.expSpan)
+        [ g
+        | g <- guardExpressions ast
+        , guardStart g >= synEnd token
+        , posLine (synEnd token) == posLine (guardStart g)
+        ]
+      typ <- typeOfExp guardExp <|> Just Types.TBoolean
+      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan guardExp)) }
+    guardStart g = rangeStart (rangeOfSpan src (Ast.expSpan g))
+
+guardExpressions :: Ast.Chunk -> [Ast.Exp]
+guardExpressions ast = concatMap guardsOf (astExpressions ast)
+  where
+    guardsOf (Ast.Exp _ node) = case node of
+      Ast.NMatch _ clauses ->
+        [ g | Ast.MatchClause _ (Just g) _ <- clauses ]
+      Ast.NLiteral (Ast.LArray (Ast.ArrayComprehension _ gens)) ->
+        [ g | Ast.ArrayGenerator _ _ (Just g) <- gens ]
+      _ -> []
+
+elseHover :: Text -> SynToken -> [Ast.Exp] -> (Ast.Exp -> Maybe Types.Typ) -> Maybe Hover
+elseHover src token exps typeOfExp = do
+  Ast.Exp _ (Ast.NIfThenElse _ _ el) <- pickSmallest Ast.expSpan
+    [ e
+    | e@(Ast.Exp _ (Ast.NIfThenElse _ _ el)) <- exps
+    , withinPosition src (Ast.expSpan e) (synPos token)
+    , synEnd token <= rangeStart (rangeOfSpan src (Ast.expSpan el))
+    ]
+  typ <- typeOfExp el
+  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan el)) }
+
+thenHover :: Analysis -> FilePath -> Text -> SynToken -> [Ast.Exp]
+  -> (Ast.Exp -> Maybe Types.Typ) -> (Ast.Block -> Maybe Types.Typ) -> Maybe Hover
+thenHover analysis file src token exps typeOfExp typeOfBlock =
+  branch <|> handlerThen
+  where
+    branch = do
+      e@(Ast.Exp _ (Ast.NIfThenElse _ th _)) <- pickSmallest Ast.expSpan
+        [ e
+        | e@(Ast.Exp _ (Ast.NIfThenElse _ th _)) <- exps
+        , withinPosition src (Ast.expSpan e) (synPos token)
+        , synEnd token <= rangeStart (rangeOfSpan src (Ast.expSpan th))
+        ]
+      typ <- typeOfExp th
+      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan th)) }
+    handlerThen = do
+      (e, thenBlock) <- pickSmallest (\(exp, _) -> Ast.expSpan exp)
+        [ (e, thenBlock)
+        | e@(Ast.Exp _ (Ast.NUnder (Ast.Under _ handled clauses thenName thenBlock))) <- exps
+        , thenName /= "."
+        , withinPosition src (Ast.expSpan e) (synPos token)
+        , let previousEnd = maximum
+                (rangeEnd (rangeOfSpan src (astBlockSpan handled))
+                  : [ rangeEnd (rangeOfSpan src (astBlockSpan body))
+                    | Ast.HandlerClause _ _ body <- clauses ])
+        , synPos token >= previousEnd
+        , synEnd token <= rangeStart (rangeOfSpan src (astBlockSpan thenBlock))
+        ]
+      typ <- handlerThenType analysis file e <|> typeOfBlock thenBlock
+      let endRange = case nextTokenAfter file src (synEnd token) of
+            Just binder -> Range (synPos token) (synEnd binder)
+            Nothing -> synRange token
+      pure (plainHover (pretty typ)) { hoverRange = Just endRange }
+
+handlerThenType :: Analysis -> FilePath -> Ast.Exp -> Maybe Types.Typ
+handlerThenType analysis file (Ast.Exp sp (Ast.NUnder _)) = do
+  expr <- typedExprAt analysis file sp
+  case TypedIR.teNode expr of
+    TypedIR.TEHandleNode (TypedIR.Handler _ _ _ thenLam) _ ->
+      Just (TypedIR.lArgT thenLam)
+    _ -> Nothing
+handlerThenType _ _ _ = Nothing
+
+wholeLetUsing :: Text -> SynToken -> [Ast.Exp] -> (Ast.Exp -> Maybe Types.Typ) -> Maybe Hover
+wholeLetUsing src token exps typeOfExp = do
+  e <- pickSmallest Ast.expSpan
+    [ e
+    | e@(Ast.Exp _ node) <- exps
+    , letUsingMatches token node
+    , withinPosition src (Ast.expSpan e) (synPos token)
+    ]
+  typ <- typeOfExp e
+  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
+
+letUsingMatches :: SynToken -> Ast.ExpNode -> Bool
+letUsingMatches token = \case
+  Ast.NLet _ _ _ -> synText token `elem` ["let", "in"]
+  Ast.NUsing _ _ _ -> synText token `elem` ["using", "in"]
+  _ -> False
+
+underHover :: Text -> SynToken -> [Ast.Exp] -> (Ast.Exp -> Maybe Types.Typ) -> Maybe Hover
+underHover src token exps typeOfExp = do
+  e <- pickSmallest Ast.expSpan
+    [ e
+    | e@(Ast.Exp _ (Ast.NUnder _)) <- exps
+    , withinPosition src (Ast.expSpan e) (synPos token)
+    ]
+  typ <- typeOfExp e
+  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
+
+underToHover :: Text -> SynToken -> [Ast.Exp] -> (Ast.Block -> Maybe Types.Typ) -> Maybe Hover
+underToHover src token exps typeOfBlock = do
+  block <- pickSmallest (astBlockSpan . snd)
+    [ (e, block)
+    | e@(Ast.Exp _ (Ast.NUnder (Ast.Under _ block _ _ _))) <- exps
+    , withinPosition src (Ast.expSpan e) (synPos token)
+    , synEnd token <= rangeStart (rangeOfSpan src (astBlockSpan block))
+    ]
+  typ <- typeOfBlock (snd block)
+  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (astBlockSpan (snd block))) }
+
+arrowHover :: Text -> SynToken -> Ast.Chunk -> (Ast.Block -> Maybe Types.Typ) -> Maybe Hover
+arrowHover src token ast typeOfBlock =
+  matchArrow <|> handlerArrow
+  where
+    exps = astExpressions ast
+    tokEnd = synEnd token
+    bodyBlock block = do
+      let sp = astBlockSpan block
+      typ <- typeOfBlock block
+      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src sp) }
+    matchArrow = do
+      Ast.Exp _ (Ast.NMatch _ clauses) <- pickSmallest Ast.expSpan
+        [ e | e@(Ast.Exp _ (Ast.NMatch _ _)) <- exps
+            , withinPosition src (Ast.expSpan e) (synPos token) ]
+      block <- listToMaybe
+        [ body
+        | Ast.MatchClause _ _ body <- clauses
+        , let sp = astBlockSpan body
+        , tokEnd <= rangeStart (rangeOfSpan src sp)
+        ]
+      bodyBlock block
+    handlerArrow = do
+      Ast.Exp _ (Ast.NUnder (Ast.Under _ _ clauses thenName thenBlock)) <-
+        pickSmallest Ast.expSpan
+          [ e | e@(Ast.Exp _ (Ast.NUnder _)) <- exps
+              , withinPosition src (Ast.expSpan e) (synPos token) ]
+      let clauseBlock = listToMaybe
+            [ body
+            | Ast.HandlerClause _ _ body <- clauses
+            , let sp = astBlockSpan body
+            , tokEnd <= rangeStart (rangeOfSpan src sp)
+            ]
+          thenCandidates =
+            [ thenBlock
+            | thenName /= "."
+            , let sp = astBlockSpan thenBlock
+            , tokEnd <= rangeStart (rangeOfSpan src sp)
+            ]
+      block <- clauseBlock <|> listToMaybe thenCandidates
+      bodyBlock block
+
+astBlockSpan :: Ast.Block -> Span
+astBlockSpan (Ast.Block stats result) =
+  mergeSpans (map Ast.bsSpan stats <> [Ast.expSpan result])
+
+handlerNameHover :: Analysis -> FilePath -> Text -> SynToken -> Ast.Chunk -> Maybe Hover
+handlerNameHover analysis file src token ast = do
+  toks <- tokensOf file src
+  Ast.Exp underSpan (Ast.NUnder (Ast.Under (Ast.ECons effName _) _ clauses _ _)) <-
+    pickSmallest Ast.expSpan
+      [ e
+      | e@(Ast.Exp sp (Ast.NUnder _)) <- astExpressions ast
+      , withinPosition src sp (synPos token)
+      ]
+  let underRange = rangeOfSpan src underSpan
+      blocks = map (\(Ast.HandlerClause _ _ body) -> rangeOfSpan src (astBlockSpan body)) clauses
+      starts = rangeStart underRange : map rangeEnd blocks
+      regions = zip blocks starts
+      inHeader (blockRange, prevEnd) =
+        synPos token >= prevEnd && synEnd token <= rangeStart blockRange
+  (clause, blockRange, prevEnd) <- listToMaybe
+    [ (clause, blockRange, prevEnd)
+    | (clause, (blockRange, prevEnd)) <- zip clauses regions
+    , inHeader (blockRange, prevEnd)
+    ]
+  let Ast.HandlerClause opName argNames _ = clause
+      headerToks =
+        [ t | t <- toks
+            , synPos t >= prevEnd
+            , synEnd t <= rangeStart blockRange ]
+      arrowTok = find (\t -> synText t == "=>") headerToks
+      beforeArrow = maybe headerToks
+        (\arrow -> [ t | t <- headerToks, synEnd t <= synPos arrow ]) arrowTok
+      pipeTok = pickLast (\t -> synText t == "|") beforeArrow
+      nameToks = case pipeTok of
+        Nothing -> beforeArrow
+        Just pipe -> [ t | t <- beforeArrow, synPos t >= synEnd pipe ]
+      nameOnly = [ t | t <- nameToks, synText t `notElem` ["|", "=>"] ]
+      argCount = length argNames
+      opToks = take (max 0 (length nameOnly - argCount)) nameOnly
+      argToks = drop (max 0 (length nameOnly - argCount)) nameOnly
+      here = synPos token
+  if any ((== here) . synPos) opToks
+    then do
+      funct <- lookupEffectOp analysis effName opName
+      pure (plainHover (pretty (Types.TFunct funct))) { hoverRange = Just (synRange token) }
+    else do
+      index <- listToMaybe [ i | (i, t) <- zip [0 :: Int ..] argToks, synPos t == here ]
+      typ <- typedHandlerArgType analysis file underSpan opName index
+      pure (plainHover (pretty typ)) { hoverRange = Just (synRange token) }
+  where
+    pickLast p xs = case filter p xs of
+      [] -> Nothing
+      ys -> Just (last ys)
+
+lookupEffectOp :: Analysis -> Text -> Text -> Maybe Types.Funct
+lookupEffectOp analysis effName opName =
+  firstOf
+    [ f
+    | unit <- progUnits (analysisElaborated analysis)
+    , (_, m) <- unitModules unit
+    , stat <- modDecls m
+    , f <- case stat of
+        Types.SEffDef _ (Types.EffDef name _ ops _ _ _) _
+          | name == effName ->
+              [ f | (n, f) <- ops, n == opName ]
+        Types.SForeignEffectDef _ def _ ->
+          [ f | (n, _, f) <- Types.foreignEffectOps def
+              , n == opName, Types.foreignEffectName def == effName ]
+        _ -> []
+    ]
+  where
+    firstOf [] = Nothing
+    firstOf (x : _) = Just x
+
+typedHandlerArgType :: Analysis -> FilePath -> Span -> Text -> Int -> Maybe Types.Typ
+typedHandlerArgType analysis file underSpan opName index = do
+  expr <- typedExprAt analysis file underSpan
+  case TypedIR.teNode expr of
+    TypedIR.TEHandleNode (TypedIR.Handler _ _ clauses _) _ -> do
+      (_, lam, _, _) <- listToMaybe [ c | c@(n, _, _, _) <- clauses, n == opName ]
+      Just (handlerArgType index lam)
+
+handlerArgType :: Int -> TypedIR.Lambda -> Types.Typ
+handlerArgType index lam
+  | index <= 0 = TypedIR.lArgT lam
+  | otherwise = case TypedIR.lBlock lam of
+      (_, TypedIR.MkTypedExpr _ (TypedIR.TEXLambdaNode next)) ->
+        handlerArgType (index - 1) next
+      _ -> TypedIR.lArgT lam
+
+patternHover :: Analysis -> FilePath -> Text -> SynToken -> Ast.Chunk -> Maybe Hover
+patternHover analysis file src token ast = do
+  typed <- analysisTyped analysis
+  m <- moduleAt typed file
+  toks <- tokensOf file src
+  let here = synPos token
+      typedCandidates =
+        [ (rangeOfSpan src sp, typ)
+        | expr <- typedExprs m
+        , (sp, typ) <- matchPatternsInExpr expr
+        , containsPosition (rangeOfSpan src sp) here
+        ]
+      astCandidates =
+        letPatternCandidates analysis file src toks ast here
+          <> comprehensionPatternCandidates analysis file src toks m ast here
+      allCandidates = typedCandidates <> astCandidates
+  (range, typ) <- pickSmallestRange fst allCandidates
+  pure (plainHover (pretty typ)) { hoverRange = Just range }
+  where
+    matchPatternsInExpr expr = case TypedIR.teNode expr of
+      TypedIR.TEMatchNode subject _ clauses ->
+        let subjectType = either (const Nothing) Just (TypedIR.typeOfTypedExpr subject)
+        in concat
+          [ concatMap (patternCandidates subjectType) ps
+          | TypedIR.TMatchClause ps _ _ <- clauses
+          ]
+      _ -> []
+
+    patternCandidates expected p =
+      let own = case patternType expected p of
+            Just typ
+              | allowed p -> [(TypedIR.tpSpan p, typ)]
+            _ -> []
+      in own <> childPatterns expected p
+
+    allowed p = case TypedIR.tpNode p of
+      TypedIR.TPCon name _ ->
+        synText token /= last (T.splitOn "::" name)
+      TypedIR.TPCast {} -> False
+      TypedIR.TPValue _ -> False
+      _ -> True
+
+    childPatterns expected p = case TypedIR.tpNode p of
+      TypedIR.TPArray ps tailP ->
+        let elementType = case expected of
+              Just (Types.TArray elemT _) -> Just elemT
+              _ -> Nothing
+        in concatMap (patternCandidates elementType) ps
+             <> maybe [] (patternCandidates expected) tailP
+      TypedIR.TPTuple ps ->
+        let componentTypes = case expected of
+              Just (Types.TPair l r _) -> [Just l, Just r]
+              _ -> []
+            expectedAt i = if i < length componentTypes then componentTypes !! i else Nothing
+        in concat [ patternCandidates (expectedAt i) p' | (i, p') <- zip [0 :: Int ..] ps ]
+      TypedIR.TPCon _ ps -> concatMap (patternCandidates Nothing) ps
+      TypedIR.TPAs inner _ t -> patternCandidates (Just t) inner
+      TypedIR.TPCast inner t -> patternCandidates (Just t) inner
+      TypedIR.TPStarts l r ->
+        patternCandidates (Just Types.TString) l
+          <> patternCandidates (Just Types.TString) r
+      TypedIR.TPEnds l r ->
+        patternCandidates (Just Types.TString) l
+          <> patternCandidates (Just Types.TString) r
+      _ -> []
+
+    patternType expected p = case TypedIR.tpNode p of
+      TypedIR.TPInt _ -> Just Types.TInt
+      TypedIR.TPFloat _ -> Just Types.TFloat
+      TypedIR.TPString _ -> Just Types.TString
+      TypedIR.TPBoolean _ -> Just Types.TBoolean
+      TypedIR.TPNil -> Just Types.TNil
+      TypedIR.TPName _ t -> Just t
+      TypedIR.TPAs _ _ t -> Just t
+      TypedIR.TPCast _ t -> Just t
+      TypedIR.TPWildcard -> expected
+      TypedIR.TPArray {} -> expected
+      TypedIR.TPTuple {} -> expected
+      TypedIR.TPCon {} -> expected
+      TypedIR.TPValue _ -> expected
+      TypedIR.TPStarts {} -> Just Types.TString
+      TypedIR.TPEnds {} -> Just Types.TString
+
+pickSmallestRange :: (a -> Range) -> [a] -> Maybe a
+pickSmallestRange rangeOf = \case
+  [] -> Nothing
+  (x : xs) -> Just (foldl choose x xs)
+  where
+    choose a b
+      | rangeSize (rangeOf b) < rangeSize (rangeOf a) = b
+      | otherwise = a
+
+sameSpan :: Span -> Span -> Bool
+sameSpan a b =
+  (spanStartLine a, spanStartColumn a, spanEndLine a, spanEndColumn a)
+    == (spanStartLine b, spanStartColumn b, spanEndLine b, spanEndColumn b)
+
+letPatternCandidates :: Analysis -> FilePath -> Text -> [SynToken] -> Ast.Chunk -> Position -> [(Range, Types.Typ)]
+letPatternCandidates analysis file src toks ast here =
+  concat
+    [ [(synRange cursor, typ)]
+    | Ast.Exp sp (Ast.NLet pattern' value _) <- astExpressions ast
+    , containsPosition (rangeOfSpan src sp) here
+    , Just letTok <- [find (\t -> synText t == "let" && synPos t == rangeStart (rangeOfSpan src sp)) toks]
+    , let valueStart = rangeStart (rangeOfSpan src (Ast.expSpan value))
+    , let regionToks =
+            [ t | t <- toks
+                , synPos t >= synEnd letTok
+                , synEnd t <= valueStart
+                , synText t /= "=" ]
+    , let colonPos = case [ synPos t | t <- regionToks, synText t == ":" ] of
+            (p : _) -> Just p
+            [] -> Nothing
+    , let patternToks = case colonPos of
+            Just p -> [ t | t <- regionToks, synEnd t <= p ]
+            Nothing -> regionToks
+    , Just cursor <- [tokenInPosition here patternToks]
+    , Just valueType <- [letValueTypeFor analysis file sp]
+    , Just typ <- [letPatternHoverTypeAst pattern' (synText cursor) valueType]
+    ]
+
+letValueTypeFor :: Analysis -> FilePath -> Span -> Maybe Types.Typ
+letValueTypeFor analysis file expSpan = do
+  expr <- typedExprAt analysis file expSpan
+  case TypedIR.teNode expr of
+    TypedIR.TELetNode _ bound _ ->
+      either (const Nothing) Just (TypedIR.typeOfTypedExpr bound)
+    _ -> Nothing
+
+letPatternHoverTypeAst :: Ast.LetPattern -> Text -> Types.Typ -> Maybe Types.Typ
+letPatternHoverTypeAst pattern' tokenText whole =
+  case lookupLetPatternNameAst pattern' tokenText whole of
+    Just typ -> Just typ
+    Nothing
+      | tokenText `elem` ["_", "()", "(", ")", ",", "#{", "}", ";"] -> Just whole
+      | otherwise -> Nothing
+
+lookupLetPatternNameAst :: Ast.LetPattern -> Text -> Types.Typ -> Maybe Types.Typ
+lookupLetPatternNameAst pattern' wanted whole = case pattern' of
+  Ast.LPParam (Ast.LambdaParam name _) | name == wanted -> Just whole
+  Ast.LPRec (Ast.LambdaParam name _) | name == wanted -> Just whole
+  Ast.LPATom atom -> lookupAtomNameAst atom wanted whole
+  _ -> Nothing
+
+lookupAtomNameAst :: Ast.AtomLetPattern -> Text -> Types.Typ -> Maybe Types.Typ
+lookupAtomNameAst atom wanted whole = case atom of
+  Ast.ALPPair l r ->
+    let (leftT, rightT) = pairComponentTypes whole
+    in lookupLetPatternNameAst l wanted (maybe whole id leftT)
+         <|> lookupLetPatternNameAst r wanted (maybe whole id rightT)
+  Ast.ALPParen inner -> lookupLetPatternNameAst inner wanted whole
+  Ast.ALPRecord props -> firstJust (map prop props)
+  _ -> Nothing
+  where
+    prop (Ast.AtomLetPatternRecordProp _ (Ast.LambdaParam name _) nested) =
+      do
+        field <- recordFieldTypes whole name
+        if name == wanted
+          then Just field
+          else do
+            inner <- nested
+            lookupAtomNameAst inner wanted field
+    firstJust [] = Nothing
+    firstJust (x : xs) = x <|> firstJust xs
+
+pairComponentTypes :: Types.Typ -> (Maybe Types.Typ, Maybe Types.Typ)
+pairComponentTypes = \case
+  Types.TPair l r _ -> (Just l, Just r)
+  _ -> (Nothing, Nothing)
+
+recordFieldTypes :: Types.Typ -> Text -> Maybe Types.Typ
+recordFieldTypes typ name = case typ of
+  Types.TRecord props _ ->
+    Types.tTyp <$> find ((name ==) . Types.tName) props
+  _ -> Nothing
+
+comprehensionPatternCandidates :: Analysis -> FilePath -> Text -> [SynToken] -> TypedIR.Chunk -> Ast.Chunk -> Position -> [(Range, Types.Typ)]
+comprehensionPatternCandidates _ _ src toks typed ast here =
+  concat
+    [ [(synRange cursor, typ)]
+    | Ast.Exp sp (Ast.NLiteral (Ast.LArray (Ast.ArrayComprehension _ gens))) <- astExpressions ast
+    , containsPosition (rangeOfSpan src sp) here
+    , Ast.ArrayGenerator pattern' source _ <- gens
+    , let expStart = rangeStart (rangeOfSpan src sp)
+          sourceStart = rangeStart (rangeOfSpan src (Ast.expSpan source))
+    , Just inTok <- [pickLastByStart (\t -> synText t == "in"
+                        && synEnd t <= sourceStart && synPos t >= expStart) toks]
+    , Just pipeTok <- [pickLastByStart (\t -> synText t == "|"
+                        && synPos t >= expStart && synEnd t <= synPos inTok) toks]
+    , let patternToks =
+            [ t | t <- toks
+                , synPos t >= synEnd pipeTok
+                , synEnd t <= synPos inTok ]
+    , Just cursor <- [tokenInPosition here patternToks]
+    , Just sourceType <- [typedComprehensionSourceType typed (Ast.expSpan source)]
+    , let elementType = case sourceType of
+            Types.TArray element _ -> element
+            other -> other
+    , Just typ <- [letPatternHoverTypeAst pattern' (synText cursor) elementType]
+    ]
+
+pickLastByStart :: (SynToken -> Bool) -> [SynToken] -> Maybe SynToken
+pickLastByStart p toks = case filter p toks of
+  [] -> Nothing
+  matches -> Just (foldl choose (head matches) (tail matches))
+  where
+    choose a b
+      | synPos b >= synPos a = b
+      | otherwise = a
+
+typedComprehensionSourceType :: TypedIR.Chunk -> Span -> Maybe Types.Typ
+typedComprehensionSourceType typed sourceSpan =
+  listToMaybe
+    [ typ
+    | expr <- typedExprs typed
+    , TypedIR.TEComprehensionNode gens _ _ <- [TypedIR.teNode expr]
+    , TypedIR.TComprehensionGenerator _ source _ <- gens
+    , sameSpan (TypedIR.teSpan source) sourceSpan
+    , Right typ <- [TypedIR.typeOfTypedExpr source]
+    ]
+
 hoverAt :: Analysis -> FilePath -> Position -> Maybe Hover
 hoverAt analysis file position =
   (moduleNameHover analysis file position <|>
+    syntaxHover analysis file position <|>
     case occurrenceAtCursor analysis file position of
       Just occurrence ->
         case R.occurrenceSymbol occurrence of
@@ -433,7 +1173,11 @@ builtinHover analysis file position = do
   guard (name /= "Nil")
   text <- BuiltinNames.description name
   pure Hover
-    { hoverText = name <> " — " <> text
+    { hoverSignature = name
+    , hoverDefinedIn = Just "builtins"
+    , hoverDoc = Just text
+    , hoverExamples = []
+    , hoverSource = Nothing
     , hoverRange = Just (rangeOfSpan src (R.nameTokenSpan token))
     }
 
@@ -483,25 +1227,13 @@ moduleNameHover analysis file position = do
   first <- R.nameTokenInRange file src name headerRange
   guard (R.nameTokenSpan first == R.nameTokenSpan token)
   pure Hover
-    { hoverText = "module " <> name
+    { hoverSignature = "module " <> name
+    , hoverDefinedIn = fmap (\(pkg, version) -> pkg <> " " <> version) (packageInfoPath file)
+    , hoverDoc = mhDoc header
+    , hoverExamples = []
+    , hoverSource = sourceLink analysis file (mhSpan header)
     , hoverRange = Just (rangeOfSpan src (R.nameTokenSpan token))
     }
-
--- | The wording to put in the editor's hover.
---
---   Mårran writes a type variable with a backtick, which Markdown would read
---   as the start of an inline code span: half the type turns into code, the
---   rest leaks out, and a trailing backtick is left over.  A code span whose
---   delimiter is longer than every run of backticks in the text keeps the
---   spelling literal, so the reader can select the type as it was written.
-hoverMarkdown :: Hover -> Text
-hoverMarkdown = codeSpan . hoverText
-
-codeSpan :: Text -> Text
-codeSpan text =
-  let longest = maximum (0 : map T.length (T.split (/= '`') text))
-      fence = T.replicate (longest + 1) "`"
-  in fence <> " " <> text <> " " <> fence
 
 -- | Hover for a local binder or a use of one.
 --
@@ -526,7 +1258,7 @@ hoverLocalOccurrence analysis file position occurrence =
             src <- sourceFor analysis (occurrenceFile use)
             let start = rangeStart (rangeOfSpan src (R.occurrenceSpan use))
             hover <- hoverTyped analysis (occurrenceFile use) start
-            pure Hover {hoverText = hoverText hover, hoverRange = here}
+            pure hover {hoverRange = here}
           -- A binder is described by what binds it, not by the type of a use:
           -- the typed use stores the metavariable the checker started from,
           -- while the declaration settled on a type.
@@ -538,7 +1270,7 @@ hoverLocalOccurrence analysis file position occurrence =
               <|> binderLetType analysis binder
               <|> binderLambdaType analysis binder
             here' <- here
-            pure Hover {hoverText = pretty typ, hoverRange = Just here'}
+            pure (plainHover (pretty typ)) {hoverRange = Just here'}
       in if R.occurrenceDefinition occurrence
            then fromBinding <|> fromUse <|> typedHere
            else fromBinding <|> typedHere <|> fromUse
@@ -647,7 +1379,7 @@ binderDeclType analysis occurrence = do
       binderStart = spanStartOf binderSpan
   firstOf
     [ typ
-    | Types.SFunctDef defSpan decl <- modDecls m
+    | Types.SFunctDef defSpan decl _ <- modDecls m
     , withinSpan defSpan binderSpan
     , binderStart < spanStartOf (Types.blockSpan (Types.fBlock decl))
     , Just typ <- [lookup (R.occurrenceText occurrence) (Types.fArgs decl)]
@@ -720,7 +1452,7 @@ hoverTyped analysis file position = do
   m <- moduleAt typed file
   (expr, range) <- smallestContaining src position (typedExprs m)
   typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
-  pure Hover {hoverText = pretty typ, hoverRange = Just range}
+  pure (plainHover (pretty typ)) {hoverRange = Just range}
 
 -- | Hover for a name token nothing resolved, such as a record field or the
 --   operation of a handler clause.
@@ -737,7 +1469,7 @@ typedNameAt analysis file position tokenRange = do
   m <- moduleAt typed file
   (expr, range) <- smallestContainingMatching src position (typedExprs m) ownsToken
   typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
-  pure Hover {hoverText = pretty typ, hoverRange = Just range}
+  pure (plainHover (pretty typ)) {hoverRange = Just range}
   where
     ownsToken expr range =
       rangeStart range == rangeStart tokenRange
@@ -935,7 +1667,9 @@ hoverName analysis file position = do
 hoverOccurrence :: Analysis -> R.Occurrence -> Maybe Hover
 hoverOccurrence analysis occurrence = case R.occurrenceSymbol occurrence of
   R.TopLevel path name kind -> hoverTopLevel analysis path name kind
-  R.Constructor path name -> hoverOrigin analysis (FromModule path) name
+  R.Constructor path name -> hoverConstructor analysis path name
+  R.Field path shape name -> hoverField analysis path shape name
+  R.EffectOp path effectName opName -> hoverEffectOp analysis path effectName opName
   R.Native moduleName name -> hoverOrigin analysis (FromNative moduleName) name
   _ -> Nothing
 
@@ -945,7 +1679,11 @@ hoverTopLevel analysis path name kind = do
   decl <- find (\d -> declName d == name && declKind d == kind) (declsOf m)
   src <- sourceFor analysis path
   pure Hover
-    { hoverText = textForDecl analysis path decl
+    { hoverSignature = textForDecl analysis path decl
+    , hoverDefinedIn = definedInFor analysis path
+    , hoverDoc = declDoc analysis path decl
+    , hoverExamples = []
+    , hoverSource = sourceLink analysis path (declSpan decl)
     , hoverRange = Just (rangeOfSpan src (declSpan decl))
     }
 
@@ -953,56 +1691,336 @@ hoverLocal :: Analysis -> FilePath -> Text -> Module Types.TopLevelStat -> Maybe
 hoverLocal analysis file name m =
   case find ((name ==) . declName) (declsOf m) of
     Just decl -> Just Hover
-      { hoverText = textForDecl analysis file decl
+      { hoverSignature = textForDecl analysis file decl
+      , hoverDefinedIn = definedInFor analysis file
+      , hoverDoc = declDoc analysis file decl
+      , hoverExamples = []
+      , hoverSource = sourceLink analysis file (declSpan decl)
       , hoverRange = sourceFor analysis file >>= \src ->
           Just (rangeOfSpan src (declSpan decl))
       }
     Nothing -> Nothing
 
 textForDecl :: Analysis -> FilePath -> Decl -> Text
-textForDecl analysis file decl = case declKind decl of
-  KindFunct -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
-  KindVal -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
-  KindType -> maybe ("type " <> declName decl) id (prettyDecl file)
-  KindEffect -> maybe "effect" id (prettyDecl file)
-  KindRow -> maybe "row" id (prettyDecl file)
-  KindEnum -> maybe "enum" id (prettyDecl file)
+textForDecl analysis file decl =
+    case declKind decl of
+      KindFunct -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
+      KindVal -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
+      KindType -> maybe ("type " <> declName decl) id (prettyDecl file)
+      KindEffect -> maybe "effect" id (prettyDecl file)
+      KindRow -> maybe "row" id (prettyDecl file)
+      KindEnum -> maybe "enum" id (prettyDecl file)
   where
     prettyDecl path = do
       m <- moduleAt (analysisElaborated analysis) path
-      stat <- find (declares decl) (modDecls m)
+      stat <- find (declaresDecl decl) (modDecls m)
       pure (pretty stat)
-    declares d stat = case stat of
-      Types.STypeDef _ n _ _ -> n == declName d
-      Types.SForeignTypeDef _ def -> Types.foreignName def == declName d
-      Types.SOpaqueDef _ def -> Types.opaqueName def == declName d
-      Types.SEffDef _ e -> Types.effName e == declName d
-      Types.SForeignEffectDef _ def -> Types.foreignEffectName def == declName d
-      Types.SRowDef _ (Types.RowDef n _ _) -> n == declName d
-      Types.SEnumDef _ e -> Types.enumName e == declName d
-      _ -> False
+
+declDoc :: Analysis -> FilePath -> Decl -> Maybe Text
+declDoc analysis file decl = do
+  m <- moduleAt (analysisElaborated analysis) file
+  stat <- find (declaresDecl decl) (modDecls m)
+  Types.topLevelDoc stat
+
+declaresDecl :: Decl -> Types.TopLevelStat -> Bool
+declaresDecl d stat = case stat of
+  Types.STypeDef _ n _ _ _ -> n == declName d
+  Types.SForeignTypeDef _ def _ -> Types.foreignName def == declName d
+  Types.SOpaqueDef _ def _ -> Types.opaqueName def == declName d
+  Types.SEffDef _ e _ -> Types.effName e == declName d
+  Types.SForeignEffectDef _ def _ -> Types.foreignEffectName def == declName d
+  Types.SRowDef _ (Types.RowDef n _ _ _) _ -> n == declName d
+  Types.SEnumDef _ e _ -> Types.enumName e == declName d
+  Types.SFunctDef _ fd _ -> Types.fName fd == declName d
+  Types.SConstDef _ cd _ -> Types.constName cd == declName d
+
+withDocText :: Maybe Text -> Text -> Text
+withDocText Nothing text = text
+withDocText (Just doc) text = text <> "\n\n" <> doc
+
+-- | Hover for an enum constructor: its own scheme and its own doc, not the
+--   enclosing enumeration's declaration.
+hoverConstructor :: Analysis -> FilePath -> Text -> Maybe Hover
+hoverConstructor analysis path name = do
+  m <- moduleAt (analysisElaborated analysis) path
+  (def, c) <- listToMaybe
+    [ (def, c)
+    | Types.SEnumDef _ def _ <- modDecls m
+    , c <- Types.enumCases def
+    , Types.enumCaseName c == name
+    ]
+  pure Hover
+    { hoverSignature = pretty (Types.constructorTyp def c)
+    , hoverDefinedIn = definedInFor analysis path
+    , hoverDoc = Types.enumCaseDoc c
+    , hoverExamples = []
+    , hoverSource = sourceLink analysis path (Types.enumCaseSpan c)
+    , hoverRange = Nothing
+    }
+
+-- | Hover for a record field: its type and its own doc.
+hoverField :: Analysis -> FilePath -> Text -> Text -> Maybe Hover
+hoverField analysis path shape name = do
+  m <- moduleAt (analysisElaborated analysis) path
+  let groups = concatMap recordGroupsOfStat (modDecls m)
+      inShape = find (\ps -> pretty (Types.TRecord ps (Types.RClosed [])) == shape) groups
+      chosen = (find ((name ==) . Types.tName) =<< inShape)
+        <|> listToMaybe [ p | ps <- groups, p <- ps, Types.tName p == name ]
+  p <- chosen
+  pure Hover
+    { hoverSignature = pretty (Types.tTyp p)
+    , hoverDefinedIn = definedInFor analysis path
+    , hoverDoc = Types.tDoc p
+    , hoverExamples = []
+    , hoverSource = sourceLink analysis path (Types.tSpan p)
+    , hoverRange = Nothing
+    }
+
+recordGroupsOfStat :: Types.TopLevelStat -> [[Types.TRecordProp]]
+recordGroupsOfStat = \case
+  Types.STypeDef _ _ _ body _ -> recordGroupsOfTyp body
+  Types.SFunctDef _ d _ ->
+    concatMap (recordGroupsOfTyp . snd) (Types.fArgs d)
+      <> recordGroupsOfTyp (snd (Types.fRet d))
+  Types.SConstDef _ d _ -> recordGroupsOfTyp (Types.constType d)
+  Types.SEnumDef _ def _ ->
+    concat [ recordGroupsOfTyp t
+           | c <- Types.enumCases def
+           , (_, _, t) <- Types.enumCaseFields c
+           ]
+  Types.SEffDef _ (Types.EffDef _ _ ops _ _ _) _ ->
+    concat [ functType t | (_, t) <- ops ]
+  Types.SForeignEffectDef _ def _ ->
+    concat [ functType t | (_, _, t) <- Types.foreignEffectOps def ]
+  _ -> []
+  where
+    functType (Types.Funct i o _) = [i, o] >>= recordGroupsOfTyp
+
+recordGroupsOfTyp :: Types.Typ -> [[Types.TRecordProp]]
+recordGroupsOfTyp = \case
+  Types.TRecord props _ -> props : concatMap (recordGroupsOfTyp . Types.tTyp) props
+  Types.TArray t _ -> recordGroupsOfTyp t
+  Types.TPair l r _ -> recordGroupsOfTyp l <> recordGroupsOfTyp r
+  Types.TFunct (Types.Funct i o _) -> recordGroupsOfTyp i <> recordGroupsOfTyp o
+  Types.TForall _ _ _ _ _ body -> recordGroupsOfTyp body
+  _ -> []
+
+-- | Hover for an effect operation name: its signature and its own doc.
+hoverEffectOp :: Analysis -> FilePath -> Text -> Text -> Maybe Hover
+hoverEffectOp analysis path effectName opName = do
+  m <- moduleAt (analysisElaborated analysis) path
+  let local = do
+        def <- listToMaybe
+          [ def | Types.SEffDef _ def _ <- modDecls m, Types.effName def == effectName ]
+        let Types.EffDef _ _ ops _ docs _ = def
+        funct <- lookup opName ops
+        pure (funct, Map.findWithDefault Nothing opName docs, Types.effOpSpan def opName)
+      foreignOp = do
+        def <- listToMaybe
+          [ def | Types.SForeignEffectDef _ def _ <- modDecls m
+                , Types.foreignEffectName def == effectName ]
+        (_, _, funct) <- listToMaybe
+          [ op | op@(n, _, _) <- Types.foreignEffectOps def, n == opName ]
+        pure ( funct
+             , Map.findWithDefault Nothing opName (Types.foreignEffectOpDocs def)
+             , Map.lookup opName (Types.foreignEffectOpSpans def) )
+  (funct, doc, span') <- local <|> foreignOp
+  pure Hover
+    { hoverSignature = pretty funct
+    , hoverDefinedIn = definedInFor analysis path
+    , hoverDoc = doc
+    , hoverExamples = []
+    , hoverSource = span' >>= sourceLink analysis path
+    , hoverRange = Nothing
+    }
 
 hoverOrigin :: Analysis -> ImportOrigin -> Text -> Maybe Hover
 hoverOrigin analysis source name = case source of
   FromNative moduleName -> Just Hover
-    { hoverText = "builtin `" <> name <> "` from @native " <> moduleName
+    { hoverSignature = maybe name schemeText
+        (Map.lookup (moduleName, name) nativeSchemes)
+    , hoverDefinedIn = Just ("@native " <> moduleName)
+    , hoverDoc = NativeDocs.description name
+    , hoverExamples = nativeExamples name
+    , hoverSource = Nothing
     , hoverRange = Nothing
     }
   FromModule path -> do
     m <- moduleAt (analysisElaborated analysis) path
     decl <- find ((name ==) . declName) (declsOf m)
     src <- sourceFor analysis path
-    case declKind decl of
-      KindFunct ->
-        let text = maybe (name <> " : function") id
-                     (valueSchemeText (analysisElaborated analysis) path name)
-        in Just (Hover text (Just (rangeOfSpan src (declSpan decl))))
-      KindVal ->
-        let text = maybe name id
-                     (valueSchemeText (analysisElaborated analysis) path name)
-        in Just (Hover text (Just (rangeOfSpan src (declSpan decl))))
-      _ -> Just (Hover (textForDecl analysis path decl)
-                       (Just (rangeOfSpan src (declSpan decl))))
+    let signature = case declKind decl of
+          KindFunct -> maybe (name <> " : function") id
+                         (valueSchemeText (analysisElaborated analysis) path name)
+          KindVal -> maybe name id
+                       (valueSchemeText (analysisElaborated analysis) path name)
+          _ -> textForDecl analysis path decl
+    pure Hover
+      { hoverSignature = signature
+      , hoverDefinedIn = definedInFor analysis path
+      , hoverDoc = declDoc analysis path decl
+      , hoverExamples = []
+      , hoverSource = sourceLink analysis path (declSpan decl)
+      , hoverRange = Just (rangeOfSpan src (declSpan decl))
+      }
+
+-- | Look up a declaration for @marran doc@.  The name is @name@, @M::name@
+--   or @pkg::M::name@; a bare or module-qualified name that matches more than
+--   one declaration is an error rather than a silent first pick.
+documentationByName :: Analysis -> Text -> Either Text Hover
+documentationByName analysis rawName = do
+  (pkg, modName, name) <- case T.splitOn "::" rawName of
+    [n] -> Right (Nothing, Nothing, n)
+    [m, n] -> Right (Nothing, Just m, n)
+    [p, m, n] -> Right (Just p, Just m, n)
+    _ -> Left ("`" <> rawName <> "` is not a name, `M::name` or `pkg::M::name`")
+  let matching =
+        [ (path, m)
+        | unit <- progUnits (analysisElaborated analysis)
+        , (path, m) <- unitModules unit
+        , maybe True (\p -> pathPackage path == Just p) pkg
+        , maybe True (moduleNamed path (modHeader m)) modName
+        ]
+      candidates =
+        [ (describe path label, hover)
+        | (path, m) <- matching
+        , (label, hover) <- candidatesInModule analysis path m
+        , label == name
+        ]
+  case candidates of
+    [] -> Left ("no declaration named `" <> rawName <> "`")
+    [(_, hover)] -> Right hover
+    many -> Left ("`" <> rawName <> "` is ambiguous: "
+                    <> T.intercalate ", " (map fst many))
+  where
+    moduleNamed path header wanted =
+      mhName header == wanted
+        || T.pack (dropExtension (takeFileName path)) == wanted
+
+    describe path label = label <> " (" <> T.pack path <> ")"
+
+    candidatesInModule ana path m =
+      concatMap (statCandidates ana path) (modDecls m)
+        <> concatMap (enumCandidates ana path) [def | Types.SEnumDef _ def _ <- modDecls m]
+
+    statCandidates ana path stat = case stat of
+      Types.SEnumDef sp def _ ->
+        [ (Types.enumName def, hoverDecl ana path (Decl (Types.enumName def) KindEnum sp)) ]
+      Types.SEffDef sp def _ ->
+        (Types.effName def, hoverDecl ana path (Decl (Types.effName def) KindEffect sp))
+          : [ (opName, opHover ana path def opName)
+            | (opName, _) <- effOpsOf def ]
+      Types.SForeignEffectDef sp def _ ->
+        (Types.foreignEffectName def, hoverDecl ana path (Decl (Types.foreignEffectName def) KindEffect sp))
+          : [ (opName, opHoverForeign ana path def opName)
+            | (opName, _, _) <- Types.foreignEffectOps def ]
+      _ ->
+        [ (declName decl, hoverDecl ana path decl)
+        | decl <- declsOfStat stat
+        ]
+        <> [ (Types.tName prop, fieldHover ana path prop)
+           | props <- recordGroupsOfStat stat
+           , prop <- props
+           ]
+
+    enumCandidates ana path def =
+      [ (Types.enumCaseName c, constructorHover ana path def c)
+      | c <- Types.enumCases def
+      ]
+
+    effOpsOf (Types.EffDef _ _ ops _ _ _) = ops
+
+    opHover ana path def opName =
+      let Types.EffDef _ _ ops _ docs _ = def
+          funct = maybe (Types.Funct Types.TNil Types.TNil (Types.RClosed [])) id (lookup opName ops)
+      in Hover
+        { hoverSignature = pretty funct
+        , hoverDefinedIn = definedInFor ana path
+        , hoverDoc = Map.findWithDefault Nothing opName docs
+        , hoverExamples = []
+        , hoverSource = Types.effOpSpan def opName >>= sourceLink ana path
+        , hoverRange = Nothing
+        }
+
+    opHoverForeign ana path def opName =
+      let funct = maybe (Types.Funct Types.TNil Types.TNil (Types.RClosed [])) (\(_, _, f) -> f)
+            (listToMaybe [ op | op@(n, _, _) <- Types.foreignEffectOps def, n == opName ])
+      in Hover
+        { hoverSignature = pretty funct
+        , hoverDefinedIn = definedInFor ana path
+        , hoverDoc = Map.findWithDefault Nothing opName (Types.foreignEffectOpDocs def)
+        , hoverExamples = []
+        , hoverSource = Map.lookup opName (Types.foreignEffectOpSpans def) >>= sourceLink ana path
+        , hoverRange = Nothing
+        }
+
+    constructorHover ana path def c = Hover
+      { hoverSignature = pretty (Types.constructorTyp def c)
+      , hoverDefinedIn = definedInFor ana path
+      , hoverDoc = Types.enumCaseDoc c
+      , hoverExamples = []
+      , hoverSource = sourceLink ana path (Types.enumCaseSpan c)
+      , hoverRange = Nothing
+      }
+
+    fieldHover ana path prop = Hover
+      { hoverSignature = pretty (Types.tTyp prop)
+      , hoverDefinedIn = definedInFor ana path
+      , hoverDoc = Types.tDoc prop
+      , hoverExamples = []
+      , hoverSource = sourceLink ana path (Types.tSpan prop)
+      , hoverRange = Nothing
+      }
+
+    hoverDecl ana path decl = Hover
+      { hoverSignature = textForDecl ana path decl
+      , hoverDefinedIn = definedInFor ana path
+      , hoverDoc = declDoc ana path decl
+      , hoverExamples = []
+      , hoverSource = sourceLink ana path (declSpan decl)
+      , hoverRange = sourceFor ana path >>= \src ->
+          Just (rangeOfSpan src (declSpan decl))
+      }
+
+-- | Every declaration and member in a program, for generating a package's
+--   documentation artifact.  Names are module-qualified so two modules cannot
+--   collide in the file.
+allDocumentation :: Analysis -> [(Text, Hover)]
+allDocumentation analysis =
+  [ (qualifiedName, hover)
+  | unit <- progUnits (analysisElaborated analysis)
+  , (_, m) <- unitModules unit
+  , name <- nub (candidateNames m)
+  , let qualifiedName = mhName (modHeader m) <> "::" <> name
+  , Right hover <- [documentationByName analysis qualifiedName]
+  ]
+  where
+    candidateNames m =
+      [ declName d | d <- declsOf m ]
+      <> [ Types.enumCaseName c
+         | Types.SEnumDef _ def _ <- modDecls m
+         , c <- Types.enumCases def
+         ]
+      <> [ opName
+         | Types.SEffDef _ def _ <- modDecls m
+         , (opName, _) <- effOpsOf def
+         ]
+      <> [ opName
+         | Types.SForeignEffectDef _ def _ <- modDecls m
+         , (opName, _, _) <- Types.foreignEffectOps def
+         ]
+      <> [ Types.tName prop
+         | stat <- modDecls m
+         , props <- recordGroupsOfStat stat
+         , prop <- props
+         ]
+    effOpsOf (Types.EffDef _ _ ops _ _ _) = ops
+
+pathPackage :: FilePath -> Maybe Text
+pathPackage path = case splitDirectories (normalise path) of
+  ("packages" : pkg : _) -> Just (T.pack pkg)
+  (".marran" : "packages" : pkg : _) -> Just (T.pack pkg)
+  _ -> Nothing
 
 -- ---------------------------------------------------------------------------
 -- Definition
@@ -1144,25 +2162,25 @@ documentSymbols analysis file = case moduleAt (analysisElaborated analysis) file
 
 symbolOf :: Analysis -> FilePath -> Module Types.TopLevelStat -> Types.TopLevelStat -> [DocumentSymbol]
 symbolOf analysis file _ stat = case stat of
-  Types.SFunctDef sp d ->
+  Types.SFunctDef sp d _ ->
     [symbol (Types.fName d) KindFunct SymbolFunction
         (valueSchemeText (analysisElaborated analysis) file (Types.fName d)) sp []]
-  Types.SConstDef sp d ->
+  Types.SConstDef sp d _ ->
     [symbol (Types.constName d) KindVal SymbolConstant
         (valueSchemeText (analysisElaborated analysis) file (Types.constName d)) sp []]
-  Types.STypeDef sp n _ _ ->
+  Types.STypeDef sp n _ _ _ ->
     [symbol n KindType SymbolType Nothing sp []]
-  Types.SEffDef sp d ->
+  Types.SEffDef sp d _ ->
     [symbol (Types.effName d) KindEffect SymbolEffect (Just (pretty d)) sp []]
-  Types.SForeignEffectDef sp d ->
+  Types.SForeignEffectDef sp d _ ->
     [symbol (Types.foreignEffectName d) KindEffect SymbolEffect Nothing sp []]
-  Types.SForeignTypeDef sp d ->
+  Types.SForeignTypeDef sp d _ ->
     [symbol (Types.foreignName d) KindType SymbolType Nothing sp []]
-  Types.SOpaqueDef sp d ->
+  Types.SOpaqueDef sp d _ ->
     [symbol (Types.opaqueName d) KindType SymbolType Nothing sp []]
-  Types.SRowDef sp d@(Types.RowDef n _ _) ->
+  Types.SRowDef sp d@(Types.RowDef n _ _ _) _ ->
     [symbol n KindRow SymbolRow (Just (pretty d)) sp []]
-  Types.SEnumDef sp d ->
+  Types.SEnumDef sp d _ ->
     [symbol (Types.enumName d) KindEnum SymbolEnum (Just (pretty d)) sp
        [ symbol (Types.enumCaseName c) KindFunct SymbolConstructor
            (Just (caseFields c)) sp []
@@ -1341,6 +2359,7 @@ renameable symbol occurrence = case symbol of
   R.TopLevel _ name _ -> R.occurrenceText occurrence == name
   R.Constructor _ name -> R.occurrenceText occurrence == name
   R.Field _ _ name -> R.occurrenceText occurrence == name
+  R.EffectOp _ _ name -> R.occurrenceText occurrence == name
   R.TypeVariable _ _ name -> R.occurrenceText occurrence == name
   R.Local {} -> True
   R.Native {} -> False

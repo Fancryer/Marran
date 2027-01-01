@@ -210,7 +210,7 @@ pSpec = do
       case parseFromTextNamed "demo.marr" chunk . withModuleHeader $
           "funct f () : CInt32 = 0" of
         Left e -> expectationFailure e
-        Right (Module _ [FunctDef _ _ _ _ _ _ (TCScalar CInt32) _]) -> pure ()
+        Right (Module _ [FunctDef _ _ _ _ _ _ (TCScalar CInt32) _ _]) -> pure ()
         Right other -> expectationFailure $ "unexpected shape: " ++ show other
 
     it "reads a C scalar in a `with` type argument" $ do
@@ -232,7 +232,7 @@ pSpec = do
       case parseFromTextNamed "demo.marr" chunk . withModuleHeader $
           "opaque type Box [T] = [T]" of
         Left e -> expectationFailure e
-        Right (Module _ [Ast.OpaqueTypeDef _ "Box" (Ast.TypeParams ["T"]) (TArray (TFlat "T"))]) ->
+        Right (Module _ [Ast.OpaqueTypeDef _ "Box" (Ast.TypeParams ["T"]) (TArray (TFlat "T")) _]) ->
           pure ()
         Right other -> expectationFailure $ "unexpected shape: " ++ show other
 
@@ -245,10 +245,10 @@ pSpec = do
             ]
       case parseFromTextNamed "demo.marr" chunk (withModuleHeader src) of
         Left e -> expectationFailure e
-        Right (Module _ [Ast.ForeignEffectDef _ lib eff ops]) -> do
+        Right (Module _ [Ast.ForeignEffectDef _ lib eff ops _]) -> do
           lib `shouldBe` "sqlite"
           eff `shouldBe` "Db"
-          [ (s, n) | Ast.ForeignOperation s n _ <- ops ] `shouldBe`
+          [ (s, n) | Ast.ForeignOperation _ s n _ _ <- ops ] `shouldBe`
             [("sqlite3_open", "open"), ("sqlite3_close", "close")]
         Right other -> expectationFailure $ "unexpected shape: " ++ show other
 
@@ -256,7 +256,7 @@ pSpec = do
       case parseFromTextNamed "demo.marr" chunk . withModuleHeader $
           "foreign 'db' type Db close" of
         Left e -> expectationFailure e
-        Right (Module _ [Ast.ForeignTypeDef _ "db" "Db" "close"]) -> pure ()
+        Right (Module _ [Ast.ForeignTypeDef _ "db" "Db" "close" _]) -> pure ()
         Right other -> expectationFailure $ "unexpected shape: " ++ show other
 
     it "parses `using name = acquire in body`" $ do
@@ -370,7 +370,7 @@ pSpec = do
         , "module val answer : Int = 42"
         ]) of
         Left e -> expectationFailure e
-        Right (Module header [ConstDef _ n t e]) -> do
+        Right (Module header [ConstDef _ n t e _]) -> do
           case mhExports header of
             Just [ExportName d] ->
               (edKind d, edName d, edAlias d) `shouldBe` (Just KindVal, "answer", Nothing)
@@ -511,7 +511,7 @@ pSpec = do
         , "  default"
         ] of
         Left e -> expectationFailure e
-        Right (Module _ [FunctDef _ _ _ _ _ row out _]) -> do
+        Right (Module _ [FunctDef _ _ _ _ _ row out _ _]) -> do
           row `shouldBe` Nothing
           out `shouldBe` TVar "T"
         Right other -> expectationFailure $ "unexpected shape: " ++ show other
@@ -522,7 +522,7 @@ pSpec = do
         , "  ()"
         ] of
         Left e -> expectationFailure e
-        Right (Module _ [FunctDef _ _ _ _ _ row out _]) -> do
+        Right (Module _ [FunctDef _ _ _ _ _ row out _ _]) -> do
           row `shouldBe` Just (ERVar "R")
           out `shouldBe` Ast.TNil
         Right other -> expectationFailure $ "unexpected shape: " ++ show other

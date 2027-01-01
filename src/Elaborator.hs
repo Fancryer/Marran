@@ -43,6 +43,7 @@ import Types (Mutability, Taste, EffRow(RClosed))
 import Data.Traversable (for)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Map (Map)
+import Span (noSpan)
 import qualified Suggest
 
 data FlatRow = FlatRow [Types.EffCons] (Maybe Taste)
@@ -325,7 +326,7 @@ renameAstTyp renames = go
       Ast.TFunct (Ast.Funct i o r) -> Ast.TFunct (Ast.Funct (go i) (go o) (renameAstRow renames r))
       Ast.TRecord (Ast.RecordTyp props) ->
         Ast.TRecord $ Ast.RecordTyp
-          [ Ast.RecordTypProp c n (go t) | Ast.RecordTypProp c n t <- props ]
+          [ Ast.RecordTypProp sp c n (go t) d | Ast.RecordTypProp sp c n t d <- props ]
       Ast.TPending t r -> Ast.TPending (go t) (renameAstRow renames r)
       Ast.TForall ts es t -> Ast.TForall ts es (go t)
       Ast.TVar n -> Ast.TVar n
@@ -374,14 +375,14 @@ lookupDecl path chunk name kind = listToMaybe $ mapMaybe one (Ast.modDecls chunk
       | Ast.topLevelName stat /= name = Nothing
       | Ast.declKindOf stat /= kind = Nothing
       | otherwise = case stat of
-          Ast.TypeDef _ _ ts body -> Just $ ImportedType (name, TypeAliasDef (coerce ts) body)
-          Ast.EnumDef _ _ ts _ -> Just $ ImportedType (name, TypeEnumDef (coerce ts))
-          Ast.RowDef _ _ ts row -> Just $ ImportedRow (name, coerce ts, row)
-          Ast.EffectDef _ _ ts _ -> Just $ ImportedEffect name (length (coerce ts :: [Text]))
+          Ast.TypeDef _ _ ts body _ -> Just $ ImportedType (name, TypeAliasDef (coerce ts) body)
+          Ast.EnumDef _ _ ts _ _ -> Just $ ImportedType (name, TypeEnumDef (coerce ts))
+          Ast.RowDef _ _ ts row _ -> Just $ ImportedRow (name, coerce ts, row)
+          Ast.EffectDef _ _ ts _ _ -> Just $ ImportedEffect name (length (coerce ts :: [Text]))
           Ast.ForeignEffectDef {} -> Just $ ImportedEffect name 0
-          Ast.ForeignTypeDef _ lib n close ->
+          Ast.ForeignTypeDef _ lib n close _ ->
             Just $ ImportedType (name, TypeForeignDef lib n close)
-          Ast.OpaqueTypeDef _ _ ts body ->
+          Ast.OpaqueTypeDef _ _ ts body _ ->
             Just $ ImportedType (name, TypeOpaqueDef (T.pack path) name (coerce ts) body)
           Ast.FunctDef {} -> Nothing
           Ast.ConstDef {} -> Nothing
@@ -413,12 +414,12 @@ collectRowEnv :: [Ast.TopLevelStat] -> ElabM RowEnv
 collectRowEnv stats = RowEnv <$> foldM addRow [] stats <*> pure effectNames
   where
     effectNames =
-      [ (T.unpack n, length (coerce ts :: [Text])) | Ast.EffectDef _ n ts _ <- stats ]
-      <> [ (T.unpack n, 0) | Ast.ForeignEffectDef _ _ n _ <- stats ]
+      [ (T.unpack n, length (coerce ts :: [Text])) | Ast.EffectDef _ n ts _ _ <- stats ]
+      <> [ (T.unpack n, 0) | Ast.ForeignEffectDef _ _ n _ _ <- stats ]
 
     addRow :: [(String, [Text], Ast.EffRow)] -> Ast.TopLevelStat -> ElabM [(String, [Text], Ast.EffRow)]
     addRow acc stat = case stat of
-      Ast.RowDef _ n ts row -> do
+      Ast.RowDef _ n ts row _ -> do
         let name = T.unpack n
         when (any ((name ==) . fst3) acc) $
           throwError $ ElaborationError $ "Duplicate row definition: " <> n
@@ -432,22 +433,22 @@ collectTypEnv path = foldM go []
   where
     go :: TypEnv -> Ast.TopLevelStat -> ElabM TypEnv
     go acc stat = case stat of
-      Ast.TypeDef _ n ts body -> do
+      Ast.TypeDef _ n ts body _ -> do
         let name = T.unpack n
         when (any ((name ==) . fst) acc) $
           throwError $ ElaborationError $ "Duplicate type definition: " <> n
         pure ((name, TypeAliasDef (coerce ts) body) : acc)
-      Ast.EnumDef _ n ts _ -> do
+      Ast.EnumDef _ n ts _ _ -> do
         let name = T.unpack n
         when (any ((name ==) . fst) acc) $
           throwError $ ElaborationError $ "Duplicate type definition: " <> n
         pure ((name, TypeEnumDef (coerce ts)) : acc)
-      Ast.OpaqueTypeDef _ n ts body -> do
+      Ast.OpaqueTypeDef _ n ts body _ -> do
         let name = T.unpack n
         when (any ((name ==) . fst) acc) $
           throwError $ ElaborationError $ "Duplicate type definition: " <> n
         pure ((name, TypeOpaqueDef (T.pack path) n (coerce ts) body) : acc)
-      Ast.ForeignTypeDef _ lib n close -> do
+      Ast.ForeignTypeDef _ lib n close _ -> do
         let name = T.unpack n
         when (any ((name ==) . fst) acc) $
           throwError $ ElaborationError $ "Duplicate type definition: " <> n
@@ -474,7 +475,7 @@ checkForeignLibraries stats = go [] stats
   where
     go :: [Text] -> [Ast.TopLevelStat] -> ElabM ()
     go _ [] = pure ()
-    go seen (Ast.ForeignEffectDef _ lib n _ : rest)
+    go seen (Ast.ForeignEffectDef _ lib n _ _ : rest)
       | lib `elem` seen =
           throwError $ ElaborationError $
             "more than one foreign effect block declares library `"
@@ -489,26 +490,33 @@ elaborateTopLevelStat path renv tenv stat = do
 
 elaborateTopLevelStat' :: FilePath -> ElabEnv -> RowEnv -> TypEnv -> Ast.TopLevelStat -> ElabM Types.TopLevelStat
 elaborateTopLevelStat' path env renv tenv = \case
-  Ast.TypeDef sp n ts t -> do
+  Ast.TypeDef sp n ts t d -> do
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
-    Types.STypeDef sp n (coerce ts) <$> elaborateType' renv tenv env' [] t
-  Ast.EffectDef sp n ts ops -> do
+    t' <- elaborateType' renv tenv env' [] t
+    pure $ Types.STypeDef sp n (coerce ts) t' d
+  Ast.EffectDef sp n ts ops d -> do
     -- The effect's parameters become rigid variables of its operations, so the
     -- declaration records the variables themselves: a use `Loop[Int]` has to
     -- substitute exactly these, and matching them by name would confuse two
     -- effects that both call a parameter `T`.
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
-    Types.SEffDef sp . Types.EffDef n (map snd ts')
-      <$> forM ops (\(Ast.EffectOp n' t) -> (n',) <$> elaborateFunct renv tenv env' t)
-  Ast.ForeignEffectDef sp lib n ops -> do
+    ops' <- forM ops $ \(Ast.EffectOp osp n' t od) -> do
+      f' <- elaborateFunct renv tenv env' t
+      pure (n', f', od, osp)
+    let opDocsMap = Map.fromList [ (n', od) | (n', _, od, _) <- ops' ]
+        opSpansMap = Map.fromList [ (n', osp) | (n', _, _, osp) <- ops' ]
+        opPairs = [ (n', f') | (n', f', _, _) <- ops' ]
+    pure $ Types.SEffDef sp
+      (Types.EffDef n (map snd ts') opPairs d opDocsMap opSpansMap) d
+  Ast.ForeignEffectDef sp lib n ops d -> do
     when (null ops) $
       throwError $ ElaborationError $
         "the foreign effect `" <> n <> "` must declare at least one operation"
-    checkDuplicates "operation" n [ opName | Ast.ForeignOperation _ opName _ <- ops ]
-    checkDuplicates "C symbol" n [ sym | Ast.ForeignOperation sym _ _ <- ops ]
-    ops' <- forM ops $ \(Ast.ForeignOperation sym opName t) -> do
+    checkDuplicates "operation" n [ opName | Ast.ForeignOperation _ _ opName _ _ <- ops ]
+    checkDuplicates "C symbol" n [ sym | Ast.ForeignOperation _ sym _ _ _ <- ops ]
+    ops' <- forM ops $ \(Ast.ForeignOperation _ sym opName t _) -> do
       f <- elaborateFunct renv tenv env t
       case f of
         Types.Funct i o row -> do
@@ -521,18 +529,30 @@ elaborateTopLevelStat' path env renv tenv = \case
           -- The operation's argument is a single type, or a pair standing for
           -- a tuple of C arguments.  A result is a single value.
           pure (opName, sym, Types.Funct i o row)
+    let opDocs = Map.fromList
+          [ (opName, od)
+          | Ast.ForeignOperation _ _ opName _ od <- ops
+          ]
+        opSpans = Map.fromList
+          [ (opName, osp)
+          | Ast.ForeignOperation osp _ opName _ _ <- ops
+          ]
     pure $ Types.SForeignEffectDef sp Types.ForeignEffectDef {
         Types.foreignEffectName = n
       , Types.foreignEffectLibrary = lib
       , Types.foreignEffectOps = ops'
-      }
-  Ast.ForeignTypeDef sp lib n close ->
+      , Types.foreignEffectDoc = d
+      , Types.foreignEffectOpDocs = opDocs
+      , Types.foreignEffectOpSpans = opSpans
+      } d
+  Ast.ForeignTypeDef sp lib n close d ->
     pure $ Types.SForeignTypeDef sp Types.ForeignTypeDef {
         Types.foreignLibrary = lib
       , Types.foreignName = n
       , Types.foreignClose = close
-      }
-  Ast.OpaqueTypeDef sp n ts body -> do
+      , Types.foreignDoc = d
+      } d
+  Ast.OpaqueTypeDef sp n ts body d -> do
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
     repr <- elaborateType' renv tenv env' [] body
@@ -541,29 +561,30 @@ elaborateTopLevelStat' path env renv tenv = \case
       , Types.opaqueName = n
       , Types.opaqueParams = map snd ts'
       , Types.opaqueRepr = repr
-      }
-  Ast.RowDef sp n ts fxs -> do
+      , Types.opaqueDoc = d
+      } d
+  Ast.RowDef sp n ts fxs d -> do
     -- The parameters are rigid variables of the body, so a use `Pair#[Int]`
     -- substitutes into the body the elaborator recorded, exactly as a type
     -- alias does.  The declaration keeps the names, because the substitution
     -- happens on the surface syntax of the row before it is elaborated.
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
-    Types.SRowDef sp . Types.RowDef n (coerce ts)
-      <$> elaborateEffRow' renv tenv env' fxs
-  Ast.EnumDef sp n ts cases -> do
+    row' <- elaborateEffRow' renv tenv env' fxs
+    pure $ Types.SRowDef sp (Types.RowDef n (coerce ts) row' d) d
+  Ast.EnumDef sp n ts cases d -> do
     -- The parameters are rigid variables of the fields, so the declaration
     -- records the variables themselves: a use `Maybe[Int]` substitutes the
     -- argument for exactly that variable, and matching parameters by name
     -- would confuse two enums that both call a parameter `T`.
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     let env' = extendTyp ts' env
-    Types.SEnumDef sp . Types.EnumDef n (map snd ts')
-      <$> forM cases (\(Ast.EnumCase cn fields) ->
-            Types.EnumCase cn <$> forM fields
-              (\(q, fn, ft) ->
-                (elaborateFieldMutability q, fn,) <$> elaborateType' renv tenv env' [] ft))
-  Ast.FunctDef sp n ts (Ast.EffParams es rs) args fxs t b -> do
+    cases' <- forM cases $ \(Ast.EnumCase csp cn fields cd) -> do
+      fs' <- forM fields $ \(q, fn, ft) ->
+        (elaborateFieldMutability q, fn,) <$> elaborateType' renv tenv env' [] ft
+      pure (Types.EnumCase csp cn fs' cd)
+    pure $ Types.SEnumDef sp (Types.EnumDef n (map snd ts') cases' d) d
+  Ast.FunctDef sp n ts (Ast.EffParams es rs) args fxs t b d -> do
     ts' <- for (coerce ts) $ \nm -> (nm,) <$> freshBound nm
     es' <- for es $ \nm -> (nm,) <$> freshBound nm
     rs' <- for rs $ \nm -> (nm,) <$> freshBound nm
@@ -573,18 +594,12 @@ elaborateTopLevelStat' path env renv tenv = \case
       Ast.NilArg -> pure (".", Types.TNil)
     fxs' <- for fxs $ elaborateEffRow' renv tenv env'
     t' <- elaborateType' renv tenv env' [] t
-    Types.SFunctDef sp . Types.FunctDecl
-      n
-      (coerce ts)
-      es
-      rs
-      args'
-      (fxs', t')
-      <$> elaborateBlock renv tenv env' b
-  Ast.ConstDef sp n t e -> do
+    body' <- elaborateBlock renv tenv env' b
+    pure $ Types.SFunctDef sp (Types.FunctDecl n (coerce ts) es rs args' (fxs', t') body') d
+  Ast.ConstDef sp n t e d -> do
     t' <- elaborateType' renv tenv env [] t
     e' <- elaborateExpr renv tenv env e
-    pure $ Types.SConstDef sp (Types.ConstDecl n t' e')
+    pure $ Types.SConstDef sp (Types.ConstDecl n t' e') d
 
 elaborateBlock :: RowEnv -> TypEnv -> ElabEnv -> Ast.Block -> ElabM Types.Block
 elaborateBlock renv tenv env (Ast.Block stats e) = do
@@ -975,8 +990,9 @@ elaborateType' renv tenv env visiting = \case
       fxs' <- elaborateEffRow' renv tenv env fxs
       pure $ Types.TFunct $ Types.Funct i' o' fxs'
   Ast.TRecord (Ast.RecordTyp props) -> do
-    props' <- mapM (\(Ast.RecordTypProp c n t) ->
-        Types.TRecordProp (elaborateFieldMutability c) n <$> elaborateType' renv tenv env visiting t)
+    props' <- mapM (\(Ast.RecordTypProp psp c n t d) -> do
+        t' <- elaborateType' renv tenv env visiting t
+        pure (Types.TRecordProp (elaborateFieldMutability c) n t' d psp))
       props
     pure $ Types.TRecord props' (RClosed [])
   Ast.TPending base row -> do
@@ -1184,8 +1200,8 @@ substTypeInTyp subst = \case
       (substTypeInEffRow subst fxs)
   Ast.TRecord (Ast.RecordTyp props) ->
     Ast.TRecord $ Ast.RecordTyp $
-      map (\(Ast.RecordTypProp q n t) ->
-        Ast.RecordTypProp q n (substTypeInTyp subst t)) props
+      map (\(Ast.RecordTypProp sp q n t d) ->
+        Ast.RecordTypProp sp q n (substTypeInTyp subst t) d) props
   Ast.TPending t r -> Ast.TPending (substTypeInTyp subst t) r
   Ast.TForall (Ast.TypeParams ts) es t ->
     let subst' = filter (\(name, _) -> name `notElem` ts) subst
@@ -1252,7 +1268,7 @@ typeArgToTyp = \case
   Ast.TAFunct i o -> Ast.TFunct $ Ast.Funct (typeArgToTyp i) (typeArgToTyp o) (Ast.ERSugar [] Nothing)
   Ast.TARecord (Ast.RecordTypeArg props) ->
     Ast.TRecord $ Ast.RecordTyp $
-      map (\(Ast.RecordTypeArgProp q n t) -> Ast.RecordTypProp q n (typeArgToTyp t)) props
+      map (\(Ast.RecordTypeArgProp q n t) -> Ast.RecordTypProp noSpan q n (typeArgToTyp t) Nothing) props
   Ast.TAMeta t -> Ast.TVar t
   Ast.TAGenericAlias n apps -> Ast.TGenericAlias n apps
 
@@ -1270,7 +1286,7 @@ typToTypeArg = \case
     Left "Effectful function types are not allowed in type arguments"
   Ast.TRecord (Ast.RecordTyp props) ->
     Ast.TARecord . Ast.RecordTypeArg <$>
-      traverse (\(Ast.RecordTypProp q n t) -> Ast.RecordTypeArgProp q n <$> typToTypeArg t) props
+      traverse (\(Ast.RecordTypProp _ q n t _) -> Ast.RecordTypeArgProp q n <$> typToTypeArg t) props
   Ast.TPending {} ->
     Left "The pending row `@R` of an aggregate is not allowed in type-argument position"
   Ast.TForall {} ->

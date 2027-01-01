@@ -81,7 +81,7 @@ declaration covers.  A type variable with no binder is backticked at every
 use:
 
 ```marr
-funct id[T] (x T) : T = x
+funct id [T] (x T) : T = x
 
 funct apply (f `A -> `R `B) (x `A) : `R `B = f x
 ```

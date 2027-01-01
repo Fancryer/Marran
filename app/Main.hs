@@ -5,14 +5,14 @@ module Main (main) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (forM_, unless)
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe)
 import qualified Data.ByteString as BS
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
 import System.Directory (doesDirectoryExist, makeAbsolute)
 import System.Environment (getArgs, setEnv, withArgs)
-import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitFailure, exitWith)
+import System.Exit (ExitCode(ExitFailure, ExitSuccess), exitWith)
 import System.FilePath ((</>), takeDirectory)
 import System.IO (hIsTerminalDevice, hPutStrLn, stderr)
 
@@ -28,6 +28,8 @@ import Config
 import ErrorContext (Diagnostic, Style, emptySourceMap, insertSource, renderDiagnosticsWith)
 import qualified Ilyn
 import qualified Loader
+import Morko.Docs (DocDecl(..), renderDocsFile)
+import Lsp.Analysis (allDocumentation, analysisOfElaborated, documentationByName, hoverMarkdown)
 import Lsp.Server (runLanguageServer)
 import Module (Program)
 import FormatCli (runFmt)
@@ -35,7 +37,7 @@ import New (newProject, renderNewError)
 import Release (releaseBanner)
 import Suite (Failure(..), Backend(..), checkProgramKeepingInWithProgramPolicy, dumpProgramInPolicy,
               frontendSourceInPolicy, Frontend(..), FrontendFailure(..),
-              plainFailure, programPath, runProgramStreamingKeepingOnInWithProgramPolicy, runSuite)
+              plainFailure, programPath, runProgramStreamingKeepingOnInWithProgramPolicy)
 import qualified Types
 import qualified Warnings
 
@@ -57,11 +59,8 @@ dispatchWith style cli = case cliCommand cli of
     withArgs (criterionArgs rest) runBenchmarks
   CommandEdges rest ->
     withArgs (criterionArgs rest) runEdgeSweepBenchmarks
-  CommandSuite
-    | isNothing (cliConfig cli) && isNothing (cliInputFile cli) ->
-        runSuite >>= unlessOk
-    | otherwise ->
-        runCommand style cli Nothing []
+  CommandUnset ->
+    runCommand style cli Nothing []
   CommandRun target args ->
     runCommand style cli target args
   CommandTest target args ->
@@ -81,12 +80,44 @@ dispatchWith style cli = case cliCommand cli of
     newCommand target
   CommandFmt check paths ->
     runFmt check paths
+  CommandDoc name ->
+    docCommand style cli name
+  CommandDocs ->
+    docsCommand style cli
   CommandCompletions shell ->
     putStr (T.unpack (completionScript marranCompletion shell))
   CommandHelp ->
     putStr usage
   CommandVersion ->
     putStrLn ("marran " ++ releaseBanner)
+
+-- | @marran doc NAME@: show the structured hover of one declaration.  It
+--   reads the program as a check does, without running or writing artifacts.
+docCommand :: Style -> CliOptions -> T.Text -> IO ()
+docCommand style cli name = withConfig style cli $ \cfg ->
+  checkProgramKeepingInWithProgramPolicy (cfgForeign cfg) [cfgModules cfg]
+    (cfgInputFile cfg) >>= \case
+    Left failure -> failFailure style failure
+    Right (elaborated, _, _) -> do
+      let analysis = analysisOfElaborated elaborated Nothing
+      case documentationByName analysis name of
+        Left problem -> do
+          hPutStrLn stderr (T.unpack problem)
+          exitWith (ExitFailure 2)
+        Right hover -> putStrLn (T.unpack (hoverMarkdown hover))
+
+-- | @marran docs@: write the package documentation document (the
+--   @docs/<name>/<version>.av@ format consumed by the registry site) for every
+--   declaration in the checked program.
+docsCommand :: Style -> CliOptions -> IO ()
+docsCommand style cli = withConfig style cli $ \cfg ->
+  checkProgramKeepingInWithProgramPolicy (cfgForeign cfg) [cfgModules cfg]
+    (cfgInputFile cfg) >>= \case
+    Left failure -> failFailure style failure
+    Right (elaborated, _, _) -> do
+      let analysis = analysisOfElaborated elaborated Nothing
+          decls = [ DocDecl name hover | (name, hover) <- allDocumentation analysis ]
+      putStr (T.unpack (renderDocsFile decls))
 
 -- | @marran new@: write a bare project and say where it went.
 newCommand :: FilePath -> IO ()
@@ -105,7 +136,7 @@ runCommand style cli target args = withConfig style cli $ \cfg ->
 --   @--input-file@ is the only thing that can replace @tests.marr@.
 testCommand :: Style -> CliOptions -> Maybe FilePath -> [String] -> IO ()
 testCommand style cli target args = withConfig style cli $ \cfg ->
-  runResolved style (backendOf cli) cfg (testTarget cli target) args
+  runResolved style (testBackendOf cli) cfg (testTarget cli target) args
 
 -- | The evaluator @run@ uses: TROLL unless @--interpreter@ was given, with
 --   @--vm-trace@ selecting the traced form of a TROLL run.  TROLL reads the
@@ -117,6 +148,16 @@ backendOf cli = case cliEngine cli of
   EngineTroll
     | cliVmTrace cli -> ViaTrollBuiltTraced
     | otherwise -> ViaTrollBuilt
+
+-- | The evaluator @test@ uses.  The default @tests.marr@ is not the tree
+--   @build@ writes for the configured input file, so @test@ plans its target
+--   in memory instead of requiring a tree built for another entry.
+testBackendOf :: CliOptions -> Backend
+testBackendOf cli = case cliEngine cli of
+  EngineInterpreter -> ViaInterpreter
+  EngineTroll
+    | cliVmTrace cli -> ViaTrollTraced
+    | otherwise -> ViaTroll
 
 runResolved :: Style -> Backend -> Config -> FilePath -> [String] -> IO ()
 runResolved style backend cfg name args = do
@@ -289,8 +330,6 @@ renderWarnings style sources diagnostics =
           emptySourceMap sources
     TIO.hPutStrLn stderr (renderDiagnosticsWith style sourceMap diagnostics)
 
-unlessOk :: Bool -> IO ()
-unlessOk ok = unless ok exitFailure
 
 usageError :: String -> IO ()
 usageError message = do

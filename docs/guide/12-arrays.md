@@ -7,9 +7,9 @@ return a new array rather than changing the one they were given.
 ## 1. Literals and types
 
 ```marr
-val xs = [1, 2, 3, 4];   //| [Int]
+val xs = [1, 2, 3, 4]; //| [Int]
 val words = ['one', 'two'];
-val none = [];           //| [T] for whatever T the context needs
+val none = []; //| [T] for whatever T the context needs
 ```
 
 The empty array is polymorphic until the context fixes its element type.  A
@@ -20,8 +20,8 @@ Three forms build arrays directly.  A comprehension filters and transforms an
 existing array eagerly:
 
 ```marr
-val evens = [ x | x in [1, 2, 3, 4, 5, 6] if == 0 (% x 2) ];  //| [2, 4, 6]
-val pairs = [ (x, y) | x in [1, 2] | y in [3, 4] ];           //| [(1, 3), (1, 4), (2, 3), (2, 4)]
+val evens = [x | x in [1, 2, 3, 4, 5, 6] if == 0 (% x 2)]; //| [2, 4, 6]
+val pairs = [(x, y) | x in [1, 2] | y in [3, 4]]; //| [(1, 3), (1, 4), (2, 3), (2, 4)]
 ```
 
 With several generators, each `|` introduces another nested loop from left to
@@ -30,14 +30,14 @@ pattern and all earlier patterns; a false guard skips the rest of that
 iteration, including later sources:
 
 ```marr
-val filtered = [ y | x in [1, 2, 3] if x `<` 3 | y in [x, x `*` 10] if y `>` 1 ];
+val filtered = [y | x in [1, 2, 3] if x `<` 3 | y in [x, x `*` 10] if y `>` 1];
 //| [10, 2, 20]
 ```
 
 A spread inserts the elements of another array shallowly, sharing their cells:
 
 ```marr
-val joined = [... [1, 2], ... [3, 4]];   //| [1, 2, 3, 4]
+val joined = [... [1, 2], ... [3, 4]]; //| [1, 2, 3, 4]
 ```
 
 A range literal `[start, step; bound]` builds a finite inclusive sequence of
@@ -45,8 +45,8 @@ A range literal `[start, step; bound]` builds a finite inclusive sequence of
 and carries `Error`:
 
 ```marr
-val up = [0, 2; 6];          //| [0, 2, 4, 6]
-val down = [4, -1; 0];       //| [4, 3, 2, 1, 0]
+val up = [0, 2; 6]; //| [0, 2, 4, 6]
+val down = [4, -1; 0]; //| [4, 3, 2, 1, 0]
 val halves = [0.0, 0.5; 1.0]; //| [0.0, 0.5, 1.0]
 ```
 
@@ -171,8 +171,8 @@ index.  Both are total: `n <= 0` gives `[]` without evaluating `x` or `f`:
 ```marr
 import array [init make]
 
-val sevens = init 3 7;                 //| [7, 7, 7]
-val squares = make 4 {i = * i i};      //| [0, 1, 4, 9]
+val sevens = init 3 7; //| [7, 7, 7]
+val squares = make 4 {i = * i i}; //| [0, 1, 4, 9]
 ```
 
 `list` and `iter` export the same `init` and `make` constructors.  The list
@@ -186,8 +186,7 @@ An array may contain values whose evaluation performs effects.  The element row
 is part of the array type, and `map` charges the row of the function it applies:
 
 ```marr
-funct print_all (xs [Int]) : {Output} () =
-  map sayn xs
+funct print_all (xs [Int]) : {Output} () = map sayn xs
 ```
 
 `map sayn []` performs nothing, because there is no element to apply `sayn` to.

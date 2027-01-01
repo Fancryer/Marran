@@ -16,7 +16,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
-import System.Directory (withCurrentDirectory)
+import System.Directory (createDirectoryIfMissing, withCurrentDirectory)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode(ExitFailure), exitWith)
 import System.FilePath (takeDirectory, (</>))
@@ -181,6 +181,8 @@ dispatch style fetcher options project = case optionCommand options of
   MorkoVersion -> printVersion
   MorkoCheck -> check
   MorkoList request -> list request
+  MorkoDoc name -> doc name
+  MorkoDocs out -> docs out
   MorkoFetch -> fetch
   MorkoBuild -> build
   MorkoUpdate name -> update name
@@ -223,6 +225,16 @@ dispatch style fetcher options project = case optionCommand options of
         if listAv request
           then TIO.putStr (renderProjectDocument chosen)
           else TIO.putStr (renderProjectTable chosen)
+
+    doc name = runCompiler root ["doc", T.unpack name]
+
+    docs out = do
+      docText <- captureCompiler root ["docs"]
+      let manifest = projectManifest project
+          path = out </> T.unpack (manifestName manifest)
+            </> T.unpack (renderVersion (manifestVersion manifest)) <> ".av"
+      createDirectoryIfMissing True (takeDirectory path)
+      BS.writeFile path (TE.encodeUtf8 docText)
 
     fetch = do
       outcome <- fetchProject fetcher project
@@ -358,6 +370,39 @@ dispatch style fetcher options project = case optionCommand options of
       case loaded of
         Left err -> failWith style err
         Right dependency -> pure (manifestName (projectManifest dependency))
+
+-- | Run the compiler and return what it wrote to standard output, for the
+--   commands whose output is data (the documentation document).
+captureCompiler :: FilePath -> [String] -> IO Text
+captureCompiler root arguments = do
+  outcome <- tryPrograms compilerNames
+  case outcome of
+    Right out -> pure out
+    Left (Tool.ToolFailed _ code _) -> exitWith (ExitFailure code)
+    Left toolError -> do
+      TIO.hPutStrLn stderr (renderToolError toolError)
+      exitWith (ExitFailure 2)
+  where
+    tryPrograms [] = pure (Left unavailable)
+    tryPrograms (name : rest) = do
+      outcome <- withCurrentDirectory root $ Tool.runCommand (command name)
+      case outcome of
+        Left Tool.ToolUnavailable{} -> tryPrograms rest
+        _ -> pure outcome
+    command name =
+      Tool.Command
+        { Tool.commandName = name <> " " <> T.pack (unwords arguments)
+        , Tool.commandExecutable = T.unpack name
+        , Tool.commandArguments = arguments
+        }
+    unavailable =
+      Tool.ToolUnavailable (command preferredCompiler) "it is not on PATH"
+    renderToolError toolError = case toolError of
+      Tool.ToolUnavailable _ _ ->
+        "cannot run the compiler: tried "
+          <> T.intercalate " and " (map (\name -> "`" <> name <> "`") compilerNames)
+          <> ".  Put the compiler on PATH, or name it `" <> preferredCompiler <> "`."
+      _ -> Tool.renderToolError toolError
 
 -- | Run the compiler in the project directory.
 --

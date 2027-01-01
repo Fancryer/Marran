@@ -510,6 +510,30 @@ shapes =
       , "    $ another_function_name one two three"
       ]
     )
+  , ( "doc comments stay above the module header and record fields"
+    , [ "//| Module doc."
+      , "module M"
+      , ""
+      , "//| Record doc."
+      , "type Point = #{"
+      , "  //| X doc."
+      , "  var x : Int;"
+      , "  //| Y doc."
+      , "  var y : Int;"
+      , "}"
+      ]
+    , [ "//| Module doc."
+      , "module M"
+      , ""
+      , "//| Record doc."
+      , "type Point = #{"
+      , "  //| X doc."
+      , "  var x : Int;"
+      , "  //| Y doc."
+      , "  var y : Int;"
+      , "}"
+      ]
+    )
   , ( "foreign and using declarations take their canonical layout"
     , [ "module M"
       , "import @native"

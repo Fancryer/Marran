@@ -70,8 +70,8 @@ programForeignLibraries prog = dedupe [] raw
       , (library, sp) <- declLibrary decl
       ]
     declLibrary = \case
-      ForeignEffectDef sp lib _ _ -> [(lib, sp)]
-      ForeignTypeDef sp lib _ _ -> [(lib, sp)]
+      ForeignEffectDef sp lib _ _ _ -> [(lib, sp)]
+      ForeignTypeDef sp lib _ _ _ -> [(lib, sp)]
       _ -> []
     dedupe _ [] = []
     dedupe seen ((lib, sp) : rest)

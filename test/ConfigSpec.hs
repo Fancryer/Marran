@@ -27,10 +27,10 @@ import Config
 import ForeignPolicy (ForeignLibrary(..), ForeignPolicy(..))
 
 plain :: CliOptions
-plain = CliOptions Nothing Nothing EngineTroll False ColorAuto CommandSuite [] []
+plain = CliOptions Nothing Nothing EngineTroll False ColorAuto (CommandRun Nothing []) [] []
 
 withInput :: Maybe FilePath -> Maybe FilePath -> CliOptions
-withInput config input = CliOptions config input EngineTroll False ColorAuto CommandSuite [] []
+withInput config input = CliOptions config input EngineTroll False ColorAuto (CommandRun Nothing []) [] []
 
 configSpec :: Spec
 configSpec = describe "configuration" $ do

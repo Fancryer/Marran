@@ -139,7 +139,7 @@ planBuild root compilerVersion builtinVer program typedProgram = do
         [ (Types.enumName def, T.pack path)
         | u <- units
         , (path, Module _ decls) <- unitModules u
-        , Types.SEnumDef _ def <- decls
+        , Types.SEnumDef _ def _ <- decls
         ]
   unless (length units == length typedUnits) $
     Left (BamseError Nothing "the typed program has a different number of units")

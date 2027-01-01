@@ -20,7 +20,7 @@ typeOccursInType x = \case
   TFunct (Funct i o fx) -> any (typeOccursInType x) [i, o] || typeOccursInEffRow x fx
   TForall ts _ _ _ _ typ -> notElem x ts && typeOccursInType x typ
   TRecord props r ->
-    any (\(TRecordProp _ _ typ) -> typeOccursInType x typ) props
+    any (\(TRecordProp _ _ typ _ _) -> typeOccursInType x typ) props
       || typeOccursInEffRow x r
   TEnum _ args -> any (typeOccursInTypeArg x) args
   TOpaque _ _ args -> any (typeOccursInTypeArg x) args
@@ -58,7 +58,7 @@ typeContainsEffects = \case
   TArray t _ -> typeContainsEffects t
   TPair l r _ -> any typeContainsEffects [l, r]
   TForall _ es rs _ _ t -> es /= [] || rs /= [] || typeContainsEffects t
-  TRecord props _ -> any (\(TRecordProp _ _ typ) -> typeContainsEffects typ) props
+  TRecord props _ -> any (\(TRecordProp _ _ typ _ _) -> typeContainsEffects typ) props
   TEnum _ args -> any (typeContainsEffects . typeArgToTyp) args
   TOpaque _ _ args -> any (typeContainsEffects . typeArgToTyp) args
   _ -> False

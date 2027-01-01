@@ -27,6 +27,7 @@ import Data.Text (Text)
 import qualified Av
 import qualified Ilyn
 import CScalar (cScalarName)
+import Span (noSpan)
 import Types (ECons(..), EffCons(..), EffRow(..), Funct(..), Mutability(..),
                TRecordProp(..), Taste(..), Typ(..), TypeArg(..), typToTypeArg)
 import TypedIR
@@ -83,7 +84,7 @@ encodeTypeRepText own enums (TypeRep shape _) =
       ShapeForeign l n -> pure (TForeign l n)
       ShapeVar v -> Left ("the type argument is the unresolved variable `" <> v <> "`")
       ShapeUnsupported what -> Left ("the type argument is " <> what)
-    prop (TypeRepProp m n t) = TRecordProp m n <$> typOfShape (trShape t)
+    prop (TypeRepProp m n t) = TRecordProp m n <$> typOfShape (trShape t) <*> pure Nothing <*> pure noSpan
 
 -- | Read a @TYPE@ entry back into the runtime representation of its type.
 --
@@ -190,6 +191,8 @@ decodeProp seed v = do
     <$> (textField "mut" m >>= decodeMut)
     <*> textField "name" m
     <*> (field "type" m >>= decodeTyp seed)
+    <*> pure Nothing
+    <*> pure noSpan
 
 decodeMut :: Text -> Reader Mutability
 decodeMut = \case

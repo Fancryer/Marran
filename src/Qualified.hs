@@ -78,30 +78,32 @@ mapQualified f chunk = runWriter (goChunk chunk)
 
     goDecl :: TopLevelStat -> Writer [QualUse] TopLevelStat
     goDecl = \case
-      TypeDef sp n ps t -> TypeDef sp n ps <$> goTyp sp t
-      EffectDef sp n ps ops -> EffectDef sp n ps <$> mapM (goEffectOp sp) ops
-      ForeignEffectDef sp lib n ops ->
-        ForeignEffectDef sp lib n <$> mapM (goForeignOp sp) ops
-      ForeignTypeDef sp lib n close -> pure (ForeignTypeDef sp lib n close)
-      OpaqueTypeDef sp n ps t -> OpaqueTypeDef sp n ps <$> goTyp sp t
-      RowDef sp n ps r -> RowDef sp n ps <$> goRow sp r
-      EnumDef sp n ps cases -> EnumDef sp n ps <$> mapM (goEnumCase sp) cases
-      FunctDef sp n tps eps args ret t body ->
+      TypeDef sp n ps t d -> TypeDef sp n ps <$> goTyp sp t <*> pure d
+      EffectDef sp n ps ops d -> EffectDef sp n ps <$> mapM (goEffectOp sp) ops <*> pure d
+      ForeignEffectDef sp lib n ops d ->
+        ForeignEffectDef sp lib n <$> mapM (goForeignOp sp) ops <*> pure d
+      ForeignTypeDef sp lib n close d -> pure (ForeignTypeDef sp lib n close d)
+      OpaqueTypeDef sp n ps t d -> OpaqueTypeDef sp n ps <$> goTyp sp t <*> pure d
+      RowDef sp n ps r d -> RowDef sp n ps <$> goRow sp r <*> pure d
+      EnumDef sp n ps cases d -> EnumDef sp n ps <$> mapM (goEnumCase sp) cases <*> pure d
+      FunctDef sp n tps eps args ret t body d ->
         FunctDef sp n tps eps
           <$> mapM (goFunctArg sp) args
           <*> traverse (goRow sp) ret
           <*> goTyp sp t
           <*> goBlock body
-      ConstDef sp n t e ->
-        ConstDef sp n <$> goTyp sp t <*> goExp e
+          <*> pure d
+      ConstDef sp n t e d ->
+        ConstDef sp n <$> goTyp sp t <*> goExp e <*> pure d
 
-    goEffectOp sp (EffectOp n funct) = EffectOp n <$> goFunct sp funct
-    goForeignOp sp (ForeignOperation symbol n funct) =
-      ForeignOperation symbol n <$> goFunct sp funct
-    goEnumCase sp (EnumCase n fields) =
-      EnumCase n <$> forM fields (\(q, fieldName, t) -> do
+    goEffectOp sp (EffectOp osp n funct d) =
+      EffectOp osp n <$> goFunct sp funct <*> pure d
+    goForeignOp sp (ForeignOperation osp symbol n funct d) =
+      ForeignOperation osp symbol n <$> goFunct sp funct <*> pure d
+    goEnumCase sp (EnumCase csp n fields d) =
+      EnumCase csp n <$> forM fields (\(q, fieldName, t) -> do
         t' <- goTyp sp t
-        pure (q, fieldName, t'))
+        pure (q, fieldName, t')) <*> pure d
 
     goFunctArg sp = \case
       NamedFunctArg n t -> NamedFunctArg n <$> goTyp sp t
@@ -126,7 +128,8 @@ mapQualified f chunk = runWriter (goChunk chunk)
       TGenericAlias n apps -> TGenericAlias <$> goName sp UseType n <*> goApps sp apps
 
     goRecordTyp sp (RecordTyp props) = RecordTyp <$> mapM (goRecordTypProp sp) props
-    goRecordTypProp sp (RecordTypProp q n t) = RecordTypProp q n <$> goTyp sp t
+    goRecordTypProp sp (RecordTypProp psp q n t d) =
+      RecordTypProp psp q n <$> goTyp sp t <*> pure d
 
     goApps :: Span -> TypeApps -> Writer [QualUse] TypeApps
     goApps sp (TypeApps args) = TypeApps <$> mapM (goTypeArg sp) args

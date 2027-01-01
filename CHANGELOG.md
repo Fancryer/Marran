@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.7 - 2027-01-01
+
+Structured hover and declaration documentation comments.
+
+- Hover is structured: a canonically formatted signature code block, `Defined
+  in`, the full declaration documentation, optional native `Examples` as
+  code/text blocks, and an optional clickable `Source` link to the declaration
+  location.  It covers declared and native functions, values, types, effects,
+  row aliases, enums and their constructors, effect operations, record fields,
+  module headers, builtins and re-exports through the origin chain, plus
+  control-flow and clause targets (`if`/`then`/`else`, `match`/`handle`,
+  patterns, `=>`, `to`, handler operation and argument names, `let`/`in`,
+  `using`/`in`, pending rows and path segments).  A branch-start `|` has no
+  hover yet; `match … to` gives no `to` hover and `resume` gives no keyword
+  hover.
+- Documentation comments (`//|` line runs and `/| … |\` block comments) attach
+  to top-level declarations, enumeration cases, effect operations, record
+  fields and module headers.  A blank line breaks attachment; the nearest
+  single comment group attaches and line runs are not combined with block
+  comments.  Comments inside bodies remain ordinary comments.  The lexer keeps
+  skipping comments and recovers the attached text through a side channel.
+- The `ilyn` interface writer emits format version 4 with optional `doc` fields
+  on declarations, module headers, record fields and case/operation records.
+  Readers accept versions 1–4; versions 1–3 read as having no documentation,
+  and later versions are refused with `E0023`.  Documentation is excluded from
+  `publicHash`, so a doc-only edit does not change another module's interface
+  hash; re-exports carry the origin's documentation.
+- `morko doc` prints the structured documentation for a project declaration or
+  a cached dependency, and `morko docs` writes the documentation archive
+  (`morko-docs` format version 1 at `docs/<name>/<version>.av`) or renders the
+  project documentation with `--out DIR`.  The registry site consumes the same
+  hover structure and escaping.
+- The formatter keeps comments above the module header and record-type fields
+  in place instead of moving them, and the documentation examples and
+  reference manual are updated for structured hover, doc comments, the `ilyn`
+  format and the new `morko` commands.  A new guide chapter 19 covers foreign
+  functions and FFI.
+- `marran` with no command now runs the configured program (the same as `run`
+  with no target) instead of executing the bundled example suite.
+  `marran test` plans its target in memory through TROLL (or the interpreter
+  with `--interpreter`), so the default `tests.marr` runs in a fresh project
+  without a prior `marran build`.
+- A qualified reference through a nonexistent `native` package now explains
+  that `@native` is a scope marker, not a package qualifier, and suggests the
+  native module's own qualifier such as `Output::sayn`.
+- Stack caches in CI and the server release are keyed by a cache schema and the
+  GHC version, so precompiled dependencies built with a different toolchain
+  cannot be restored through a broad prefix.
+
 ## 0.3.0.6 - 2026-12-30
 
 Collection constructors and literals.

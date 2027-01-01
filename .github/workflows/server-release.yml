@@ -42,6 +42,8 @@ jobs:
     timeout-minutes: 120
     env:
       STACK_ROOT: ${{ github.workspace }}/.stack-root
+      # Cache schema plus GHC version; see ci.yml.
+      STACK_CACHE_SCHEMA: stack-cache-v2-ghc-9.12.4
     strategy:
       fail-fast: false
       matrix:
@@ -74,9 +76,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .stack-root
-          key: ${{ runner.os }}-${{ matrix.target }}-stack-root-${{ hashFiles('stack.yaml', 'stack.yaml.lock') }}
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ env.STACK_CACHE_SCHEMA }}-stack-root-${{ hashFiles('stack.yaml', 'stack.yaml.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.target }}-stack-root-
+            ${{ runner.os }}-${{ matrix.target }}-${{ env.STACK_CACHE_SCHEMA }}-stack-root-
 
       - name: Set up Haskell
         uses: haskell-actions/setup@v2
@@ -91,10 +93,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .stack-work
-          key: ${{ runner.os }}-${{ matrix.target }}-build-${{ hashFiles('stack.yaml', 'stack.yaml.lock', 'package.yaml', 'Marran.cabal') }}
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ env.STACK_CACHE_SCHEMA }}-build-${{ hashFiles('stack.yaml', 'stack.yaml.lock', 'package.yaml', 'Marran.cabal') }}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.target }}-build-
-            ${{ runner.os }}-${{ matrix.target }}-stack-
+            ${{ runner.os }}-${{ matrix.target }}-${{ env.STACK_CACHE_SCHEMA }}-build-
 
       - name: Build and install the executable
         run: stack --system-ghc --no-install-ghc build --no-terminal --copy-bins --local-bin-path dist

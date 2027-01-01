@@ -49,7 +49,8 @@ module Scope (
   qualifiedOnlyNames,
   privateNames,
   globalScope,
-  nativeScope
+  nativeScope,
+  allNativeEntries
 )
 where
 
@@ -194,7 +195,7 @@ findHandler uptop sc =
 findEffOps :: Bool -> Scope -> Text -> Maybe [(Text, Funct)]
 findEffOps uptop sc name =
   case findEff uptop sc name of
-    Just (EffDef _ _ ops) -> Just ops
+    Just (EffDef _ _ ops _ _ _) -> Just ops
     Nothing -> Nothing
 
 findOpaque :: Bool -> Scope -> Text -> Text -> Maybe OpaqueDef
@@ -390,7 +391,7 @@ findOperations uptop scope name = go scope
     here :: Scope -> [(Text, [Taste], Funct)]
     here sc =
       [ (effN, params, opType)
-      | (effN, EffDef _ params ops) <- Map.toList sc.effects
+      | (effN, EffDef _ params ops _ _ _) <- Map.toList sc.effects
       , (opN, opType) <- ops
       , opN == name
       ]
@@ -404,7 +405,7 @@ operationNames = go
     go sc =
       let here' =
             [ opN
-            | EffDef _ _ ops <- Map.elems sc.effects
+            | EffDef _ _ ops _ _ _ <- Map.elems sc.effects
             , (opN, _) <- ops
             ]
           outer = maybe [] go sc.parent
@@ -422,7 +423,7 @@ addType name typ scope =
 --   declaration itself is kept so that a @match@ can be checked for
 --   exhaustiveness.
 addEnum :: EnumDef -> Scope -> TypeCheckM Scope
-addEnum def@(EnumDef name params _) scope =
+addEnum def@(EnumDef name params _ _) scope =
   if hasType False scope name then
     throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow a `" <> name <> "` type in the same scope!"
   else if Map.member name scope.enums then
@@ -434,7 +435,7 @@ addEnum def@(EnumDef name params _) scope =
       }
 
 addEffect :: EffDef -> Scope -> TypeCheckM Scope
-addEffect effDef@(EffDef name _ _) scope =
+addEffect effDef@(EffDef name _ _ _ _ _) scope =
   if hasEff False scope name then
     throwTypeCheckError $ SameScopeBindingShadowing $ "Cannot shadow an `" <> name <> "` effect in the same scope!"
   else
@@ -471,7 +472,7 @@ addForeignEffect local def scope =
     -- every lookup that reads `effects` sees them; the foreign declaration is
     -- kept beside it so the checker can still tell it cannot be handled by a
     -- Mårran handler and find its release operations.
-    let effDef = EffDef local [] [ (n, f) | (n, _, f) <- foreignEffectOps def ]
+    let effDef = EffDef local [] [ (n, f) | (n, _, f) <- foreignEffectOps def ] (foreignEffectDoc def) (foreignEffectOpDocs def) (foreignEffectOpSpans def)
     in pure $ scope {
         effects = Map.insert local effDef scope.effects,
         foreignEffects = Map.insert local def scope.foreignEffects
@@ -1097,7 +1098,7 @@ buildNativeScope _args entries specs = do
 
       errorEff = EffDef "Error" [] [
           ("error", Funct TString TNothing Eff.empty)
-        ]
+        ] Nothing Map.empty Map.empty
       errorScope = emptyScope {effects = Map.singleton "Error" errorEff}
       builtinScope = emptyScope {
           parent = Just errorScope

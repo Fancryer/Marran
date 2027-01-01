@@ -5454,7 +5454,7 @@ enumContentHasMutableStateAt defs = go
                     ]
               in any (\(m, t) -> m == Var || go (Set.insert n seen) t) fields
       TRecord props _ ->
-        any (\(TRecordProp m _ t) -> m == Var || go seen t) props
+        any (\(TRecordProp m _ t _ _) -> m == Var || go seen t) props
       TArray t _ -> go seen t
       TPair l r _ -> go seen l || go seen r
       TFunct (Funct i o fxs) -> go seen i || go seen o || rowMutable fxs
@@ -5483,7 +5483,7 @@ typeContainsMutableEnumAt defs = go
   where
     go = \case
       t@(TEnum _ _) -> enumContentHasMutableStateAt defs Set.empty t
-      TRecord props _ -> any (\(TRecordProp _ _ t) -> go t) props
+      TRecord props _ -> any (\(TRecordProp _ _ t _ _) -> go t) props
       TArray t _ -> go t
       TPair l r _ -> go l || go r
       TFunct (Funct i o _) -> go i || go o
@@ -5520,7 +5520,7 @@ enumDeclHasMutableStateAt defs = go Set.empty
                     ]
               in any (\(m, t) -> m == Var || go (Set.insert n seen) t) fields
       TRecord props _ ->
-        any (\(TRecordProp m _ t) -> m == Var || go seen t) props
+        any (\(TRecordProp m _ t _ _) -> m == Var || go seen t) props
       TArray t _ -> go seen t
       TPair l r _ -> go seen l || go seen r
       TFunct (Funct i o fxs) -> go seen i || go seen o || rowMutable fxs

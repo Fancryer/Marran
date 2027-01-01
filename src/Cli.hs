@@ -40,7 +40,7 @@ data OutputFormat
   deriving (Eq, Show)
 
 data Command
-  = CommandSuite
+  = CommandUnset
   | CommandRun (Maybe FilePath) [String]
   | CommandTest (Maybe FilePath) [String]
   | CommandCheck (Maybe FilePath)
@@ -52,6 +52,8 @@ data Command
   | CommandLsp
   | CommandNew FilePath
   | CommandFmt Bool [FilePath]
+  | CommandDoc T.Text
+  | CommandDocs
   | CommandCompletions Shell
   | CommandHelp
   | CommandVersion
@@ -89,15 +91,18 @@ parseCliOptions args
   | helpRequested args =
       Right (defaultOptions { cliCommand = CommandHelp })
   | otherwise =
-      go defaultOptions args
+      finish <$> go defaultOptions args
   where
+    finish opts = opts { cliCommand = case cliCommand opts of
+      CommandUnset -> CommandRun Nothing []
+      command -> command }
     defaultOptions = CliOptions
       { cliConfig = Nothing
       , cliInputFile = Nothing
       , cliEngine = EngineTroll
       , cliVmTrace = False
       , cliColor = ColorAuto
-      , cliCommand = CommandSuite
+      , cliCommand = CommandUnset
       , cliWarnings = []
       , cliAllowForeign = []
       }
@@ -135,6 +140,8 @@ parseCliOptions args
     go opts ("lsp" : rest) = lsp opts rest
     go opts ("new" : rest) = new opts rest
     go opts ("fmt" : rest) = fmt opts rest
+    go opts ("doc" : rest) = doc opts rest
+    go opts ("docs" : rest) = docs opts rest
     go opts ("completions" : rest) = completions opts rest
     go opts ("--version" : rest) = versionCommand opts rest
     go opts ("-V" : rest) = versionCommand opts rest
@@ -255,6 +262,16 @@ parseCliOptions args
       let (checking, paths) = fmtPaths False rest
       setCommand opts (CommandFmt checking paths)
 
+    docs opts rest = do
+      noRest rest
+      setCommand opts CommandDocs
+
+    doc opts rest = case rest of
+      [name]
+        | not ("-" `isPrefixOf` name) -> setCommand opts (CommandDoc (T.pack name))
+      [] -> Left "`doc` needs a declaration name"
+      _ -> Left "`doc` takes one declaration name"
+
     versionCommand opts rest = do
       noRest rest
       setCommand opts CommandVersion
@@ -267,7 +284,7 @@ parseCliOptions args
     noRest (arg : _) = Left ("unexpected argument: " ++ arg)
 
     setCommand opts command = case cliCommand opts of
-      CommandSuite -> Right opts { cliCommand = command }
+      CommandUnset -> Right opts { cliCommand = command }
       _ -> Left "only one command may be given"
 
 -- | The paths of @fmt@, with @--check@ taken out of the list wherever it
@@ -327,6 +344,8 @@ marranCompletion = CompletionSpec {
       , ("lsp", "serve the language server on standard input")
       , ("new", "write a bare project")
       , ("fmt", "format source files")
+      , ("doc", "show documentation for a declaration")
+      , ("docs", "write the package documentation document")
       , ("completions", "write a completion script")
       , ("bench", "run the benchmarks")
       ]
@@ -383,13 +402,15 @@ usage = unlines $
   , "       marran lsp"
   , "       marran new NAME"
   , "       marran fmt [--check] FILE... | -"
+  , "       marran doc NAME"
+  , "       marran docs"
   , "       marran completions bash|zsh|fish|pwsh"
   , "       marran --help | -h"
   , "       marran --version | -V"
   , "       marran bench [CRITERION_ARGS...]"
   , "       marran --bench [CRITERION_ARGS...]"
   , "       marran --bench-edges [CRITERION_ARGS...]"
-  , "       marran                         run the bundled examples"
+  , "       marran                         run the configured program"
   , ""
   , "phases: lex, parse, elaborate, infer, interpret, bamse"
   ]

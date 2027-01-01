@@ -107,6 +107,8 @@ data ModuleHeader = ModuleHeader {
     --   the file writes, like 'mhResolved', and it is empty until the loader
     --   has resolved the module.
   , mhQualified :: Map Text [QualifiedAlias]
+    -- | Documentation attached to the module header, if any.
+  , mhDoc       :: Maybe Text
   } deriving (Eq, Show, Generic)
 
 -- | What a qualified spelling stands for.
@@ -198,7 +200,7 @@ namespaceOf = \case
 instance Sexp ModuleHeader where sexp = show
 
 instance Pretty ModuleHeader where
-  pretty (ModuleHeader n imports _ _ exports _ _) = T.intercalate "\n" (T.concat [
+  pretty (ModuleHeader n imports _ _ exports _ _ _) = T.intercalate "\n" (T.concat [
         "module ", n,
         maybe "" (\ds -> T.concat [" [", T.unwords (map pretty ds), "]"]) exports
       ] : map pretty imports)
@@ -207,13 +209,13 @@ instance Pretty ModuleHeader where
 --   are empty and the loader fills them in.
 parsedHeader :: Text -> [ImportDecl] -> Maybe [ExportItem] -> Span -> ModuleHeader
 parsedHeader n imports exports sp =
-  ModuleHeader n imports Map.empty Map.empty exports sp Map.empty
+  ModuleHeader n imports Map.empty Map.empty exports sp Map.empty Nothing
 
 -- | Does this header export everything it declares, rather than a list?
 headerExportsAll :: ModuleHeader -> Bool
 headerExportsAll = \case
-  ModuleHeader _ _ _ _ Nothing _ _ -> True
-  ModuleHeader _ _ _ _ (Just _) _ _ -> False
+  ModuleHeader _ _ _ _ Nothing _ _ _ -> True
+  ModuleHeader _ _ _ _ (Just _) _ _ _ -> False
 
 -- | One name in an export or import list.
 --

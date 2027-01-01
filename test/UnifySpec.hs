@@ -9,6 +9,7 @@ module UnifySpec (
 import Prelude
 
 import Test.Hspec
+import Span (noSpan)
 
 import Data.Text (Text)
 
@@ -177,29 +178,29 @@ uSpec = do
     it "subsumes the row of a record and of its fields" $
       runWithScope
         (\sc -> subsumesType sc
-          (TRecord [TRecordProp Val "f" (TArray TInt nilRow)] nilRow)
-          (TRecord [TRecordProp Val "f" (TArray TInt (closedRow ["Read"]))] (closedRow ["Read"])))
+          (TRecord [TRecordProp Val "f" (TArray TInt nilRow) Nothing noSpan] nilRow)
+          (TRecord [TRecordProp Val "f" (TArray TInt (closedRow ["Read"])) Nothing noSpan] (closedRow ["Read"])))
         shouldBeRight
 
     it "rejects a record whose field is not subsumed" $
       runWithScope
         (\sc -> subsumesType sc
-          (TRecord [TRecordProp Val "f" (TArray TInt (closedRow ["Read"]))] nilRow)
-          (TRecord [TRecordProp Val "f" (TArray TInt nilRow)] nilRow))
+          (TRecord [TRecordProp Val "f" (TArray TInt (closedRow ["Read"])) Nothing noSpan] nilRow)
+          (TRecord [TRecordProp Val "f" (TArray TInt nilRow) Nothing noSpan] nilRow))
         shouldBeLeft
 
     it "rejects records whose fields differ in mutability" $
       runWithScope
         (\sc -> subsumesType sc
-          (TRecord [TRecordProp Var "f" TInt] nilRow)
-          (TRecord [TRecordProp Val "f" TInt] nilRow))
+          (TRecord [TRecordProp Var "f" TInt Nothing noSpan] nilRow)
+          (TRecord [TRecordProp Val "f" TInt Nothing noSpan] nilRow))
         shouldBeLeft
 
     it "rejects records with different field sets" $
       runWithScope
         (\sc -> subsumesType sc
-          (TRecord [TRecordProp Val "f" TInt] nilRow)
-          (TRecord [TRecordProp Val "g" TInt] nilRow))
+          (TRecord [TRecordProp Val "f" TInt Nothing noSpan] nilRow)
+          (TRecord [TRecordProp Val "g" TInt Nothing noSpan] nilRow))
         shouldBeLeft
 
     it "falls back to unification for a non-aggregate" $
@@ -213,8 +214,8 @@ uSpec = do
         shouldBeLeft
   
   describe "Opaque types" $ do
-    let idDef = OpaqueDef "a.marr" "Id" [] TInt
-        boxDef = OpaqueDef "a.marr" "Box" [bound 1] (TArray (TVar (bound 1)) nilRow)
+    let idDef = OpaqueDef "a.marr" "Id" [] TInt Nothing
+        boxDef = OpaqueDef "a.marr" "Box" [bound 1] (TArray (TVar (bound 1)) nilRow) Nothing
         addId sc = addOpaque "Id" idDef sc
 
     it "expands a local opaque type to its representation" $
@@ -1584,9 +1585,9 @@ substitutionTests = do
       (\sc -> do
         sc1 <- unifyTypes sc (TVar (meta 1)) TInt
         applyTypeSubst sc1
-          (TRecord [TRecordProp Val "value" (TVar (meta 1))] nilRow))
+          (TRecord [TRecordProp Val "value" (TVar (meta 1)) Nothing noSpan] nilRow))
       (shouldReturnType
-        (TRecord [TRecordProp Val "value" TInt] nilRow))
+        (TRecord [TRecordProp Val "value" TInt Nothing noSpan] nilRow))
 
   it "does not modify unrelated metavariables" $
     runWithScope

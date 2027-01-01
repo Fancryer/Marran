@@ -27,7 +27,7 @@ type.  Fields are separated by `;`; a trailing `;` is allowed.
 Read a field with `@`:
 
 ```marr
-sayn p@x;   //| 1
+sayn p@x; //| 1
 ```
 
 ## 2. The example
@@ -62,8 +62,8 @@ A record with a `var` field prints like any other record: each field keeps its
 marker and the renderer shows the value the cell holds at that moment.
 
 ```marr
-sayn c;                //| #{var n = 1}
-sayn #{n = c@n};       //| #{val n = 1}
+sayn c; //| #{var n = 1}
+sayn #{n = c@n}; //| #{val n = 1}
 ```
 
 ## 3. Record update

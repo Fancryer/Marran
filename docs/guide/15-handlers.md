@@ -127,9 +127,7 @@ stand for any type, and the row names `Error`.  A zero divisor of `/` and a fail
 There are two ways to handle it.  The explicit form is ordinary `under`:
 
 ```marr
-under Error to risky ()
-handle
-| error msg => 'failed: ' `++` msg
+under Error to risky () handle | error msg => 'failed: ' `++` msg
 ```
 
 The convenient form is `try`:

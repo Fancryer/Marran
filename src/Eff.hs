@@ -33,6 +33,7 @@ module Eff (
 ) where
 import Types
 import Data.List (nub, sort)
+import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Utils
@@ -114,7 +115,7 @@ unionEffRowsList :: [EffRow] -> EffRow
 unionEffRowsList = foldl unionEffRows $ RClosed []
 
 pureEffDeclWithOps :: Text -> [(Text, Funct)] -> EffDef
-pureEffDeclWithOps name = EffDef name []
+pureEffDeclWithOps name ops = EffDef name [] ops Nothing Map.empty Map.empty
 
 -- | The effects the checker produces by itself.
 --

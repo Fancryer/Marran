@@ -761,11 +761,27 @@ flattenPair = \case
   _ -> Nothing
 
 docRecordTyp :: RecordTyp -> R Doc
-docRecordTyp (RecordTyp ps) =
-  enclosed TSemi TSharpBraceL TBraceR (map docRecordTProp ps)
+docRecordTyp (RecordTyp ps) = do
+  o <- takeKind TSharpBraceL
+  gap <- slot False SoftZero
+  body <- go ps
+  beforeTrail <- slot False Empty
+  trail <- optSep TSemi
+  cGap <- slot False SoftZero
+  c <- takeKind TBraceR
+  pure $ Group $ Base (txt o <> Nest 2 (gap <> body <> beforeTrail <> trail) <> cGap <> txt c)
+  where
+    go [] = pure Empty
+    go [p] = docRecordTProp p
+    go (p : rest) = do
+      d <- docRecordTProp p
+      semi <- takeKind TSemi
+      after <- slot False Soft
+      more <- go rest
+      pure (d <> txt semi <> after <> more)
 
 docRecordTProp :: RecordTypProp -> R Doc
-docRecordTProp (RecordTypProp mq _ ty) = do
+docRecordTProp (RecordTypProp _ mq _ ty _) = do
   q <- docOptQual mq
   nm <- atomTok
   sep <- optionalColon
@@ -1730,19 +1746,19 @@ docEnumField (mq, _, ty) = do
   pure (txt o <> q <> nm <> sep <> t <> txt c)
 
 docEnumCase :: EnumCase -> R Doc
-docEnumCase (EnumCase n fields) = do
+docEnumCase (EnumCase _ n fields _) = do
   bar <- takeKind TPipe
   nm <- docName n
   fs <- mapM docEnumField fields
   pure $ Group $ txt bar <> txt " " <> nm <> Nest 2 (mconcat (map (\f -> Soft <> f) fs))
 
 docEffectOp :: EffectOp -> R Doc
-docEffectOp (EffectOp _ (Funct i o r)) = do
+docEffectOp (EffectOp _ _ (Funct i o r) _) = do
   nm <- atomTok
   docOpSignature nm i o r
 
 docForeignOp :: ForeignOperation -> R Doc
-docForeignOp (ForeignOperation _ _ (Funct i o r)) = do
+docForeignOp (ForeignOperation _ _ _ (Funct i o r) _) = do
   sym <- atomTok
   as <- takeKind (TKW KWAs)
   nm <- atomTok
@@ -1762,7 +1778,7 @@ docOpSignature nm i o r = do
 --   whose shape is fixed by D10 can name their columns outright.
 docDecl :: TopLevelStat -> R Doc
 docDecl = \case
-  TypeDef _ n tps ty -> do
+  TypeDef _ n tps ty _ -> do
     kw <- takeTok
     nm <- docName n
     ts <- docTypeParams tps
@@ -1770,7 +1786,7 @@ docDecl = \case
     tyD <- docTyp ty
     pure $ Group $ txt kw <> txt " " <> nm <> beforeParams tps ts
       <> txt " " <> txt eq <> txt " " <> tyD
-  RowDef _ n tps row -> do
+  RowDef _ n tps row _ -> do
     kw <- takeTok
     nm <- docName n
     ts <- docTypeParams tps
@@ -1778,7 +1794,7 @@ docDecl = \case
     rowD <- docEffRow row
     pure $ Group $ txt kw <> txt " " <> nm <> beforeParams tps ts
       <> txt " " <> txt eq <> txt " " <> rowD
-  EnumDef _ n tps cases -> do
+  EnumDef _ n tps cases _ -> do
     kw <- takeTok
     nm <- docName n
     ts <- docTypeParams tps
@@ -1787,7 +1803,7 @@ docDecl = \case
       d <- docEnumCase c
       pure (sep <> d)
     pure $ Group $ txt kw <> txt " " <> nm <> beforeParams tps ts <> mconcat cds
-  EffectDef _ n tps ops -> do
+  EffectDef _ n tps ops _ -> do
     kw <- takeTok
     nm <- docName n
     ts <- docTypeParams tps
@@ -1801,7 +1817,7 @@ docDecl = \case
     pure $ txt kw <> txt " " <> nm <> beforeParams tps ts
       <> Nest 2 (mconcat ods)
       <> sep <> txt end
-  ForeignEffectDef _ _ n ops -> do
+  ForeignEffectDef _ _ n ops _ -> do
     kw <- takeTok
     lib <- atomTok
     eff <- takeTok
@@ -1816,7 +1832,7 @@ docDecl = \case
     pure $ txt kw <> txt " " <> lib <> txt " " <> txt eff <> txt " " <> nm
       <> Nest 2 (mconcat ods)
       <> sep <> txt end
-  ForeignTypeDef _ _ n close -> do
+  ForeignTypeDef _ _ n close _ -> do
     kw <- takeTok
     lib <- atomTok
     tykw <- takeTok
@@ -1824,7 +1840,7 @@ docDecl = \case
     cl <- docName close
     pure $ txt kw <> txt " " <> lib <> txt " " <> txt tykw <> txt " " <> nm
       <> txt " " <> cl
-  OpaqueTypeDef _ n tps ty -> do
+  OpaqueTypeDef _ n tps ty _ -> do
     kwo <- takeTok
     kwt <- takeTok
     nm <- docName n
@@ -1833,8 +1849,8 @@ docDecl = \case
     tyD <- docTyp ty
     pure $ Group $ txt kwo <> txt " " <> txt kwt <> txt " " <> nm
       <> beforeParams tps ts <> txt " " <> txt eq <> txt " " <> tyD
-  FunctDef _ n tps eps args row ty body -> docFunct n tps eps args row ty body
-  ConstDef _ n ty e -> do
+  FunctDef _ n tps eps args row ty body _ -> docFunct n tps eps args row ty body
+  ConstDef _ n ty e _ -> do
     modKw <- takeTok
     valKw <- takeKind (TKW KWVal)
     nm <- docName n
@@ -2004,12 +2020,18 @@ docLetParam = docParamName
 --   lines the author left between them (D18).
 docModule :: Chunk -> R Doc
 docModule (Module header decls) = do
+  st <- get
+  let env = stEnv st
+      leading =
+        stCIx st < V.length (envCmts env)
+          && cmStart (envCmts env V.! stCIx st) < envOff env V.! stIx st
+  pre <- if leading then slot False Empty else pure Empty
   hd <- docHeader header
   body <- forM decls $ \d -> slotDoc True (Nl 1) (docDecl d)
-  pure (hd <> mconcat body)
+  pure (pre <> hd <> mconcat body)
 
 docHeader :: ModuleHeader -> R Doc
-docHeader (ModuleHeader n imports _ _ exports _ _) = do
+docHeader (ModuleHeader n imports _ _ exports _ _ _) = do
   kw <- takeKind (TKW KWModule)
   nm <- docName n
   exD <- case exports of

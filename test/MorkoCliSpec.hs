@@ -42,6 +42,17 @@ morkoCliSpec = describe "the morko command line" $ do
     it "refuses remove without a name" $
       problemOf ["remove"] `shouldBe` "`remove` needs a package name"
 
+    it "reads doc with one name" $ do
+      fmap optionCommand (parseMorkoOptions ["doc", "greeting"])
+        `shouldBe` Right (MorkoDoc "greeting")
+      problemOf ["doc"] `shouldBe` "`doc` needs a declaration name"
+      problemOf ["doc", "a", "b"] `shouldBe` "`doc` takes one declaration name"
+
+    it "reads docs with an output directory" $ do
+      fmap optionCommand (parseMorkoOptions ["docs", "--out", "docs"])
+        `shouldBe` Right (MorkoDocs "docs")
+      problemOf ["docs"] `shouldBe` "`docs` needs `--out DIR`"
+
     it "reads publish" $
       fmap optionCommand (parseMorkoOptions ["publish"])
         `shouldBe` Right MorkoPublish
@@ -155,7 +166,7 @@ morkoCliSpec = describe "the morko command line" $ do
 
     it "refuses --out elsewhere" $
       problemOf ["index", "build", "--out", "_site"]
-        `shouldBe` "`--out` is only for `index site`"
+        `shouldBe` "`--out` is only for `index site` and `docs`"
 
     it "refuses --out without a directory" $
       problemOf ["index", "site", "--out"] `shouldBe` "`--out` needs a directory"

@@ -199,20 +199,20 @@ buildGlobal prog =
       enumCtors = Map.fromList
         [ (fcPath c, Map.fromList
             [ (enum, map caseName cases)
-            | Ast.EnumDef _ enum _ cases <- Ast.modDecls (fcChunk c)
+            | Ast.EnumDef _ enum _ cases _ <- Ast.modDecls (fcChunk c)
             ])
         | c <- contexts
         ]
       ctorEnums = Map.fromList
         [ ((fcPath c, caseName ec), enum)
         | c <- contexts
-        , Ast.EnumDef _ enum _ cases <- Ast.modDecls (fcChunk c)
+        , Ast.EnumDef _ enum _ cases _ <- Ast.modDecls (fcChunk c)
         , ec <- cases
         ]
       effectOps = Map.fromList
         [ (fcPath c, Map.fromList
-            [ (eff, [op | Ast.EffectOp op _ <- ops])
-            | Ast.EffectDef _ eff _ ops <- Ast.modDecls (fcChunk c)
+            [ (eff, [op | Ast.EffectOp _ op _ _ <- ops])
+            | Ast.EffectDef _ eff _ ops _ <- Ast.modDecls (fcChunk c)
             ])
         | c <- contexts
         ]
@@ -228,18 +228,18 @@ buildGlobal prog =
       rowAliases = Map.fromList
         [ ((fcPath c, name), row)
         | c <- contexts
-        , Ast.RowDef _ name _ row <- Ast.modDecls (fcChunk c)
+        , Ast.RowDef _ name _ row _ <- Ast.modDecls (fcChunk c)
         ]
       funcDefs = Map.fromList
         [ ((fcPath c, name), body)
         | c <- contexts
-        , Ast.FunctDef _ name _ _ _ _ _ body <- Ast.modDecls (fcChunk c)
+        , Ast.FunctDef _ name _ _ _ _ _ body _ <- Ast.modDecls (fcChunk c)
         ]
       funcParams = Map.fromList
         [ ((fcPath c, name), Set.fromList
             [ argName | Ast.NamedFunctArg argName _ <- args, argName /= "_" ])
         | c <- contexts
-        , Ast.FunctDef _ name _ _ args _ _ _ <- Ast.modDecls (fcChunk c)
+        , Ast.FunctDef _ name _ _ args _ _ _ _ <- Ast.modDecls (fcChunk c)
         ]
       builtinOpEffect = Map.union
         (Map.fromList
@@ -289,7 +289,7 @@ buildGlobal prog =
       }
   where
     declsOf c = [ (Ast.topLevelName d, Ast.declKindOf d) | d <- Ast.modDecls (fcChunk c) ]
-    caseName (Ast.EnumCase n _) = n
+    caseName (Ast.EnumCase _ n _ _) = n
 
 -- ---------------------------------------------------------------------------
 -- Resolution helpers used by the effect pass and by the syntax walk
@@ -772,7 +772,7 @@ computeSummaries g =
   let funcs =
         [ (key, c, Map.findWithDefault Set.empty key (gFuncParams g), body)
         | c <- gContexts g
-        , Ast.FunctDef _ name _ _ _ _ _ body <- Ast.modDecls (fcChunk c)
+        , Ast.FunctDef _ name _ _ _ _ _ body _ <- Ast.modDecls (fcChunk c)
         , let key = (fcPath c, name)
         ]
       limit = length funcs + 2
@@ -1285,44 +1285,44 @@ recordDeclToken key region name = do
 
 walkDecl :: Ast.TopLevelStat -> Walk ()
 walkDecl = \case
-  Ast.TypeDef sp name tps typ ->
+  Ast.TypeDef sp name tps typ _ ->
     withCurrentDecl (name, KindType) $ do
       recordDeclToken (name, KindType) sp name
       withTypeVars sp (typeParamNames tps) (walkTyp sp typ)
-  Ast.EffectDef sp name tps ops ->
+  Ast.EffectDef sp name tps ops _ ->
     withCurrentDecl (name, KindEffect) $ do
       recordDeclToken (name, KindEffect) sp name
       withTypeVars sp (typeParamNames tps) $
-        forM_ ops $ \(Ast.EffectOp op funct) -> do
+        forM_ ops $ \(Ast.EffectOp _ op funct _) -> do
           mt <- takeTokenWithinNT sp op Nothing
           modify' $ \s -> s {wsOpDecls = (name, op, ntSpan <$> mt) : wsOpDecls s}
           walkFunct sp funct
-  Ast.ForeignEffectDef sp name _lib ops ->
+  Ast.ForeignEffectDef sp name _lib ops _ ->
     withCurrentDecl (name, KindEffect) $ do
       recordDeclToken (name, KindEffect) sp name
-      forM_ ops $ \(Ast.ForeignOperation _ op funct) -> do
+      forM_ ops $ \(Ast.ForeignOperation _ _ op funct _) -> do
         mt <- takeTokenWithinNT sp op Nothing
         modify' $ \s -> s {wsOpDecls = (name, op, ntSpan <$> mt) : wsOpDecls s}
         walkFunct sp funct
-  Ast.ForeignTypeDef sp _lib name _close ->
+  Ast.ForeignTypeDef sp _lib name _close _ ->
     withCurrentDecl (name, KindType) $
       recordDeclToken (name, KindType) sp name
-  Ast.OpaqueTypeDef sp name tps typ ->
+  Ast.OpaqueTypeDef sp name tps typ _ ->
     withCurrentDecl (name, KindType) $ do
       recordDeclToken (name, KindType) sp name
       withTypeVars sp (typeParamNames tps) (walkTyp sp typ)
-  Ast.RowDef sp name tps row ->
+  Ast.RowDef sp name tps row _ ->
     withCurrentDecl (name, KindRow) $ do
       recordDeclToken (name, KindRow) sp name
       withTypeVars sp (typeParamNames tps) $ do
         _ <- walkRow sp row
         pure ()
-  Ast.EnumDef sp name tps cases ->
+  Ast.EnumDef sp name tps cases _ ->
     withCurrentDecl (name, KindEnum) $ do
       recordDeclToken (name, KindEnum) sp name
       withTypeVars sp (typeParamNames tps) $ do
         file <- fcPath . wsFile <$> get
-        forM_ cases $ \(Ast.EnumCase ctor fields) -> do
+        forM_ cases $ \(Ast.EnumCase _ ctor fields _) -> do
           mt <- takeTokenWithinNT sp ctor Nothing
           forM_ (ntSpan <$> mt) $ \tokenSpan ->
             modify' $ \s -> s
@@ -1330,12 +1330,12 @@ walkDecl = \case
           forM_ fields $ \(_, fieldName, fieldTyp) -> do
             _ <- takeTokenWithinNT sp fieldName Nothing
             walkTyp sp fieldTyp
-  Ast.ConstDef sp name typ expr ->
+  Ast.ConstDef sp name typ expr _ ->
     withCurrentDecl (name, KindVal) $ do
       recordDeclToken (name, KindVal) sp name
       walkTyp sp typ
       walkExp expr
-  Ast.FunctDef sp name tps eps args maybeRow ret body ->
+  Ast.FunctDef sp name tps eps args maybeRow ret body _ ->
     withCurrentDecl (name, KindFunct) $ do
       recordDeclToken (name, KindFunct) sp name
       withTypeVars sp (typeParamNames tps <> effParamNames eps) $ do
@@ -1379,7 +1379,7 @@ walkTyp region = \case
     _ <- walkRow region row
     walkTyp region output
   Ast.TRecord (Ast.RecordTyp props) ->
-    forM_ props $ \(Ast.RecordTypProp _ field typ) -> do
+    forM_ props $ \(Ast.RecordTypProp _ _ field typ _) -> do
       mt <- takeTokenWithinNT region field Nothing
       forM_ (ntSpan <$> mt) (declareField field)
       walkTyp region typ

@@ -10,7 +10,7 @@ looks at the one built-in that needs its type argument at run time.
 A declaration lists its type parameters in brackets:
 
 ```marr
-funct identity[T] (x T) : T = x
+funct identity [T] (x T) : T = x
 ```
 
 `T` is a type variable.  The checker makes it rigid inside the body: `identity`
@@ -18,18 +18,16 @@ may return `x`, but it may not add one to it, because `T` might be `String`.
 Each use instantiates the variable with the type of the argument:
 
 ```marr
-identity 5        //| Int
-identity 'text'   //| String
+identity 5 //| Int
+identity 'text' //| String
 ```
 
 The same bracket form works on an enumeration and a type alias:
 
 ```marr
-enum Box[a]
-  | Empty
-  | Full (val value a)
+enum Box [a] | Empty | Full (val value a)
 
-type Pair_of[T] = (T, T)
+type Pair_of [T] = (T, T)
 ```
 
 `Box#[Int]` and `Pair_of#[String]` supply the arguments.  Type arguments inside
@@ -70,8 +68,8 @@ as well.  When `f` is pure, `R` is empty; when `f` prints, `R` contains
 `Output`.  The same function serves both:
 
 ```marr
-sayn (apply {x = + x 1} 41);          //| 42
-sayn (apply {x = sayn x} 1);          //| prints 1, returns ()
+sayn (apply {x = + x 1} 41); //| 42
+sayn (apply {x = sayn x} 1); //| prints 1, returns ()
 ```
 
 The second call is legal in a context whose row includes `Output`.  A row
@@ -85,8 +83,8 @@ that must know the type at run time is the exception: `parse` is
 *type-directed*, and the type argument is written explicitly:
 
 ```marr
-parse with [Int] '42'       //| 42
-parse with [Float] '2.5'    //| 2.5
+parse with [Int] '42' //| 42
+parse with [Float] '2.5' //| 2.5
 parse with [String] 'hello' //| hello
 ```
 
@@ -107,7 +105,7 @@ The type grammar also has an explicit `forall` form:
 
 ```marr
 type Endo = forall [T] ==> T -> T
-type Logger = forall [T] {E | R} ==> T -> {`E | `R} T
+type Logger = forall [T]{E | R} ==> T -> {`E | `R} T
 ```
 
 It states that a value is polymorphic in the variables it binds.  The binder

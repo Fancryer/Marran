@@ -4,7 +4,6 @@ module CliSpec (cliSpec) where
 
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
-import qualified Data.Text as T
 import Test.Hspec
 
 import Cli
@@ -20,12 +19,12 @@ withInput config input = \c -> CliOptions config input EngineTroll False ColorAu
 cliSpec :: Spec
 cliSpec = describe "CLI options" $ do
 
-  it "defaults to the example suite" $
-    parseCliOptions [] `shouldBe` Right (plain CommandSuite)
+  it "defaults to running the configured program" $
+    parseCliOptions [] `shouldBe` Right (plain (CommandRun Nothing []))
 
   it "reads --config and --input-file" $
     parseCliOptions ["--config", "marr.av", "--input-file", "src/Main.marr"]
-      `shouldBe` Right (withInput (Just "marr.av") (Just "src/Main.marr") CommandSuite)
+      `shouldBe` Right (withInput (Just "marr.av") (Just "src/Main.marr") (CommandRun Nothing []))
 
   it "reads the short input-file form" $
     parseCliOptions ["-i", "src/Main.marr", "--run"]
@@ -61,11 +60,11 @@ cliSpec = describe "CLI options" $ do
       `shouldBe` Right (plain (CommandTest Nothing ["x"]))
 
   it "resolves the test target from the command line" $ do
-    testTarget (plain CommandSuite) Nothing
+    testTarget (plain (CommandRun Nothing [])) Nothing
       `shouldBe` "tests.marr"
-    testTarget (withInput Nothing (Just "explicit.marr") CommandSuite) Nothing
+    testTarget (withInput Nothing (Just "explicit.marr") (CommandRun Nothing [])) Nothing
       `shouldBe` "explicit.marr"
-    testTarget (withInput Nothing (Just "explicit.marr") CommandSuite)
+    testTarget (withInput Nothing (Just "explicit.marr") (CommandRun Nothing []))
       (Just "positional.marr")
       `shouldBe` "positional.marr"
 
@@ -83,6 +82,18 @@ cliSpec = describe "CLI options" $ do
   it "reads build without a target" $
     parseCliOptions ["build"]
       `shouldBe` Right (plain (CommandBuild Nothing))
+
+  it "reads doc with a declaration name" $ do
+    parseCliOptions ["doc", "greeting"]
+      `shouldBe` Right (plain (CommandDoc "greeting"))
+    parseCliOptions ["doc", "pkg::Main::greeting"]
+      `shouldBe` Right (plain (CommandDoc "pkg::Main::greeting"))
+    parseCliOptions ["doc"] `shouldSatisfy` isLeft
+    parseCliOptions ["doc", "a", "b"] `shouldSatisfy` isLeft
+
+  it "reads docs" $ do
+    parseCliOptions ["docs"] `shouldBe` Right (plain CommandDocs)
+    parseCliOptions ["docs", "x"] `shouldSatisfy` isLeft
 
   it "reads --version" $
     parseCliOptions ["--version"]
@@ -144,7 +155,7 @@ cliSpec = describe "CLI options" $ do
       , "--warn=unused.imports"
       ]
       `shouldBe`
-        Right (plain CommandSuite)
+        Right (plain (CommandRun Nothing []))
           { cliWarnings =
               [ WarnEnable "unused.bindings"
               , WarnDisable "unused.fields"
@@ -155,7 +166,7 @@ cliSpec = describe "CLI options" $ do
   it "keeps warning toggles in command line order" $
     parseCliOptions ["--warn", "unused.fields", "--no-warn", "unused.fields"]
       `shouldBe`
-        Right (plain CommandSuite)
+        Right (plain (CommandRun Nothing []))
           { cliWarnings =
               [ WarnEnable "unused.fields"
               , WarnDisable "unused.fields"

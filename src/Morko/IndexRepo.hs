@@ -26,6 +26,7 @@ import Control.Monad (forM, forM_, when)
 import qualified Data.ByteString as BS
 import Data.List (isPrefixOf, sort, sortOn)
 import qualified Data.Map.Strict as Map
+import Data.Map.Strict (Map)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -43,6 +44,7 @@ import System.Directory
 import System.FilePath ((</>), dropExtension, takeExtension)
 import System.IO (hClose, openTempFile)
 
+import Morko.Docs (DocDecl(..), parseDocsFile)
 import Morko.Error (renderMorkoError)
 import Morko.Fetch (Fetcher, fetchTarball, renderFetchError)
 import Morko.Index (IndexEntry(..), parseEntry)
@@ -62,7 +64,7 @@ import Morko.Page
   , renderPage
   )
 import Morko.Project (Project(..), materialise, renderProjectError, resolveProject)
-import Morko.Site (renderSite)
+import Morko.Site (renderSiteWithDocs)
 import Morko.Tool (Command(..), renderToolError, runCommand)
 import Release (releaseVersion)
 import Version (Range, Version, parseVersion, renderRange, renderVersion, satisfiesAny)
@@ -109,17 +111,41 @@ buildSite root out = do
   case loaded of
     Left problems -> pure (Left problems)
     Right entries -> do
-      let files = renderSite (map snd (pagesOf entries))
-      written <-
-        try
-          ( do
-              createDirectoryIfMissing True out
-              forM_ files $ \(name, body) -> writeText (out </> name) body
-              pruneSite out (map fst files)
-          ) :: IO (Either IOException ())
-      pure $ case written of
-        Left problem -> Left ["cannot write the site: " <> T.pack (show problem)]
-        Right () -> Right ()
+      docsLoaded <- loadDocs root entries
+      case docsLoaded of
+        Left problems -> pure (Left problems)
+        Right docs -> do
+          let files = renderSiteWithDocs docs (map snd (pagesOf entries))
+          written <-
+            try
+              ( do
+                  createDirectoryIfMissing True out
+                  forM_ files $ \(name, body) -> writeText (out </> name) body
+                  pruneSite out (map fst files)
+              ) :: IO (Either IOException ())
+          pure $ case written of
+            Left problem -> Left ["cannot write the site: " <> T.pack (show problem)]
+            Right () -> Right ()
+
+-- | Read the optional @docs/<name>/<version>.av@ files beside the entries.
+--   A missing file means that version has no recorded documentation; a
+--   present but unreadable file is a site problem like an unreadable entry.
+loadDocs :: FilePath -> [Sourced] -> IO (Either [Text] (Map (Text, Version) [DocDecl]))
+loadDocs root entries = do
+  loaded <- forM entries $ \(Sourced entry) -> do
+    let path = root </> "docs" </> T.unpack (entryName entry)
+          </> T.unpack (renderVersion (entryVersion entry)) <> ".av"
+    present <- doesFileExist path
+    if not present
+      then pure (Right Nothing)
+      else do
+        source <- readText path
+        pure $ case parseDocsFile path source of
+          Left err -> Left [renderMorkoError err]
+          Right decls -> Right (Just ((entryName entry, entryVersion entry), decls))
+  pure $ case [problems | Left problems <- loaded] of
+    [] -> Right (Map.fromList [pair | Right (Just pair) <- loaded])
+    problems -> Left (concat problems)
 
 pruneSite :: FilePath -> [FilePath] -> IO ()
 pruneSite out kept = do

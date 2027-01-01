@@ -43,7 +43,7 @@ starts no language server and does not validate a schema.
 | Feature | Behaviour |
 |---|---|
 | Diagnostics | errors and warnings for the open document and the files it imports, placed at the token that caused them |
-| Hover | the inferred type of an expression, the declared scheme of a top-level name, the type of a local binding, or a one-line description of a built-in type or effect |
+| Hover | structured documentation for declarations, types, effects, enums, constructors, effect operations, record fields, module headers, natives and built-ins: signature, `Defined in`, documentation, native examples and a `Source` link; also the type and range of expressions, local bindings and syntax targets |
 | Go to definition | jumps to the declaration's name token; a standard-library declaration opens from the source compiled into the server |
 | References | every use of a top-level or local name, with or without its declaration |
 | Rename | renames a value or a type; a built-in is refused and an `import ... as` renames the imported spelling, not the alias |
@@ -73,14 +73,113 @@ a save is the editor's setting, not the server's.  In VS Code:
 }
 ```
 
-Hover and go to definition answer only on a name token, so a word inside a
+### 3.1. Structured hover
+
+Hover starts with a canonically formatted signature or declaration in a fenced
+code block.  The remaining sections appear in this fixed order, each omitted
+when there is nothing to show:
+
+1. a `Defined in ...` line — `Defined in <module path>` for a project
+   declaration, `Defined in <module> (<package> <version>)` for a package
+   declaration, `Defined in @native <module>` for a native name and
+   `Defined in builtins` for a language built-in;
+2. the full documentation comment attached to the declaration, shown as plain
+   text;
+3. an `Examples` section for native declarations, preserving code blocks and
+   text blocks in their original order;
+4. a clickable `Source` link that opens the declaration's file and position —
+   in VS Code it is a `vscode://file/<path>:<line>:<column>` link, omitted when
+   no source location exists.
+
+Project and package declarations, types, effects, row aliases, enumerations
+and their constructors, effect operations, record fields, module headers,
+native names and built-ins all use this structure.  A re-export shows the
+declaring module and package, its documentation and its `Source` location, not
+the module that re-exported it.  A local binding or an ordinary expression
+stays a code-only type hover, without `Defined in`, documentation or links.
+
+Hover also answers on syntax positions that are not names: `if` on the whole
+`if` expression, `then`/`else` on their branches, `match` on the whole
+`match`, a guard `if` on its `Boolean` guard expression, an individual pattern
+in `match`, `let`, a lambda or a comprehension, `=>` on the whole right-hand
+side of a match or handler clause, `handle`/`under` on the whole `under`
+expression, `to` in `under … to BLOCK handle` on the handled block, handler
+`then` on `then x`, the operation and argument names of a handler clause on
+their own tokens, and `let`/`in` or `using`/`in` on the whole expression.
+Each segment of a path expression such as `r@f1@f2` answers on its own token,
+including paths on the left of `:=`; a field segment shows its field
+documentation when it has one.  Pending effect rows are kept in every type
+hover.  `match … to` has no special hover on `to`, `resume` has no keyword
+hover, and branch-start `|` in a match clause is not a hover target in this
+release.
+
+The same structured text is available from the command line: `morko doc NAME`
+(or `marran doc NAME`) prints it for a project declaration or a cached
+dependency, using the declaration forms `name`, `M::name` and
+`pkg::M::name`.  `morko docs --out DIR` writes the documentation artifact for
+the whole package; the registry site renders it beside signatures.
+
+Go to definition still answers only on a name token, so a word inside a
 comment or a string is not mistaken for a name.  A parameter, `val`, match
 pattern or handler argument shadows a top-level name of the same spelling, and
-hover describes the local binding.  A built-in type or effect has no
-declaration to show, so hover gives the guide's one-line description instead:
-`String — text`, `Output — writes text to the output`.  `Bytes` says the same
-whether it was written bare or imported from `std.text`, because the checker
-reads the spelling as the native byte string in either case.
+hover describes the local binding.  `Bytes` says the same whether it was
+written bare or imported from `std.text`, because the checker reads the
+spelling as the native byte string in either case.
+
+### 3.2. Documentation comments
+
+Every `//|` line comment and every `/| … |\` block comment is a candidate
+documentation comment; position decides whether it is one.  A run of adjacent
+`//|` lines immediately above a declaration, enumeration case, effect
+operation, record field or `module` header is that declaration's
+documentation.  A single `/| … |\` block immediately above it works the same
+way, keeping its paragraphs and relative indentation.  A blank line between the
+comment and the declaration breaks the attachment, and a line run and a block
+comment are never combined: when both stand next to the declaration, the
+nearest single group is the documentation and the other is an ordinary
+comment.  Comments anywhere else — inside a body, between statements or after
+an expression — are ordinary comments and do not appear in hover or in the
+interface.
+
+```marr
+//| Geometry primitives.
+module Geometry
+
+//| A point in the plane.
+/|
+  The coordinates are integers in the same units as the drawing surface.
+  Blank lines and relative indentation are kept in the description.
+|\
+type Point = #{
+  //| Horizontal coordinate.
+  var x : Int;
+  //| Vertical coordinate.
+  var y : Int;
+}
+
+//| The result of a lookup.
+enum Lookup
+//| The key was found.
+| Found (value String)
+//| The key is absent.
+| Missing
+
+//| A small key-value store.
+effect Store
+  //| Returns the stored value for a key.
+  read : String -> Int
+end
+```
+
+The module header's own comment, the type's comment and each field's, case's
+and operation's comment are independent: the type's doc does not include its
+fields' docs, and a case or operation shows its own doc when hovered.  A
+single-line record has no place for a per-field comment, so its fields have no
+docs.  Documentation is plain text, without markup; every renderer escapes it,
+so a package-supplied comment cannot inject Markdown or HTML into hover, the
+site or a terminal.  `doc` is stored in the `ilyn` interface (format version 4)
+but is excluded from `publicHash`, so fixing a typo in a comment does not
+change a module's public identity.
 
 The source of a standard-library module is compiled into the server.
 Go to definition writes the file it needs to the user's cache — on Unix

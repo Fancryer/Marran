@@ -909,7 +909,7 @@ supportedTyp = \case
   -- carries a snapshot, which is a later stage, so a record that has one
   -- stays with the interpreter.
   Types.TRecord props _ ->
-    all (\(Types.TRecordProp mut _ t) -> mut /= Types.Imm && supportedTyp t)
+    all (\(Types.TRecordProp mut _ t _ _) -> mut /= Types.Imm && supportedTyp t)
         props
   -- An enumeration is one address carrying its constructor and the cells of
   -- its fields; the machine builds and passes it without looking inside, so
@@ -1769,7 +1769,7 @@ analyzeRecord ana _expr props = do
       -- occurrence.  A closed row makes two literals with the same fields
       -- share one entry.
       let layout = Types.TRecord
-            [ Types.TRecordProp (IR.terMut p) (IR.terName p) (IR.terType p)
+            [ Types.TRecordProp (IR.terMut p) (IR.terName p) (IR.terType p) Nothing noSpan
             | p <- props ]
             (Types.RClosed [])
       text <- case encodeTypeTextIn (anModKey ana) (anEnums ana) layout of
@@ -4030,7 +4030,7 @@ genUnit unitOf ownKey publishedNames programEnums moduleKeys modules =
       unitOps = Map.fromListWith (<>)
         [ (opName, [(eff, opArity funct)])
         | (_, M.Module _ decls) <- modules
-        , IR.SEffDef (Types.EffDef eff _ ops) <- decls
+        , IR.SEffDef (Types.EffDef eff _ ops _ _ _) <- decls
         , (opName, funct) <- ops
         ]
       opArity (Types.Funct _ out _) = 1 + maybe 0 id (arityOf out)

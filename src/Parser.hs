@@ -19,6 +19,8 @@ module Parser(
   parseFromText,
   parseFromTextNamed,
   parseFromTextInfo,
+  parseFromTextInfoWithComments,
+  parseChunkFromTextInfo,
   parseTokensNamed,
   parseTokNamed,
   ParseErrorInfo(..),
@@ -90,7 +92,9 @@ import ErrorContext (
   )
 import Lexer (
     Token (..),
+    Comment,
     lexFile,
+    lexFileWithComments,
     Keyword (..), LToken (..)
   )
 import Data.Scientific (Scientific)
@@ -103,6 +107,7 @@ import CScalar (CScalar(..), cScalarName)
 import qualified Data.Text as T
 import Utils (Pretty(pretty))
 import Data.Foldable (toList)
+import Docs (attachDocs)
 
 type Parser = Parsec Void [LToken]
 
@@ -275,6 +280,22 @@ parseFromTextInfo file parser txt =
   case parseTokensInfo file txt of
     Left err -> Left err
     Right ts -> parseTokInfo file parser ts
+
+-- | Parse a file and also return the comments the lexer skipped, in source
+--   order.  The parser sees the same token stream as 'parseFromTextInfo'.
+parseFromTextInfoWithComments :: FilePath -> Parser a -> Text -> Either ParseErrorInfo (a, [LToken], [Comment])
+parseFromTextInfoWithComments file parser txt =
+  case lexFileWithComments file txt of
+    Left err -> Left (fromBundle T.singleton file err)
+    Right (ts, cs) -> do
+      result <- parseTokInfo file parser ts
+      pure (result, ts, cs)
+
+-- | Parse a whole chunk and attach its documentation comments.
+parseChunkFromTextInfo :: FilePath -> Text -> Either ParseErrorInfo Chunk
+parseChunkFromTextInfo file src = do
+  (parsed, toks, cs) <- parseFromTextInfoWithComments file chunk src
+  pure (attachDocs toks cs parsed)
 
 parseTokensInfo :: FilePath -> Text -> Either ParseErrorInfo [LToken]
 parseTokensInfo file input =
@@ -797,7 +818,7 @@ typeDef = do
   -- es <- fromMaybe mempty <$> optional effParams
   symbol TAssign
   t <- typ
-  pure $ \sp -> TypeDef sp n ts t
+  pure $ \sp -> TypeDef sp n ts t Nothing
 
 typeParams :: Parser TypeParams
 typeParams = TypeParams <$> brackets (some name)
@@ -811,7 +832,7 @@ opaqueDef = do
   ts <- fromMaybe mempty <$> optional typeParams
   symbol TAssign
   t <- typ
-  pure $ \sp -> OpaqueTypeDef sp n ts t
+  pure $ \sp -> OpaqueTypeDef sp n ts t Nothing
 
 -- | @foreign 'library' effect Name ops end@ or @foreign 'library' type Name
 --   close@.  The string is the logical library name from the manifest.
@@ -825,23 +846,25 @@ foreignDef = do
         n <- name
         ops <- sepBy1Trailing foreignOp semisym
         keyword KWEnd
-        pure $ \sp -> ForeignEffectDef sp lib n ops,
+        pure $ \sp -> ForeignEffectDef sp lib n ops Nothing,
       do
         keyword KWType
         n <- name
         close <- name
-        pure $ \sp -> ForeignTypeDef sp lib n close
+        pure $ \sp -> ForeignTypeDef sp lib n close Nothing
     ]
 
 -- | @'c_symbol' as op : ...@.
 foreignOp :: Parser ForeignOperation
 foreignOp = do
+  start <- currentPos
   sym <- stringLiteral
   keyword KWAs
   n <- name
   _ <- colonsym
   t <- effectOpType
-  pure $ ForeignOperation sym n t
+  sp <- spanUpToHere (spanFromPositions start start)
+  pure $ ForeignOperation sp sym n t Nothing
 
 -- | @enum Maybe[T] | None | Some (val x : T)@: a declared enumeration.
 --
@@ -856,10 +879,11 @@ enumDef = do
   n <- name
   ts <- fromMaybe mempty <$> optional typeParams
   cs <- some enumCase
-  pure $ \sp -> EnumDef sp n ts cs
+  pure $ \sp -> EnumDef sp n ts cs Nothing
 
 enumCase :: Parser EnumCase
 enumCase = do
+  start <- currentPos
   pipesym
   cn <- name
   fields <- many $ parens $ do
@@ -867,7 +891,8 @@ enumCase = do
     fn <- name
     _ <- optional colonsym
     (q, fn,) <$> typ
-  pure $ EnumCase cn fields
+  sp <- spanUpToHere (spanFromPositions start start)
+  pure $ EnumCase sp cn fields Nothing
 
 -- | @match e to clauses@.  The subject is a block, so @match (say 1; v) to ...@
 --   reads the way every other block-taking form does.
@@ -1185,10 +1210,13 @@ forallType = do
 
 recordTProp :: Parser RecordTypProp
 recordTProp = do
+  start <- currentPos
   q <- optional constantQualifier
   n <- name
   _ <- optional colonsym
-  RecordTypProp q n <$> typ
+  t <- typ
+  sp <- spanUpToHere (spanFromPositions start start)
+  pure $ RecordTypProp sp q n t Nothing
 
 nil :: Parser ()
 nil = do
@@ -1203,10 +1231,16 @@ effDef = do
   ts <- fromMaybe mempty <$> optional typeParams
   ops <- sepByTrailing effectOp semisym
   keyword KWEnd
-  pure $ \sp -> EffectDef sp n ts ops
+  pure $ \sp -> EffectDef sp n ts ops Nothing
 
 effectOp :: Parser EffectOp
-effectOp = EffectOp <$> name <* colonsym <*> effectOpType
+effectOp = do
+  start <- currentPos
+  n <- name
+  _ <- colonsym
+  t <- effectOpType
+  sp <- spanUpToHere (spanFromPositions start start)
+  pure $ EffectOp sp n t Nothing
 
 effectOpType :: Parser Funct
 effectOpType = do
@@ -1229,7 +1263,7 @@ rowDef = do
   ts <- fromMaybe mempty <$> optional typeParams
   symbol TAssign
   row <- effRow
-  pure $ \sp -> RowDef sp n ts row
+  pure $ \sp -> RowDef sp n ts row Nothing
 
 functDef :: Parser (Span -> TopLevelStat)
 functDef = do
@@ -1251,8 +1285,8 @@ functDef = do
           symbol TAssign
           b <- block
           case out of
-            Just t -> pure $ \sp -> FunctDef sp n ts es args row t b
-            Nothing -> pure $ \sp -> FunctDef sp n ts es args Nothing whenBare b
+            Just t -> pure $ \sp -> FunctDef sp n ts es args row t b Nothing
+            Nothing -> pure $ \sp -> FunctDef sp n ts es args Nothing whenBare b Nothing
     case fx of
       -- A C scalar name is a type, not a row alias, so `: CInt32 = ...` reads
       -- it as the result rather than as a row with no type.
@@ -1264,7 +1298,7 @@ functDef = do
         out <- typ
         symbol TAssign
         b <- block
-        pure $ \sp -> FunctDef sp n ts es args fx out b
+        pure $ \sp -> FunctDef sp n ts es args fx out b Nothing
 
 functArgs :: Parser [FunctArg]
 functArgs = some functArg
@@ -1314,7 +1348,7 @@ constDef = do
   t <- typ
   symbol TAssign
   e <- Parser.exp
-  pure $ \sp -> ConstDef sp n t e
+  pure $ \sp -> ConstDef sp n t e Nothing
 
 block :: Parser Block
 block = do

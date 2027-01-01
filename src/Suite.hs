@@ -12,7 +12,6 @@ module Suite (
     Case
   , cases
   , rejectedProgram
-  , runSuite
   , runProgram
   , runProgramWithInput
   , runProgramWithArgs
@@ -68,9 +67,8 @@ import Control.Exception (bracket, finally, try)
 import Control.Monad (filterM, when)
 import Control.Monad.State.Lazy (evalState)
 import Control.Monad.Except (runExceptT)
-import Data.List (isInfixOf, isPrefixOf, isSuffixOf, intercalate)
+import Data.List (isSuffixOf)
 import System.Directory (doesFileExist, getTemporaryDirectory, makeAbsolute, removeFile)
-import System.Environment (setEnv)
 import System.IO
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
 
@@ -1274,59 +1272,3 @@ captureStdoutWith action = do
         out <- T.unpack <$> TIO.hGetContents h
         pure (result, out))
       `finally` cleanup
-
--- | Run the whole suite; returns 'True' when every check passes.
-runSuite :: IO Bool
-runSuite = do
-  setEnv "MARRAN_CHECK_EVENTS" "1"
-  putStrLn "Programs:"
-  results <- mapM check cases
-  rejectedOk <- checkRejected
-  let failures = [ n | (n, ok) <- results, not ok ]
-                  ++ [ rejectedProgram | not rejectedOk ]
-      total = length cases + 1
-  putStrLn ""
-  if null failures
-    then putStrLn $ "All " ++ show total ++ " programs behave as expected."
-    else putStrLn $ "FAILED: " ++ intercalate ", " failures
-  pure (null failures)
-
-check :: Case -> IO (FilePath, Bool)
-check (name, expected) = do
-  r <- runProgram name
-  let (ok, printed, note) = case r of
-        Left err  -> (False, [] :: [String], take 300 err)
-        Right out ->
-          let ls = lines out
-              violations = filter ("EVENT-VIOLATION" `isPrefixOf`) ls
-              printed' = filter (not . isReportLine) ls
-          in (null violations && printed' == expected, printed', intercalate "; " violations)
-  putStrLn $ concat
-    [ "  ", pad name
-    , if ok then "ok  " else "FAILED"
-    , " expected " ++ show expected
-    , ", got " ++ show printed
-    ]
-  if null note then pure () else putStrLn $ "    " ++ note
-  pure (name, ok)
-
-checkRejected :: IO Bool
-checkRejected = do
-  r <- runProgram rejectedProgram
-  let ok = case r of
-        Left err -> "Read" `isInfixOf` err
-        Right _  -> False
-  putStrLn $ "  " ++ pad rejectedProgram
-    ++ (if ok then "rejected, as intended" else "FAILED")
-  case r of
-    Left err | not ok -> putStrLn $ "    " ++ take 400 err
-    Right out         -> putStrLn $ "    output: " ++ take 400 out
-    _                 -> pure ()
-  pure ok
-
--- | Lines of the interpreter's own report, not of the program.
-isReportLine :: String -> Bool
-isReportLine l = "EVENTS:" `isPrefixOf` l || "EVENT-VIOLATION" `isPrefixOf` l
-
-pad :: String -> String
-pad s = s ++ replicate (max 1 (18 - length s)) ' '

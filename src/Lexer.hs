@@ -9,26 +9,49 @@ module Lexer (
   keywordNames,
   tokens,
   lexFile,
+  lexFileWithComments,
+  Comment(..),
+  CommentKind(..),
   token
 )
 where
 import Data.Void
+import Control.Monad.State.Strict (StateT, runStateT, modify')
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
 import Data.Text(Text)
 import qualified Data.Text as T
 
-import Text.Megaparsec(Parsec, choice, some, MonadParsec (notFollowedBy, try, eof), satisfy, oneOf, between, optional, many, SourcePos, getSourcePos, getParserState, runParser, State (stateInput), ParseErrorBundle)
+import Text.Megaparsec(Parsec, choice, some, (<|>), MonadParsec (notFollowedBy, try, eof), satisfy, oneOf, between, optional, many, manyTill, anySingle, SourcePos(..), unPos, getSourcePos, getParserState, runParser, State (stateInput), ParseErrorBundle)
 import Text.Megaparsec.Char(space1, char, string)
 import qualified Text.Megaparsec.Char.Lexer as L
 import GHC.Unicode (isAlphaNum, isDigit, isHexDigit)
 import Data.Maybe (fromMaybe)
 import Data.Scientific (Scientific, scientific)
 import Data.Char (digitToInt)
-import Data.Functor (($>))
+import Data.Functor (($>), void)
 import Utils (Pretty (..))
 
-type Lexer = Parsec Void Text
+-- | A comment as the lexer saw it.  The body excludes the comment markers;
+--   line comments are one comment per line, block comments keep their
+--   internal newlines and indentation.  Columns are one-based and the end
+--   position points just after the comment.
+data CommentKind = LineComment | BlockComment
+  deriving (Eq, Show)
+
+data Comment = Comment
+  { cmKind        :: CommentKind
+  , cmStartLine   :: Int
+  , cmStartColumn :: Int
+  , cmEndLine     :: Int
+  , cmEndColumn   :: Int
+  , cmBody        :: Text
+  } deriving (Eq, Show)
+
+-- | The lexer carries its comments in a side channel: the token stream still
+--   skips comments exactly as before, while 'lexFileWithComments' returns
+--   what was skipped.
+type Lexer = StateT [Comment] (Parsec Void Text)
 
 tokens :: Lexer [LToken]
 tokens = between sc eof $ many locatedToken
@@ -43,16 +66,42 @@ tokensFull = between sc eof $ many locatedTokenFull
 --   grammar, so the message is the one this lexer has always produced and a
 --   miss in the grouping costs a second pass, never a meaning.
 lexFile :: FilePath -> Text -> Either (ParseErrorBundle Text Void) [LToken]
-lexFile file input =
-  case runParser tokens file input of
-    Right ts -> Right ts
-    Left _ -> runParser tokensFull file input
+lexFile file input = fst <$> lexFileWithComments file input
+
+-- | Lex a file and return the comments the lexer skipped alongside the
+--   tokens.  Comments are in source order.
+lexFileWithComments :: FilePath -> Text -> Either (ParseErrorBundle Text Void) ([LToken], [Comment])
+lexFileWithComments file input =
+  case runParser (runStateT tokens []) file input of
+    Right (ts, cs) -> Right (ts, reverse cs)
+    Left _ -> do
+      (ts, cs) <- runParser (runStateT tokensFull []) file input
+      pure (ts, reverse cs)
 
 sc :: Lexer ()
-sc = L.space
-  space1
-  (L.skipLineComment "//|")
-  (L.skipBlockComment "/|" "|\\")
+sc = () <$ many (void space1 <|> lineCommentTok <|> blockCommentTok)
+
+lineCommentTok :: Lexer ()
+lineCommentTok = do
+  start <- getSourcePos
+  _ <- string "//|"
+  body <- many (satisfy (/= '\n'))
+  end <- getSourcePos
+  modify' (Comment LineComment
+    (unPos (sourceLine start)) (unPos (sourceColumn start))
+    (unPos (sourceLine end)) (unPos (sourceColumn end))
+    (T.pack body) :)
+
+blockCommentTok :: Lexer ()
+blockCommentTok = do
+  start <- getSourcePos
+  _ <- string "/|"
+  body <- manyTill anySingle (string "|\\")
+  end <- getSourcePos
+  modify' (Comment BlockComment
+    (unPos (sourceLine start)) (unPos (sourceColumn start))
+    (unPos (sourceLine end)) (unPos (sourceColumn end))
+    (T.pack body) :)
 
 lexeme :: Lexer a -> Lexer a
 lexeme = L.lexeme sc

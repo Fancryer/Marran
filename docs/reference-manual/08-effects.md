@@ -60,7 +60,7 @@ An effect declaration is:
 
 ```marr
 effect Math
-  add   : Int -> Int -> Int;
+  add : Int -> Int -> Int;
   scale : Int -> Int -> Int
 end
 ```
@@ -128,10 +128,7 @@ A handler has the form
 
 ```marr
 under Effect to body
-handle
-| op1 a b => clause1
-| op2 x => clause2
-| then result => continuation
+handle | op1 a b => clause1 | op2 x => clause2 | then result => continuation
 ```
 
 `Effect` is a concrete effect constructor, optionally applied with type
