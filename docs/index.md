@@ -30,9 +30,10 @@ stabilizes the provisional standard-library modules, `0.3.0.4` cleans up the
 native and standard-library names and stabilizes the documentation, `0.3.0.5`
 adds the `morko index check` compatibility patch, `0.3.0.6` adds the
 collection constructors, array comprehensions with multiple generators, finite
-range literals/functions and array spread, and `0.3.0.7` adds structured
-hover, declaration documentation comments, `morko doc`/`morko docs` and
-documentation on the registry site.  The
+range literals/functions and array spread, `0.3.0.7` adds structured hover,
+declaration documentation comments, `morko doc`/`morko docs` and documentation
+on the registry site, and `0.3.0.8` adds record patterns in `match` and
+qualified names in backticked infix positions.  The
 English normative [reference manual](reference-manual.md) specifies the
 language, its file formats and its tools; known limitations and the deprecation
 status are in [Known limitations and deprecations](limitations.md), and every

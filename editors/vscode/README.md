@@ -13,9 +13,11 @@ highlighting for `.marr` files and a client for the Mårran language server.
   highlighted too.
 - Diagnostics for the open document and the files it imports, reported at the
   token that caused them.
-- Hover with the type of the expression, the declared scheme of a top-level
-  name, or the type of a local binding.  A name that shadows a built-in
-  describes itself, and the hover covers the exact name token.
+- Structured hover for declarations, types, effects, enums, constructors,
+  operations, fields, natives and built-ins: signature, `Defined in`,
+  documentation, native examples and a clickable `Source` link, plus the type
+  of expressions, local bindings and syntax targets.  A name that shadows a
+  built-in describes itself, and the hover covers the exact name token.
 - Go to definition for resolved names, selecting the declaration's name token.
 - References to a name, and rename of a value or type, across the whole
   checked program.

@@ -591,15 +591,18 @@ planLetMut = \case
 --   only tuple shape the language has.
 data PlanPattern
   = PPWild
-  | PPName Text
+  | PPName Text Types.Mutability
   | PPConst GConst
-  | PPCon Text Int [PlanPattern]
+  | PPCon Text Int [(Types.Mutability, PlanPattern)]
   | PPTuple PlanPattern PlanPattern
-  | PPAs PlanPattern Text
+  | PPAs PlanPattern Text Types.Mutability
   -- | @[a b]@, @[a; rest]@ or @[a b; rest]@: the prefix patterns and the
   --   optional tail.  The interpreter compares the length and slices the
   --   remainder out of the subject's buffer; the machine does the same.
   | PPArray [PlanPattern] (Maybe PlanPattern)
+  -- | A record pattern: field index in the canonical sorted order, field
+  --   mutability and sub-pattern, plus the partial flag.
+  | PPRecord [(Int, Types.Mutability, PlanPattern)] Bool
   deriving (Eq, Show)
 
 -- | A lambda the generator turns into a block of its own.  'plCaps' lists the
@@ -1832,16 +1835,18 @@ analyzeMatchClause ::
      Ana -> Forcedness -> IR.TMatchClause -> Either Text PlanMatchClause
 analyzeMatchClause ana ctx (IR.TMatchClause patterns guard block) = do
   alternatives <- mapM alternative patterns
-  let binds = Set.fromList (concatMap (patternNames . paPattern) alternatives)
+  let binders = concatMap (patternBinders . paPattern) alternatives
+      binds = Set.fromList (map fst binders)
+      patMut = Set.fromList [n | (n, m) <- binders, m == Types.Var]
       inner = ana { anLocals = Set.union binds ana.anLocals
-                  , anMut = anMut ana `Set.difference` binds
+                  , anMut = Set.union patMut (anMut ana `Set.difference` binds)
                   , anFixed = anFixed ana `Set.difference` binds }
   guardPlan <- traverse (analyzeExpr inner (strictCtx ctx)) guard
   bodyPlan <- analyzeBlock inner ctx block
   pure (PlanMatchClause alternatives guardPlan bodyPlan)
   where
     alternative p = do
-      plan <- planPattern p
+      plan <- planPattern ana p
       pure (PlanAlternative plan (patternKindOf p) (pretty p))
 
 -- | A pattern the machine can test and bind.  The forms the interpreter
@@ -1849,44 +1854,52 @@ analyzeMatchClause ana ctx (IR.TMatchClause patterns guard block) = do
 --   interpreter, so a declaration that writes one is not compiled: a `val`
 --   pattern compares with @==@, and an array pattern with a tail shares the
 --   subject's buffer.
-planPattern :: IR.TPattern -> Either Text PlanPattern
-planPattern (IR.MkTPattern _ node) = case node of
+planPattern :: Ana -> IR.TPattern -> Either Text PlanPattern
+planPattern ana (IR.MkTPattern _ node) = case node of
   IR.TPWildcard -> pure PPWild
-  IR.TPName n _ -> pure (PPName n)
+  IR.TPName n _ m -> pure (PPName n m)
   IR.TPInt i -> pure (PPConst (GInt i))
   IR.TPFloat f -> pure (PPConst (GFloat (floatConst f)))
   IR.TPString s -> pure (PPConst (GString s))
   IR.TPBoolean b -> pure (PPConst (GBoolean b))
   IR.TPNil -> pure (PPConst GNil)
-  IR.TPCon n ps -> PPCon n (length ps) <$> mapM planPattern ps
-  IR.TPTuple [l, r] -> PPTuple <$> planPattern l <*> planPattern r
-  IR.TPAs p n _ -> PPAs <$> planPattern p <*> pure n
+  IR.TPCon n ps -> do
+    let muts = case Map.lookup n (anCtors ana) of
+          Just def -> [m | (m, _, _) <- caseFieldsOf def n]
+          Nothing -> []
+        mutAt i = case drop i muts of
+          (m : _) -> m
+          [] -> Types.Val
+    planned <- mapM (planPattern ana) ps
+    pure (PPCon n (length ps) (zipWith (\i p -> (mutAt i, p)) [0 ..] planned))
+  IR.TPTuple [l, r] -> PPTuple <$> planPattern ana l <*> planPattern ana r
+  IR.TPAs p n _ m -> PPAs <$> planPattern ana p <*> pure n <*> pure m
   IR.TPTuple _ -> Left "a tuple pattern that is not a pair"
   IR.TPValue _ -> Left "a value pattern"
-  IR.TPArray ps tailP -> PPArray <$> mapM planPattern ps <*> traverse planPattern tailP
+  IR.TPArray ps tailP -> PPArray <$> mapM (planPattern ana) ps <*> traverse (planPattern ana) tailP
+  IR.TPRecord fs partial -> PPRecord
+    <$> mapM (\(i, _, m, p) -> do p' <- planPattern ana p; pure (i, m, p')) fs
+    <*> pure partial
   IR.TPCast {} -> Left "a cast pattern"
   IR.TPStarts {} -> Left "a starts pattern"
   IR.TPEnds {} -> Left "an ends pattern"
 
--- | Does a compiled sub-pattern reach the component it is given?  This is
---   the checker's `touches` on the source shape: only a wildcard declines
---   it, and an alias or cast follows the pattern it wraps.
-patternTouches :: PlanPattern -> Bool
-patternTouches = \case
-  PPWild -> False
-  PPAs p _ -> patternTouches p
-  _ -> True
+-- | The binders a pattern introduces, in source order, with their mutability.
+patternBinders :: PlanPattern -> [(Text, Types.Mutability)]
+patternBinders = \case
+  PPWild -> []
+  PPName n m -> [(n, m)]
+  PPConst _ -> []
+  PPCon _ _ ps -> concatMap (patternBinders . snd) ps
+  PPTuple l r -> patternBinders l <> patternBinders r
+  PPAs p n m -> (n, m) : patternBinders p
+  PPArray ps t -> concatMap patternBinders ps <> maybe [] patternBinders t
+  PPRecord fs _ -> concatMap (patternBinders . third3) fs
+    where third3 (_, _, p) = p
 
 -- | The name a pattern binds, in the order the source writes them.
 patternNames :: PlanPattern -> [Text]
-patternNames = \case
-  PPWild -> []
-  PPName n -> [n]
-  PPConst _ -> []
-  PPCon _ _ ps -> concatMap patternNames ps
-  PPTuple l r -> patternNames l <> patternNames r
-  PPAs p n -> n : patternNames p
-  PPArray ps t -> concatMap patternNames ps <> maybe [] patternNames t
+patternNames = map fst . patternBinders
 
 -- | The kind the @PAT@ entry carries: the disassembler's label for the
 --   pattern, taken from the checker's shape rather than from the plan.
@@ -1897,13 +1910,14 @@ patternKindOf (IR.MkTPattern _ node) = case node of
   IR.TPString _ -> PatternLiteral
   IR.TPBoolean _ -> PatternLiteral
   IR.TPNil -> PatternLiteral
-  IR.TPName _ _ -> PatternBind
+  IR.TPName {} -> PatternBind
   IR.TPWildcard -> PatternWildcard
   IR.TPAs {} -> PatternAs
   IR.TPCast {} -> PatternCast
   IR.TPArray {} -> PatternArray
   IR.TPTuple {} -> PatternTuple
   IR.TPCon {} -> PatternConstructor
+  IR.TPRecord {} -> PatternRecord
   IR.TPValue {} -> PatternVal
   IR.TPStarts {} -> PatternStarts
   IR.TPEnds {} -> PatternEnds
@@ -3766,8 +3780,8 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
     -- subject.
     go cg slot pat = case pat of
       PPWild -> pure cg
-      PPName n -> store cg slot n
-      PPAs p n -> store cg slot n >>= \cg' -> go cg' slot p
+      PPName n _ -> store cg slot n
+      PPAs p n _ -> store cg slot n >>= \cg' -> go cg' slot p
       PPConst k -> pure (emitOp OpTestConst [OConst k, OLabel failL]
                            (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg))
       PPCon name arity ps -> do
@@ -3776,7 +3790,9 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
                    , OWord (fromIntegral arity)
                    , OLabel failL ]
                    (emitOp OpLoadLocal [OWord (fromIntegral slot)] cg)
-        foldM (\c (i, p) -> descendF (caseFieldFlag p) c slot OpCaseField i p)
+        foldM (\c (i, (m, p)) -> case m of
+                  Types.Var -> descendVar c slot i p
+                  _ -> descend c slot OpCaseField i p)
               c1 (zip [0 ..] ps)
       PPArray ps tailP -> do
         let arity = length ps
@@ -3794,6 +3810,11 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
       PPTuple l r -> do
         c1 <- descend cg slot OpPairGet 0 l
         descend c1 slot OpPairGet 1 r
+      PPRecord fs _ ->
+        foldM (\c (i, m, p) -> case m of
+                  Types.Var -> descendRecordVar c slot i p
+                  _ -> descendRecordField c slot i m p)
+              cg fs
 
     store cg slot n = case Map.lookup n cg.cgSlots of
       Nothing -> Left ("no slot for the pattern binding " <> n)
@@ -3809,10 +3830,55 @@ genPattern cg0 slot0 pat0 failL = go cg0 slot0 pat0
                    (emitOp OpLoadLocal [OWord (fromIntegral slot)] c1))
       go c2 tmp pat
 
-    -- Flag bit 1 on @CASEFIELD@ is the field read: a sub-pattern that reaches
-    -- the field counts an @EvRead@ when the enum's field is `var`, and a
-    -- wildcard (including an alias of one) declines the cell.
-    caseFieldFlag p = if patternTouches p then 2 else 0
+    -- A `var` field's entry is its box cell.  A binder that names the field
+    -- stores the box itself, so reading and assigning it go through LOADVAR
+    -- and STOREVAR and update the field; a pattern that inspects the field
+    -- first reads the box (LOADVAR counts the Read) and checks the target.
+    descendVar cg slot i pat = do
+      let (tmp, c1) = freshSlot cg
+          c2 = emitOp OpStoreLocal [OWord (fromIntegral tmp)]
+                 (emitOp OpCaseField [OWord (fromIntegral i)]
+                   (emitOp OpLoadLocal [OWord (fromIntegral slot)] c1))
+      goVarField c2 tmp pat
+
+    -- A record pattern field: `FIELDGET` pushes the field cell, or with flag
+    -- bit 1 a linked box for a `var` field binder.
+    descendRecordField cg slot i m pat = do
+      let (tmp, c1) = freshSlot cg
+          c2 = emitOp OpStoreLocal [OWord (fromIntegral tmp)]
+                 (emitOp OpFieldGet [OWord (fromIntegral i), OWord (fromIntegral (mutabilityByte m))]
+                   (emitOp OpLoadLocal [OWord (fromIntegral slot)] c1))
+      go c2 tmp pat
+
+    descendRecordVar cg slot i pat = do
+      let (tmp, c1) = freshSlot cg
+          c2 = emitOp OpStoreLocal [OWord (fromIntegral tmp)]
+                 (emitOpF 2 OpFieldGet [OWord (fromIntegral i), OWord 1]
+                   (emitOp OpLoadLocal [OWord (fromIntegral slot)] c1))
+      goVarField c2 tmp pat
+
+    goVarField cg slot pat = case pat of
+      PPWild -> pure cg
+      PPName n m
+        | m == Types.Var -> store cg slot n
+        | otherwise -> do
+            (cg', tmp) <- unwrapBox cg slot
+            store cg' tmp n
+      PPAs p n m
+        | m == Types.Var -> store cg slot n >>= \cg' -> goVarField cg' slot p
+        | otherwise -> do
+            (cg', tmp) <- unwrapBox cg slot
+            cg'' <- store cg' tmp n
+            go cg'' tmp p
+      _ -> do
+        (cg', tmp) <- unwrapBox cg slot
+        go cg' tmp pat
+
+    unwrapBox cg slot = do
+      let (tmp, c1) = freshSlot cg
+          c2 = emitOp OpStoreLocal [OWord (fromIntegral tmp)]
+                 (emitOp OpLoadVar [OWord (fromIntegral slot)] c1)
+      pure (c2, tmp)
 
 -- | Load a name from the block being generated: a local slot shadows a
 --   capture of the same name, which is how a parameter or a binding inside a
@@ -4196,12 +4262,13 @@ constsOf = concatMap constsBlock
     patternConsts = \case
       PPConst (GString s) -> [GString s]
       PPConst _ -> []
-      PPCon name _ ps -> GString name : concatMap patternConsts ps
+      PPCon name _ ps -> GString name : concatMap (patternConsts . snd) ps
       PPTuple l r -> patternConsts l <> patternConsts r
-      PPAs p _ -> patternConsts p
+      PPAs p _ _ -> patternConsts p
       PPArray ps t -> concatMap patternConsts ps <> maybe [] patternConsts t
+      PPRecord fs _ -> concatMap (\(_, _, p) -> patternConsts p) fs
       PPWild -> []
-      PPName _ -> []
+      PPName _ _ -> []
     constsExpr = \case
       PEConst (GString s) -> [GString s]
       PEConst _ -> []

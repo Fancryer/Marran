@@ -90,7 +90,36 @@ is structural as well: `==` compares every field.  `===` compares the values
 themselves, which is rarely what a record program wants; chapter 16 explains
 the difference.
 
-## 5. Next
+## 5. Record patterns in `match`
+
+A `match` clause can take a record apart without naming every field first.  A
+record pattern is `#{field; field = pattern; ...}`: a bare field name binds
+that field, and `field = pattern` matches the field against any match pattern.
+Without `...` the pattern is exact and the record must have exactly the named
+fields; a trailing `...` after `;` makes it partial and ignores the other
+fields.  `...` may only be last, and `#{...}` with no named field is a syntax
+error.  Fields in a `match` record pattern carry no `val`/`var`/`imm` or type
+annotation; the record type decides their mutabilities and types.
+
+```marr
+--8<-- "app/marr/guide/10-records/patterns.marr"
+```
+
+```text
+--8<-- "app/marr/guide/10-records/patterns.out"
+```
+
+`sum_point` uses the exact form `#{x; y}` and requires a `Point` with both
+fields; `x_of` uses the partial form `#{x; ...}` and ignores `y`.  `label_of`
+nests a record pattern inside a field and uses a literal pattern (`x = 0`) in
+the first clause, so the second clause is the catch-all.  `bump` binds the
+`var` field `count`: assigning `count` updates the record's field, and the
+right-hand side sees the old value.  The `_` wildcard declines a field without
+a read.  Matching a `var` field with anything else adds `Read`, which is why
+`bump` needs `{Read; Rebind}`; `main` also carries `Var` and `Cell` because it
+declares `var c` and stores a record with a `var` field.
+
+## 6. Next
 
 Chapter 11, *Enumerations and pattern matching*, introduces types with a fixed
 set of constructors and the `match` expression that inspects them.

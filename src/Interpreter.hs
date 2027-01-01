@@ -43,6 +43,9 @@ module Interpreter
   -- The aggregate constructor the machine shares with the interpreter, so an
   -- array built by either engine is the same value and not a second shape.
   , vArrayValue
+  -- | Enumeration fields: a `var` field is a box cell whose content names the
+  --   current value cell, so a pattern binder can mutate it in place.
+  , mkEnumFields, enumFieldTarget
   , currentEnv, setCurrentEnv, getEnv, newEnv, modifyEnv, recordFields
   -- | The position a diagnostic raised right now reports.  The interpreter
   --   moves it with 'atSpan'; the machine moves it from the span the archive
@@ -467,7 +470,7 @@ data Value
   --   captured the box sees the assignment the way the interpreter's shared
   --   environment does.  The box never reaches a program: only the machine
   --   holds one, and the interpreter only has to copy it in a snapshot.
-  | VVarBox Address
+  | VVarBox Address (Maybe (EnvId, Text))
   -- | A call whose evaluation is delayed until the value is demanded.  The
   --   action runs the call and answers the cell that holds its result, so a
   --   compiled binding can keep the interpreter's call-by-need rule even when
@@ -511,6 +514,27 @@ splitBytesOn sep hay
 vArrayValue :: [Address] -> Value
 vArrayValue = VArray . V.fromList
 
+-- | Make the field entries of an enumeration value.  A @var@ field keeps a
+--   box cell in front of the value cell, so a pattern binder can be a mutable
+--   alias of the field and an assignment changes the field's current cell
+--   without moving the box.
+mkEnumFields :: [Mutability] -> [Address] -> Interp [(Mutability, Address)]
+mkEnumFields muts args = zipWithM box muts args
+  where
+    box Var a = do
+      f <- alloc (VVarBox a Nothing)
+      pure (Var, f)
+    box m a = pure (m, a)
+
+-- | The value cell a field entry currently names.  A @var@ entry is a box;
+--   reading the box is not a Read of the field value, so this helper logs
+--   nothing.
+enumFieldTarget :: Mutability -> Address -> Interp Address
+enumFieldTarget Var f = readCell f >>= \case
+  VVarBox t _ -> pure t
+  _ -> pure f
+enumFieldTarget _ a = pure a
+
 instance Show Value where
   show = \case
     VInt i -> concat ["(VInt ", show i, ")"]
@@ -538,7 +562,7 @@ instance Show Value where
     VBThunk b _ -> "!bthunk" <> show b <> "!"
     VTailCall _ _ f x -> concat ["(VTailCall ", show f, " ", show x, ")"]
     VIndirect a -> concat ["(VIndirect ", show a, ")"]
-    VVarBox a -> concat ["(VVarBox ", show a, ")"]
+    VVarBox a link -> concat ["(VVarBox ", show a, maybe "" (const " field") link, ")"]
     VDefer _ -> "!defer!"
     VType r -> concat ["(VType ", show (pretty r), ")"]
     VTypeApp _ reps -> concat ["(VTypeApp ", show reps, ")"]
@@ -570,7 +594,7 @@ instance Pretty Value where
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
     VTailCall _ _ _ _ -> "<tail call>"
     VIndirect a -> pretty a
-    VVarBox a -> pretty a
+    VVarBox a _ -> pretty a
     VDefer _ -> "<deferred call>"
     VType r -> pretty r
     VTypeApp _ reps -> "<" <> T.intercalate " " (map pretty reps) <> ">"
@@ -620,7 +644,7 @@ instance Stringify Value where
     -- An enum prints as its constructor applied to its fields, without the
     -- `#` the pattern writes: `Some 5`, `None`.
     VEnum n fs -> do
-      fields <- mapM (stringify . snd) fs
+      fields <- mapM (\(m, a) -> enumFieldTarget m a >>= stringify) fs
       pure $ T.intercalate " " (n : fields)
     VClosure _ _ code _ -> pure $ codeName code
     VPartial _ name args _ _ -> pure $ if null args then name else partialName name
@@ -630,7 +654,7 @@ instance Stringify Value where
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
     VTailCall _ _ _ _ -> pure "<tail call>"
     VIndirect a -> stringify a
-    VVarBox a -> stringify a
+    VVarBox a _ -> stringify a
     VDefer _ -> pure "<deferred call>"
     VType r -> pure $ pretty r
     VTypeApp _ reps -> pure $ T.concat ["<", T.intercalate " " (map pretty reps), ">"]
@@ -824,6 +848,23 @@ findStackOperation name = do
 
 getCell :: Env -> Text -> Maybe (Mutability, Address)
 getCell e x = Map.lookup x e.bindings
+
+-- | The target of a boxed mutable binding, or 'Nothing' for an ordinary
+--   binding whose cell holds the value itself.
+varBoxTarget :: Address -> Interp (Maybe Address)
+varBoxTarget addr = fmap fst <$> varBoxDetails addr
+
+-- | The target cell and optional record-field link of a boxed binding.
+varBoxDetails :: Address -> Interp (Maybe (Address, Maybe (EnvId, Text)))
+varBoxDetails addr = readCell addr >>= \case
+  VVarBox target link -> pure (Just (target, link))
+  _ -> pure Nothing
+
+-- | The cell a read of a binding names.  A mutable binding of an enum `var`
+--   field keeps its box cell, and a read yields the cell the box names.
+bindingValueAddr :: Mutability -> Address -> Interp Address
+bindingValueAddr Var addr = varBoxTarget addr >>= maybe (pure addr) pure
+bindingValueAddr _ addr = pure addr
 
 getRef :: Env -> Text -> Maybe Address
 getRef e x = snd <$> getCell e x
@@ -2057,7 +2098,7 @@ describe = \case
   VBThunk _ _ -> "an unevaluated expression"
   VTailCall _ _ _ _ -> "an internal tail call"
   VIndirect a -> "a forwarding cell to " <> T.pack (show a)
-  VVarBox _ -> "a mutable binding"
+  VVarBox _ _ -> "a mutable binding"
   VDefer _ -> "an unevaluated call"
   VType _ -> "a type"
   VTypeApp _ _ -> "a function waiting for type arguments"
@@ -3716,7 +3757,8 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
       env <- currentEnv
       (_, m, a) <- findBindingEnv env n
       when (m == Var) $ logEvent EvRead
-      cont a
+      a' <- bindingValueAddr m a
+      cont a'
     TEArray _ _ xs -> do
       traceEval $ "evalExpr [TEArray] | [" <> T.unpack (T.intercalate ", " $ map pretty xs) <> "]"
       env <- currentEnv
@@ -3988,7 +4030,7 @@ evalExpr expr cont = atSpan (teSpan expr) $ case expr of
           tryPatterns (p : ps) =
             matchTPattern p subjectAddr >>= \case
               Nothing -> tryPatterns ps
-              Just matched -> pure $ Just [(n, (Val, a)) | (n, a) <- matched]
+              Just matched -> pure $ Just [(n, (m, a)) | (n, m, a) <- matched]
           runClauses [] =
             rtError "no clause of this `match` accepts the value, although the checker proved one must"
           runClauses (TMatchClause ps guard block : rest) = do
@@ -4161,7 +4203,7 @@ forceDeep a = readCell a >>= \case
         case env.parent of
           Just p -> go p
           _ -> pure ()
-  VEnum _ fs -> mapM_ (force . snd) fs
+  VEnum _ fs -> mapM_ (\(m, a) -> enumFieldTarget m a >>= force) fs
   _ -> pure ()
 
 -- | Resolve a 'VTailCall' outside the trampoline driver.
@@ -4445,9 +4487,18 @@ coerceAddress rep addr = case IR.trShape rep of
       case lookup name [(c, reps) | (c, reps) <- IR.enumCaseReps rep] of
         Just fieldReps | length fieldReps == length fs -> do
           fs' <- zipWithM
-            (\(m, fa) (_, fieldRep) -> do
-                fa' <- coerceAddress fieldRep fa
-                pure (m, fa'))
+            (\(m, fa) (_, fieldRep) -> case m of
+                Var -> do
+                  target <- enumFieldTarget Var fa
+                  target' <- coerceAddress fieldRep target
+                  if target' == target
+                    then pure (m, fa)
+                    else do
+                      f' <- alloc (VVarBox target' Nothing)
+                      pure (Var, f')
+                _ -> do
+                  fa' <- coerceAddress fieldRep fa
+                  pure (m, fa'))
             fs fieldReps
           if map snd fs' == map snd fs
             then pure a
@@ -5384,7 +5435,9 @@ snapshotEnv countReads scope names = do
         -- internal part of copying one value: the machine freezes their cells
         -- with the shared memo and does not count those encounters again.
         when (countReads && m == Var) $ logEvent EvSnapRead
-        addr' <- freezeCell addr
+        addr' <- case m of
+          Var -> varBoxTarget addr >>= maybe (freezeCell addr) freezeCell
+          _ -> freezeCell addr
         void $ modifyEnv env $ \env' -> env' {
           bindings = Map.insert name (freezeMutability m, addr') env'.bindings
         }
@@ -5568,7 +5621,7 @@ valueHasMutableState defs = go
             VPair l r -> (||) <$> go seen' l <*> go seen' r
             VThunk expr _ -> pure (exprContentHasMutableState defs expr)
             VImmThunk expr _ -> pure (exprContentHasMutableState defs expr)
-            VVarBox _ -> pure True
+            VVarBox _ _ -> pure True
             VIndirect target -> go seen' target
             VClosure env _ mcode _ -> case mcode of
               Nothing -> pure False
@@ -5630,10 +5683,10 @@ freezeCell a = do
         -- A handle is a reference to a resource; a snapshot copies the reference,
         -- not the resource, and the identity stays the same (M-1).
         VForeign _ -> share a
-        VVarBox target -> do
+        VVarBox target _ -> do
           a' <- placeholder
           target' <- freezeCell target
-          setCell a' (VVarBox target')
+          setCell a' (VVarBox target' Nothing)
           pure a'
         VArray as -> do
           a' <- placeholder
@@ -5768,7 +5821,7 @@ freezeCell a = do
 freezeArgument :: Address -> Interp Address
 freezeArgument a = readCell a >>= \case
   VIndirect target -> freezeCell target
-  VVarBox target -> freezeCell target
+  VVarBox target _ -> freezeCell target
   _ -> freezeCell a
 
 -- | Freeze one free variable of a snapshot.  This is the machine's form of
@@ -5777,7 +5830,7 @@ freezeArgument a = readCell a >>= \case
 --   a plain cell, because the frozen environment binds the name as a `val`.
 freezeCapture :: Address -> Interp Address
 freezeCapture a = readCell a >>= \case
-  VVarBox target -> do
+  VVarBox target _ -> do
     logEvent EvSnapRead
     freezeArgument target
   -- A `val` binding's cell is a forwarding cell in the machine; the value the
@@ -5793,15 +5846,36 @@ rebind x t = do
   (ex, m, addr) <- findBindingEnv e x
   case m of
     Var -> do
-      rhsEnv <- newEnv Env {
-        bindings = Map.singleton x (Var, addr),
-        parent = Just e,
-        fieldCache = Nothing
-      }
-      addr' <- alloc $ VThunk t rhsEnv
-      _ <- modifyEnv ex $ \env -> env {bindings = Map.insert x (Var, addr') env.bindings}
-      logEvent EvRebind
-      pure addr'
+      boxed <- varBoxDetails addr
+      case boxed of
+        -- A pattern binder of a `var` field is a box in front of the field's
+        -- current cell.  Moving the box updates the field; a record field
+        -- also has its entry in the record environment updated.  The right-
+        -- hand side still sees the old cell.  The pattern's binding keeps
+        -- naming the same box.
+        Just (old, link) -> do
+          rhsEnv <- newEnv Env {
+            bindings = Map.singleton x (Var, old),
+            parent = Just e,
+            fieldCache = Nothing
+          }
+          addr' <- alloc $ VThunk t rhsEnv
+          writeCell addr (VVarBox addr' link)
+          forM_ link $ \(eid, field) ->
+            void $ modifyEnv eid $ \env ->
+              env {bindings = Map.insert field (Var, addr') env.bindings}
+          logEvent EvRebind
+          pure addr'
+        Nothing -> do
+          rhsEnv <- newEnv Env {
+            bindings = Map.singleton x (Var, addr),
+            parent = Just e,
+            fieldCache = Nothing
+          }
+          addr' <- alloc $ VThunk t rhsEnv
+          _ <- modifyEnv ex $ \env -> env {bindings = Map.insert x (Var, addr') env.bindings}
+          logEvent EvRebind
+          pure addr'
     _ -> rtError $ T.concat [
         "cannot assign to `", x, "`: it is bound with `", pretty m, "`"
       ]
@@ -5820,10 +5894,11 @@ rebind x t = do
 rebindPath :: Text -> [Text] -> TypedExpr -> Interp Address
 rebindPath name names t = do
   e <- currentEnv
-  (_, m, addr) <- findBindingEnv e name
+  (_, m, rawAddr) <- findBindingEnv e name
   -- The name is read to reach the record, so a `var` one costs `Read`; the
   -- assigned field is not read, just as `x := e` does not read `x`.
   when (m == Var) $ logEvent EvRead
+  addr <- bindingValueAddr m rawAddr
   levels <- walk addr names
   -- The static check is the primary guard: only a `var` field is assignable.
   -- A snapshot froze every field it copied, so a write that reaches a `val`
@@ -6081,7 +6156,8 @@ freeVars = \case
       TPArray ps t -> Set.unions (map patternVars ps <> maybe [] (pure . patternVars) t)
       TPTuple ps -> Set.unions (map patternVars ps)
       TPCon _ ps -> Set.unions (map patternVars ps)
-      TPAs p _ _ -> patternVars p
+      TPRecord fs _ -> Set.unions [patternVars p | (_, _, _, p) <- fs]
+      TPAs p _ _ _ -> patternVars p
       TPCast p _ -> patternVars p
       TPStarts l r -> Set.union (patternVars l) (patternVars r)
       TPEnds l r -> Set.union (patternVars l) (patternVars r)
@@ -6361,8 +6437,9 @@ buildParsedValue rep value =
                 " field(s), but the text supplies ", T.pack (show (length args))
               ]
           | otherwise -> do
-            addrs <- zipWithM (\(m, t) v -> (m,) <$> buildParsedValue t v) fieldReps args
-            a <- alloc (VEnum n addrs)
+            addrs <- zipWithM (\(_, t) v -> buildParsedValue t v) fieldReps args
+            fields <- mkEnumFields (map fst fieldReps) addrs
+            a <- alloc (VEnum n fields)
             checkFrozenEnum a
             pure a
     (ShapeVar v, _) ->
@@ -6411,7 +6488,8 @@ makeConstructor env name muts = case muts of
   [] -> alloc (VEnum name [])
   _ ->
     alloc $ VPartial env name [] (length muts) $ \args -> do
-      a <- alloc (VEnum name (zip muts args))
+      fields <- mkEnumFields muts args
+      a <- alloc (VEnum name fields)
       checkFrozenEnum a
       pure a
 
@@ -6421,12 +6499,12 @@ makeConstructor env name muts = case muts of
 --   The pattern inspects the subject, so it forces what it has to look at; a
 --   name, `_` and an alias of them bind the address as it is, which keeps the
 --   components of a matched value as lazy as the value itself.
-matchTPattern :: TPattern -> Address -> Interp (Maybe [(Text, Address)])
+matchTPattern :: TPattern -> Address -> Interp (Maybe [(Text, Mutability, Address)])
 matchTPattern (MkTPattern _ node) addr = go node
   where
     go = \case
       TPWildcard -> pure $ Just []
-      TPName n _ -> pure $ Just [(n, addr)]
+      TPName n _ m -> pure $ Just [(n, m, addr)]
       TPInt i -> literal $ \case VInt i' -> i == i'; _ -> False
       TPFloat f -> literal $ \case VFloat (Finite f') -> f == f'; _ -> False
       TPString s -> literal $ \case VString s' -> s == s'; _ -> False
@@ -6439,16 +6517,11 @@ matchTPattern (MkTPattern _ node) addr = go node
         equal <- equalValues Set.empty addr other
         pure $ if equal then Just [] else Nothing
       -- @[a b]@ is exactly two elements, @[a; rest]@ is a head and a tail and
-      -- @[a b; rest]@ is at least two; the parser records which was written.
+      -- @[a b; rest]@ is at least two; the parser records which of the three
+      -- was written, and the shapes agree on inspection.
       TPArray ps tailP -> do
         v <- readCell =<< whnfShape addr
         case v of
-          -- The payload of an array is immutable, so the remainder of
-          -- @[x; rest]@ shares the buffer with the subject instead of copying
-          -- it: `V.drop` is O(1).  Turning the vector into a list first (as
-          -- this used to do) made every destructuring step O(n) in time and
-          -- allocation, and a fold over an array quadratic -- the whole cost
-          -- of the JSON, CSV and regex paths.
           VArray xs -> do
             let n = V.length xs
                 np = length ps
@@ -6483,16 +6556,29 @@ matchTPattern (MkTPattern _ node) addr = go node
           VEnum n' fs
             | n == n' && length ps == length fs ->
                 allBinds
-                  [ do
-                      -- A `var` field is a cell: looking inside it is a read.
-                      when (m == Var && touches p) $ logEvent EvRead
-                      matchTPattern p x
+                  [ case m of
+                      Var -> matchVarField p x
+                      _ -> matchTPattern p x
                   | (p, (m, x)) <- zip ps fs
                   ]
           _ -> pure Nothing
-      TPAs p n _ -> do
+      TPRecord fs _ -> do
+        v <- readCell =<< whnfShape addr
+        case v of
+          VRecord eid -> do
+            env <- getEnv eid
+            allBinds
+              [ case getCell env name of
+                  Just (_, fieldAddr) -> case m of
+                    Var -> matchRecordVarField eid name p fieldAddr
+                    _ -> matchTPattern p fieldAddr
+                  Nothing -> pure Nothing
+              | (_, name, m, p) <- fs
+              ]
+          _ -> pure Nothing
+      TPAs p n _ m -> do
         bs <- matchTPattern p addr
-        pure $ (\bs' -> bs' <> [(n, addr)]) <$> bs
+        pure $ (\bs' -> bs' <> [(n, m, addr)]) <$> bs
       TPCast p _ -> matchTPattern p addr
       -- @front |-> rest@: the value starts with @front@ and @rest@ is the
       -- remainder.  The split is the first one that satisfies both patterns,
@@ -6510,7 +6596,7 @@ matchTPattern (MkTPattern _ node) addr = go node
             | k <- [0 .. T.length s]
             ]
           _ -> pure Nothing
-      -- @rest <-| back@: the value ends with @back@ and @rest@ is what comes
+      -- @rest <-| back@: the value ends with @back@, @rest@ is what comes
       -- before it.
       TPEnds l r -> do
         v <- readCell =<< whnfShape addr
@@ -6526,6 +6612,52 @@ matchTPattern (MkTPattern _ node) addr = go node
             ]
           _ -> pure Nothing
 
+    -- A `var` field's box names the field's current cell.  A binder that only
+    -- names the field takes the box itself, so assigning the name moves the
+    -- field; a pattern that inspects or destructures the field reads it first
+    -- and then matches against the target cell.  An alias written around a
+    -- destructuring keeps the box, while the destructuring sees the target.
+    matchVarField pat box = do
+      target <- enumFieldTarget Var box
+      let (aliases, core) = peel pat
+          aliasBindings = [(n, m, if m == Var then box else target) | (n, _, m) <- aliases]
+      case core of
+        MkTPattern _ (TPName n _ m) -> do
+          let addr' = if m == Var then box else target
+          pure $ Just ((n, m, addr') : aliasBindings)
+        MkTPattern _ TPWildcard ->
+          pure $ Just aliasBindings
+        MkTPattern sp node -> do
+          logEvent EvRead
+          bs <- matchTPattern (MkTPattern sp node) target
+          pure $ (\bs' -> bs' <> aliasBindings) <$> bs
+
+    matchRecordVarField eid name pat target = do
+      let (aliases, core) = peel pat
+          needBox = any (\(_, _, m) -> m == Var) aliases
+            || case core of
+                 MkTPattern _ (TPName _ _ m) -> m == Var
+                 _ -> False
+      box <- if needBox
+        then Just <$> alloc (VVarBox target (Just (eid, name)))
+        else pure Nothing
+      let aliasBindings = [(n, m, if m == Var then maybe target id box else target)
+                          | (n, _, m) <- aliases]
+      case core of
+        MkTPattern _ (TPName n _ m) -> do
+          let addr' = if m == Var then maybe target id box else target
+          pure $ Just ((n, m, addr') : aliasBindings)
+        MkTPattern _ TPWildcard ->
+          pure $ Just aliasBindings
+        MkTPattern sp node -> do
+          logEvent EvRead
+          bs <- matchTPattern (MkTPattern sp node) target
+          pure $ (\bs' -> bs' <> aliasBindings) <$> bs
+
+    peel (MkTPattern _ (TPAs inner n t m)) = let (as, core) = peel inner in ((n, t, m) : as, core)
+    peel (MkTPattern _ (TPCast inner _)) = peel inner
+    peel p = ([], p)
+
     literal accepts = do
       v <- forceValue addr
       pure $ if accepts v then Just [] else Nothing
@@ -6533,14 +6665,20 @@ matchTPattern (MkTPattern _ node) addr = go node
     -- Every sub-pattern has to accept the component it is given; one refusal
     -- refuses the whole pattern.
     allBinds [] = pure $ Just []
-    allBinds (attempt : attempts) = attempt >>= \case
-      Nothing -> pure Nothing
-      Just bs -> fmap (bs <>) <$> allBinds attempts
+    allBinds (m : ms) = do
+      r <- m
+      case r of
+        Nothing -> pure Nothing
+        Just bs -> do
+          rest <- allBinds ms
+          pure $ (bs <>) <$> rest
 
     firstMatch [] = pure Nothing
-    firstMatch (attempt : attempts) = attempt >>= \case
-      Just bs -> pure (Just bs)
-      Nothing -> firstMatch attempts
+    firstMatch (m : ms) = do
+      r <- m
+      case r of
+        Nothing -> firstMatch ms
+        Just x -> pure $ Just x
 
 -- | Structural equality of two values: what `==` prints as one value.
 --
@@ -6572,8 +6710,10 @@ equalValues seen a b
         -- An enum is equal when it is the same case with equal fields; the
         -- mutability of a field is how it is reached, not what it holds.
         (VEnum n1 fs1, VEnum n2 fs2)
-          | n1 == n2 && length fs1 == length fs2 ->
-              and <$> zipWithM (\(_, x) (_, y) -> equalValues seen' x y) fs1 fs2
+          | n1 == n2 && length fs1 == length fs2 -> do
+              xs1 <- mapM (uncurry enumFieldTarget) fs1
+              xs2 <- mapM (uncurry enumFieldTarget) fs2
+              and <$> zipWithM (equalValues seen') xs1 xs2
           | otherwise -> pure False
         (VRecord e1, VRecord e2) -> do
           env1 <- getEnv e1

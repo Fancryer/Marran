@@ -16,8 +16,14 @@ module Documentation
   , sourceUri
   ) where
 
+import Data.ByteString (ByteString)
+import qualified Data.ByteString as BS
+import Data.Char (chr, ord)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
+import Data.Word (Word8)
+import Numeric (showHex)
 import Lsp.Position (Range)
 
 -- | What to show for a declaration or expression.
@@ -120,12 +126,14 @@ hoverHtml sourceHref hover =
       Just uri -> "<p class=\"source\"><a href=\"" <> escapeHtml uri
         <> "\">Source</a></p>\n"
 
--- | A fenced code block whose fence is longer than any backtick run inside.
+-- | A fenced Mårran code block whose fence is longer than any backtick run
+--   inside.  The @marr@ info string lets editors and the documentation site
+--   apply the Mårran grammar to the signature and examples.
 codeBlock :: Text -> Text
 codeBlock text =
   let longest = maximum (0 : map T.length (T.split (/= '`') text))
       fence = T.replicate (max 3 (longest + 1)) "`"
-  in fence <> "\n" <> text <> "\n" <> fence
+  in fence <> "marr\n" <> text <> "\n" <> fence
 
 -- | Escape Markdown punctuation so untrusted documentation stays plain text.
 escapeMarkdown :: Text -> Text
@@ -146,8 +154,50 @@ escapeHtml = T.concatMap escapeChar
     escapeChar '\'' = "&#39;"
     escapeChar c = T.singleton c
 
+-- | The clickable @Source@ target.  VS Code strips the @vscode@ scheme from
+--   links in hover Markdown, so the LSP link calls the extension command
+--   @marr.openSource@ with the file and one-based line and column.  The
+--   server resolves the file (including a materialised stdlib source) to an
+--   absolute path before rendering.
 sourceUri :: HoverSource -> Text
 sourceUri src =
-  "vscode://file/" <> T.pack (hoverSourceFile src)
-    <> ":" <> T.pack (show (hoverSourceLine src))
-    <> ":" <> T.pack (show (hoverSourceColumn src))
+  "command:marr.openSource?" <> percentEncode (sourceArguments src)
+
+sourceArguments :: HoverSource -> Text
+sourceArguments src = T.concat [
+    "[",
+    jsonString (T.pack (hoverSourceFile src)),
+    ",", T.pack (show (hoverSourceLine src)),
+    ",", T.pack (show (hoverSourceColumn src)),
+    "]"
+  ]
+
+jsonString :: Text -> Text
+jsonString value = "\"" <> T.concatMap escape value <> "\""
+  where
+    escape '"' = "\\\""
+    escape '\\' = "\\\\"
+    escape '\n' = "\\n"
+    escape '\r' = "\\r"
+    escape '\t' = "\\t"
+    escape c
+      | ord c < 0x20 = "\\u" <> T.pack (pad4 (showHex (ord c) ""))
+      | otherwise = T.singleton c
+    pad4 hex = replicate (4 - length hex) '0' ++ hex
+
+percentEncode :: Text -> Text
+percentEncode = T.concat . map encodeByte . BS.unpack . TE.encodeUtf8
+  where
+    encodeByte :: Word8 -> Text
+    encodeByte byte
+      | unreserved byte = T.singleton (chr (fromIntegral byte))
+      | otherwise = T.pack ('%' : map toUpperHex (showHex byte ""))
+    unreserved byte =
+      let c = chr (fromIntegral byte)
+      in (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || c `elem` ("-._~" :: String)
+    toUpperHex c
+      | c >= 'a' && c <= 'f' = chr (ord c - 32)
+      | otherwise = c

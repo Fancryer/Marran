@@ -753,6 +753,11 @@ elaboratePattern renv tenv env (Ast.MkPattern sp node) =
       -- Parentheses group a pattern; the grouping has no meaning once the
       -- tree is built, so the node is dropped rather than kept as a wrapper.
       Ast.PParen p -> Types.patNode <$> recur p
+      Ast.PRecord fs partial -> Types.PRecord <$> mapM field fs <*> pure partial
+        where
+          field (Ast.PatternField fsp n mpat) = do
+            p <- maybe (pure $ Types.MkPattern fsp (Types.PName n)) recur mpat
+            pure $ Types.PatternField fsp n p
       Ast.PStarts l r -> Types.PStarts <$> recur l <*> recur r
       Ast.PEnds l r -> Types.PEnds <$> recur l <*> recur r
 

@@ -109,10 +109,18 @@ corresponding expressions are evaluated or forced:
   unselected branch is not evaluated.
 - `match e to ...` first forces the subject `e` to WHNF, then tries clauses in
   order.  A pattern forces only the parts of the subject it inspects: a
-  literal forces the subject value, a constructor/tuple/array pattern forces
-  the subject shape and matching components, and a name or `_` binds the cell
-  without forcing it.  When a clause matches, its guard (if any) is forced to a
-  Boolean; `false` continues with the next clause.  The selected clause's block
+  literal forces the subject value, a constructor/tuple/array/record pattern
+  forces the subject shape and matching components, and a name or `_` binds the
+  cell without forcing it.  A record pattern requires its named fields; an
+  exact pattern also requires the record to have no other fields, while a
+  partial pattern with `...` ignores fields not named.  A plain field binder
+  aliases the field cell without forcing it; a nested field pattern forces the
+  field only when it needs its shape.  Matching a `var` field with anything
+  other than `_` reads it; a binder of a `var` field is a mutable alias whose
+  assignment replaces the field's current cell (the right-hand side sees the
+  old cell), while `_` declines the field without a read.  When a clause
+  matches, its guard (if any) is forced to a Boolean; `false` continues with
+  the next clause.  The selected clause's block
   is evaluated in a scope holding the pattern binders; alternatives of the
   clause share that scope.  Exhaustiveness is statically proved, so reaching
   the end of the clauses is an interpreter failure in a well-typed program.
@@ -202,6 +210,14 @@ A path assignment `r@f1@...@fn := e`:
 4. allocates a delayed cell for `e` closed over the base name bound to the
    shallow copy and installs it in the innermost target record's field, logging
    a `Rebind` event.
+
+A pattern binder of a record or enumeration `var` field is a mutable alias of
+that field: a plain assignment `x := e` replaces the field's current cell, so
+subsequent matches and field reads see the new value, while the right-hand side
+still sees the old cell.  Reading the binder logs a `Read` and the assignment
+logs a `Rebind`.  An alias around a destructuring of a `var` field keeps the
+mutable field alias.  A binder of a `val` or `imm` field is immutable and
+assigning it is `E0008`.
 
 Assigning to a non-`var` binding or field is rejected statically (`E0008` or
 `E0015`); if a snapshot froze a field at run time despite an imprecise type,

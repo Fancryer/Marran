@@ -174,31 +174,27 @@ nameTokens file source =
 -- | The name tokens of a lexed file.  The parser and the token index share one
 --   lex: a source is tokenised once, not twice.
 nameTokensOf :: FilePath -> [LToken] -> [NameToken]
-nameTokensOf file = foldr add []
+nameTokensOf file = concatMap add
   where
-    add (LToken pos tok) acc = case nameTokenFrom file pos tok of
-      Just t -> t : acc
-      Nothing -> acc
+    add (LToken pos tok) = case tok of
+      TInfixName n
+        | Just (qualifier, local) <- splitQualified n ->
+            qualifiedInfixTokens file pos qualifier local
+      _ -> maybe [] pure (nameTokenFrom file pos tok)
 
 nameTokenFrom :: FilePath -> SourcePos -> Token -> Maybe NameToken
 nameTokenFrom file pos = \case
   TName n -> Just (NameToken (tokenSpan pos (T.length n) 0) n False)
-  TInfixName n -> Just (NameToken (tokenSpan pos (T.length n) 1) n True)
+  TInfixName n -> case splitQualified n of
+    Just (qualifier, local) ->
+      Just (NameToken (tokenSpanAt file pos (T.length local) (1 + T.length qualifier + 2)) local True)
+    Nothing -> Just (NameToken (tokenSpan pos (T.length n) 1) n True)
   -- A backticked type, effect or row variable: the lexer keeps the backtick
   -- in the token, the name starts after it.
   TTVar n -> Just (NameToken (tokenSpan pos (T.length n) 1) n False)
   _ -> Nothing
   where
-    tokenSpan (SourcePos _ line column) width padding = Span
-      { spanFile = T.pack file
-      , spanStartLine = line'
-      , spanStartColumn = column' + padding
-      , spanEndLine = line'
-      , spanEndColumn = column' + padding + width
-      }
-      where
-        line' = unPos line
-        column' = unPos column
+    tokenSpan = tokenSpanAt file
 
 -- | The names an import introduces into the namespace table: a package scope
 --   name and its alias, and every module name and module alias in the units.
@@ -272,6 +268,11 @@ qualifierTokens file source =
       , TColonColon <- [next]
       , Just token <- [nameTokenFrom file pos tok]
       ]
+      <> concat
+         [ filter (not . nameTokenInfix) (qualifiedInfixTokens file pos qualifier local)
+         | LToken pos (TInfixName n) <- toks
+         , Just (qualifier, local) <- [splitQualified n]
+         ]
 
 -- | The name token at a position, used by a quick fix that has a diagnostic
 --   range but no resolved occurrence to work from.
@@ -380,6 +381,28 @@ takeToken region text infix' = do
         && within region (nameTokenSpan token)
         && let key = (spanStartLine (nameTokenSpan token), spanStartColumn (nameTokenSpan token))
            in key `Set.notMember` colClaimed c
+
+-- | A qualified infix name @`p::M::op`@: one token per qualifier segment and
+--   one for the operator itself, each with its own span.
+qualifiedInfixTokens :: FilePath -> SourcePos -> Text -> Text -> [NameToken]
+qualifiedInfixTokens file pos qualifier local =
+  segmentTokens 1 (T.splitOn "::" qualifier)
+    <> [ NameToken (tokenSpanAt file pos (T.length local) localPad) local True ]
+  where
+    localPad = 1 + T.length qualifier + 2
+    segmentTokens _ [] = []
+    segmentTokens pad (segment : rest) =
+      NameToken (tokenSpanAt file pos (T.length segment) pad) segment False
+        : segmentTokens (pad + T.length segment + 2) rest
+
+tokenSpanAt :: FilePath -> SourcePos -> Int -> Int -> Span
+tokenSpanAt file (SourcePos _ line column) width padding = Span
+  { spanFile = T.pack file
+  , spanStartLine = unPos line
+  , spanStartColumn = unPos column + padding
+  , spanEndLine = unPos line
+  , spanEndColumn = unPos column + padding + width
+  }
 
 within :: Span -> Span -> Bool
 within outer inner =
@@ -956,6 +979,12 @@ collectPattern pattern' = case Ast.patNode pattern' of
     collectTyp sp typ
   Ast.PWildcard -> pure ()
   Ast.PParen inner -> collectPattern inner
+  Ast.PRecord fs _ -> forM_ fs $ \(Ast.PatternField fsp name mp) ->
+    case mp of
+      Nothing -> () <$ bindLocal BindingVariable name fsp
+      Just inner -> do
+        emitField fsp "" name False
+        collectPattern inner
   Ast.PStarts left right -> collectPattern left >> collectPattern right
   Ast.PEnds left right -> collectPattern left >> collectPattern right
   where

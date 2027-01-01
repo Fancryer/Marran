@@ -87,6 +87,7 @@ module Types (
   HandlerClause,
   Pattern(..),
   PatternNode(..),
+  PatternField(..),
   MatchClause(..),
   EnumDef(..),
   EnumCase(..),
@@ -172,7 +173,7 @@ tasteDisplay = \case
       Nothing -> False
 
 instance Pretty Taste where
-  pretty t = "`" <> tasteDisplay t
+  pretty t = tasteDisplay t
 
 instance Eq Taste where
   Meta _ lid _ == Meta _ rid _ = lid == rid
@@ -308,7 +309,7 @@ instance Pretty Typ where
           ([], rls') -> T.concat [" to {|", T.pack $ show rls', "}"]
           (els', rls') -> T.concat [" to {|", T.pack $ show els', " | ", T.pack $ show rls', "}"]
 
-    TVar n -> "`" <> tasteDisplay n
+    TVar n -> tasteDisplay n
 
 -- | The pending row of an aggregate type, printed only when it is not empty.
 --
@@ -759,7 +760,7 @@ instance Pretty TypeArg where
     TAOpaque _ n args ->
       n <> if null args then "" else T.concat ["#[", T.intercalate "; " (map pretty args), "]"]
     TAForeign _ n -> n
-    TAVar v -> "`" <> tasteDisplay v
+    TAVar v -> tasteDisplay v
 
 data TARecordProp = TARecordProp Mutability Text TypeArg deriving (Eq, Ord, Show, Generic)
 instance Sexp TARecordProp
@@ -950,9 +951,17 @@ data PatternNode =
   | PAs Pattern Text
   | PCast Pattern Typ
   | PWildcard
+  | PRecord [PatternField] Bool
   | PStarts Pattern Pattern
   | PEnds Pattern Pattern
   deriving (Eq, Ord, Show)
+
+-- | One field of an elaborated record pattern.
+data PatternField = PatternField {
+    pfSpan :: Span
+  , pfName :: Text
+  , pfPattern :: Pattern
+  } deriving (Eq, Ord, Show)
 
 instance Pretty Pattern where
   pretty (MkPattern _ n) = pretty n
@@ -973,6 +982,14 @@ instance Pretty PatternNode where
     PAs p n -> T.concat [pretty p, " as ", n]
     PCast p t -> T.concat [pretty p, " : ", pretty t]
     PWildcard -> "_"
+    PRecord fs partial -> T.concat [
+        "#{",
+        T.intercalate "; " (
+          [T.concat [n, " = ", pretty p] | PatternField _ n p <- fs]
+          <> ["..." | partial]
+        ),
+        "}"
+      ]
     PStarts l r -> T.concat [pretty l, " |-> ", pretty r]
     PEnds l r -> T.concat [pretty l, " <-| ", pretty r]
 

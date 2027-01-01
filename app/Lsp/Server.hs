@@ -471,18 +471,21 @@ hoverHandler
   -> LspM ServerConfig ()
 hoverHandler (M.TRequestMessage _ _ _ params) respond = do
   outcome <- trySync (hoverResult params)
-  respond . Right $ case outcome of
-    Right (Just hover) -> L.InL $ L.Hover
-      { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown (A.hoverMarkdown hover))
-      , L._range = fmap toLspRange (A.hoverRange hover)
-      }
-    _ -> L.InR L.Null
+  case outcome of
+    Right (Just (analysis, hover)) -> do
+      opened <- liftIO (StdlibCache.openableHover (A.sourceFor analysis) hover)
+      respond . Right . L.InL $ L.Hover
+        { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown (A.hoverMarkdown opened))
+        , L._range = fmap toLspRange (A.hoverRange hover)
+        }
+    _ -> respond . Right $ L.InR L.Null
 
-hoverResult :: L.HoverParams -> LspM ServerConfig (Maybe A.Hover)
+hoverResult :: L.HoverParams -> LspM ServerConfig (Maybe (A.Analysis, A.Hover))
 hoverResult params = case params of
   L.HoverParams { L._textDocument = document, L._position = position } ->
     join <$> withAnalysis document (\path analysis ->
-      pure $ A.hoverAt analysis path (toAnalysisPosition position))
+      pure $ fmap (\hover -> (analysis, hover))
+        (A.hoverAt analysis path (toAnalysisPosition position)))
 
 definitionHandler
   :: M.TRequestMessage M.Method_TextDocumentDefinition

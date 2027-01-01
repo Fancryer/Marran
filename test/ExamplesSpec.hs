@@ -1437,6 +1437,120 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
           "a nested record field has to be forced: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["2"]
 
+    it "matches partial, exact, nested and aliased record patterns in match" $ do
+      r <- runSourceWithInput "match_record_basic.marr" "" $ T.unlines
+        [ "type Inner = #{ val a : Int; val b : String }"
+        , "type Outer = #{ val inner : Inner; val flag : Boolean }"
+        , ""
+        , "funct describe (o Outer) : String ="
+        , "  match o to"
+        , "  | #{inner = #{a = n; b = s; ...}; flag = true; ...} => s"
+        , "  | _ => 'off'"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  val p = #{ val x = 2; val y = 3 };"
+        , "  sayn (match p to | #{x = n; ...} => n);"
+        , "  sayn (match p to | #{x; y} => + x y);"
+        , "  sayn (match p to | #{y = 0; ...} => 1 | #{x = n; ...} => n);"
+        , "  sayn (match p to | #{x = n; y = m} as whole => + n whole@x);"
+        , "  val o = #{ val inner = #{ val a = 7; val b = 'deep' }; val flag = true };"
+        , "  sayn (describe o);"
+        , "  sayn (describe #{ val inner = #{ val a = 1; val b = 'no' }; val flag = false });"
+        , "  ()"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a record pattern failed to match: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["2", "5", "2", "4", "deep", "off"]
+
+    it "rejects an exact record pattern with a missing or extra field" $ do
+      missing <- runSourceWithInput "match_record_missing.marr" "" $ T.unlines
+        [ "type P = #{ val x : Int; val y : Int }"
+        , "funct bad (p P) : Int ="
+        , "  match p to | #{x} => x"
+        ]
+      case missing of
+        Left err -> err `shouldSatisfy` ("omits the field `y`" `isInfixOf`)
+        Right _ -> expectationFailure "an exact record pattern missing a field was accepted"
+      extra <- runSourceWithInput "match_record_extra.marr" "" $ T.unlines
+        [ "type P = #{ val x : Int; val y : Int }"
+        , "funct bad (p P) : Int ="
+        , "  match p to | #{x; z; ...} => x"
+        ]
+      case extra of
+        Left err -> err `shouldSatisfy` ("this record has no field `z`" `isInfixOf`)
+        Right _ -> expectationFailure "a record pattern naming an unknown field was accepted"
+
+    it "rejects duplicate record-pattern binders with E0009" $ do
+      duplicate <- runSourceWithInput "match_record_duplicate.marr" "" $ T.unlines
+        [ "type P = #{ val x : Int; val y : Int }"
+        , "funct bad (p P) : Int ="
+        , "  match p to | #{x; y = x; ...} => x"
+        ]
+      case duplicate of
+        Left err -> do
+          err `shouldSatisfy` ("E0009" `isInfixOf`)
+          err `shouldSatisfy` ("`x` is already bound in this scope" `isInfixOf`)
+        Right _ -> expectationFailure "a record pattern binding x twice was accepted"
+      sameField <- runSourceWithInput "match_record_same_field.marr" "" $ T.unlines
+        [ "type P = #{ val x : Int; val y : Int }"
+        , "funct bad (p P) : Int ="
+        , "  match p to | #{x; x; ...} => x"
+        ]
+      case sameField of
+        Left err -> err `shouldSatisfy` ("E0009" `isInfixOf`)
+        Right _ -> expectationFailure "a record pattern naming a field twice was accepted"
+
+    it "rejects a non-exhaustive refutable record pattern with the catch-all hint" $ do
+      r <- runSourceWithInput "match_record_exhaustive.marr" "" $ T.unlines
+        [ "type P = #{ val x : Int; val y : Int }"
+        , "funct bad (p P) : Int ="
+        , "  match p to | #{x = 1; ...} => 1"
+        ]
+      case r of
+        Left err -> do
+          err `shouldSatisfy` ("E0021" `isInfixOf`)
+          err `shouldSatisfy` ("add a wildcard `_` clause" `isInfixOf`)
+        Right _ -> expectationFailure "a refutable record pattern was taken as exhaustive"
+
+    it "matches a record var field as a mutable alias and charges Read" $ do
+      r <- runSourceWithInput "match_record_var.marr" "" $ T.unlines
+        [ "type P = #{ var x : Int; val y : Int }"
+        , "type Q = #{ var pair : (Int, Int) }"
+        , ""
+        , "funct touch (p P) : {Read} Int ="
+        , "  match p to | #{x; ...} => x"
+        , ""
+        , "funct bump (p P) : {Read; Rebind} Int ="
+        , "  match p to | #{x; ...} => (x := + x 1; x)"
+        , ""
+        , "funct noRead (p P) : Int ="
+        , "  match p to | #{x = _; ...} => 0"
+        , ""
+        , "funct swap (q Q) : {Read; Rebind} Int ="
+        , "  match q to"
+        , "  | #{pair = ((a, b) as whole); ...} =>"
+        , "      whole := (b, a);"
+        , "      a"
+        , ""
+        , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  var p = #{var x = 1; val y = 2};"
+        , "  sayn (touch p);"
+        , "  sayn (bump p);"
+        , "  sayn (touch p);"
+        , "  sayn (noRead p);"
+        , "  sayn (match p to | #{x; ...} => (sayn x; x := * x 10; sayn x; ()));"
+        , "  sayn (touch p);"
+        , "  var q = #{var pair = (1, 2)};"
+        , "  sayn (swap q);"
+        , "  sayn (q@pair);"
+        , "  ()"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a record var field pattern failed: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe`
+          ["1", "2", "2", "0", "2", "20", "()", "20", "1", "(2, 1)"]
+
     it "does not leak the alias row out of the let body" $ do
       -- `let y = x in y` reads the var inside the block and returns an Int, so
       -- the block is `{Var; Read}` — no Cell, because nothing holding state
@@ -2408,6 +2522,30 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
         Left err -> expectationFailure $ "a tuple pattern must match a pair: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["1", "2"]
 
+    it "matches nested tuple patterns" $ do
+      r <- runSourceWithInput "match_nested_tuple.marr" "" $ T.unlines
+        [ "funct left (p ((Int, Int), Int)) : Int ="
+        , "  match p to | ((a, b), c) => a"
+        , ""
+        , "funct inner_right (p ((Int, Int), Int)) : Int ="
+        , "  match p to | ((a, b), c) => b"
+        , ""
+        , "funct outer_right (p ((Int, Int), Int)) : Int ="
+        , "  match p to | ((a, b), c) => c"
+        , ""
+        , "funct let_right (p ((Int, Int), Int)) : Int ="
+        , "  let ((a, b), c) = p in c"
+        , ""
+        , "funct main () : {Output} () ="
+        , "  sayn (left ((1, 2), 3));"
+        , "  sayn (inner_right ((1, 2), 3));"
+        , "  sayn (outer_right ((1, 2), 3));"
+        , "  sayn (let_right ((1, 2), 3))"
+        ]
+      case r of
+        Left err -> expectationFailure $ "nested tuple patterns must match: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["1", "2", "3", "3"]
+
     it "nests a `<-|` chain to the left" $ do
       r <- runSourceWithInput "match_ends_chain.marr" "" $ T.unlines
         [ "funct middle (s String) : String ="
@@ -2489,6 +2627,73 @@ eSpec = beforeAll_ (setEnv "MARRAN_CHECK_EVENTS" "1") $ describe "example progra
       case r of
         Left err -> expectationFailure $ "a var field must be readable: " ++ err
         Right out -> filter (not . isReport) (lines out) `shouldBe` ["7", "0"]
+
+    it "mutates a var field of an enum through a pattern binder" $ do
+      r <- runSourceWithInput "enum_var_mutate.marr" "" $ T.unlines
+        [ "enum Box | MkBox (var x : Int)"
+        , ""
+        , "funct bump (b Box) : {Read; Rebind} () ="
+        , "  match b to"
+        , "    | #MkBox x => (x := + x 1; ())"
+        , ""
+        , "funct get (b Box) : {Read} Int ="
+        , "  match b to"
+        , "    | #MkBox x => x"
+        , ""
+        , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  var b = MkBox 1;"
+        , "  sayn (get b);"
+        , "  bump b;"
+        , "  sayn (get b);"
+        , "  match b to"
+        , "    | #MkBox x => (sayn x; x := * x 10; sayn x; ());"
+        , "  sayn (get b)"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a var field must be mutable through its binder: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["1", "2", "2", "20", "20"]
+
+    it "mutates a var field through an alias around a destructuring pattern" $ do
+      r <- runSourceWithInput "enum_var_alias.marr" "" $ T.unlines
+        [ "enum PairBox | MkPairBox (var pair : (Int, Int))"
+        , ""
+        , "funct swap (b PairBox) : {Read; Rebind} () ="
+        , "  match b to"
+        , "    | #MkPairBox ((a, c) as whole) => (whole := (c, a); ())"
+        , ""
+        , "funct first (b PairBox) : {Read} Int ="
+        , "  match b to"
+        , "    | #MkPairBox (a, _) => a"
+        , ""
+        , "funct second (b PairBox) : {Read} Int ="
+        , "  match b to"
+        , "    | #MkPairBox (_, b) => b"
+        , ""
+        , "funct main () : {Output; Var; Read; Rebind; Cell} () ="
+        , "  var b = MkPairBox (1, 2);"
+        , "  sayn (first b);"
+        , "  sayn (second b);"
+        , "  swap b;"
+        , "  sayn (first b);"
+        , "  sayn (second b)"
+        ]
+      case r of
+        Left err -> expectationFailure $ "a var field alias must assign the field: " ++ err
+        Right out -> filter (not . isReport) (lines out) `shouldBe` ["1", "2", "2", "1"]
+
+    it "rejects alternatives that disagree on a pattern binder's mutability" $ do
+      r <- runSourceWithInput "match_mut_mismatch.marr" "" $ T.unlines
+        [ "enum Box | A (val x : Int) | B (var x : Int)"
+        , ""
+        , "funct value (b Box) : Int ="
+        , "  match b to"
+        , "    | (#A x) (#B x) => x"
+        ]
+      case r of
+        Left err -> err `shouldSatisfy` ("same mutability" `isInfixOf`)
+        Right out -> expectationFailure $
+          "alternatives with different binder mutability must be rejected, but the program printed: "
+            ++ take 200 out
 
     it "rejects a match that leaves a constructor unhandled" $ do
       r <- runSourceWithInput "match_gap.marr" "" $ T.unlines

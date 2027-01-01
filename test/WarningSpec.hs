@@ -453,6 +453,38 @@ importsSpec = describe "imported names and modules" $ do
       [("helper.marr", helperModule)] mainSrc
     ds `shouldBe` []
 
+  it "accepts a qualified name used as a backtick infix operator" $ do
+    let helper = T.unlines
+          [ "module Helper [funct combine]"
+          , ""
+          , "funct combine (x Int) (y Int) : Int = x"
+          ]
+        mainSrc = T.unlines
+          [ "module Main"
+          , "import helper"
+          , ""
+          , "funct main (x Int) : Int = x `helper::combine` 0"
+          ]
+    ds <- warningsInProject allWarningsOff { warnImports = True }
+      [("helper.marr", helper)] mainSrc
+    ds `shouldBe` []
+
+  it "accepts a module alias used as a backtick infix operator" $ do
+    let helper = T.unlines
+          [ "module Helper [funct combine]"
+          , ""
+          , "funct combine (x Int) (y Int) : Int = x"
+          ]
+        mainSrc = T.unlines
+          [ "module Main"
+          , "import helper as h"
+          , ""
+          , "funct main (x Int) : Int = x `h::combine` 0"
+          ]
+    ds <- warningsInProject allWarningsOff { warnImports = True }
+      [("helper.marr", helper)] mainSrc
+    ds `shouldBe` []
+
   it "accepts a wildcard import used through a qualified name" $ do
     let mainSrc = T.unlines
           [ "module Main"

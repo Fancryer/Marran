@@ -220,9 +220,9 @@ type checker to describe mutable state, and they cannot be handled (`E0016`).
 
 | Marker | Added when |
 |---|---|
-| `Read` | a `var` binding or a `var` field is read; a path assignment traverses a `var` field; an enumeration pattern touches a `var` field with anything other than `_`; a `val` pattern compares a type that holds cells |
+| `Read` | a `var` binding or a `var` field is read; a path assignment traverses a `var` field; a record or enumeration pattern touches a `var` field with anything other than `_`; reading a pattern binder of a `var` field; a `val` pattern compares a type that holds cells |
 | `Var` | a `var` binding is declared, or a block with local `var` bindings finishes without letting their state escape; a constructor or record literal with a `var` field also charges the state creation row on its type |
-| `Rebind` | an assignment `x := e` or a path assignment `r@f := e` |
+| `Rebind` | an assignment `x := e` or a path assignment `r@f := e`; assigning a pattern binder of a `var` field (record or enumeration) |
 | `Cell` | a value that owns storage is created or escapes: a record literal with a `var` field, a block whose local `var` state is reachable from its result, or an escaping aggregate carrying a `var` field |
 
 More precisely, a block that declares at least one `var` adds `Cell` when its
@@ -238,6 +238,13 @@ state cannot be snapshotted: the visible case is rejected by the checker
 (`E0001`) and a hidden value is refused at run time (`E0020`).  An enumeration
 with only freezable `val`/`imm` fields may be snapshotted and keeps its static
 type (see [chapter 9](09-evaluation.md) §9.6).
+
+A record pattern in `match` forces its subject to WHNF and charges the
+record's pending row once.  It adds `Read` when a field pattern other than `_`
+touches a `var` field, including a plain binder of that field.  A plain binder
+does not force the field value; a nested pattern forces only the field it
+needs.  Assigning a `var` field binder adds `Rebind`; a binder of a `val` or
+`imm` field is immutable and assigning it is `E0008`.
 
 Reading a `var` binding does not read its value eagerly: the read contributes
 `Read` to the expression's row and returns the cell; forcing the cell later

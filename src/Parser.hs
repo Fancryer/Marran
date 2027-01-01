@@ -1007,15 +1007,54 @@ patternAtom = locPattern $ choice [
     try (PBoolean <$> bool),
     try (uncurry PVal <$> (keyword KWVal *> valPath)),
     try (uncurry PArray <$> brackets arrayPatternTail),
+    recordPattern,
     try charCon,
     try (PWildcard <$ symbol TUnderscore),
     try (do
       symbol TParenL
       p <- pattern
       symbol TParenR
-      pure $ patNode p),
+      pure $ PParen p),
     try (PName <$> name)
   ]
+
+-- | @#{x; kind = #Some v; ...}@: a record pattern in a @match@ clause.
+--   Fields are @name@ or @name = pattern@; a trailing @...@ makes the pattern
+--   partial and must be last.  At least one field is required.
+recordPattern :: Parser PatternNode
+recordPattern = do
+  symbol TSharpBraceL
+  first <- recordPatternField
+  (fields, partial) <- loop [first]
+  pure $ PRecord (reverse fields) partial
+  where
+    loop acc = do
+      mt <- peekToken
+      case mt of
+        Just (TBraceR) -> symbol TBraceR >> pure (acc, False)
+        Just (TSemi) -> do
+          symbol TSemi
+          mt' <- peekToken
+          case mt' of
+            Just TEllipsis -> do
+              symbol TEllipsis
+              symbol TBraceR
+              pure (acc, True)
+            Just TBraceR -> symbol TBraceR >> pure (acc, False)
+            _ -> do
+              f <- recordPatternField
+              loop (f : acc)
+        _ -> fail "a record pattern field must be followed by `;` or `}`"
+
+recordPatternField :: Parser PatternField
+recordPatternField = do
+  start <- currentPos
+  n <- name
+  sp <- spanUpToHere (spanFromPositions start start)
+  mpat <- optional $ do
+    symbol TAssign
+    pattern
+  pure $ PatternField sp n mpat
 
 -- | @val r@a@b@: the path whose value the pattern compares against.
 valPath :: Parser (Exp, [Text])

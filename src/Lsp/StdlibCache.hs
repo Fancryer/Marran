@@ -12,6 +12,7 @@ module Lsp.StdlibCache (
     materializeAt
   , openable
   , openableAt
+  , openableHover
   ) where
 
 import Control.Exception (IOException, try)
@@ -24,6 +25,7 @@ import System.Directory (
 import System.FilePath (isAbsolute, normalise, takeDirectory, (</>))
 import System.IO (hClose, openBinaryTempFile)
 
+import Documentation (Hover(..), HoverSource(..))
 import qualified Morko.Cache as Cache
 import Release (releaseBanner)
 import qualified StdlibSources
@@ -88,3 +90,11 @@ writeIfChanged target source = do
       exists <- doesFileExist target
       if exists then removeFile target else pure ()
       renameFile temporary target
+
+-- | Resolve a hover's @Source@ path the same way go to definition does.
+openableHover :: (FilePath -> Maybe T.Text) -> Hover -> IO Hover
+openableHover sourceOf hover = case hoverSource hover of
+  Nothing -> pure hover
+  Just source -> do
+    file <- openable sourceOf (hoverSourceFile source)
+    pure hover {hoverSource = Just source {hoverSourceFile = file}}

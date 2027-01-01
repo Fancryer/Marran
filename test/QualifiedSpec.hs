@@ -430,6 +430,46 @@ qSpec = describe "qualified names" $ do
       Left err -> err `shouldSatisfy` ("the module `Numbers` is not imported" `isInfixOf`)
       Right _ -> expectationFailure "a native module alias must replace the module name"
 
+  it "resolves a qualified name used as a backtick infix operator" $ do
+    let plusLib = T.unlines
+          [ "module Plus [funct add]"
+          , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+          , ""
+          , "funct add (x Int) (y Int) : Int = + x y"
+          ]
+        mainSrc = T.unlines
+          [ "module Main"
+          , "import @native Output [sayn]"
+          , "import Plus"
+          , ""
+          , "funct main () : {Output} () ="
+          , "  sayn(1`Plus::add`2`Plus::add`3)"
+          ]
+    r <- runFiles [("Plus.marr", plusLib)] mainSrc
+    printed r `shouldBe` Right ["6"]
+
+  it "resolves a qualified native operator used as infix" $ do
+    r <- runFiles [] $ T.unlines
+      [ "module Main"
+      , "import @native Numbers as N [+]"
+      , "import @native Output [sayn]"
+      , ""
+      , "funct main () : {Output} () = sayn (1 `N::+` 2)"
+      ]
+    printed r `shouldBe` Right ["3"]
+
+  it "walks a qualified backtick operator as a value use" $ do
+    let src = T.unlines
+          [ "module Demo"
+          , ""
+          , "funct f (a Int) (b Int) : Int = a `P::M::op` b"
+          ]
+    case parseFromTextNamed "demo.marr" chunk src of
+      Left e -> expectationFailure e
+      Right m ->
+        [(quName u, quKind u) | u <- qualUses m]
+          `shouldBe` [("P::M::op", UseValue)]
+
   it "walks a three-segment qualified name" $ do
     let src = T.unlines
           [ "module Demo"

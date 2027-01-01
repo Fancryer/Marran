@@ -1,0 +1,35 @@
+module Main
+import @native Numbers [+]
+import @native Strings [++]
+import @native Output [sayn]
+
+//| Record patterns in match: exact, partial, nested and a mutable field.
+type Point = #{val x Int; val y Int}
+type Boxed = #{val point Point; val label String}
+type Counter = #{var count Int; val name String}
+
+funct sum_point (p Point) : Int = match p to | #{x; y} => + x y
+
+funct x_of (p Point) : Int = match p to | #{x; ...} => x
+
+funct label_of (b Boxed) : String =
+  match b to
+  | #{point = #{x = 0; ...}; label; ...} => 'origin: ' `++` label
+  | #{label; ...} => label
+
+funct bump (c Counter) : {Read; Rebind} Int =
+  match c to | #{count; ...} => (count := + count 1; count)
+
+funct main () : {Output; Var; Read; Rebind; Cell} () =
+  val p = #{val x = 2; val y = 3};
+  sayn (sum_point p);
+  sayn (x_of p);
+  val b = #{val point = p; val label = 'first'};
+  sayn (label_of b);
+  val zero = #{val x = 0; val y = 0};
+  sayn (label_of #{val point = zero; val label = 'zero'});
+  var c = #{var count = 0; val name = 'clicks'};
+  sayn (bump c);
+  sayn (bump c);
+  sayn c;
+  ()

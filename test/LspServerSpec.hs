@@ -123,7 +123,8 @@ smoke executable = do
 
       send hin (hoverRequest uri 2 2 7)
       hover <- waitFor hout 60
-        (has "\"id\":2" .&&. has "contents" .&&. has "```" .&&. has "Defined in")
+        (has "\"id\":2" .&&. has "contents" .&&. has "```marr"
+          .&&. has "Defined in" .&&. has "command:marr.openSource")
       hover `shouldSatisfy` isJust
 
       send hin (definitionRequest uri 3 6 3)

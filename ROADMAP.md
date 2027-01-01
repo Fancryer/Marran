@@ -1,6 +1,6 @@
 # Roadmap: the 0.3 line
 
-State as of 28 December 2026.  Horizon: `0.3.0` to `0.3.5`, then the
+State as of 1 January 2027.  Horizon: `0.3.0` to `0.3.5`, then the
 unnumbered `0.3.x` themes and the lines that follow.  The 0.2 line is complete
 and archived in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); this file
 records the 0.3 themes, ordering, settled scope and exit criteria.  Settled
@@ -26,9 +26,9 @@ implementation checklists are in [`design/0.3.0-plan.md`](design/0.3.0-plan.md),
 | `0.3.0.4` | Stabilization and documentation | documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; native module and standard-library name cleanup (`length` for sequences, `size` for collections, `neg.`/`abs.`/`min.`/`max.`, eager `and`/`or`, removal of the equality specializations in favour of `Conv::==`/`!=`); optional migration leftovers, removal of old spellings after the warning window, deprecation notes | documentation pages have distinct roles and no near-duplicate pages; the site has a Release notes page; native names migrated; released 2026-12-28 |
 | `0.3.0.5` | `morko` index-check patch | `morko index check --build` compiles only entries whose `marr` range admits the checking compiler; historical entries stay in the index and are still checked for pages, tarballs and manifests; the index workflow moves to the new compiler | the index accepts historical and `0.3.0.4` package entries and compiles the compatible ones; released 2026-12-28 |
 | `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern1 in arr1 [if pred1] | ... ]`; finite range literal `[start, step; bound]` for `Int` and `Float` with native `Arrays::range`/`Arrays::range.`; array spread `...expr` in array literals; no infinite arrays and no record spread (`design/collection-literals-0.3.0.6.md`) | constructors, comprehension, range literal and array spread work in the interpreter and TROLL/BAMSE; no infinite array or record spread; released 2026-12-30 |
-| `0.3.0.7` | Hover and documentation comments | structured hover for native and declared functions, effects, row aliases and types, plus control-flow/clause targets (`if`/`else`, `match`/`handle`, patterns, `=>`, `to`, handler operation/arguments): canonically formatted signature code block (no colour yet), `Defined in ...`, full description, optional native `Examples` with code/text blocks, and optional clickable `Source` (`design/hover.md`); documentation comments attached to declarations, cases, operations, record fields and module headers, carried in the `ilyn` interface (version 4) and shown in hover (`design/doc-comments.md`); `morko doc` and the registry site consume the same structure; CI Stack caches keyed by toolchain so precompiled dependencies are reused on Linux, macOS and Windows | hover shows the structured sections and docs for declarations, constructors, operations, natives and builtins; doc comments survive interfaces and re-exports; `morko doc` and site rendering work; control-flow/clause hover ranges and types work; a second unchanged CI/release run reuses precompiled packages on every platform; released 2027-01-01 |
-| `0.3.0.8` | Record patterns and infix names | record patterns in `match … to` clauses: field destructuring with nested patterns, matching/typing, exhaustiveness, interpreter and TROLL/BAMSE support, hover and documentation; qualified names as backticked infix names (`M::op`, `p::M::op`) (`design/0.3.0.8-plan.md`) | record patterns work in `match` clauses across all engines and examples; qualified infix names parse, format and resolve; exact grammar and semantics settled before implementation |
-| `0.3.0.9` | Release candidate and versioned documentation | the release candidate for the `0.3.0` theme; documentation versioning is introduced with it | documentation versions follow `0.x.y` lines and the RC ships with them |
+| `0.3.0.7` | Hover and documentation comments | structured hover for native and declared functions, effects, row aliases and types, plus control-flow/clause targets (`if`/`else`, `match`/`handle`, patterns, `=>`, `to`, handler operation/arguments): canonically formatted signature code block tagged `marr`, `Defined in ...`, full description, optional native `Examples` with code/text blocks, and optional clickable `Source` (`design/hover.md`); documentation comments attached to declarations, cases, operations, record fields and module headers, carried in the `ilyn` interface (version 4) and shown in hover (`design/doc-comments.md`); `morko doc` and the registry site consume the same structure; CI Stack caches keyed by toolchain so precompiled dependencies are reused on Linux, macOS and Windows | hover shows the structured sections and docs for declarations, constructors, operations, natives and builtins; doc comments survive interfaces and re-exports; `morko doc` and site rendering work; control-flow/clause hover ranges and types work; a second unchanged CI/release run reuses precompiled packages on every platform; released 2027-01-01 |
+| `0.3.0.8` | Record patterns and infix names | record patterns in `match … to` clauses: field destructuring with nested patterns, matching/typing, exhaustiveness, interpreter and TROLL/BAMSE support, hover and documentation; qualified names as backticked infix names (`M::op`, `p::M::op`) (`design/0.3.0.8-plan.md`) | record patterns work in `match` clauses across all engines and examples; qualified infix names parse, format and resolve; exact grammar and semantics settled before implementation; released 2027-01-01 |
+| `0.3.0.9` | Release candidate and versioned documentation | the release candidate for the `0.3.0` theme; documentation versioning is introduced with it; hover signatures are formatted into lines with explicit breaks instead of relying on editor soft-wrap (server and extension ship together, with `marran` available beside the extension) | documentation versions follow `0.x.y` lines; the RC ships with them; hover signatures break cleanly without soft-wrap |
 | `0.3.1` | Graphics on FFI | the `graphics` package through SDL2; `morko.av` native tables, target support and native artifacts in package tarballs | first native-artifact package; supported targets resolve; a simple desktop game on `graphics` builds and runs on supported platforms (game chosen later) |
 | `0.3.1.1` | Tuutikki toolchain manager | compiler toolchain listing/installation/selection and project compiler pin; compiler-aware package re-resolution and editor integration (`design/tuutikki.md`) | Tuutikki installs and selects compiler toolchains; a project pin switches compilers and Mörkö re-resolves packages for the selected compiler |
 | `0.3.2` | Opaque containers | `Map` and `Set` hide their representation; `map::show`/`map::equal` and `set::show`/`set::equal` are the only interface | containers cannot be forged or depended on structurally |
@@ -196,8 +196,8 @@ required), once the principal ACUI row solver with `welds` and `lacks` lands
 - [x] `0.3.0.5` ships the `morko index check` compatibility patch.
 - [x] `0.3.0.6` ships collection constructors, array comprehensions, finite range literals and array spread.
 - [x] `0.3.0.7` ships structured hover, declaration documentation comments and reusable Stack caches on all platforms.
-- [ ] `0.3.0.8` ships record patterns in `match` clauses and qualified infix names.
-- [ ] `0.3.0.9` ships the release candidate and versioned documentation.
+- [x] `0.3.0.8` ships record patterns in `match` clauses and qualified infix names.
+- [ ] `0.3.0.9` ships the release candidate, versioned documentation and formatted hover signatures.
 - [ ] `0.3.1` ships graphics on FFI, native package artifacts, and a simple desktop game dogfooding `graphics`.
 - [ ] `0.3.1.1` ships the Tuutikki toolchain manager and compiler-aware package resolution.
 - [ ] `0.3.2` makes `Map` and `Set` opaque.
@@ -209,13 +209,16 @@ required), once the principal ACUI row solver with `welds` and `lacks` lands
 
 ## Backlog
 
+- **Deep match-pattern coverage hints.**  The checker stays conservative for
+  record and other nested patterns in `0.3.0.8`; report missing nested
+  values (for example `#{kind = #B; ...}`) for every `match` pattern form in a
+  later `0.3.x` milestone.
 - **Branch-start `|` hover in `match`.**  Deferred until first-class patterns
   and their branch environments exist; hover on `|` should then show the
   branch environment (`design/hover.md` §6).
 - **Canonical layout for syntax added after `0.2.9.3`.**  Decisions are
-  recorded in `design/fmt-0.3.0.md`; the formatter and shape tests still need
-  to implement them.  Record-pattern layout in `match` is deferred to the
-  `0.3.0.8` implementation.
+  recorded in `design/fmt-0.3.0.md`; record-pattern layout in `match` was
+  settled and implemented in `0.3.0.8`.
 
 The 0.2 history is in [`design/roadmap-0.2.md`](design/roadmap-0.2.md); the
 released `0.2.9.9` record is also in `CHANGELOG.md` and the reference manual.

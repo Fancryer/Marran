@@ -54,7 +54,7 @@ import Data.Char (isAlpha, isAlphaNum)
 import Data.List (find, nub)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -897,7 +897,8 @@ handlerArgType index lam
       _ -> TypedIR.lArgT lam
 
 patternHover :: Analysis -> FilePath -> Text -> SynToken -> Ast.Chunk -> Maybe Hover
-patternHover analysis file src token ast = do
+patternHover analysis file src token ast =
+  recordPatternFieldHover analysis file src token ast <|> do
   typed <- analysisTyped analysis
   m <- moduleAt typed file
   toks <- tokensOf file src
@@ -952,7 +953,16 @@ patternHover analysis file src token ast = do
             expectedAt i = if i < length componentTypes then componentTypes !! i else Nothing
         in concat [ patternCandidates (expectedAt i) p' | (i, p') <- zip [0 :: Int ..] ps ]
       TypedIR.TPCon _ ps -> concatMap (patternCandidates Nothing) ps
-      TypedIR.TPAs inner _ t -> patternCandidates (Just t) inner
+      TypedIR.TPRecord fs _ ->
+        concat
+          [ patternCandidates fieldT p'
+          | (_, name, _, p') <- fs
+          , let fieldT = case expected of
+                  Just (Types.TRecord props _) ->
+                    Types.tTyp <$> find ((== name) . Types.tName) props
+                  _ -> Nothing
+          ]
+      TypedIR.TPAs inner _ t _ -> patternCandidates (Just t) inner
       TypedIR.TPCast inner t -> patternCandidates (Just t) inner
       TypedIR.TPStarts l r ->
         patternCandidates (Just Types.TString) l
@@ -968,16 +978,73 @@ patternHover analysis file src token ast = do
       TypedIR.TPString _ -> Just Types.TString
       TypedIR.TPBoolean _ -> Just Types.TBoolean
       TypedIR.TPNil -> Just Types.TNil
-      TypedIR.TPName _ t -> Just t
-      TypedIR.TPAs _ _ t -> Just t
+      TypedIR.TPName _ t _ -> Just t
+      TypedIR.TPAs _ _ t _ -> Just t
       TypedIR.TPCast _ t -> Just t
       TypedIR.TPWildcard -> expected
       TypedIR.TPArray {} -> expected
       TypedIR.TPTuple {} -> expected
       TypedIR.TPCon {} -> expected
+      TypedIR.TPRecord {} -> expected
       TypedIR.TPValue _ -> expected
       TypedIR.TPStarts {} -> Just Types.TString
       TypedIR.TPEnds {} -> Just Types.TString
+
+-- | Hover on a field name inside a record pattern in @match@: the field's
+--   declared type and documentation, as a field projection does, instead of
+--   only the binder's type.  The pattern's expected type comes from the typed
+--   match subject.
+recordPatternFieldHover :: Analysis -> FilePath -> Text -> SynToken -> Ast.Chunk -> Maybe Hover
+recordPatternFieldHover analysis file src token ast = do
+  let here = synPos token
+      candidates =
+        [ (fsp, prop)
+        | Ast.Exp sp (Ast.NMatch subject clauses) <- astExpressions ast
+        , withinPosition src sp here
+        , Just subjectExpr <- [typedExprAt analysis file (Ast.expSpan subject)]
+        , Right subjectType <- [TypedIR.typeOfTypedExpr subjectExpr]
+        , Ast.MatchClause patterns' _ _ <- clauses
+        , p <- patterns'
+        , (fsp, prop) <- recordPatternFields src here subjectType p
+        ]
+  (fsp, prop) <- listToMaybe candidates
+  let path = normalise (T.unpack (spanFile (Types.tSpan prop)))
+  pure Hover
+    { hoverSignature = pretty (Types.tTyp prop)
+    , hoverDefinedIn = definedInFor analysis path
+    , hoverDoc = Types.tDoc prop
+    , hoverExamples = []
+    , hoverSource = sourceLink analysis path (Types.tSpan prop)
+    , hoverRange = Just (rangeOfSpan src fsp)
+    }
+
+recordPatternFields :: Text -> Position -> Types.Typ -> Ast.Pattern -> [(Span, Types.TRecordProp)]
+recordPatternFields src here expected (Ast.MkPattern _ node) = case node of
+  Ast.PRecord fields _ -> case expected of
+    Types.TRecord props _ -> concatMap field fields
+      where
+        field (Ast.PatternField fsp name mp) =
+          case find ((== name) . Types.tName) props of
+            Nothing -> []
+            Just prop ->
+              [ (fsp, prop)
+              | containsPosition (rangeOfSpan src fsp) here
+              ]
+                <> maybe [] (recordPatternFields src here (Types.tTyp prop)) mp
+    _ -> []
+  Ast.PParen inner -> recordPatternFields src here expected inner
+  Ast.PAs inner _ -> recordPatternFields src here expected inner
+  Ast.PCast inner _ -> recordPatternFields src here expected inner
+  Ast.PArray ps tailP -> case expected of
+    Types.TArray elemT _ ->
+      concatMap (recordPatternFields src here elemT) ps
+        <> maybe [] (recordPatternFields src here elemT) tailP
+    _ -> []
+  Ast.PTuple [l, r] -> case expected of
+    Types.TPair leftT rightT _ ->
+      recordPatternFields src here leftT l <> recordPatternFields src here rightT r
+    _ -> []
+  _ -> []
 
 pickSmallestRange :: (a -> Range) -> [a] -> Maybe a
 pickSmallestRange rangeOf = \case
@@ -1707,18 +1774,132 @@ hoverLocal analysis file name m =
 
 textForDecl :: Analysis -> FilePath -> Decl -> Text
 textForDecl analysis file decl =
-    case declKind decl of
+    fromMaybe fallback (sourceSignature analysis file decl)
+  where
+    fallback = case declKind decl of
       KindFunct -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
       KindVal -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
       KindType -> maybe ("type " <> declName decl) id (prettyDecl file)
       KindEffect -> maybe "effect" id (prettyDecl file)
       KindRow -> maybe "row" id (prettyDecl file)
       KindEnum -> maybe "enum" id (prettyDecl file)
-  where
     prettyDecl path = do
       m <- moduleAt (analysisElaborated analysis) path
       stat <- find (declaresDecl decl) (modDecls m)
       pure (pretty stat)
+
+-- | The signature of a declaration in the source spelling, which keeps the
+--   local type aliases the elaborator has already expanded.  A function is
+--   printed as a type scheme: the quantifier comes from the elaborated scheme
+--   (including implicit variables) and the parameter/result types come from
+--   the parsed source.  A value keeps its annotated type.
+sourceSignature :: Analysis -> FilePath -> Decl -> Maybe Text
+sourceSignature analysis file decl = do
+  src <- sourceFor analysis file
+  chunk <- either (const Nothing) Just (P.parseFromTextNamed file P.chunk src)
+  let Module _ stats = chunk
+  stat <- find (\s -> Ast.topLevelName s == declName decl
+                    && Ast.declKindOf s == declKind decl) stats
+  case stat of
+    Ast.FunctDef _ name _ _ args row ret _ _ -> do
+      scheme <- Map.lookup name . inValues =<< interfaceAt (analysisElaborated analysis) file
+      pure $ signaturePrefix scheme <> sourceFunctBody args row ret
+    Ast.ConstDef _ _ typ _ _ -> Just (sourceTypeText typ)
+    _ -> Nothing
+
+signaturePrefix :: Types.TypeScheme -> Text
+signaturePrefix (Types.Scheme ts es rs _ _ _)
+  | null ts && null es && null rs = ""
+  | otherwise = T.concat [
+      "forall ",
+      if null ts then "" else "[" <> T.unwords (map Types.tasteDisplay ts) <> "]",
+      if null es && null rs then "" else T.concat [
+          "{", T.unwords (map Types.tasteDisplay es),
+          if null rs then "" else " | " <> T.unwords (map Types.tasteDisplay rs),
+          "}"
+        ],
+      " ==> "
+    ]
+
+sourceFunctBody :: [Ast.FunctArg] -> Maybe Ast.EffRow -> Ast.Typ -> Text
+sourceFunctBody args row ret =
+  T.intercalate " -> " (map sourceArg args <> [result])
+  where
+    sourceArg = \case
+      Ast.NamedFunctArg _ typ -> sourceTypeText typ
+      Ast.NilArg -> "()"
+    result = sourceRowResult row <> sourceTypeText ret
+
+-- | A source type with bound type parameters bare and local aliases kept.
+--   Effect and row variables stay backticked, as the grammar requires.
+sourceTypeText :: Ast.Typ -> Text
+sourceTypeText = \case
+  Ast.TFlat n -> n
+  Ast.TCScalar c -> pretty c
+  Ast.TNil -> "()"
+  Ast.TArray t -> "[" <> sourceTypeText t <> "]"
+  Ast.TParen t -> "(" <> sourceTypeText t <> ")"
+  Ast.TPair l r -> sourceTypeText l <> ", " <> sourceTypeText r
+  Ast.TFunct (Ast.Funct i o r) ->
+    sourceTypeText i <> " -> " <> sourceRowResult (Just r) <> sourceTypeText o
+  Ast.TRecord (Ast.RecordTyp props) ->
+    "#{" <> T.intercalate "; " (map sourceRecordProp props) <> "}"
+  Ast.TPending t r -> sourceTypeText t <> "@" <> sourceRowBare r
+  Ast.TForall tps eps t ->
+    "forall " <> pretty tps <> pretty eps <> " ==> " <> sourceTypeText t
+  Ast.TVar v -> v
+  Ast.TGenericAlias n apps -> n <> sourceTypeApps apps
+  where
+    sourceRecordProp (Ast.RecordTypProp _ cq n t _) = T.concat [
+        maybe "" (\q -> pretty q <> " ") cq,
+        n, " : ", sourceTypeText t
+      ]
+
+sourceTypeApps :: Ast.TypeApps -> Text
+sourceTypeApps (Ast.TypeApps args) =
+  "#[" <> T.intercalate "; " (map sourceTypeArg args) <> "]"
+
+sourceTypeArg :: Ast.TypeArg -> Text
+sourceTypeArg = \case
+  Ast.TAFlat n -> n
+  Ast.TACScalar c -> pretty c
+  Ast.TANil -> "()"
+  Ast.TAArray t -> "[" <> sourceTypeArg t <> "]"
+  Ast.TAParen t -> "(" <> sourceTypeArg t <> ")"
+  Ast.TAPair l r -> sourceTypeArg l <> ", " <> sourceTypeArg r
+  Ast.TAFunct i o -> sourceTypeArg i <> " -> " <> sourceTypeArg o
+  Ast.TARecord (Ast.RecordTypeArg props) ->
+    "#{" <> T.intercalate "; " (map sourceRecordTypeArgProp props) <> "}"
+  Ast.TAMeta v -> v
+  Ast.TAGenericAlias n apps -> n <> sourceTypeApps apps
+  where
+    sourceRecordTypeArgProp (Ast.RecordTypeArgProp cq n t) = T.concat [
+        maybe "" (\q -> pretty q <> " ") cq,
+        n, " : ", sourceTypeArg t
+      ]
+
+sourceRowResult :: Maybe Ast.EffRow -> Text
+sourceRowResult Nothing = ""
+sourceRowResult (Just r) = case r of
+  Ast.ERSugar [] Nothing -> ""
+  _ -> sourceRowBare r <> " "
+
+sourceRowBare :: Ast.EffRow -> Text
+sourceRowBare = \case
+  Ast.ERVar v -> "`" <> v
+  Ast.ERAlias n apps -> n <> maybe "" sourceTypeApps apps
+  Ast.ERSugar entries tailVar -> T.concat [
+      "{",
+      T.intercalate "; " (map sourceRowEntry entries),
+      maybe "" (\v -> " | `" <> v) tailVar,
+      "}"
+    ]
+
+sourceRowEntry :: Ast.EffRowEntry -> Text
+sourceRowEntry = \case
+  Ast.EREEffCons (Ast.EffCons (Ast.ECons n apps)) -> n <> maybe "" sourceTypeApps apps
+  Ast.EREEffCons (Ast.EVar v) -> "`" <> v
+  Ast.EREEffRow r -> "..." <> sourceRowBare r
 
 declDoc :: Analysis -> FilePath -> Decl -> Maybe Text
 declDoc analysis file decl = do
@@ -1853,12 +2034,7 @@ hoverOrigin analysis source name = case source of
     m <- moduleAt (analysisElaborated analysis) path
     decl <- find ((name ==) . declName) (declsOf m)
     src <- sourceFor analysis path
-    let signature = case declKind decl of
-          KindFunct -> maybe (name <> " : function") id
-                         (valueSchemeText (analysisElaborated analysis) path name)
-          KindVal -> maybe name id
-                       (valueSchemeText (analysisElaborated analysis) path name)
-          _ -> textForDecl analysis path decl
+    let signature = textForDecl analysis path decl
     pure Hover
       { hoverSignature = signature
       , hoverDefinedIn = definedInFor analysis path

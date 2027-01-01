@@ -11,7 +11,10 @@ Hover is structured data, not a pre-rendered string.  The Markdown renderer
 emits its sections in this fixed order:
 
 1. A canonically formatted signature or declaration in a fenced code block
-   (no colour yet).
+   tagged `marr`; the editor and documentation site syntax-highlight it with
+   the Mårran grammar, while the renderer itself adds no ANSI colour.  Settled
+   2027-01-01: the fence carries the `marr` info string explicitly so the
+   highlight does not depend on auto-detection.
 2. A `Defined in ...` line.  Settled 2026-12-30: `Defined in <module path>`
    for a project declaration; `Defined in <module> (<package> <version>)` for
    a package declaration; `Defined in @native <module>` for a native
@@ -47,6 +50,7 @@ string is escaped as untrusted text, including documentation and examples.
 | Language builtin type, effect or row | canonical spelling | builtin origin | the existing `BuiltinNames` description | none | none |
 | Module header | module name | package and version when the module belongs to a package | the header's own `doc` | none in `0.3.0.7` | `Source` at the header |
 | Record field | field name and type | record type's module (+ package and version) | the field's own `doc` | none in `0.3.0.7` | `Source` at the field |
+| Record pattern field in `match` | field type | record type's module (+ package and version) | the field's own `doc` | none in `0.3.0.7` | `Source` at the field |
 | Re-export | origin declaration | origin module (+ package and version) | origin `doc` | none in `0.3.0.7` | origin `Source` |
 | Local binder, expression or type fallback | inferred type code block | none | none | none | none |
 
@@ -78,7 +82,10 @@ the construct and the type of the highlighted expression or block:
 | `using` or `in` keyword | the whole `using … in …` expression | type of the whole `using` expression |
 
 The argument-name range is the name token itself; it must not cover the whole
-`under` expression (a current regression).
+`under` expression (a current regression).  A field name in a record pattern in
+`match` is a field target: it shows the field's type, documentation, provenance
+and `Source` like a path segment, while the rest of the pattern shows its
+pattern type.  Pending rows in field and pattern types are kept.
 
 `resume` gets no keyword hover; the expression to its right already answers
 through the normal expression hover.  `match … to` gets no special hover on
@@ -126,6 +133,8 @@ drop a pending row.
   and arguments show their own types and only their own tokens.
 - Path expressions answer on every segment, including on the left of `:=`,
   and field segments show field documentation.
+- Record-pattern fields in `match` show the field's documentation and
+  provenance, and nested patterns keep their types and pending rows.
 - Pending rows are never dropped from hover types.
 
 ## 4. Consumers
@@ -143,9 +152,13 @@ Settled 2026-12-30: all three consumers belong to `0.3.0.7`.
 ## 5. Open questions before implementation
 
 - Settled 2026-12-31: the structured model stores the source file, line and
-  column; the LSP renderer emits `vscode://file/<path>:<line>:<column>` and the
-  registry site links to the package repository at `/blob/HEAD/<file>#L<line>`;
-  if a source target is unavailable, omit the link.
+  column; the LSP renderer emits a clickable source link and the registry site
+  links to the package repository at `/blob/HEAD/<file>#L<line>`; if a source
+  target is unavailable, omit the link.  Revised 2027-01-01: VS Code strips
+  `vscode://` links from hover Markdown, so the LSP renderer emits a
+  `command:marr.openSource` link carrying the absolute path (standard-library
+  sources are materialised first) and one-based line and column; the extension
+  registers that command and enables it in trusted hover Markdown.
 - The storage format and source syntax for ordinary-module examples and
   documentation links, deferred until the comment-markup design or a separate
   structured field is decided.
@@ -154,6 +167,12 @@ Settled 2026-12-30: all three consumers belong to `0.3.0.7`.
 
 ## 6. Backlog
 
+- **Hover signature soft-wrap.**  Deferred to `0.3.0.9` (2027-01-01): format
+  hover signatures into lines with explicit breaks instead of relying on the
+  editor's soft-wrap.  The extension can post-process hover Markdown or the
+  language server can return an already formatted signature; the extension
+  ships with the compiler and `marran` is available beside it.  Choose the
+  mechanism when the milestone is scoped.
 - **Branch-start `|` in `match`.**  Wait for first-class patterns and their
   branch environments; hover on `|` should then show the environment of the
   branch rather than only a pattern type.

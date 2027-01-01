@@ -286,6 +286,14 @@ lspSemanticTokensSpec = describe "lsp semantic tokens" $ do
     positions `shouldBe` sortOn id positions
     length positions `shouldBe` length (dedupe positions)
 
+  it "colours a qualified infix operator and its module qualifier" $ do
+    analysis <- analysisOfSource qualifiedInfixTokenSource
+    let tokens = tokensFor analysis "main.marr"
+    tokensOf tokens qualifiedInfixTokenSource "+"
+      `shouldBe` [(TokenFunction, [ModifierDefaultLibrary])]
+    tokensOf tokens qualifiedInfixTokenSource "Numbers"
+      `shouldSatisfy` ((TokenNamespace, []) `elem`)
+
   it "hashes the source it read, so a client can tell a recomputation" $ do
     sourceHash "module Main\n" `shouldBe` sourceHash "module Main\n"
     sourceHash "module Main\n" `shouldSatisfy` (/= sourceHash "module Main")
@@ -326,6 +334,14 @@ constructorSource = T.unlines
   , ""
   , "funct pick (c Colour) : Int ="
   , "  match c to | #Red => 1 | #Green n => n"
+  ]
+
+qualifiedInfixTokenSource :: T.Text
+qualifiedInfixTokenSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_]"
+  , ""
+  , "funct total () : Int = 1 `Numbers::+` 2"
   ]
 
 shorthandSource :: T.Text

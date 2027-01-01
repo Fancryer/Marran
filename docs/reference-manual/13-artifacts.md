@@ -123,7 +123,7 @@ A write failure is `E0023`.
 {
   format: "ilyn"
   formatVersion: 4
-  compilerVersion: "0.3.0.7"
+  compilerVersion: "0.3.0.8"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -451,10 +451,12 @@ archive records the same graph and the same event counts.
 ```
 
 - `magic` is exactly `42 41 4d 53 45 00 00 00`.
-- `formatVersion` is `3`.  Version 2 added the instruction flags word
+- `formatVersion` is `4`.  Version 2 added the instruction flags word
   (`CALL.delayed`) and the import form of `CLOSURE`; version 3 adds the module
   key to `SYM ` exports and imports so two modules of one merged cycle unit can
-  publish the same name.  A reader rejects any other version with `E0024`.
+  publish the same name; version 4 adds the record pattern kind to `PAT ` and
+  the `FIELDGET.box` flag for a linked record `var` field binder.  A reader
+  rejects any other version with `E0024`.
 - `sectionCount` is at most 64.
 - `offset` is absolute from the start of the file; `length` is the logical
   payload length.  Sections do not overlap and do not include the preamble.
@@ -581,7 +583,7 @@ entry { u8 kind; u32 length; u8[length] canonicalPattern }
 The pattern table is for diagnostics and the pattern id of `MATCH`; the
 decision tree is compiled into the code.  `canonicalPattern` is the pattern as
 the shared pretty-printer writes it.  `kind` labels literal, bind, as, cast,
-wildcard, array, tuple, constructor, `val`, starts or ends.
+wildcard, array, tuple, constructor, `val`, starts, ends or record.
 
 `HAND`:
 
@@ -644,9 +646,9 @@ the box it makes aliases an existing cell, so no creation is counted.
 `OPVALUE` owns bit 1, `lexical`: the lookup starts in the enclosing handler's
 environment.  `SELFCLOSURE` bit 1 is `deferred`: the cell holds the delayed
 call of a zero-argument block rather than the block's closure.  `CASEFIELD`
-bit 1 is `read`: the sub-pattern reaches the field, so reading a `var` field
-logs `EvRead`; a wildcard, or aliases and casts around one, clears the bit.
-`FREEZE` bit 1
+takes no flags; a pattern binder of a `var` field keeps the field's box and
+`LOADVAR` counts its read.  `FIELDGET` bit 1 is `box`: the read pushes a
+linked box for a record `var` field binder instead of the field's cell.  `FREEZE` bit 1
 is `value`: the top value is copied in place as an eager snapshot.  `HANDLE`
 carries the `delayed` flag to build a cell that installs the handler when
 forced.
@@ -678,7 +680,7 @@ The closed opcode set:
 | `0f` | `TAILCALL` | n | tail call with the caller's continuation |
 | `10` | `RETURN` | — | apply the current continuation |
 | `11` | `CONSTRUCT` | ctor const, n | pop n fields, push the value |
-| `12` | `FIELDGET` | field, mutability | pop a record or enum, push the field |
+| `12` | `FIELDGET` | field, mutability | pop a record or enum, push the field; bit 1 `box` pushes a linked box for a record `var` field binder |
 | `13` | `FIELDSET` | path length, base `var` flag | pop value block, path and base names, and record, and write the field |
 | `14` | `MATCH` | pattern | set the pattern id for diagnostics |
 | `15` | `RAISE` | — | pop the message and perform `Error.error` |
@@ -692,7 +694,7 @@ The closed opcode set:
 | `1d` | `PAIR` | — | pop two cells, push the pair |
 | `1e` | `CASE` | ctor const, n, fail | pop the subject, jump unless it is that case with n fields |
 | `1f` | `TESTCONST` | const, fail | pop the subject, jump unless it is that literal |
-| `20` | `CASEFIELD` | field | pop a case, push the cell of one field; bit 1 `read` logs `EvRead` for a `var` field |
+| `20` | `CASEFIELD` | field | pop a case and push its field entry; a `var` field entry is its box cell |
 | `21` | `PAIRGET` | component | pop a pair, push the cell of one component |
 | `22` | `ARRAYTEST` | n, tail, fail | pop the subject, jump unless it is an array of n elements (or at least n with a tail) |
 | `23` | `ARRAYFIELD` | index | pop an array, push the cell of one element |
@@ -736,6 +738,15 @@ effects and control rules are those of the interpreter and the ABI; the table
 fixes the encoding, not a second semantics.  Every operation on a `var` cell
 logs the same `EvRead`, `EvRebind`, `EvCreate` and `EvSnapRead` events as the
 interpreter.
+
+A record pattern in `match` is a `PAT ` entry of kind `record`; its decision
+tree reads each field with `FIELDGET`.  A plain or nested field pattern uses
+the ordinary read (counting a `var` read when the pattern inspects the field),
+while a `var` field binder uses `FIELDGET.box` to push a linked box.  The
+linked box names the field's record environment and field, so `STOREVAR`
+through the pattern name updates the record's field cell as well as the box;
+the right-hand side of an assignment sees the old cell.  An enumeration `var`
+field uses `CASEFIELD` and keeps its unlinked box in the field entry.
 
 `SYM ` and `GLOB`:
 
@@ -883,7 +894,7 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.3.0.7"
+  compilerVersion: "0.3.0.8"
   builtinVersion: 3
   units: [
     {

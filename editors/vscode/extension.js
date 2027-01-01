@@ -351,6 +351,11 @@ async function startClient(context, command) {
   };
   const clientOptions = {
     documentSelector: [{ scheme: 'file', language: 'marr' }],
+    // Structured hover renders its Source link as a command URI.  Only this
+    // extension command is allowed from hover Markdown.
+    markdown: {
+      isTrusted: { enabledCommands: ['marr.openSource'] },
+    },
   };
 
   client = new LanguageClient(
@@ -440,12 +445,31 @@ function promptRestart(context) {
     .catch((error) => log(`restart failed: ${messageOf(error)}`));
 }
 
+function sourcePosition(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) - 1 : 0;
+}
+
+/** Open a declaration's source file at its one-based line and column. */
+async function openSource(file, line, column) {
+  if (typeof file !== 'string' || !file) return;
+  const position = new vscode.Position(sourcePosition(line), sourcePosition(column));
+  await vscode.window.showTextDocument(vscode.Uri.file(file), {
+    preview: true,
+    selection: new vscode.Range(position, position),
+  });
+}
+
 /**
  * @param {vscode.ExtensionContext} context
  */
 async function activate(context) {
   output = vscode.window.createOutputChannel('Mårran');
   context.subscriptions.push(output);
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('marr.openSource', openSource),
+  );
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {

@@ -38,7 +38,10 @@ against the expected type by subsumption.
 The low-precedence `$` is application: `f $ e` means `f e`, with the right
 operand taking an annotation first, so `sayn $ [] : [Int]` means
 `sayn ([] : [Int])`.  A backticked name between two expressions is the infix
-form of a two-argument function: `` a `op` b `` means `op a b`.
+form of a two-argument function: `` a `op` b `` means `op a b`.  The name may
+be qualified, as in `` a `M::op` b `` or `` a `p::M::op` b ``; resolution is the
+same as for the ordinary qualified name.  A record-field path is not accepted
+as an infix name.
 
 `with` supplies explicit type, effect and row arguments.  Its accepted forms
 and the exact arity discipline are in [chapter 5](05-types.md) §5.7.  On an
@@ -243,7 +246,8 @@ The pattern forms are:
 | `_` | every value | nothing |
 | name | every value | binds the matched cell; no read |
 | tuple `p, q` or `(p, q)` | a pair of exactly two components | component binders and rows |
-| constructor `#C p ...` | an enumeration value of case `C` with exactly that many fields | field binders; reading a touched `var` field adds `Read` |
+| constructor `#C p ...` | an enumeration value of case `C` with exactly that many fields | field binders; a binder of a `var` field is mutable, and inspecting a `var` field adds `Read` |
+| record `#{name; name = p; ...}` | a record with the named fields; exact without `...`, partial with a trailing `...` | field binders and rows; the subject is forced to WHNF and its pending row is charged once; a `var` field binder is mutable, and touching a `var` field adds `Read` |
 | `val path` | a value structurally equal (`==`) to the value of `path` | nothing; adds `Read` when the compared type holds a cell, plus the row of evaluating `path` |
 | array `[p ...]`, `[p ...; tail]` | exact prefix, optionally followed by a tail array | prefix and tail binders and rows |
 | `p : T` | values accepted by `p` at type `T` | same binders; unifies `T` |
@@ -251,12 +255,36 @@ The pattern forms are:
 | `front |-> rest` | a `String` with a split into prefix `front` and suffix `rest` | binders of both sides; first split that satisfies both |
 | `rest <-| back` | a `String` with a split into prefix `rest` and suffix `back` | binders of both sides; first split that satisfies both |
 
+A record pattern in `match` writes its fields without qualifiers or type
+annotations: `name` binds the field, and `name = p` matches the field against
+any match pattern `p`.  Without `...` the pattern is exact and the subject must
+have exactly the named fields; a trailing `...` after `;` makes it partial and
+ignores fields not named.  `...` may appear only last, and `#{...}` with no
+named field is rejected.  A field must exist in the subject's record type
+(`E0015` otherwise); a duplicate field or a duplicate binder, and a binder that
+shadows another binder in the same pattern scope, are `E0009`.  The subject is
+forced to WHNF and its record pending row is charged once.  A plain binder
+aliases the field cell without forcing it; a nested pattern forces only when it
+needs the value.  A `var` field touched by anything other than `_` adds `Read`;
+a binder of a `var` field is a mutable alias whose assignment updates the field
+and whose right-hand side sees the old value, while `_` declines the field
+without a read.  Record patterns may be alternatives and may carry `as`.
+`let` record patterns keep their own form and qualifiers (chapter 3 §3.6).
+
 A bare name pattern binds the cell without reading it; reading the name later
 pays its pending row.  A constructor pattern requires the constructor to be in
 scope and the subject to be that enumeration; the field count must equal the
 constructor's arity (otherwise the type error reports the expected number of
-fields).  Touching a `var` field of an enumeration pattern adds `Read`; only
-`_` declines the component and costs nothing.  A `val` pattern evaluates its
+fields).  A bare name that binds a `var` field is a mutable alias of the
+field's cell: reading the name adds `Read`, and `x := e` replaces the field's
+value (the right-hand side still sees the old value), just as a path assignment
+replaces a `var` record field.  A pattern that inspects or destructures a
+`var` field reads it when the pattern matches, while `_` declines the component
+and costs nothing; an alias around a destructuring such as `(a, b) as whole`
+binds `whole` to the mutable field cell and the inner names to its components.
+Every alternative of one clause must bind the same names at the same types and
+with the same mutability.  A binder of a `val` or `imm` field is immutable;
+assigning it is `E0008`.  A `val` pattern evaluates its
 path at the pattern's position and compares with structural equality `==`; if
 the compared type contains a `var` field or an enumeration with a `var` field,
 the comparison adds `Read`.  `|->` and `<-|` require a `String` subject and
@@ -277,8 +305,10 @@ and examines only top-level patterns of unguarded clauses:
 
 - A clause that contains any irrefutable pattern covers every value, so the
   match is exhaustive.  A top-level pattern is irrefutable when it is a name,
-  `_`, a tuple of irrefutable components, or an alias/cast around an
-  irrefutable pattern.
+  `_`, a tuple of irrefutable components, a record pattern whose field patterns
+  are all irrefutable, or an alias/cast around an irrefutable pattern.  A
+  refutable field pattern makes the whole record pattern refutable, so it does
+  not cover the subject.
 - For an enumeration type, each constructor must appear in some unguarded
   clause as a constructor pattern whose fields are all irrefutable.  A
   constructor covered only by a nested pattern, a literal field or a `val`
@@ -295,7 +325,8 @@ and examines only top-level patterns of unguarded clauses:
 - Every other subject type (integers, floats, strings, pairs, records,
   functions and type variables) has no enumerable literals, so it requires an
   irrefutable top-level pattern; the hint is ``add a wildcard `_` `` clause to
-  cover the remaining values`.
+  cover the remaining values`.  A record pattern with a refutable field is not
+  irrefutable and does not cover the subject.
 
 Guards are ignored by the coverage analysis: a guarded clause never counts as
 covering values.  Nested patterns are not analysed recursively; only the

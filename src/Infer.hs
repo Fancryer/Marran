@@ -126,7 +126,7 @@ import Scope (enterScope)
 import qualified Builtins
 import Utils (uniqPreserveOrder, Pretty (pretty))
 import qualified Data.Text as T
-import Data.List (nub, find)
+import Data.List (nub, find, sortOn)
 import Text.Printf (printf)
 import Data.Maybe (isNothing, fromMaybe, catMaybes, listToMaybe)
 import TypedIR (
@@ -339,14 +339,17 @@ substituteTPattern scope (MkTPattern sp node) = MkTPattern sp <$> go node
       TPString s -> pure (TPString s)
       TPBoolean b -> pure (TPBoolean b)
       TPNil -> pure TPNil
-      TPName n t -> TPName n <$> applyTypeSubst scope t
+      TPName n t m -> TPName n <$> applyTypeSubst scope t <*> pure m
       TPValue e -> TPValue <$> substituteTypedExpr scope e
       TPArray ps t -> TPArray <$> mapM (substituteTPattern scope) ps <*> mapM (substituteTPattern scope) t
       TPTuple ps -> TPTuple <$> mapM (substituteTPattern scope) ps
       TPCon n ps -> TPCon n <$> mapM (substituteTPattern scope) ps
-      TPAs p n t -> TPAs <$> substituteTPattern scope p <*> pure n <*> applyTypeSubst scope t
+      TPAs p n t m -> TPAs <$> substituteTPattern scope p <*> pure n <*> applyTypeSubst scope t <*> pure m
       TPCast p t -> TPCast <$> substituteTPattern scope p <*> applyTypeSubst scope t
       TPWildcard -> pure TPWildcard
+      TPRecord fs partial -> TPRecord
+        <$> mapM (\(i, n, m, p) -> (i, n, m,) <$> substituteTPattern scope p) fs
+        <*> pure partial
       TPStarts l r -> TPStarts <$> substituteTPattern scope l <*> substituteTPattern scope r
       TPEnds l r -> TPEnds <$> substituteTPattern scope l <*> substituteTPattern scope r
 
@@ -770,6 +773,7 @@ usedRuntimeTypes isValue = goBlock Set.empty
           <> maybe Set.empty patternNames t
       Types.PTuple ps -> Set.unions (map patternNames ps)
       Types.PCon _ ps -> Set.unions (map patternNames ps)
+      Types.PRecord fs _ -> Set.unions [patternNames p | Types.PatternField _ _ p <- fs]
       Types.PAs p n -> Set.insert n (patternNames p)
       Types.PCast p _ -> patternNames p
       Types.PStarts l r -> patternNames l <> patternNames r
@@ -2167,13 +2171,23 @@ checkClausePatterns
   -> TypeCheckM ([TPattern], EffRow, Scope)
 checkClausePatterns scope subject ps = do
   checked <- mapM (inferPattern scope subject) ps
-  let names = [map fst bs | (_, bs, _, _) <- checked]
+  let names = [map (\(n, _, _) -> n) bs | (_, bs, _, _) <- checked]
       firstNames = case names of
         (n:_) -> n
         [] -> []
   when (any (/= firstNames) names) $
     throwTypeCheckError $ TypeError
       "the alternatives of one `match` clause must bind the same names"
+  -- A name is mutable only when every alternative reaches a `var` field with
+  -- it; a clause whose alternatives disagree would make the assignment depend
+  -- on which pattern matched.
+  let muts = [map (\(_, _, m) -> m) bs | (_, bs, _, _) <- checked]
+      firstMuts = case muts of
+        (m:_) -> m
+        [] -> []
+  when (any (/= firstMuts) muts) $
+    throwTypeCheckError $ TypeError
+      "the alternatives of one `match` clause must bind the same names with the same mutability"
   -- The alternatives are independent readings of the same value, so a name
   -- they share is bound at one type: `| #A x #B x` needs both fields to have
   -- the subject's type.
@@ -2181,21 +2195,29 @@ checkClausePatterns scope subject ps = do
     [] -> pure scope
     ((_, firstBs, _, _):alternatives) ->
       foldM (\sc (_, bs, _, _) ->
-          foldM (\sc' ((_, t), (_, t')) -> unifyTypes sc' t t')
+          foldM (\sc' ((_, t, _), (_, t', _)) -> unifyTypes sc' t t')
             sc (zip firstBs bs)
         ) scope alternatives
   let patterns = [p | (p, _, _, _) <- checked]
       bindings = case checked of
         ((_, bs, _, _):_) -> bs
         [] -> []
-      boundNames = map fst bindings
+      boundNames = map (\(n, _, _) -> n) bindings
       rows = foldl Eff.unionEffRows Eff.empty [r | (_, _, r, _) <- checked]
-  when (length (nub boundNames) /= length boundNames) $
-    throwTypeCheckError $ TypeError
-      "a pattern binds the same name twice"
-  scope2 <- foldM (\sc (n, t) -> do
+  case [ n | (i, n) <- zip [0 :: Int ..] boundNames
+           , n `elem` take i boundNames ] of
+    (dup : _) -> throwTypeCheckError $ SameScopeBindingShadowing dup
+    [] -> pure ()
+  scope2 <- foldM (\sc (n, t, mut) -> do
       t' <- applyTypeSubst sc t
-      pure $ Scope.bindLocal n (monoScheme t') (XVar n) Val sc
+      case mut of
+        Var -> do
+          -- A mutable pattern binding aliases a field cell; its pending row
+          -- starts open so an assignment's right-hand side can read through
+          -- the binding, like a `var` declaration.
+          rho <- ROpen [] <$> freshMetaM
+          pure $ Scope.bindLocalWithRow n (monoScheme t') (XVar n) Var rho sc
+        _ -> pure $ Scope.bindLocal n (monoScheme t') (XVar n) Val sc
     ) scope1 bindings
   pure (patterns, rows, scope2)
 
@@ -2206,8 +2228,15 @@ checkClausePatterns scope subject ps = do
 --   agree on them first.  The row is what deciding the pattern costs: reading a
 --   cell to look inside it, and whatever the expression of a @val@ pattern
 --   costs to compute.
-inferPattern :: Scope -> Typ -> Pattern -> TypeCheckM (TPattern, [(Text, Typ)], EffRow, Scope)
-inferPattern scope subject (MkPattern sp node) = do
+inferPattern :: Scope -> Typ -> Pattern -> TypeCheckM (TPattern, [(Text, Typ, Mutability)], EffRow, Scope)
+inferPattern = inferPatternAt Val
+
+-- | Check a pattern against a component whose cell is either an ordinary value
+--   (@Val@) or the @var@ cell of an enumeration field.  Only binders that
+--   alias the component itself inherit that mutability; destructuring a
+--   component resets it, because its parts are new bindings.
+inferPatternAt :: Mutability -> Scope -> Typ -> Pattern -> TypeCheckM (TPattern, [(Text, Typ, Mutability)], EffRow, Scope)
+inferPatternAt cellMut scope subject (MkPattern sp node) = do
   subject' <- resolveOpaqueType scope subject
   go scope subject' node
   where
@@ -2216,11 +2245,11 @@ inferPattern scope subject (MkPattern sp node) = do
     -- Check a list of sub-patterns against the types they must have, threading
     -- the substitutions through the list.
     checkAll sc0 pairs = foldM (\(done, bs, row, sc) (t, p) -> do
-        (p', bs', row', sc') <- inferPattern sc t p
+        (p', bs', row', sc') <- inferPatternAt Val sc t p
         pure (done <> [p'], bs <> bs', Eff.unionEffRows row row', sc')
       ) ([], [], Eff.empty, sc0) pairs
 
-    go :: Scope -> Typ -> PatternNode -> TypeCheckM (TPattern, [(Text, Typ)], EffRow, Scope)
+    go :: Scope -> Typ -> PatternNode -> TypeCheckM (TPattern, [(Text, Typ, Mutability)], EffRow, Scope)
     go sc0 t = \case
       PInt i -> do
         sc <- unifyTypes sc0 t TInt
@@ -2244,7 +2273,7 @@ inferPattern scope subject (MkPattern sp node) = do
       PName n -> do
         when (Scope.hasBinding False sc0 n) $
           throwTypeCheckError $ SameScopeBindingShadowing n
-        finish sc0 (TPName n t) [(n, t)] Eff.empty
+        finish sc0 (TPName n t cellMut) [(n, t, cellMut)] Eff.empty
       PVal e path -> do
         -- The path names the value the pattern compares against, so the
         -- comparison is an ordinary field access from a name the program
@@ -2283,7 +2312,7 @@ inferPattern scope subject (MkPattern sp node) = do
         (tailChecked, tailBs, tailRow, sc3) <- case tailP of
           Nothing -> pure (Nothing, [], Eff.empty, sc2)
           Just p -> do
-            (p', bs', row', sc') <- inferPattern sc2 (TArray elemT elemRow) p
+            (p', bs', row', sc') <- inferPatternAt Val sc2 (TArray elemT elemRow) p
             pure (Just p', bs', row', sc')
         finish sc3 (TPArray inspected tailChecked) (bs <> tailBs)
           (Eff.unionEffRows rows tailRow)
@@ -2292,11 +2321,58 @@ inferPattern scope subject (MkPattern sp node) = do
         rT <- freshMetaTypeM
         pairRow <- freshMetaRowM
         sc1 <- unifyTypes sc0 t (TPair lT rT pairRow)
-        (l', lbs, lRow, sc2) <- inferPattern sc1 lT l
-        (r', rbs, rRow, sc3) <- inferPattern sc2 rT r
+        (l', lbs, lRow, sc2) <- inferPatternAt Val sc1 lT l
+        (r', rbs, rRow, sc3) <- inferPatternAt Val sc2 rT r
         finish sc3 (TPTuple [l', r']) (lbs <> rbs) (Eff.unionEffRows lRow rRow)
       PTuple _ -> throwTypeCheckError $ TypeError
         "a tuple pattern must name exactly two components: pairs have two"
+      PRecord fields partial -> do
+        subject' <- resolveOpaqueType sc0 t
+        case subject' of
+          TRecord props _ -> do
+            let names = map Types.pfName fields
+            case [ n | (i, n) <- zip [0 :: Int ..] names
+                     , n `elem` take i names ] of
+              (dup : _) -> throwTypeCheckError $ SameScopeBindingShadowing dup
+              [] -> pure ()
+            let sortedProps = sortOn tName props
+                indexOf n = case [ i | (i, p) <- zip [0 :: Int ..] sortedProps, tName p == n ] of
+                  (i : _) -> Just i
+                  [] -> Nothing
+            forM_ fields $ \(Types.PatternField _ n _) ->
+              when (indexOf n == Nothing) $
+                throwTypeCheckErrorWithNotes
+                  (RecordError $ "this record has no field `" <> n <> "`")
+                  (maybe [] pure (suggestionNote (map tName props) n))
+            unless partial $
+              let missing = [ tName p | p <- sortedProps, tName p `notElem` names ]
+              in case missing of
+                   [] -> pure ()
+                   (m : _) -> throwTypeCheckError $ TypeError $ T.concat [
+                       "the record pattern omits the field `", m,
+                       "`; add `...` to ignore fields not named"
+                     ]
+            (checked, bs, rows, sc1) <- foldM
+              (\(accF, accB, row, sc) (Types.PatternField _ n mp) -> do
+                  let Just idx = indexOf n
+                      Just prop = find ((== n) . tName) sortedProps
+                      mut = tMut prop
+                      cellMut = if mut == Var then Var else Val
+                  (p', bs', row', sc') <- inferPatternAt cellMut sc (tTyp prop) mp
+                  pure (accF <> [(idx, n, mut, p')], accB <> bs',
+                        Eff.unionEffRows row row', sc'))
+              ([], [], Eff.empty, sc0) fields
+            pending' <- applyEffRowSubst sc1 (let TRecord _ r = subject' in r)
+            let readRow =
+                  if or [ m == Var && touches p | (_, _, m, p) <- checked ]
+                    then Eff.closedOfFlat "Read"
+                    else Eff.empty
+            finish sc1 (TPRecord checked partial) bs
+              (Eff.unionEffRows pending' (Eff.unionEffRows rows readRow))
+          _ -> throwTypeCheckError $ RecordError $ T.concat [
+              "a record pattern requires a record, but the subject has type `",
+              pretty subject', "`"
+            ]
       PCon n ps -> do
         (def, enumCase) <- case Scope.enumOfConstructor True sc0 n of
           Nothing -> throwTypeCheckErrorWithNotes
@@ -2321,39 +2397,44 @@ inferPattern scope subject (MkPattern sp node) = do
               "the constructor `", n, "` takes ", T.pack (show (length fieldTypes)),
               " field(s), but the pattern names ", T.pack (show (length ps))
             ]
-        (checked, bs, rows, sc1) <- checkAll sc0 (zip fieldTypes ps)
+        let muts = [m | (m, _, _) <- enumCaseFields enumCase]
+        (checked, bs, rows, sc1) <- foldM
+          (\(done, accBs, row, sc) (m, ft, p) -> do
+              (p', bs', row', sc') <- inferPatternAt (if m == Var then Var else Val) sc ft p
+              pure (done <> [p'], accBs <> bs', Eff.unionEffRows row row', sc'))
+          ([], [], Eff.empty, sc0)
+          (zip3 muts fieldTypes ps)
         -- A `var` field of an enum is a cell, and the pattern is the access to
         -- it: taking the field out is what reads it, exactly as `r@a` reads a
         -- `var` field of a record.  A wildcard asks for nothing and costs
         -- nothing; every other sub-pattern reaches the field, even a plain
         -- name, which hands the cell on to the block.
-        let muts = [m | (m, _, _) <- enumCaseFields enumCase]
-            readRow =
+        let readRow =
               if or (zipWith (\m p -> m == Var && touches p) muts checked)
                 then Eff.closedOfFlat "Read"
                 else Eff.empty
         finish sc1 (TPCon n checked) bs (Eff.unionEffRows rows readRow)
       PAs p n -> do
-        (p', bs, row, sc1) <- inferPattern sc0 t p
+        (p', bs, row, sc1) <- inferPatternAt cellMut sc0 t p
         when (Scope.hasBinding False sc0 n) $
           throwTypeCheckError $ SameScopeBindingShadowing n
         t' <- applyTypeSubst sc1 t
-        finish sc1 (TPAs p' n t') (bs <> [(n, t')]) row
+        finish sc1 (TPAs p' n t' cellMut) (bs <> [(n, t', cellMut)]) row
       PCast p declared -> do
         sc1 <- unifyTypes sc0 t declared
-        finish' <- inferPattern sc1 declared p
+        finish' <- inferPatternAt cellMut sc1 declared p
         let (p', bs, row, sc2) = finish'
         declared' <- applyTypeSubst sc2 declared
         finish sc2 (TPCast p' declared') bs row
       PStarts l r -> do
         sc1 <- unifyTypes sc0 t TString
-        (l', lbs, lRow, sc2) <- inferPattern sc1 TString l
-        (r', rbs, rRow, sc3) <- inferPattern sc2 TString r
+        (l', lbs, lRow, sc2) <- inferPatternAt Val sc1 TString l
+        (r', rbs, rRow, sc3) <- inferPatternAt Val sc2 TString r
         finish sc3 (TPStarts l' r') (lbs <> rbs) (Eff.unionEffRows lRow rRow)
       PEnds l r -> do
         sc1 <- unifyTypes sc0 t TString
-        (l', lbs, lRow, sc2) <- inferPattern sc1 TString l
-        (r', rbs, rRow, sc3) <- inferPattern sc2 TString r
+        (l', lbs, lRow, sc2) <- inferPatternAt Val sc1 TString l
+        (r', rbs, rRow, sc3) <- inferPatternAt Val sc2 TString r
         finish sc3 (TPEnds l' r') (lbs <> rbs) (Eff.unionEffRows lRow rRow)
 
 -- | Does the pattern reach the component at all?
@@ -2365,7 +2446,7 @@ inferPattern scope subject (MkPattern sp node) = do
 touches :: TPattern -> Bool
 touches (MkTPattern _ node) = case node of
   TPWildcard -> False
-  TPAs p _ _ -> touches p
+  TPAs p _ _ _ -> touches p
   TPCast p _ -> touches p
   _ -> True
 
@@ -2488,7 +2569,8 @@ matchMissing scope subject rows
       TPName {} -> True
       TPWildcard -> True
       TPTuple ps -> all irrefutable ps
-      TPAs p _ _ -> irrefutable p
+      TPRecord fs _ -> all (\(_, _, _, p) -> irrefutable p) fs
+      TPAs p _ _ _ -> irrefutable p
       TPCast p _ -> irrefutable p
       _ -> False
 
@@ -2510,7 +2592,7 @@ matchMissing scope subject rows
     -- An alias (`p as n`) and a cast (`p : T`) add a name or a type to what a
     -- pattern accepts; they do not change which values it takes.
     strip (MkTPattern sp node) = case node of
-      TPAs p _ _ -> strip p
+      TPAs p _ _ _ -> strip p
       TPCast p _ -> strip (MkTPattern sp (nodeOf p))
       _ -> MkTPattern sp node
       where
@@ -4280,7 +4362,8 @@ isFrozenExpr = \case
       TPArray ps t -> all patternFrozen ps && maybe True patternFrozen t
       TPTuple ps -> all patternFrozen ps
       TPCon _ ps -> all patternFrozen ps
-      TPAs p _ _ -> patternFrozen p
+      TPRecord fs _ -> all (\(_, _, _, p) -> patternFrozen p) fs
+      TPAs p _ _ _ -> patternFrozen p
       TPCast p _ -> patternFrozen p
       TPStarts l r -> patternFrozen l && patternFrozen r
       TPEnds l r -> patternFrozen l && patternFrozen r
@@ -4560,6 +4643,7 @@ freeOccurs target = go Set.empty
         || maybe False (goPattern bound) t
       PTuple ps -> any (goPattern bound) ps
       PCon _ ps -> any (goPattern bound) ps
+      PRecord fs _ -> any (goPattern bound . Types.pfPattern) fs
       PAs p _ -> goPattern bound p
       PCast p _ -> goPattern bound p
       PStarts l r -> goPattern bound l || goPattern bound r
@@ -4584,6 +4668,7 @@ freeOccurs target = go Set.empty
         Set.unions (map patternNames ps <> maybe [] (pure . patternNames) t)
       PTuple ps -> Set.unions (map patternNames ps)
       PCon _ ps -> Set.unions (map patternNames ps)
+      PRecord fs _ -> Set.unions [patternNames (Types.pfPattern f) | f <- fs]
       PAs p n -> Set.insert n (patternNames p)
       PCast p _ -> patternNames p
       PStarts l r -> Set.union (patternNames l) (patternNames r)
@@ -4691,7 +4776,8 @@ fvTyped = \case
       TPArray ps t -> Set.unions (map patternVars ps <> maybe [] (pure . patternVars) t)
       TPTuple ps -> Set.unions (map patternVars ps)
       TPCon _ ps -> Set.unions (map patternVars ps)
-      TPAs p _ _ -> patternVars p
+      TPRecord fs _ -> Set.unions [patternVars p | (_, _, _, p) <- fs]
+      TPAs p _ _ _ -> patternVars p
       TPCast p _ -> patternVars p
       TPStarts l r -> Set.union (patternVars l) (patternVars r)
       TPEnds l r -> Set.union (patternVars l) (patternVars r)
@@ -4849,7 +4935,8 @@ createsCell = \case
       TPArray ps t -> any patternCreatesCell ps || maybe False patternCreatesCell t
       TPTuple ps -> any patternCreatesCell ps
       TPCon _ ps -> any patternCreatesCell ps
-      TPAs p _ _ -> patternCreatesCell p
+      TPRecord fs _ -> any (\(_, _, _, p) -> patternCreatesCell p) fs
+      TPAs p _ _ _ -> patternCreatesCell p
       TPCast p _ -> patternCreatesCell p
       TPStarts l r -> patternCreatesCell l || patternCreatesCell r
       TPEnds l r -> patternCreatesCell l || patternCreatesCell r
@@ -4906,11 +4993,15 @@ freeze = \case
       TMatchClause (map freezePattern ps) (freeze <$> g) (freezeBlock b)
 
     freezePattern (MkTPattern sp node) = MkTPattern sp $ case node of
+      TPName n t m -> TPName n t (freezeMutability m)
       TPValue e -> TPValue (freeze e)
       TPArray ps t -> TPArray (map freezePattern ps) (freezePattern <$> t)
       TPTuple ps -> TPTuple (map freezePattern ps)
       TPCon n ps -> TPCon n (map freezePattern ps)
-      TPAs p n t -> TPAs (freezePattern p) n t
+      TPRecord fs partial -> TPRecord
+        [ (i, n, freezeMutability m, freezePattern p) | (i, n, m, p) <- fs ]
+        partial
+      TPAs p n t m -> TPAs (freezePattern p) n t (freezeMutability m)
       TPCast p t -> TPCast (freezePattern p) t
       TPStarts l r -> TPStarts (freezePattern l) (freezePattern r)
       TPEnds l r -> TPEnds (freezePattern l) (freezePattern r)

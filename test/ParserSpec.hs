@@ -7,11 +7,12 @@
 --   reported in the same renderer as a type error.
 module ParserSpec (pSpec) where
 
+import Data.List (isInfixOf)
 import qualified Data.Text as T
 import Test.Hspec
 
 import qualified Ast
-import Ast (Typ (..), TypeArg (..), TypeApps (..), EffApps (..), pattern EAnnot, pattern EApply, pattern EName, pattern EUsing, pattern EWith)
+import Ast (Typ (..), TypeArg (..), TypeApps (..), EffApps (..), pattern EAnnot, pattern EApply, pattern EBacktick, pattern EName, pattern EUsing, pattern EWith)
 import Ast (Module(..), ModuleHeader(..), ExportDecl(..), ExportItem(..), ImportDecl(..), ImportScope(..), ImportUnit(..), ImportNames(..), DeclKind(..), headerExportsAll, prettyDeclKind, TopLevelStat(..), EffRow(..))
 import CScalar (CScalar(..))
 import Lexer (Keyword (..), Token (..))
@@ -99,6 +100,17 @@ pSpec = do
       lexemes "a <-| b" `shouldBe` Right [TName "a", TEndsArrow, TName "b"]
       lexemes "a <- b" `shouldBe` Right [TName "a", TRevArrow, TName "b"]
 
+    it "reads qualified names inside backticks" $ do
+      lexemes "a `M::op` b" `shouldBe`
+        Right [TName "a", TInfixName "M::op", TName "b"]
+      lexemes "a `p::M::op` b" `shouldBe`
+        Right [TName "a", TInfixName "p::M::op", TName "b"]
+      -- An adjacent qualified operand does not glue to the backticks.
+      lexemes "a `foo`bar::baz`foo` b" `shouldBe`
+        Right [ TName "a", TInfixName "foo", TName "bar"
+             , TColonColon, TName "baz", TInfixName "foo", TName "b"
+             ]
+
     it "reads `rec` as a keyword and signed numeric literals" $ do
       lexemes "rec" `shouldBe` Right [TKW KWRec]
       lexemes "val rec f = -1" `shouldBe` Right
@@ -121,6 +133,66 @@ pSpec = do
       -- them as names.  The lexer, not a warning in the parser, enforces it.
       lexemes "pattern demands ensures unwinds ${" `shouldBe` Right
         [TKW KWPattern, TKW KWDemands, TKW KWEnsures, TKW KWUnwinds, TDollarBraceL]
+
+  describe "qualified infix names" $ do
+    it "keeps the qualified spelling in the AST" $ do
+      case parseFromTextNamed "demo.marr" exp_ "a `M::op` b" of
+        Left e -> expectationFailure e
+        Right (EBacktick "M::op" (EName "a") (EName "b")) -> pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+      case parseFromTextNamed "demo.marr" exp_ "a `p::M::op` b" of
+        Left e -> expectationFailure e
+        Right (EBacktick "p::M::op" (EName "a") (EName "b")) -> pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "reads an adjacent qualified operand as its own expression" $ do
+      case parseFromTextNamed "demo.marr" exp_ "a `foo`bar::baz`foo` b" of
+        Left e -> expectationFailure e
+        Right (EBacktick "foo"
+                 (EBacktick "foo" (EName "a") (EName "bar::baz"))
+                 (EName "b")) -> pure ()
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+  describe "record patterns in match" $ do
+    it "reads a partial record pattern with a trailing ellipsis" $ do
+      case parseFromTextNamed "demo.marr" exp_
+        "match r to | #{x; y = #Some v; ...} => x" of
+        Left e -> expectationFailure e
+        Right (Ast.Exp _ (Ast.NMatch _ [Ast.MatchClause [pat] _ _])) ->
+          case Ast.patNode pat of
+            Ast.PRecord fields True -> do
+              map Ast.pfName fields `shouldBe` ["x", "y"]
+              case fields of
+                [Ast.PatternField _ "x" Nothing, Ast.PatternField _ "y" (Just sub)] ->
+                  case Ast.patNode sub of
+                    Ast.PCon "Some" [Ast.MkPattern _ (Ast.PName "v")] -> pure ()
+                    other -> expectationFailure $ "unexpected nested pattern: " ++ show other
+                other -> expectationFailure $ "unexpected fields: " ++ show other
+            other -> expectationFailure $ "unexpected pattern: " ++ show other
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "reads an exact record pattern without the ellipsis" $ do
+      case parseFromTextNamed "demo.marr" exp_
+        "match r to | #{x; y} => x" of
+        Left e -> expectationFailure e
+        Right (Ast.Exp _ (Ast.NMatch _ [Ast.MatchClause [pat] _ _])) ->
+          case Ast.patNode pat of
+            Ast.PRecord [Ast.PatternField _ "x" Nothing, Ast.PatternField _ "y" Nothing] False -> pure ()
+            other -> expectationFailure $ "unexpected pattern: " ++ show other
+        Right other -> expectationFailure $ "unexpected shape: " ++ show other
+
+    it "rejects a qualifier or an empty record pattern in match" $ do
+      case parseFromTextNamed "demo.marr" exp_ "match p to | #{val x} => x" of
+        Left e -> e `shouldSatisfy` ("E0013" `isInfixOf`)
+        Right _ -> expectationFailure "a qualifier in a match record pattern parsed"
+      case parseFromTextNamed "demo.marr" exp_ "match p to | #{...} => x" of
+        Left e -> e `shouldSatisfy` ("E0013" `isInfixOf`)
+        Right _ -> expectationFailure "an empty match record pattern parsed"
+
+    it "rejects an ellipsis that is not last" $ do
+      case parseFromTextNamed "demo.marr" exp_ "match p to | #{...; x} => x" of
+        Left _ -> pure ()
+        Right _ -> expectationFailure "an ellipsis that is not last parsed"
 
   describe "annotations" $ do
     it "parses `e : T` around the whole expression" $ do

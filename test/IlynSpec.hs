@@ -75,7 +75,7 @@ ilynSpec = describe "ilyn writer" $ do
     let doc = obj
           [ ("format", text "ilyn")
           , ("formatVersion", int 4)
-          , ("compilerVersion", text "0.3.0.7")
+          , ("compilerVersion", text "0.3.0.8")
           , ("units", list
               [ obj
                   [ ("key", text "src/Base.marr")
@@ -422,7 +422,7 @@ ilynSpec = describe "ilyn writer" $ do
       let doc = obj
             [ ("format", text "ilyn")
             , ("formatVersion", int 4)
-            , ("compilerVersion", text "0.3.0.7")
+            , ("compilerVersion", text "0.3.0.8")
             ]
       fmap envFormatVersion (readEnvelope "test.ilyn" (renderDocument doc))
         `shouldBe` Right 4

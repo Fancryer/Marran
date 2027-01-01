@@ -76,8 +76,9 @@ a save is the editor's setting, not the server's.  In VS Code:
 ### 3.1. Structured hover
 
 Hover starts with a canonically formatted signature or declaration in a fenced
-code block.  The remaining sections appear in this fixed order, each omitted
-when there is nothing to show:
+`marr` code block, so the editor highlights it with the Mårran grammar.  The
+remaining sections appear in this fixed order, each omitted when there is
+nothing to show:
 
 1. a `Defined in ...` line — `Defined in <module path>` for a project
    declaration, `Defined in <module> (<package> <version>)` for a package
@@ -87,13 +88,18 @@ when there is nothing to show:
    text;
 3. an `Examples` section for native declarations, preserving code blocks and
    text blocks in their original order;
-4. a clickable `Source` link that opens the declaration's file and position —
-   in VS Code it is a `vscode://file/<path>:<line>:<column>` link, omitted when
-   no source location exists.
+4. a clickable `Source` link that opens the declaration's file and position,
+   omitted when no source location exists.  The link calls the VS Code
+   extension command `marr.openSource` with an absolute file path and the
+   one-based line and column; a standard-library source is materialised from
+   the server first, like go to definition.
 
-Project and package declarations, types, effects, row aliases, enumerations
-and their constructors, effect operations, record fields, module headers,
-native names and built-ins all use this structure.  A re-export shows the
+The signature is the declaration's source spelling, so local type aliases
+stay named instead of being expanded; bound type parameters are printed bare
+while effect and row variables keep their backtick.  Project and package
+declarations, types, effects, row aliases, enumerations and their
+constructors, effect operations, record fields, module headers, native names
+and built-ins all use this structure.  A re-export shows the
 declaring module and package, its documentation and its `Source` location, not
 the module that re-exported it.  A local binding or an ordinary expression
 stays a code-only type hover, without `Defined in`, documentation or links.
@@ -108,7 +114,9 @@ expression, `to` in `under … to BLOCK handle` on the handled block, handler
 their own tokens, and `let`/`in` or `using`/`in` on the whole expression.
 Each segment of a path expression such as `r@f1@f2` answers on its own token,
 including paths on the left of `:=`; a field segment shows its field
-documentation when it has one.  Pending effect rows are kept in every type
+documentation when it has one.  A field name in a record pattern in `match`
+also answers with the field's type, documentation, provenance and `Source`, and
+the rest of a nested pattern answers with its pattern type.  Pending effect rows are kept in every type
 hover.  `match … to` has no special hover on `to`, `resume` has no keyword
 hover, and branch-start `|` in a match clause is not a hover target in this
 release.

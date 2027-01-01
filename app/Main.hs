@@ -29,8 +29,9 @@ import ErrorContext (Diagnostic, Style, emptySourceMap, insertSource, renderDiag
 import qualified Ilyn
 import qualified Loader
 import Morko.Docs (DocDecl(..), renderDocsFile)
-import Lsp.Analysis (allDocumentation, analysisOfElaborated, documentationByName, hoverMarkdown)
+import Lsp.Analysis (allDocumentation, analysisOfElaborated, documentationByName, hoverMarkdown, sourceFor)
 import Lsp.Server (runLanguageServer)
+import qualified Lsp.StdlibCache as StdlibCache
 import Module (Program)
 import FormatCli (runFmt)
 import New (newProject, renderNewError)
@@ -104,7 +105,9 @@ docCommand style cli name = withConfig style cli $ \cfg ->
         Left problem -> do
           hPutStrLn stderr (T.unpack problem)
           exitWith (ExitFailure 2)
-        Right hover -> putStrLn (T.unpack (hoverMarkdown hover))
+        Right hover -> do
+          opened <- StdlibCache.openableHover (sourceFor analysis) hover
+          putStrLn (T.unpack (hoverMarkdown opened))
 
 -- | @marran docs@: write the package documentation document (the
 --   @docs/<name>/<version>.av@ format consumed by the registry site) for every

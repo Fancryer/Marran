@@ -55,7 +55,7 @@ import Interpreter
   , forceValue, forceIntArg, freezeArgument, freezeCapture, freshHandlerId, getEnv
   , makeEffectClosure, nativeKey, withFreshFreezeMemo, recordFields
   , currentEnv, setCurrentEnv, setCurrentSpan, newEnv, modifyEnv, readCell, rtError
-  , atSpan, currentSpan, vArrayValue, whnfShape, writeCell
+  , atSpan, currentSpan, vArrayValue, mkEnumFields, whnfShape, writeCell
   , inFrozenIf, checkFrozenEnum, registerEnumDefs
   , HandlerFrame(..), getHandlerStack, setHandlerStack
   , makeResumeCont, finishResume
@@ -670,10 +670,10 @@ execSlow rt pc fr stack rest = do
               cell <- alloc (VIndirect a)
               advance fr (IValue cell : stack')
             else do
-              box <- alloc (VVarBox a)
+              box <- alloc (VVarBox a Nothing)
               advance fr (IValue box : stack')
         else do
-          box <- alloc (VVarBox a)
+          box <- alloc (VVarBox a Nothing)
           when (instrFlags insn .&. 2 == 0) $ logEvent EvCreate
           advance fr (IValue box : stack')
 
@@ -984,7 +984,8 @@ execSlow rt pc fr stack rest = do
           -- field's cell.)
           when (length muts /= fields) $
             vmError "an enum case does not match its layout"
-          a <- alloc (VEnum name (zip muts values))
+          fields' <- mkEnumFields muts values
+          a <- alloc (VEnum name fields')
           inFrozenIf frozen (checkFrozenEnum a)
           advance fr (IValue a : stack')
 
@@ -1002,16 +1003,24 @@ execSlow rt pc fr stack rest = do
         VRecord eid -> do
           fields <- recordFields eid
           case fields V.!? index of
-            Just (fieldMut, a) -> do
-              -- The read is counted where the interpreter counts it: after
-              -- the receiver is forced and the field is found, and only
-              -- when the field the record holds right now is `var`.  The
-              -- operand says whether the source read is one that may count
-              -- at all; a frozen copy turned the field into a `val`, and the
-              -- interpreter's read is not counted then, so the value's own
-              -- mutability decides.
-              when (op 1 /= 0 && fieldMut == Var) $ logEvent EvRead
-              advance fr (IValue a : stack')
+            Just (fieldMut, a)
+              | instrFlags insn .&. 2 /= 0 && fieldMut == Var -> do
+                  env <- getEnv eid
+                  case drop index (Map.keys env.bindings) of
+                    (fieldName : _) -> do
+                      box <- alloc (VVarBox a (Just (eid, fieldName)))
+                      advance fr (IValue box : stack')
+                    [] -> vmError "FIELDGET read a field the record does not have"
+              | otherwise -> do
+                  -- The read is counted where the interpreter counts it: after
+                  -- the receiver is forced and the field is found, and only
+                  -- when the field the record holds right now is `var`.  The
+                  -- operand says whether the source read is one that may count
+                  -- at all; a frozen copy turned the field into a `val`, and the
+                  -- interpreter's read is not counted then, so the value's own
+                  -- mutability decides.
+                  when (op 1 /= 0 && fieldMut == Var) $ logEvent EvRead
+                  advance fr (IValue a : stack')
             Nothing -> vmError "FIELDGET read a field the record does not have"
         _ -> vmError "FIELDGET read a field of a value that is not a record"
 
@@ -1039,11 +1048,11 @@ execSlow rt pc fr stack rest = do
       -- right-hand side in a frozen frame and forgets the result.
       v <- readCell recv
       let (target, boxed) = case v of
-            VVarBox t | baseVar -> (t, True)
+            VVarBox t _ | baseVar -> (t, True)
             _ -> (recv, False)
       when (boxed && not frozen) $ logEvent EvRead
       let argFor outer =
-            if boxed then alloc (VVarBox outer) else pure outer
+            if boxed then alloc (VVarBox outer Nothing) else pure outer
       if frozen
         then do
           -- An assignment in a snapshot is the interpreter's frozen
@@ -1121,12 +1130,10 @@ execSlow rt pc fr stack rest = do
       v <- whnfShape subject >>= readCell
       case v of
         VEnum _ fs -> case drop (fromIntegral (op 0)) fs of
-          ((m, a) : _) -> do
-            -- A `var` field is a cell: a sub-pattern that reaches the field
-            -- reads it, while a wildcard asks for nothing.  The generator
-            -- sets flag bit 1 on the fields the source pattern touches, so
-            -- the count matches `matchTPattern`.
-            when (instrFlags insn .&. 2 /= 0 && m == Var) $ logEvent EvRead
+          ((_, a) : _) -> do
+            -- A `var` field entry is the field's box cell; the generated
+            -- pattern keeps it for a binder or reads it with LOADVAR before
+            -- inspecting the target.  No read is counted here.
             advance fr (IValue a : stack')
           [] -> vmError "CASEFIELD read a field the case does not have"
         _ -> vmError "CASEFIELD read a field of a value that is not an enum"
@@ -1802,7 +1809,13 @@ captureBox who rt fr depth index
 -- | Give the binding a new cell, leaving the box where it is so that every
 --   holder of it sees the assignment, as the interpreter's environment does.
 setBoxTarget :: Address -> Address -> Interp ()
-setBoxTarget box target = writeCell box (VVarBox target)
+setBoxTarget box target = readCell box >>= \case
+  VVarBox _ link -> do
+    writeCell box (VVarBox target link)
+    forM_ link $ \(eid, field) ->
+      void $ modifyEnv eid $ \env ->
+        env {bindings = Map.insert field (Var, target) env.bindings}
+  _ -> writeCell box (VVarBox target Nothing)
 
 -- | The mutability a snapshot gives a field: a `var` one becomes a `val`,
 --   which is what `freezeMutability` does to the interpreter's types and
@@ -1817,7 +1830,7 @@ freezeMutability = \case Var -> Val; m -> m
 --   read is the one the interpreter logs.
 readMutable :: Address -> Interp Item
 readMutable cell = readCell cell >>= \case
-  VVarBox target -> do
+  VVarBox target _ -> do
     logEvent EvRead
     pure (IValue target)
   _ -> pure (IValue cell)
@@ -1836,7 +1849,7 @@ discardStore a = () <$ whnfShape a
 --   on as it is and the read is not counted.
 readFork :: Address -> Interp Item
 readFork cell = readCell cell >>= \case
-  VVarBox target -> IValue <$> alloc (VVarBox target)
+  VVarBox target link -> IValue <$> alloc (VVarBox target link)
   _ -> pure (IValue cell)
 
 -- | The case name a @CASE@ test compares against.  The operand is a constant

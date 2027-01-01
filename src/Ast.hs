@@ -48,6 +48,7 @@ module Ast (
   ExpNode(..),
   Pattern(..),
   PatternNode(..),
+  PatternField(..),
   MatchClause(..),
   -- Read-only views of 'ExpNode', for destructuring.
   pattern EName,
@@ -250,6 +251,9 @@ data PatternNode =
   | PCast Pattern Typ
   | PWildcard
   | PParen Pattern
+  -- | @#{x; y = p; ...}@: a record pattern; the flag records a trailing
+  --   `...`, which makes it partial and ignores fields not named.
+  | PRecord [PatternField] Bool
   -- | @front |-> rest@: the string starts with @front@, @rest@ is the rest.
   | PStarts Pattern Pattern
   -- | @rest <-| back@: the string ends with @back@, @rest@ is the rest.
@@ -257,6 +261,17 @@ data PatternNode =
   deriving (Eq, Show, Generic)
 
 instance Sexp PatternNode
+
+-- | One field of a record pattern.  A field written as a bare name keeps
+--   @Nothing@ so the formatter can preserve the shorthand.
+data PatternField = PatternField {
+    pfSpan :: Span
+  , pfName :: Text
+  , pfPattern :: Maybe Pattern
+  } deriving (Eq, Show, Generic)
+
+instance Sexp PatternField where
+  sexp (PatternField _ n mp) = sexp n <> maybe "" ((" " <>) . sexp) mp
 
 instance Pretty Pattern where
   pretty (MkPattern _ n) = pretty n
@@ -282,6 +297,14 @@ instance Pretty PatternNode where
     PCast p t -> T.concat [pretty p, " : ", pretty t]
     PWildcard -> "_"
     PParen p -> T.concat ["(", pretty p, ")"]
+    PRecord fs partial -> T.concat [
+        "#{",
+        T.intercalate "; " (
+          [maybe n (\p -> T.concat [n, " = ", pretty p]) mp | PatternField _ n mp <- fs]
+          <> ["..." | partial]
+        ),
+        "}"
+      ]
     PStarts l r -> T.concat [pretty l, " |-> ", pretty r]
     PEnds l r -> T.concat [pretty l, " <-| ", pretty r]
 

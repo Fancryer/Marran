@@ -39,6 +39,21 @@ constructor after `#` and gives a pattern for each field.  A clause without a
 wildcard is a claim that it covers a value; a `match` that leaves a
 constructor out is `E0021`.
 
+A field declared `var` is mutable through its pattern binder:
+
+```marr
+match b to | #MkBox x => (x := 3; ())
+```
+
+After this clause the field of `b` holds `3`, so another match on `b` sees it.
+Reading `x` costs `Read` and assigning it costs `Rebind`; the right-hand side of
+an assignment sees the old value, as `var` does.  A binder of a `val` field is
+immutable, and assigning it is `E0008`.  When a pattern destructures a `var`
+field, an alias around the pattern keeps the mutable field binding: in
+`#MkBox ((a, b) as whole)` the name `whole` can be assigned to replace the
+field.  A record pattern field follows the same rule; chapter 10 §5 shows
+`#{count; ...}` updating a `var` field.
+
 The example combines two enumerations:
 
 ```marr
@@ -78,7 +93,13 @@ The parts are:
 | `[x]` | an array of exactly one element |
 | `[x y]` | an array of exactly two |
 | `[x; rest]` | at least one: `x` is the head, `rest` the tail |
+| `#{x; y = p; ...}` | a record with the named fields; exact without `...`, partial with `...` |
 | `val expected` | a value structurally equal to `expected` |
+
+Record patterns are described in chapter 10 §5: a field is `name` or
+`name = pattern`, the exact form requires all fields, and a trailing `...`
+makes the pattern partial.  A `var` field binder is a mutable alias of the
+field; `_` declines a field without a read.
 
 Alternatives in one clause must bind the same names; `as` gives the whole
 matched value a name.  A guard runs after the pattern has matched, so it can
@@ -99,7 +120,9 @@ catch-all.  A guard does not count as coverage, so a clause such as
 
 The check is structural rather than clever: nested patterns are covered by the
 constructors they name, and a variable pattern covers everything at that
-position.  When in doubt, write the wildcard clause.
+position.  A record pattern covers every value only when all its field patterns
+are irrefutable; a refutable field such as `x = 0` makes the whole pattern
+refutable and needs another clause.  When in doubt, write the wildcard clause.
 
 The diagnostic prints the alternatives that are still missing, with a wildcard
 for every field, so the clause can be pasted into the match as it stands:

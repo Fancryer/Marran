@@ -259,9 +259,11 @@ otherwise formatted by the ordinary array rule.
 
 ## 4. Backlog
 
-- **Record-pattern layout in `match`.**  The layout of new record patterns in
-  `match` clause heads and patterns is deferred to the `0.3.0.8` implementation
-  and recorded here for the formatter pass.
+- **Record-pattern layout in `match`.**  Settled and implemented in
+  `0.3.0.8`: the pattern is `#{field; field = pattern; ...}` with no
+  qualifiers or type annotations; fields use `;` and an optional trailing `;`,
+  `...` is the last item when present, and the group collapses to one line
+  when it fits, matching the record-literal layout.  Shape and corpus tests
+  cover it in `FormatSpec`.
 
-All other layout questions from this audit are settled; the formatter
-implementation and shape tests still need to be updated to match them.
+All other layout questions from this audit are settled and implemented.

@@ -56,10 +56,11 @@ It does not change the language or the observable behaviour.
 ```
 
 - `magic` is exactly `42 41 4d 53 45 00 00 00`.
-- `formatVersion` is `3` for this schema.  Version 2 added the instruction flags
+- `formatVersion` is `4` for this schema.  Version 2 added the instruction flags
   word (`CALL.delayed`) and the import form of `CLOSURE`; version 3 adds the
   module key to `SYM ` exports and imports so two modules of one merged cycle
-  unit can publish the same name.
+  unit can publish the same name; version 4 adds the record pattern kind to
+  `PAT ` and the `FIELDGET.box` flag for a linked record `var` field binder.
 - `sectionCount` is at most 64.
 - `offset` is absolute from the start of the file; `length` is the logical
   payload length.  Sections do not overlap and do not include the preamble.
@@ -242,8 +243,8 @@ instruction names the pattern of the alternative whose tests follow, so the
 disassembler and a failure report can describe the clause.  `canonicalPattern` is the pattern as the shared
 pretty-printer writes it, in UTF-8; `kind` labels the entry for the
 disassembler: literal (int, float, string, unit or Boolean), bind, as, cast,
-wildcard, array, tuple, constructor, `val`, starts or ends.  A pattern may be
-absent from an archive that has no `match`; then the section is empty.
+wildcard, array, tuple, constructor, `val`, starts, ends or record.  A pattern
+may be absent from an archive that has no `match`; then the section is empty.
 
 ### 4.7 `HAND`
 
@@ -340,10 +341,11 @@ the lookup starts there; without the bit it starts at the root environment and
 falls through to the handler stack, which is where the interpreter resolves a
 name no binding names.  The machine reads only the name, so an ambiguity the
 stack reports is reported at the name's position, exactly as an interpreted run
-reports it.  `CASEFIELD` owns bit 1 too, `read`: the sub-pattern reaches the
-field, so reading a `var` field logs `EvRead`; a wildcard, or a chain of aliases
-and casts around one, clears the bit and declines the cell without counting a
-read.  The linker
+reports it.  `CASEFIELD` takes no flags: the field entry it pushes is the field's cell, or
+for a `var` field its box cell, and a pattern that reaches the field counts its
+read through `LOADVAR` when it unwraps the box.  `FIELDGET` owns bit 1, `box`:
+the field read pushes a linked box for a record `var` field binder instead of
+the field's cell.  The linker
 keeps such an import an import even when the declaration was compiled.  The
 delayed form allocates
 a `VDefer` cell instead of performing the call, so a `val` bound to such a call
@@ -379,7 +381,7 @@ when the declaration stays interpreted.
 | `0f` | `TAILCALL` | n | tail call with the caller's continuation |
 | `10` | `RETURN` | — | apply the current continuation |
 | `11` | `CONSTRUCT` | ctor const, n | pop n fields, push the value |
-| `12` | `FIELDGET` | field, mutability | pop a record or enum, push the field, counting a `var` read |
+| `12` | `FIELDGET` | field, mutability | pop a record or enum, push the field, counting a `var` read; bit 1 `box` pushes a linked box for a record `var` field binder |
 | `13` | `FIELDSET` | path length, base `var` flag | pop the right-hand side block, the path and base names, and a record, and write the field |
 | `14` | `MATCH` | pattern | set the pattern id for diagnostics |
 | `15` | `RAISE` | — | pop the message and perform `Error.error` |
@@ -393,7 +395,7 @@ when the declaration stays interpreted.
 | `1d` | `PAIR` | — | pop two cells, push the pair |
 | `1e` | `CASE` | ctor const, n, fail | pop the subject, jump unless it is that case with n fields |
 | `1f` | `TESTCONST` | const, fail | pop the subject, jump unless it is that literal |
-| `20` | `CASEFIELD` | field | pop a case, push the cell of one field; bit 1 `read` logs `EvRead` for a `var` field |
+| `20` | `CASEFIELD` | field | pop a case, push the cell of one field (a `var` field's box) |
 | `21` | `PAIRGET` | component | pop a pair, push the cell of one component |
 | `22` | `ARRAYTEST` | n, tail, fail | pop the subject, jump unless it is an array of n elements (or at least n with a tail) |
 | `23` | `ARRAYFIELD` | index | pop an array, push the cell of one element |
@@ -458,7 +460,14 @@ interpreter's; a box never reaches a program, because a read always yields the
 cell it names.  `STOREVAR` and `STORECAPVAR` point the box at the cell the
 right-hand side built and log `EvRebind`.  The cell the box named before is
 untouched, so a reader that already holds it keeps the older value, exactly as
-the interpreter's environment rebinding leaves an earlier read alone.
+the interpreter's environment rebinding leaves an earlier read alone.  A box
+may also carry a link to the record environment and field it came from: a
+`match` record pattern that binds a `var` field receives a linked box from
+`FIELDGET.box` (or builds one in the interpreter), so `STOREVAR` moves the box
+and replaces the field's cell in that record environment; the same update
+keeps a later `FIELDGET` of the field and an assignment through the pattern
+name in step.  An enumeration `var` field has no link: its box lives in the
+enumeration's field entry, and the pattern binder shares that box directly.
 
 `FORKVAR` and `FORKCAPVAR` copy the box so that it names the same cell.  The
 right-hand side of an assignment is a thunk over the environment *before* the
@@ -496,7 +505,8 @@ operand stack is empty between a test and the branch it guards.  `CASE`
 compares the case name and the arity the constant names, `TESTCONST` compares
 an integer, float, string, Boolean or unit literal by the constant's own kind,
 and `CASEFIELD`/`PAIRGET` hand on the cell the nested pattern tests, unforced,
-as `FIELDGET` does.  A compiled match forces its subject with `FORCE` where the
+as `FIELDGET` does; a `var` field's entry is its box cell, so a pattern binder
+can store the box and assign through it.  A compiled match forces its subject with `FORCE` where the
 match stands, which is where the interpreter normalises it.  `ARRAYTEST`
 compares the subject's length -- exactly for a pattern without a tail, at least
 the written prefix for one with a tail -- and `ARRAYFIELD`/`ARRAYREST` hand on
@@ -521,10 +531,13 @@ normal form, as a field read does, and pushes the field's cell without forcing
 it.  The first operand is the field's index in the canonical sorted order,
 which is also the interpreter's `Env` map order, so the read needs no name
 operand; the second is the field's mutability, and a `var` field logs the
-`EvRead` the interpreter logs.  A pattern reads a field through `CASEFIELD`
-instead, whose `read` flag carries the same decision for the sub-pattern that
-reaches the field: a `var` field logs `EvRead` unless the sub-pattern is a
-wildcard (or aliases or casts a wildcard).  A
+`EvRead` the interpreter logs.  An enumeration's `var` field is stored as a
+box cell whose content names the field's current value cell: a pattern binder
+that names the field stores that box (so `LOADVAR` counts a read and
+`STOREVAR` changes the field), while a pattern that inspects or destructures
+the field first unwraps the box with `LOADVAR` (counting one read) and then
+tests the target cell.  `CASEFIELD` itself only pushes the field entry and logs
+no read; the generator emits it without flags.  A
 literal field is a thunk in the interpreter, so the generator plans it in a
 delayed position: a pure call stays eager, an impure one takes the deferred
 form and runs when the field is forced, and reading one field does not run
@@ -589,8 +602,10 @@ refused with the interpreter's message, at the instruction's position.
 
 A record with an `imm` field is not constructed yet: the snapshot that field
 introduces is a later stage.  A match over an enumeration reaches a field
-through `CASEFIELD`, and `val` and cast patterns are not compiled, so such a
-declaration is not compiled and is listed by `build` (AO1).  The numbers are
+through `CASEFIELD`; a record pattern reaches a field through `FIELDGET`,
+using the `.box` form for a `var` field binder and the ordinary form for an
+inspection or a nested pattern.  `val` and cast patterns are not compiled, so
+such a declaration is not compiled and is listed by `build` (AO1).  The numbers are
 append-only.  This is the same staging as the stage ladder in
 `design/vm-bamse-round2.md` §8: effects, handlers and `resume` are the delta
 increment.

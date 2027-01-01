@@ -984,6 +984,9 @@ fullSpanNode :: PatternNode -> Bool
 fullSpanNode = \case
   PAs _ _ -> False
   PCast _ _ -> False
+  -- @PParen@ prints its own parentheses; the outer span also covers them, so
+  -- the generic span test must not consume them a second time.
+  PParen _ -> False
   _ -> True
 
 -- | A pattern, with the parentheses its author wrote (D24).
@@ -1049,6 +1052,11 @@ docPatNode = \case
     d <- docPat p
     c <- takeKind TParenR
     pure (txt o <> d <> txt c)
+  PRecord fs partial -> do
+    let dots = if partial
+          then [takeKind TEllipsis >>= \d -> pure (txt d)]
+          else []
+    enclosed TSemi TSharpBraceL TBraceR (map docPatternField fs <> dots)
   PStarts l r -> do
     a <- docPat l
     arr <- takeKind TStartsArrow
@@ -1059,6 +1067,16 @@ docPatNode = \case
     arr <- takeKind TEndsArrow
     b <- docPat r
     pure (a <> txt " " <> txt arr <> txt " " <> b)
+
+docPatternField :: PatternField -> R Doc
+docPatternField (PatternField _ n mpat) = do
+  nm <- atomTok
+  case mpat of
+    Nothing -> pure nm
+    Just p -> do
+      eq <- takeKind TAssign
+      d <- docPat p
+      pure $ Group (nm <> txt " " <> txt eq <> Soft <> d)
 
 -- ---------------------------------------------------------------------------
 -- Literals
@@ -1559,7 +1577,13 @@ docIf _ = pure Empty
 docMatch :: Exp -> [MatchClause] -> R Doc
 docMatch e cs = do
   kw <- takeTok
-  sd <- docExp e
+  -- The parser wraps the subject block in a synthetic @NParen@.  Calling
+  -- @docExp@ on that wrapper consumed the @(@ of a unit subject @()@ as if
+  -- it were an outer parenthesised block, and then failed inside the unit
+  -- literal.  The wrapper has no parentheses of its own, so print the block.
+  sd <- case expNode e of
+    NParen b -> docBlock b
+    _ -> docExp e
   toGap <- slot False SoftFill
   to <- takeKind (TKW KWTo)
   arms <- forM cs $ \c -> do

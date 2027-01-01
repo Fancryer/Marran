@@ -882,15 +882,20 @@ data TPatternNode =
   | TPBoolean Bool
   | TPNil
   -- | A name binds the component it stands for, at the type it has there.
-  | TPName Text Typ
+  --   A `var` component of an enumeration keeps its mutability, so the name
+  --   is a mutable alias of the field cell; every other binder is `val`.
+  | TPName Text Typ Mutability
   -- | @val e@a@: the value must equal the one the path holds, by @==@.
   | TPValue TypedExpr
   | TPArray [TPattern] (Maybe TPattern)
   | TPTuple [TPattern]
   | TPCon Text [TPattern]
-  | TPAs TPattern Text Typ
+  | TPAs TPattern Text Typ Mutability
   | TPCast TPattern Typ
   | TPWildcard
+  -- | A record pattern: field index in the canonical sorted order, field name,
+  --   field mutability and the sub-pattern, plus a partial flag for `...`.
+  | TPRecord [(Int, Text, Mutability, TPattern)] Bool
   | TPStarts TPattern TPattern
   | TPEnds TPattern TPattern
   deriving (Show)
@@ -905,15 +910,23 @@ instance Pretty TPatternNode where
     TPString s -> T.concat ["'", s, "'"]
     TPBoolean b -> if b then "true" else "false"
     TPNil -> "()"
-    TPName n _ -> n
+    TPName n _ _ -> n
     TPValue e -> T.concat ["val ", pretty e]
     TPArray ps t ->
       T.concat ["[", T.unwords (map pretty ps), maybe "" (("; " <>) . pretty) t, "]"]
     TPTuple ps -> T.intercalate ", " $ map pretty ps
     TPCon n ps -> T.unwords $ ("#" <> n) : map pretty ps
-    TPAs p n _ -> T.concat [pretty p, " as ", n]
+    TPAs p n _ _ -> T.concat [pretty p, " as ", n]
     TPCast p t -> T.concat [pretty p, " : ", pretty t]
     TPWildcard -> "_"
+    TPRecord fs partial -> T.concat [
+        "#{",
+        T.intercalate "; " (
+          [T.concat [n, " = ", pretty p] | (_, n, _, p) <- fs]
+          <> ["..." | partial]
+        ),
+        "}"
+      ]
     TPStarts l r -> T.concat [pretty l, " |-> ", pretty r]
     TPEnds l r -> T.concat [pretty l, " <-| ", pretty r]
 

@@ -121,16 +121,21 @@ data Global = Global
 -- Tokens
 
 nameTokensOf :: FilePath -> [LToken] -> [NameToken]
-nameTokensOf file = foldr add []
+nameTokensOf file = concatMap add
   where
-    add (LToken pos tok) acc = case nameTokenFrom file pos tok of
-      Just t -> t : acc
-      Nothing -> acc
+    add (LToken pos tok) = case tok of
+      TInfixName n
+        | Just (qualifier, local) <- splitQualified n ->
+            qualifiedInfixTokens file pos qualifier local
+      _ -> maybe [] pure (nameTokenFrom file pos tok)
 
 nameTokenFrom :: FilePath -> SourcePos -> Token -> Maybe NameToken
 nameTokenFrom file pos = \case
   TName n -> Just (NameToken (tokenSpan pos (T.length n) 0) n False)
-  TInfixName n -> Just (NameToken (tokenSpan pos (T.length n) 1) n True)
+  TInfixName n -> case splitQualified n of
+    Just (qualifier, local) ->
+      Just (NameToken (tokenSpanAt file pos (T.length local) (1 + T.length qualifier + 2)) local True)
+    Nothing -> Just (NameToken (tokenSpan pos (T.length n) 1) n True)
   TTVar n -> Just (NameToken (tokenSpan pos (T.length n) 1) n False)
   _ -> Nothing
   where
@@ -141,6 +146,28 @@ nameTokenFrom file pos = \case
       , spanEndLine = unPos line
       , spanEndColumn = unPos column + padding + width
       }
+
+-- | A qualified infix name @`p::M::op`@: one token per qualifier segment and
+--   one for the operator itself, each with its own span.
+qualifiedInfixTokens :: FilePath -> SourcePos -> Text -> Text -> [NameToken]
+qualifiedInfixTokens file pos qualifier local =
+  segmentTokens 1 (T.splitOn "::" qualifier)
+    <> [ NameToken (tokenSpanAt file pos (T.length local) localPad) local True ]
+  where
+    localPad = 1 + T.length qualifier + 2
+    segmentTokens _ [] = []
+    segmentTokens pad (segment : rest) =
+      NameToken (tokenSpanAt file pos (T.length segment) pad) segment False
+        : segmentTokens (pad + T.length segment + 2) rest
+
+tokenSpanAt :: FilePath -> SourcePos -> Int -> Int -> Span
+tokenSpanAt file (SourcePos _ line column) width padding = Span
+  { spanFile = T.pack file
+  , spanStartLine = unPos line
+  , spanStartColumn = unPos column + padding
+  , spanEndLine = unPos line
+  , spanEndColumn = unPos column + padding + width
+  }
 
 within :: Span -> Span -> Bool
 within outer inner =
@@ -764,6 +791,7 @@ patNames pat = case Ast.patNode pat of
   Ast.PCast inner _ -> patNames inner
   Ast.PWildcard -> []
   Ast.PParen inner -> patNames inner
+  Ast.PRecord fs _ -> concatMap (maybe [] patNames . Ast.pfPattern) fs
   Ast.PStarts l r -> patNames l <> patNames r
   Ast.PEnds l r -> patNames l <> patNames r
 
@@ -857,21 +885,27 @@ takeTokenAfterNT cursor region text infix' = claimMatching matches
         && within region (ntSpan token)
 
 claimQualifierToken :: Span -> Text -> Span -> Walk ()
-claimQualifierToken region qualifier nameSpan = do
-  st <- get
-  let candidates =
-        [ token
-        | token <- fcTokens (wsFile st)
-        , ntText token == qualifier
-        , tokenKey token `Set.notMember` wsClaimed st
-        , within region (ntSpan token)
-        , spanEndPos (ntSpan token) <= spanStartPos nameSpan
-        ]
-      ordered = sortOn (spanStartPos . ntSpan) candidates
-  case reverse ordered of
-    (token : _) ->
-      modify' $ \s -> s {wsClaimed = Set.insert (tokenKey token) (wsClaimed s)}
-    [] -> pure ()
+claimQualifierToken region qualifier nameSpan =
+  go (spanStartPos nameSpan) (reverse (T.splitOn "::" qualifier))
+  where
+    go :: (Int, Int) -> [Text] -> Walk ()
+    go _ [] = pure ()
+    go bound (segment : rest) = do
+      st <- get
+      let candidates =
+            [ token
+            | token <- fcTokens (wsFile st)
+            , ntText token == segment
+            , tokenKey token `Set.notMember` wsClaimed st
+            , within region (ntSpan token)
+            , spanEndPos (ntSpan token) <= bound
+            ]
+          ordered = sortOn (spanStartPos . ntSpan) candidates
+      case reverse ordered of
+        (token : _) -> do
+          modify' $ \s -> s {wsClaimed = Set.insert (tokenKey token) (wsClaimed s)}
+          go (spanStartPos (ntSpan token)) rest
+        [] -> pure ()
 
 declareBinderToken :: Text -> Span -> Walk (Maybe NameToken)
 declareBinderToken name region = takeTokenWithinNT region name Nothing
@@ -1744,6 +1778,14 @@ walkPattern bound (Ast.MkPattern psp pnode) = case pnode of
     walkTyp psp typ
   Ast.PWildcard -> pure ()
   Ast.PParen inner -> walkPattern bound inner
+  Ast.PRecord fs _ -> forM_ fs $ \(Ast.PatternField fsp name mp) ->
+    case mp of
+      Nothing -> do
+        mid <- declareBinder GPatterns name fsp
+        bindCurrentValue name mid
+      Just inner -> do
+        _ <- claimFieldUseToken fsp name
+        walkPattern bound inner
   Ast.PStarts left right -> walkPattern bound left >> walkPattern bound right
   Ast.PEnds left right -> walkPattern bound left >> walkPattern bound right
 

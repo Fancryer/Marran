@@ -85,7 +85,7 @@ magic :: ByteString
 magic = BS.pack [0x42, 0x41, 0x4d, 0x53, 0x45, 0x00, 0x00, 0x00]
 
 formatVersion :: Word32
-formatVersion = 3
+formatVersion = 4
 
 maxSections :: Int
 maxSections = 64
@@ -201,6 +201,7 @@ data PatternKind
   | PatternVal
   | PatternStarts
   | PatternEnds
+  | PatternRecord
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 data HandlerEntry = HandlerEntry
@@ -1127,8 +1128,8 @@ disassemble arc = T.unlines (header ++ files ++ strings ++ constants
         | instrFlags insn .&. 2 /= 0 -> ".deferred"
       OpOperationValue
         | instrFlags insn .&. 2 /= 0 -> ".lexical"
-      OpCaseField
-        | instrFlags insn .&. 2 /= 0 -> ".read"
+      OpFieldGet
+        | instrFlags insn .&. 2 /= 0 -> ".box"
       OpFreeze
         | instrFlags insn .&. 2 /= 0 -> ".value"
       _
@@ -1314,6 +1315,7 @@ patternKindName = \case
   PatternVal -> "val"
   PatternStarts -> "starts"
   PatternEnds -> "ends"
+  PatternRecord -> "record"
 
 exportKindName :: Word8 -> Text
 exportKindName = \case
@@ -1918,9 +1920,8 @@ validateArchive arc = do
           at i = ops !! i
       in do
         -- Bit 1 is CLOSURE's `value` flag, FRESHVAR's `quiet` flag,
-        -- SELFCLOSURE's `deferred` flag, OPVALUE's `lexical` flag and
-        -- CASEFIELD's `read` flag; bit 0 is the delayed flag of the
-        -- instructions that have a deferred form.
+        -- SELFCLOSURE's `deferred` flag and OPVALUE's `lexical` flag; bit 0
+        -- is the delayed flag of the instructions that have a deferred form.
         if op == OpClosure
           then unless (instrFlags insn .&. 0xfffd == 0) $
                  Left (BamseError Nothing
@@ -1938,6 +1939,10 @@ validateArchive arc = do
                    Left (BamseError Nothing
                      ("instruction has unknown flags " <> tshow (instrFlags insn)))
           else if op == OpCaseField
+            then unless (instrFlags insn == 0) $
+                 Left (BamseError Nothing
+                   ("instruction has unknown flags " <> tshow (instrFlags insn)))
+          else if op == OpFieldGet
             then unless (instrFlags insn .&. 0xfffd == 0) $
                  Left (BamseError Nothing
                    ("instruction has unknown flags " <> tshow (instrFlags insn)))

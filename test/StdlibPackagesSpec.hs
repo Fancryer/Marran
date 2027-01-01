@@ -100,6 +100,7 @@ stdlibPackagesSpec = describe "standard-library packages" $ do
         renderRange (manifestMarr manifest) `shouldBe` ">=0.3.0.6 <0.4.0"
         manifestMarr manifest `satisfiesAny` mkVersion4 0 3 0 6 [] `shouldBe` True
         manifestMarr manifest `satisfiesAny` mkVersion4 0 3 0 7 [] `shouldBe` True
+        manifestMarr manifest `satisfiesAny` mkVersion4 0 3 0 8 [] `shouldBe` True
         manifestMarr manifest `satisfiesAny` mkVersion4 0 4 0 0 [] `shouldBe` False
 
   describe "a bare import from the built-in set" $ do

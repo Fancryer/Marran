@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.9 - 2027-01-01
+
+- Make the `Source` link in structured hover clickable: register the
+  `marr.openSource` command that opens the declaration file at its line and
+  column, and allow that command in hover Markdown.
+- Structured hover signatures and examples are fenced as `marr`, so VS Code
+  highlights them with the Mårran grammar.
+
 ## 0.1.8 - 2026-12-26
 
 - Highlight the 0.3.0.2 import surface: the `@package` scope marker, module

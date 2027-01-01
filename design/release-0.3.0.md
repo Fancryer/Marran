@@ -30,9 +30,9 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.4` | Stabilization and documentation | Documentation-site audit: remove or merge pages that repeat each other almost verbatim and clarify the guide/reference boundaries; a Release notes page generated from `CHANGELOG.md`; native module and standard-library name cleanup (`length` for sequences, `size` for collections, `neg.`/`abs.`/`min.`/`max.`, eager `and`/`or`, removal of the equality specializations in favour of `Conv::==`/`!=`, with a migration note); optional migration leftovers, removal of old spellings after the warning window and deprecation notes.  The optional migration scope may close earlier. |
 | `0.3.0.5` | `morko` index-check patch | Patches `morko index check --build` to skip entries whose `marr` range excludes the checking compiler, so one index can hold historical `0.2.9.5` entries and `0.3.0.4` entries; the index workflow moves to the new compiler. |
 | `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern1 in arr1 [if pred1] | ... ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals.  No infinite arrays and no record spread. |
-| `0.3.0.7` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types, plus control-flow/clause targets (`if`/`else`, `match`/`handle`, patterns, `=>`, `to`, handler operation/arguments): canonically formatted signature code block (no colour yet), `Defined in`, full description, native `Examples`, `Source` link (`design/hover.md`); documentation comments attached to declarations, cases, operations, record fields and module headers, carried in the `ilyn` interface (version 4) and shown in hover (`design/doc-comments.md`); `morko doc` and the registry site consume the same structure; CI Stack caches keyed by toolchain. |
-| `0.3.0.8` | Record patterns in `match` | Record patterns in `match … to` clauses: field destructuring with nested patterns, matching/typing, exhaustiveness, interpreter and TROLL/BAMSE support, hover and documentation.  Exact grammar and semantics are settled before implementation. |
-| `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it. |
+| `0.3.0.7` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types, plus control-flow/clause targets (`if`/`else`, `match`/`handle`, patterns, `=>`, `to`, handler operation/arguments): canonically formatted signature code block tagged `marr`, `Defined in`, full description, native `Examples`, `Source` link (`design/hover.md`); documentation comments attached to declarations, cases, operations, record fields and module headers, carried in the `ilyn` interface (version 4) and shown in hover (`design/doc-comments.md`); `morko doc` and the registry site consume the same structure; CI Stack caches keyed by toolchain. |
+| `0.3.0.8` | Record patterns and infix names | Record patterns in `match … to` clauses: field destructuring with nested patterns, matching/typing, exhaustiveness, interpreter and TROLL/BAMSE support, hover and documentation; qualified names as backticked infix names (`M::op`, `p::M::op`).  Exact grammar and semantics are settled before implementation. |
+| `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it, and hover signatures are formatted into lines with explicit breaks instead of relying on editor soft-wrap. |
 
 The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
 containers, `0.3.3` contracts, `0.3.4` protocols, `0.3.5` refactorings, then
@@ -458,6 +458,12 @@ for `0.3.1.1` after `0.3.1` (`design/tuutikki.md`).
     finer `0.x.y.z` milestones update that line's documentation in place and
     receive their own documentation version only when an unexpected change
     requires it.
+- [ ] **Formatted hover signatures.**  Recorded 2027-01-01 for `0.3.0.9`.
+  Hover signatures must be laid out with explicit line breaks rather than
+  relying on the editor's soft-wrap.  The extension and compiler are released
+  together and `marran` runs beside the extension, so the formatting can live
+  in the server's hover response or in extension hover middleware; choose the
+  split when the milestone is scoped.
 
 - [x] **`0.3.0.5` morko index-check patch.**  Settled 2026-12-28.
   - Decided 2026-12-28: `morko index check --build` validates pages, tarballs and
@@ -559,9 +565,10 @@ The full decision record is [`design/doc-comments.md`](doc-comments.md).
   presentation, coverage table and improvements are in
   [`design/hover.md`](hover.md).
   - Settled 2026-12-30: hover is a structured result rendered as Markdown in
-    fixed order: canonically formatted signature code block (no colour yet),
-    `Defined in ...` (module, plus package and version for a package
-    declaration), the full attached doc as description, optional `Examples`
+    fixed order: canonically formatted signature code block (no ANSI colour;
+    revised 2027-01-01: the fence names `marr` so editors highlight it with the
+    Mårran grammar), `Defined in ...` (module, plus package and version for a
+    package declaration), the full attached doc as description, optional `Examples`
     as ordered code/text blocks (in `0.3.0.7` only native declarations, from
     the native table), and an optional clickable `Source` link to the
     declaration location.  The same structure is used by LSP hover, `morko
@@ -596,11 +603,22 @@ The full decision record is [`design/doc-comments.md`](doc-comments.md).
 
 - [x] **Record patterns in `match`.**  Settled 2026-12-30: assigned to
   `0.3.0.8`.  `match … to` clauses must support record patterns, which exist
-  for `let` today.  The exact pattern grammar, field subset/qualifiers, nested
-  refutable fields, matching/exhaustiveness/pending-row semantics, artifact
-  changes and engine coverage are open decisions in
-  [`design/0.3.0.8-plan.md`](design/0.3.0.8-plan.md) and must be settled before
-  implementation.
+  for `let` today.  Grammar, field subset and matching/typing semantics are
+  recorded in [`design/0.3.0.8-plan.md`](design/0.3.0.8-plan.md); nested
+  qualifiers are omitted in `match`, `...` marks a partial pattern, and
+  `#{...}` with no named field is an error.  Exhaustiveness is conservative
+  (deep coverage hints are `0.3.x` backlog); artifacts keep their format
+  versions unless BAMSE needs a new opcode/flag, and documentation follows
+  the full scope in the plan.  The implementation adds the `PatternRecord`
+  pattern kind and the `FIELDGET.box` flag, so BAMSE `formatVersion` is `4`;
+  record-pattern hover answers with the field's documentation and pending
+  rows; a runnable guide example covers partial, exact, nested and mutable
+  field patterns (`app/marr/guide/10-records/patterns.marr`).
+- [x] **Enumeration `var` field mutation.**  Settled 2027-01-01: a `match`
+  binder of an enumeration `var` field is mutable and `x := e` updates the
+  field; no new syntax.  Reading it adds `Read`, assignment adds `Rebind`,
+  `_` declines the field without a read, and alternatives must agree on binder
+  mutability.  Match record patterns follow the same rule for `var` fields.
 - [x] **Qualified infix names.**  Settled 2026-12-30: backticked infix names
   accept qualified references (`M::op`, `p::M::op`), matching ordinary
   qualified names and the future protocol member spellings.  Record-field

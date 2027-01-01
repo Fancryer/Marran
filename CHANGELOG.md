@@ -6,6 +6,68 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to the
 [Haskell Package Versioning Policy](https://pvp.haskell.org/).
 
+## 0.3.0.8 - 2027-01-01
+
+Record patterns in `match` and qualified infix names.
+
+- `match … to` clauses accept record patterns `#{name; name = pattern; ...}`
+  without `val`/`var`/`imm` qualifiers or `: T` annotations.  Without `...` a
+  pattern is exact and requires exactly the named fields; a trailing `...`
+  after `;` makes it partial and ignores fields not named.  `...` may appear
+  only last and `#{...}` with no named field is rejected.  A field pattern
+  after `=` may be any match pattern, including refutable literals,
+  constructors, arrays and `val`; aliases, alternatives and guards work as
+  usual.  `let` record patterns keep their existing qualifier form.
+- Record-pattern matching forces the subject to WHNF and charges its record
+  pending row once.  A plain field binder aliases the field cell without
+  forcing it, a nested pattern forces only when it needs the value, and
+  touching a `var` field costs `Read`.  A binder of a `var` field is a mutable
+  alias: assigning it updates the field, the right-hand side sees the old
+  value, `_` declines the field without a read, and an alias around a
+  destructuring keeps the mutable field alias.  A binder of a `val` or `imm`
+  field is immutable.  Duplicate fields or binders and same-scope shadowing
+  are `E0009`; an unknown field is `E0015`; a missing or extra field in an
+  exact pattern is an error.  Coverage is conservative: a record pattern is
+  irrefutable only when all field patterns are irrefutable, and a refutable
+  field needs another clause; deep field-value hints remain a `0.3.x` backlog
+  item.
+- Enumeration `var` fields are mutable through their pattern binders without
+  new syntax: `match b to | #MkBox x => x := 3` updates the field, the
+  right-hand side sees the old value, `_` declines the field without a read,
+  and an alias around a destructuring keeps the mutable field binding.
+  Alternatives of one clause must agree on binder names, types and
+  mutability.  Record-pattern field binders follow the same rule.
+- Backticked infix names accept qualified references (`M::op`, `p::M::op`),
+  resolved like ordinary qualified names in expressions; the lexer, parser,
+  AST/pretty-printer, formatter, elaborator, warnings, references, hover and
+  semantic tokens handle the qualified spelling, including adjacent operands
+  such as ``a `foo`bar::baz`foo` b``.  Record-field paths as infix remain out
+  of scope.
+- Record-pattern fields in hover answer with the field's type, documentation,
+  provenance and clickable `Source`; pending rows are kept.  Hover signatures
+  preserve local type aliases from the source, print bound type parameters
+  bare and keep backticks on effect and row variables.  Hover signature and
+  example code blocks are fenced with the `marr` language so editors highlight
+  them with the Mårran grammar.  The hover `Source` link now calls the VS Code
+  `marr.openSource` command with an absolute path, line and column (extension
+  0.1.9 registers it and allows it in trusted hover Markdown), and
+  standard-library sources are materialised before the link is built.
+- The formatter fixes `match ()` (unit subject) and preserves parentheses in
+  nested tuple patterns; record patterns format like record literals with an
+  optional trailing `...`.
+- The `ilyn` writer still emits format version 4, `morko.lock` version 2 and
+  docs version 1 are unchanged, and `builtinVersion` stays 3.  BAMSE
+  `formatVersion` becomes 4: `PAT ` gains the record pattern kind and
+  `FIELDGET` gains bit 1 `.box` for a linked record `var` field binder.
+  `compilerVersion` is `0.3.0.8`, so artifacts from earlier compilers are
+  stale.
+- The reference manual (grammar, expressions/patterns, effects, evaluation,
+  artifacts and compatibility), guide chapters 4, 10 and 11, editor and hover
+  documentation, the BAMSE schema and the design records cover the new
+  surface.  A new runnable guide example
+  `app/marr/guide/10-records/patterns.marr` demonstrates exact, partial,
+  nested and mutable-field record patterns.
+
 ## 0.3.0.7 - 2027-01-01
 
 Structured hover and declaration documentation comments.

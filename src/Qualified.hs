@@ -199,7 +199,7 @@ mapQualified f chunk = runWriter (goChunk chunk)
       NPair a b -> NPair <$> goExp a <*> goExp b
       NLet p w b -> NLet <$> goLetPattern sp p <*> goExp w <*> goExp b
       NUsing n w b -> NUsing n <$> goExp w <*> goExp b
-      NBacktick op a b -> NBacktick op <$> goExp a <*> goExp b
+      NBacktick op a b -> NBacktick <$> goName sp UseValue op <*> goExp a <*> goExp b
       NPropAccess a n -> NPropAccess <$> goExp a <*> pure n
       NIfThenElse p t alt -> NIfThenElse <$> goExp p <*> goExp t <*> goExp alt
       NUnder u -> NUnder <$> goUnder u
@@ -245,6 +245,10 @@ mapQualified f chunk = runWriter (goChunk chunk)
       PCast p' t -> PCast <$> goPattern p' <*> goTyp sp t
       PWildcard -> pure PWildcard
       PParen p' -> PParen <$> goPattern p'
+      PRecord fs partial -> PRecord
+        <$> mapM (\(PatternField fsp n mp) ->
+              PatternField fsp n <$> traverse goPattern mp) fs
+        <*> pure partial
       PStarts l r -> PStarts <$> goPattern l <*> goPattern r
       PEnds l r -> PEnds <$> goPattern l <*> goPattern r
 

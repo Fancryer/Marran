@@ -209,7 +209,9 @@ From loosest to tightest:
 | prefix forms | `if`, `let`, `using`, `under`, `match`, literals, parentheses, names |
 
 `$` is low-precedence application; its right operand takes an annotation first,
-so `sayn $ [] : [Int]` means `sayn ([] : [Int])`.
+so `sayn $ [] : [Int]` means `sayn ([] : [Int])`.  An infix name inside
+backticks may be qualified: `M::op` and `p::M::op` resolve like an ordinary
+qualified name.  A record-field path is not an infix name.
 
 ```marr-ebnf
 expr        ::= annot-expr
@@ -217,6 +219,7 @@ annot-expr  ::= resume-expr [ ':' annot-type ]
 resume-expr ::= 'resume' resume-expr | dollar-expr
 dollar-expr ::= backtick-expr [ '$' annot-expr ]
 backtick-expr ::= with-expr { infix-name with-expr }
+infix-name    ::= '`' qualified-name '`'
 with-expr   ::= apply-expr { with-args }
 apply-expr  ::= access-expr { access-expr }
 access-expr ::= prefix-expr { '@' name } { with-args }
@@ -337,12 +340,15 @@ pattern-suffix ::= pattern-atom [ ':' annot-type ]
 pattern-atom  ::= integer | float | string | '()' | boolean
                 | 'val' path
                 | array-pattern
+                | match-record-pattern
                 | '#' qualified-name { pattern-no-as }
                 | '_'
                 | '(' pattern ')'
                 | name
 path          ::= qualified-name { '@' name }
 array-pattern ::= '[' { pattern } [ ';' pattern ] ']'
+match-record-pattern ::= '#{' match-record-field { ';' match-record-field } [ ';' [ '...' ] ] '}'
+match-record-field   ::= name [ '=' pattern ]
 ```
 
 `|->` is right-associative and `<-|` is left-associative.  A comma is looser
@@ -365,6 +371,14 @@ Array patterns:
 ```
 
 The semicolon separates the fixed head from the tail pattern.
+
+A record pattern in `match` writes fields without `val`, `var`, `imm` or a
+type annotation.  A field is `name` or `name = pattern`; a pattern after `=`
+may be any match pattern.  Without `...` the pattern is exact and requires
+exactly the named fields; a trailing `...` after `;` makes it partial and
+ignores unnamed fields.  `...` may appear only last, and `#{...}` with no named
+field is a syntax error.  Record patterns in `let` keep the separate form in
+§3.6.
 
 `as` binds the whole matched value: `| #Some x as whole => whole`.  In a match
 clause, an alias after all alternatives belongs to the clause:
@@ -409,7 +423,9 @@ A `let` pattern is a strict subset of a match pattern: names, `_`, `()`,
 parentheses, comma pairs and record patterns.  It does not accept literals,
 constructor patterns or `val` patterns in `0.3.0`.  `rec` is accepted only
 before a single name (`let rec x = e in b`), not before a destructuring or
-record pattern.
+record pattern.  The `let` record pattern keeps its field qualifiers and
+optional type annotations; the `match` record pattern is the field-pattern
+form in §3.5.
 
 ## 3.7. Accepted surface rules
 

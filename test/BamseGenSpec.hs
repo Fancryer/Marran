@@ -134,7 +134,7 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     instrOpcode (radiusInsns !! fromIntegral failAt) `shouldBe` OpMatch
     [ (instrOperands i, instrFlags i)
       | i <- radiusInsns, instrOpcode i == OpCaseField ]
-      `shouldBe` [([0], 2)]
+      `shouldBe` [([0], 0)]
     -- One @MATCH@ precedes each written pattern, in source order, and the
     -- operand is the entry's index.
     [ instrOperands i | i <- radiusInsns, instrOpcode i == OpMatch ]
@@ -152,20 +152,45 @@ bamseGenSpec = describe "BAMSE code generation" $ do
     length [ i | i <- kindInsns, instrOpcode i == OpJumpIfNot ]
       `shouldBe` 1
 
-  -- A pattern reaches a field only when its sub-pattern is not a wildcard:
-  -- the read flag is set for a binding and cleared for `_`, so a `var` field
-  -- counts a read only when the block receives the cell.
-  it "sets CASEFIELD's read flag only for a sub-pattern that reaches the field" $ do
+  -- A `var` field's CASEFIELD hands on its box cell without counting a read;
+  -- a binder stores that box and the body's LOADVAR counts the read, while a
+  -- wildcard leaves the box unused and counts nothing.
+  it "reads an enum's var field through LOADVAR when a pattern binds it" $ do
     gen <- generated enumRead
     let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
         names = map gbName (guBlocks gen)
-        flagsFor name =
+        blockFor name =
           let idx = length (takeWhile (/= name) names)
-          in [ instrFlags i | i <- blockInstructions asm idx
-                            , instrOpcode i == OpCaseField ]
+          in blockInstructions asm idx
+        opsFor name = map instrOpcode (blockFor name)
     names `shouldContain` ["peek", "unbox"]
-    flagsFor "peek" `shouldBe` [0]
-    flagsFor "unbox" `shouldBe` [2]
+    [ instrFlags i | i <- blockFor "peek", instrOpcode i == OpCaseField ]
+      `shouldBe` [0]
+    [ instrFlags i | i <- blockFor "unbox", instrOpcode i == OpCaseField ]
+      `shouldBe` [0]
+    opsFor "peek" `shouldNotContain` [OpLoadVar]
+    opsFor "unbox" `shouldContain` [OpLoadVar]
+
+  -- A record pattern in `match` uses FIELDGET; a `var` field binder takes the
+  -- `.box` flag (bit 1) to build a linked box, while a plain binder reads the
+  -- field's cell and a wildcard leaves the box unused.  The pattern table
+  -- records the kind as `record`.
+  it "compiles a match record pattern and boxes a var field binder" $ do
+    gen <- generated recordPatterns
+    let asm = assembleUnit (const 0) (const noEntry) Map.empty gen
+        names = map gbName (guBlocks gen)
+        blockFor name =
+          let idx = length (takeWhile (/= name) names)
+          in blockInstructions asm idx
+        opsFor name = map instrOpcode (blockFor name)
+    names `shouldContain` ["peek", "read"]
+    map fst (guPatterns gen) `shouldSatisfy` all (== PatternRecord)
+    [ instrFlags i | i <- blockFor "peek", instrOpcode i == OpFieldGet ]
+      `shouldBe` [2]
+    [ instrFlags i | i <- blockFor "read", instrOpcode i == OpFieldGet ]
+      `shouldBe` [2]
+    opsFor "peek" `shouldNotContain` [OpLoadVar]
+    opsFor "read" `shouldContain` [OpLoadVar]
 
   -- A binding is a thunk in the interpreter, so a native application in its
   -- right-hand side may not run at binding time.  The generator keeps that
@@ -909,6 +934,24 @@ enumRead = T.unlines
   , "funct main () : {Output; Var; Read; Cell} () ="
   , "  sayn (peek (Box 1));"
   , "  sayn (unbox (Box 2))"
+  ]
+
+-- | A record pattern with a `var` field, matched once with a wildcard and once
+--   with a binder.  Only the binder reads the field through its linked box.
+recordPatterns :: T.Text
+recordPatterns = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "type Box = #{ var x : Int; val y : Int }"
+  , ""
+  , "funct peek (b Box) : Int ="
+  , "  match b to"
+  , "  | #{x = _; ...} => 0"
+  , ""
+  , "funct read (b Box) : {Read} Int ="
+  , "  match b to"
+  , "  | #{x; ...} => x"
   ]
 
 -- | A record literal, a record parameter and a record result.  The literal

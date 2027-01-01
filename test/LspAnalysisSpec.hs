@@ -242,6 +242,33 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     rangeAt (positionOf "if true =>" patternTargetSource) `shouldBe`
       Just (rangeToken "if true =>" 3 4 patternTargetSource)
 
+  it "hovers record pattern fields with their docs and pending rows" $ do
+    analysis <- successfulAnalysis recordPatternHoverSource
+    let docAt p = hoverAt analysis "main.marr" p >>= hoverDoc
+        sigAt p = fmap hoverSignature (hoverAt analysis "main.marr" p)
+    sigAt (positionOf "x = n" recordPatternHoverSource) `shouldBe` Just "Int"
+    docAt (positionOf "x = n" recordPatternHoverSource) `shouldBe` Just "X coord."
+    sigAt (positionAfter "x = n" 4 recordPatternHoverSource) `shouldBe` Just "Int"
+    sigAt (positionOf "label;" recordPatternHoverSource) `shouldBe` Just "String"
+    docAt (positionOf "label;" recordPatternHoverSource) `shouldBe` Just "Label text."
+    sigAt (positionOf "inner = #{" recordPatternHoverSource) `shouldBe`
+      Just "#{var x : Int; val label : String}"
+    docAt (positionOf "inner = #{" recordPatternHoverSource) `shouldBe` Just "Inner box."
+    sigAt (positionOf "x = m" recordPatternHoverSource) `shouldBe` Just "Int"
+    docAt (positionOf "x = m" recordPatternHoverSource) `shouldBe` Just "X coord."
+    sigAt (positionOf "items = xs" recordPatternHoverSource) `shouldBe` Just "[Int]@{ | `R}"
+    docAt (positionOf "items = xs" recordPatternHoverSource) `shouldBe` Just "Items doc."
+    sigAt (positionAfter "items = xs" 8 recordPatternHoverSource) `shouldBe` Just "[Int]@{ | `R}"
+
+  it "hovers a qualified infix operator" $ do
+    analysis <- successfulAnalysis qualifiedInfixHoverSource
+    let hover = hoverAt analysis "main.marr"
+          (positionAfter "`N::+`" 4 qualifiedInfixHoverSource)
+    (hover >>= hoverDefinedIn) `shouldBe` Just "@native Numbers"
+    fmap hoverSignature hover `shouldSatisfy` \case
+      Just signature -> "Int" `T.isInfixOf` signature
+      Nothing -> False
+
   it "hovers using and in on the whole using expression" $ do
     analysis <- successfulAnalysis usingHoverSource
     let rangeAt p = hoverAt analysis "main.marr" p >>= hoverRange
@@ -412,9 +439,21 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         binder = positionAfter "(e " 1 polymorphicSource
         use = positionAfter "match e" 6 polymorphicSource
     hoverTextOf analysis declaration `shouldBe`
-      Just "forall [L R] ==> Either#[`L; `R] -> Boolean"
-    hoverTextOf analysis binder `shouldBe` Just "Either#[`L; `R]"
-    hoverTextOf analysis use `shouldBe` Just "Either#[`L; `R]"
+      Just "forall [L R] ==> Either#[L; R] -> Boolean"
+    hoverTextOf analysis binder `shouldBe` Just "Either#[L; R]"
+    hoverTextOf analysis use `shouldBe` Just "Either#[L; R]"
+
+  it "keeps local type aliases in a function signature" $ do
+    analysis <- successfulAnalysis aliasSignatureSource
+    hoverTextOf analysis (positionAfter "funct parse" 6 aliasSignatureSource)
+      `shouldBe` Just "Spec -> [String] -> Either#[String; Parsed]"
+
+  it "prints enumeration type parameters without backticks" $ do
+    analysis <- successfulAnalysis aliasSignatureSource
+    hoverTextOf analysis (positionAfter "enum Maybe" 5 aliasSignatureSource)
+      `shouldBe` Just "enum Maybe[T] | None | Some (val value : T)"
+    hoverTextOf analysis (positionOf "Some 1" aliasSignatureSource)
+      `shouldBe` Just "T -> Maybe#[T]"
 
   it "keeps the order a declaration gives its type parameters" $ do
     -- `Bound name 0` made every declared parameter the same variable, so the
@@ -449,8 +488,9 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     docAt (positionAfter "type Point" 5 docHoverSource) `shouldBe` Just "Record doc."
     docAt (positionAfter "val x" 4 docHoverSource) `shouldBe` Just "X doc."
 
-  it "wraps a hover in a code span that keeps backticks literal" $ do
-    -- Markdown would read the backtick of `L as the start of a code span.
+  it "wraps a hover in a Mårran code block that keeps backticks literal" $ do
+    -- The fence names the language so an editor highlights the signature;
+    -- it is also longer than any backtick run inside the signature.
     hoverMarkdown (Hover
       { hoverSignature = "Either#[`L; `R]"
       , hoverDefinedIn = Nothing
@@ -458,7 +498,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       , hoverExamples = []
       , hoverSource = Nothing
       , hoverRange = Nothing
-      }) `shouldBe` "```\nEither#[`L; `R]\n```"
+      }) `shouldBe` "```marr\nEither#[`L; `R]\n```"
     hoverMarkdown (Hover
       { hoverSignature = "Int"
       , hoverDefinedIn = Nothing
@@ -466,7 +506,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
       , hoverExamples = []
       , hoverSource = Nothing
       , hoverRange = Nothing
-      }) `shouldBe` "```\nInt\n```"
+      }) `shouldBe` "```marr\nInt\n```"
 
   it "renders structured hover sections in fixed order and escapes text" $ do
     let hover = Hover
@@ -478,11 +518,13 @@ lspAnalysisSpec = describe "lsp analysis" $ do
           , hoverRange = Nothing
           }
         rendered = hoverMarkdown hover
-    T.isPrefixOf "```\nfunct f : Int\n```" rendered `shouldBe` True
+    T.isPrefixOf "```marr\nfunct f : Int\n```" rendered `shouldBe` True
     T.isInfixOf "Defined in Main.marr" rendered `shouldBe` True
     T.isInfixOf "Use \\`f\\` with \\*care\\*." rendered `shouldBe` True
-    T.isInfixOf "**Examples**\n\ntext\n\n```\nf 1\n```" rendered `shouldBe` True
-    T.isSuffixOf "[Source](vscode://file/Main.marr:1:1)" rendered `shouldBe` True
+    T.isInfixOf "**Examples**\n\ntext\n\n```marr\nf 1\n```" rendered `shouldBe` True
+    T.isSuffixOf
+      "[Source](command:marr.openSource?%5B%22Main.marr%22%2C1%2C1%5D)"
+      rendered `shouldBe` True
     T.isInfixOf "Defined in" (hoverMarkdown hover {hoverDefinedIn = Nothing})
       `shouldBe` False
 
@@ -585,7 +627,7 @@ lspAnalysisSpec = describe "lsp analysis" $ do
         hoverDoc hover `shouldBe` Just "Value doc."
         hoverDefinedIn hover `shouldBe` Just "main.marr"
         hoverSource hover `shouldBe` Just (HoverSource "main.marr" 6 1)
-        T.isInfixOf "```\n" (hoverMarkdown hover) `shouldBe` True
+        T.isInfixOf "```marr\n" (hoverMarkdown hover) `shouldBe` True
         T.isInfixOf "Defined in main.marr" (hoverMarkdown hover) `shouldBe` True
     case documentationByName analysis "Main::value" of
       Left problem -> expectationFailure (T.unpack problem)
@@ -1216,6 +1258,49 @@ patternTargetSource = T.unlines
   , "  f 2"
   ]
 
+recordPatternHoverSource :: T.Text
+recordPatternHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers [_] import @native Strings [_] import @native Booleans [_] import @native Functions [_] import @native Arrays [head tail empty length as array_length map filter any all foldl foldr concat zip at take drop prepend append] import @native Pairs [_] import @native Conv [_] import @native FFI [_] import @native Memory [_] import @native Output [_] import @native Input [_] import @native Random [_] import @native Time [ms sleep] import @native Env [_] import @native System [_] import @native Error [_]"
+  , ""
+  , "type Point = #{"
+  , "  //| X coord."
+  , "  var x : Int;"
+  , "  //| Label text."
+  , "  val label : String;"
+  , "}"
+  , ""
+  , "type Outer = #{"
+  , "  //| Inner box."
+  , "  val inner : Point;"
+  , "}"
+  , ""
+  , "type Pending = #{"
+  , "  //| Items doc."
+  , "  val items : [Int]@`R;"
+  , "}"
+  , ""
+  , "funct pick (p Point) : {Read} Int ="
+  , "  match p to"
+  , "  | #{x = n; label; ...} => if true then n else 0"
+  , ""
+  , "funct nested (o Outer) : {Read} Int ="
+  , "  match o to"
+  , "  | #{inner = #{x = m; ...}; ...} => m"
+  , ""
+  , "funct first (p Pending) : [Int]@`R ="
+  , "  match p to"
+  , "  | #{items = xs; ...} => xs"
+  ]
+
+qualifiedInfixHoverSource :: T.Text
+qualifiedInfixHoverSource = T.unlines
+  [ "module Main"
+  , "import @native Numbers as N [+]"
+  , ""
+  , "funct total () : Int = 1 `N::+` 2"
+  ]
+
 usingHoverSource :: T.Text
 usingHoverSource = T.unlines
   [ "module Main"
@@ -1297,6 +1382,24 @@ polySource = T.unlines
 
 -- | A module whose name is also a type it declares, with signatures that
 --   depend on inferred type variables.
+aliasSignatureSource :: T.Text
+aliasSignatureSource = T.unlines
+  [ "module Main"
+  , ""
+  , "type Spec = #{flags [String]; options [String]}"
+  , "type Parsed = #{flags [String]; options [(String, String)]; positional [String]}"
+  , ""
+  , "enum Either[L R]"
+  , "| Left (value L)"
+  , "| Right (value R)"
+  , ""
+  , "enum Maybe[T] | None | Some (value T)"
+  , ""
+  , "funct parse (spec Spec) (args [String]) : Either#[String; Parsed] = Left 'error'"
+  , ""
+  , "funct show_maybe () : Maybe#[Int] = Some 1"
+  ]
+
 polymorphicSource :: T.Text
 polymorphicSource = T.unlines
   [ "module Either ["

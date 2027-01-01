@@ -255,7 +255,12 @@ tvar :: Lexer Token
 tvar = lexeme $ TTVar <$> (char '`' *> nameText)
 
 infixName :: Lexer Token
-infixName = lexeme $ TInfixName <$> between (char '`') (char '`') nameText
+infixName = lexeme $ do
+  _ <- char '`'
+  first <- nameText
+  rest <- many (try (char ':' *> char ':' *> nameText))
+  _ <- char '`'
+  pure $ TInfixName (T.intercalate "::" (first : rest))
 
 locatedToken :: Lexer LToken
 locatedToken = LToken <$> getSourcePos <*> token

@@ -332,7 +332,7 @@ bamseSpec = do
 
     it "shows the preamble, the tables and the blocks" $ do
       let out = disassemble sampleArchive
-      T.isInfixOf "bamse 3" out `shouldBe` True
+      T.isInfixOf "bamse 4" out `shouldBe` True
       T.isInfixOf "unit src/Base.marr" out `shouldBe` True
       T.isInfixOf "types 2" out `shouldBe` True
       T.isInfixOf "blocks 3" out `shouldBe` True
@@ -362,27 +362,14 @@ bamseSpec = do
             }
       T.isInfixOf "CALL.delayed" (disassemble arc) `shouldBe` True
 
-    it "marks a field read on CASEFIELD" $ do
-      let arc = sampleArchive
-            { arcInstructions =
-                [ Instruction OpCaseField 2 [0]
-                , Instruction OpReturn 0 []
-                ]
-            , arcSpans =
-                [ SpanEntry 0 1 1 1 8
-                , SpanEntry 0 1 1 1 8
-                ]
-            }
-      T.isInfixOf "CASEFIELD.read" (disassemble arc) `shouldBe` True
-
   describe "BAMSE instruction flags" $ do
 
-    it "accepts the read flag on CASEFIELD" $ do
+    it "rejects the read flag on CASEFIELD" $ do
       case setCaseFieldFlag 2 opcodeArchive of
         Nothing -> expectationFailure "the opcode archive has no CASEFIELD"
         Just arc -> case renderArchive arc of
           Left err -> expectationFailure (show err)
-          Right bytes -> parseArchive bytes `shouldBe` Right arc
+          Right bytes -> expectLeft (parseArchive bytes)
 
     it "rejects the delayed flag on CASEFIELD" $ do
       case setCaseFieldFlag 1 opcodeArchive of

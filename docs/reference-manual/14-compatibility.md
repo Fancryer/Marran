@@ -96,7 +96,15 @@ attached to declarations, enumeration cases, effect operations, record fields
 and module headers, stored in the `ilyn` interface as format version 4
 (versions 1–3 are still read as having no documentation), and excluded from
 `publicHash`; `morko doc`, `morko docs` and the registry site consume the same
-structure.  In particular, the
+structure.  `0.3.0.8` adds record patterns in `match … to` clauses, with
+partial and exact field selection, nested field patterns and mutable binders
+for `var` record and enumeration fields, and qualified names in backticked
+infix positions (`M::op`, `p::M::op`).  The BAMSE `formatVersion` becomes 4
+because `PAT ` gains the record kind and `FIELDGET` gains the `.box` flag, so
+an archive or index built for an earlier compiler is stale;
+`builtinVersion` stays 3, and the `ilyn`, `morko.lock` and documentation
+format versions are unchanged.  The standard-library packages remain at
+`0.3.0.6`, whose compiler range admits `0.3.0.8`.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -198,7 +206,7 @@ The interface and archive formats state their supported versions:
   refused (`E0023`).  Versions 1–3 have no documentation fields and read as
   having no documentation.  The compiler writes interfaces but does not read
   them back as a cache, so a stale interface does not skip checking.
-- BAMSE `formatVersion` 3 is the archive format; any other version is refused
+- BAMSE `formatVersion` 4 is the archive format; any other version is refused
   (`E0024`).
 - `marr.bamse` index `formatVersion` 1 and `builtinVersion` 3 are the index
   format; a mismatch is `E0024`.  `builtinVersion` 1 names the table before

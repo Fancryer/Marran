@@ -220,6 +220,34 @@ shapes =
       , "funct f () : Int = val foo = 1; val r = #{foo; val foo = foo}; r@foo"
       ]
     )
+  , ( "formats a match record pattern with nested fields and a partial tail"
+    , [ "module M"
+      , ""
+      , "type Point = #{val x : Int; val y : Int}"
+      , "funct f (p Point) : Int ="
+      , "  match p to"
+      , "  | #{ x = a; y = b; ... } => + a b"
+      ]
+    , [ "module M"
+      , ""
+      , "type Point = #{val x : Int; val y : Int}"
+      , "funct f (p Point) : Int = match p to | #{x = a; y = b; ...} => + a b"
+      ]
+    )
+  , ( "keeps a qualified infix name in backticks"
+    , [ "module M"
+      , ""
+      , "import Base"
+      , ""
+      , "funct f (a Int) (b Int) : Int = a `Base::plus` b `p::Base::times` 2"
+      ]
+    , [ "module M"
+      , ""
+      , "import Base"
+      , ""
+      , "funct f (a Int) (b Int) : Int = a `Base::plus` b `p::Base::times` 2"
+      ]
+    )
   , ( "keeps a field qualifier as written, including an omitted val"
     , [ "module M"
       , ""
@@ -510,6 +538,29 @@ shapes =
       , "    $ another_function_name one two three"
       ]
     )
+  , ( "nested tuple patterns keep their grouping"
+    , [ "module M"
+      , ""
+      , "funct f (p ((Int, Int), Int)) : Int ="
+      , "  match p to"
+      , "  | ((a, b), c) => a"
+      ]
+    , [ "module M"
+      , ""
+      , "funct f (p ((Int, Int), Int)) : Int = match p to | ((a, b), c) => a"
+      ]
+    )
+  , ( "match on a unit subject formats the unit literal"
+    , [ "module M"
+      , ""
+      , "funct f () : Int ="
+      , "  match () to | _ => 1"
+      ]
+    , [ "module M"
+      , ""
+      , "funct f () : Int = match () to | _ => 1"
+      ]
+    )
   , ( "doc comments stay above the module header and record fields"
     , [ "//| Module doc."
       , "module M"
@@ -567,7 +618,25 @@ shapes =
 --   a signature that fits and one that does not, every expression with a fixed
 --   shape (D12, D13, D30), comments in every gap, and blank lines.
 corpus :: [T.Text]
-corpus = [header, decls, newSyntax, importSyntax, exportGroups, expressions, collectionLiterals, commentsEverywhere, oneLine, fieldQualifiers, recordShorthand, moduleVals]
+corpus = [header, decls, newSyntax, importSyntax, exportGroups, expressions, collectionLiterals, commentsEverywhere, oneLine, fieldQualifiers, recordShorthand, moduleVals, recordPatterns]
+
+-- | Record patterns in match clauses, aliases, guards, and qualified infix
+--   names including the adjacent operand case.
+recordPatterns :: T.Text
+recordPatterns = T.unlines
+  [ "module M"
+  , "import @native"
+  , ""
+  , "type Box = #{var x Int; val y #{a Int; b Int}}"
+  , ""
+  , "funct f (b Box) : Int ="
+  , "  match b to"
+  , "  | #{x = n as whole; y = #{a; b = 2}; ...} if true => n"
+  , "  | #{x; y} => x"
+  , "  | _ => 0"
+  , ""
+  , "funct h (a Int) (b Int) : Int = a`Base::op`b`p::Base::op`0"
+  ]
 
 -- | The collection literals of 0.3.0.6: range, comprehension and spread,
 --   with comments inside the new syntactic forms.
