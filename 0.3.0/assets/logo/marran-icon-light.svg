@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-100 -100 200 200" role="img" aria-label="Mårran">
+  <circle r="86" fill="none" stroke="#2f7596" stroke-width="2.4" opacity="0.55"/>
+  <polyline points="-51.60,68.80 -51.60,-68.80 0.00,0.00 51.60,-68.80 51.60,68.80" fill="none" stroke="#2f7596" stroke-width="4.5" opacity="0.9" stroke-linejoin="round"/>
+  <g transform="translate(-51.6,68.8)"><path d="M 0 -13 L 3.64 -3.64 L 13 0 L 3.64 3.64 L 0 13 L -3.64 3.64 L -13 0 L -3.64 -3.64 Z" fill="#173a50"/><circle r="2.08" fill="#2f7596"/></g>
+  <g transform="translate(-51.6,-68.8)"><path d="M 0 -13 L 3.64 -3.64 L 13 0 L 3.64 3.64 L 0 13 L -3.64 3.64 L -13 0 L -3.64 -3.64 Z" fill="#173a50"/><circle r="2.08" fill="#2f7596"/></g>
+  <g><path d="M 0 -13 L 3.64 -3.64 L 13 0 L 3.64 3.64 L 0 13 L -3.64 3.64 L -13 0 L -3.64 -3.64 Z" fill="#173a50"/><circle r="2.08" fill="#2f7596"/></g>
+  <g transform="translate(51.6,-68.8)"><path d="M 0 -13 L 3.64 -3.64 L 13 0 L 3.64 3.64 L 0 13 L -3.64 3.64 L -13 0 L -3.64 -3.64 Z" fill="#173a50"/><circle r="2.08" fill="#2f7596"/></g>
+  <g transform="translate(51.6,68.8)"><path d="M 0 -13 L 3.64 -3.64 L 13 0 L 3.64 3.64 L 0 13 L -3.64 3.64 L -13 0 L -3.64 -3.64 Z" fill="#173a50"/><circle r="2.08" fill="#2f7596"/></g>
+</svg>

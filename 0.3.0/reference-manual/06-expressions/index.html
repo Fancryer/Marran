@@ -1,0 +1,2292 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/06-expressions/">
+      
+      
+        <link rel="prev" href="../05-types/">
+      
+      
+        <link rel="next" href="../07-declarations/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>6. Expressions and patterns - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#6-expressions-and-patterns" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              6. Expressions and patterns
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#61-values-variables-and-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.1. Values, variables and application
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#62-arrays-pairs-and-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.2. Arrays, pairs and records
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#63-lambdas-and-blocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3. Lambdas and blocks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#64-if-let-and-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.4. if, let and match
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#65-patterns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.5. Patterns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#66-match-exhaustiveness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.6. Match exhaustiveness
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#67-using-lifetimes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.7. using lifetimes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#68-foreign-operation-calls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.8. Foreign operation calls
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#61-values-variables-and-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.1. Values, variables and application
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#62-arrays-pairs-and-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.2. Arrays, pairs and records
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#63-lambdas-and-blocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3. Lambdas and blocks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#64-if-let-and-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.4. if, let and match
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#65-patterns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.5. Patterns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#66-match-exhaustiveness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.6. Match exhaustiveness
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#67-using-lifetimes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.7. using lifetimes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#68-foreign-operation-calls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.8. Foreign operation calls
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/06-expressions.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="6-expressions-and-patterns">6. Expressions and patterns<a class="headerlink" href="#6-expressions-and-patterns" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This chapter defines the meaning and typing of expressions, blocks and patterns.
+The concrete forms are in <a href="../03-grammar/">chapter 3</a> §3.4–§3.6; evaluation order
+and sharing are in <a href="../09-evaluation/">chapter 9</a>.  Effect rows are in
+<a href="../08-effects/">chapter 8</a>.</p>
+<h2 id="61-values-variables-and-application">6.1. Values, variables and application<a class="headerlink" href="#61-values-variables-and-application" title="Permanent link">&para;</a></h2>
+<p>The value expressions are integer, float, string and Boolean literals, <code>()</code>,
+names, arrays, pairs, records, lambdas and enumerations built by applying a
+constructor.  An expression has a type and an evaluation effect row.</p>
+<p>A name resolves to the innermost binding of that spelling in scope, or to an
+imported or qualified declaration.  Reading a <code>var</code> binding contributes <code>Read</code>
+to the expression's row and reads the cell's current value.  Reading a <code>val</code>,
+<code>imm</code>, parameter, pattern binder or top-level function does not by itself force
+a delayed computation; forcing it later pays the row recorded in the binding
+(see <a href="../09-evaluation/">chapter 9</a>).</p>
+<p>Application <code>f x</code> is left-associative.  The callee and the argument are typed
+against the function type <code>A -&gt; B</code> with its effect row: a closed row such as
+<code>{Output}</code>, a row variable such as <code>`R</code>, or the empty row.  The argument's
+type must fit <code>A</code> and the argument's evaluation row must be included in the
+function's row.  The argument's pending row is part of what the function's
+latent row licenses.  Applying a value whose type is not a function is
+<code>E0017</code>.</p>
+<p>A bare lambda checked against an expected function type takes its parameter and
+result types from the expectation, but its effect row remains its own fresh
+row, related to the expectation's row by inclusion.  This lets the body use
+the parameter's record or function shape without committing shared row
+variables too early.  Other expressions are inferred first and then checked
+against the expected type by subsumption.</p>
+<p>The low-precedence <code>$</code> is application: <code>f $ e</code> means <code>f e</code>, with the right
+operand taking an annotation first, so <code>sayn $ [] : [Int]</code> means
+<code>sayn ([] : [Int])</code>.  A backticked name between two expressions is the infix
+form of a two-argument function: <code>a `op` b</code> means <code>op a b</code>.  The name may
+be qualified, as in <code>a `M::op` b</code> or <code>a `p::M::op` b</code>; resolution is the
+same as for the ordinary qualified name.  A record-field path is not accepted
+as an infix name.</p>
+<p><code>with</code> supplies explicit type, effect and row arguments.  Its accepted forms
+and the exact arity discipline are in <a href="../05-types/">chapter 5</a> §5.7.  On an
+ordinary binding it may supply a prefix of each binder list and fills the rest
+with fresh inference variables; on a type-directed native it supplies exactly
+the native's type arguments; on a parameterized effect operation it supplies
+exactly the effect's type arguments.  Too many arguments or a non-polymorphic
+target is <code>E0017</code>.</p>
+<h2 id="62-arrays-pairs-and-records">6.2. Arrays, pairs and records<a class="headerlink" href="#62-arrays-pairs-and-records" title="Permanent link">&para;</a></h2>
+<p>An array literal <code>[e1, ..., en]</code> has type <code>[T]</code> with a fresh pending row
+<code>rho</code>.  Each element is checked at <code>T</code>.  The pending row is bounded below by
+the union of the elements' evaluation rows and their mention rows: if an
+element's code mentions a variable whose type carries pending effects, forcing
+the array may force that element and pay them.  The expression's own row is the
+union of the element rows; the pending row records what forcing the array
+later costs.  An empty array has the type <code>Nothing</code>, which is the bottom type
+for aggregate inference, and can be refined by an annotation or by the other
+branch of <code>if</code>/<code>match</code>.</p>
+<p>An array entry may also be a spread <code>... e</code>.  The spread expression must have
+type <code>[T]</code>; the containing array has element type <code>T</code>.  Spread is shallow and
+one level only.  A spread source is evaluated and forced to array WHNF when
+the literal is evaluated, so its own evaluation row is in the literal's row;
+its elements are not forced and their cells are inserted into the result
+array unchanged and shared.  Ordinary entries remain delayed cells.  The
+literal's pending row is bounded by the ordinary entries' rows and mention
+rows and by the pending rows of the spread sources, so forcing an inserted
+element pays the same costs as forcing it through its source array.  An empty
+spread contributes nothing; the result is a new vector, not an alias of the
+source.  There is no spread in patterns, records, comprehensions or range
+literals.</p>
+<p>A range literal <code>[start, step; bound]</code> requires all three operands to have the
+same type, <code>Int</code> or <code>Float</code>.  It has result type <code>[T]</code> and is sugar for the
+matching native call <code>Arrays::range start step bound</code> (for <code>Int</code>) or
+<code>Arrays::range. start step bound</code> (for <code>Float</code>).  Its evaluation row is the
+union of the three operand rows and <code>Error</code>; the literal therefore always
+carries <code>Error</code>, even when the operands are valid constants, and there is no
+separate static rejection of constant invalid ranges.  The operands are
+evaluated once from left to right and checked when the literal is forced.</p>
+<p>A comprehension <code>[ element | p1 in s1 [if g1] | ... | pn in sn [if gn] ]</code>
+has one or more generators separated by <code>|</code>, each with an optional guard.
+Every source must have an array type <code>[A_i]</code>; <code>List</code> and <code>Iter</code> are not
+accepted sources.  The first source is checked in the enclosing scope; each
+later source is checked with the binders of all earlier generators in scope,
+so an inner source may depend on an outer pattern.  Generator <code>i</code>'s pattern is
+checked against <code>A_i</code> with the rules of a <code>let</code> pattern; its binders are in
+scope in <code>g_i</code>, in every later source and guard, and in the element
+expression.  Each generator opens a nested <code>let</code> scope, so later patterns may
+shadow earlier binders as nested <code>let</code> bindings do.  Every guard has type
+<code>Boolean</code>, and the element expression has type <code>B</code>; the result is a new <code>[B]</code>.</p>
+<p>The comprehension is eager and walks the generators as nested loops left to
+right: the first source is evaluated once, each later source once per
+surviving combination of earlier binders, and the element expression once per
+combination that passes every guard.  Its evaluation row is the union of all
+sources' evaluation and pending rows, all guard rows and the element row.  An
+empty source produces no combinations and skips any sources to its right,
+while the element type is still inferred from the element expression or the
+expected type.  For each combination, pattern binding, each generator's guard
+and the element expression run in order; a false guard skips the remaining
+generators for that combination.</p>
+<p>A pair <code>(a, b)</code> has type <code>(A, B)</code> with a fresh pending row, built from the
+component rows and their mention rows in the same way.  Its expression row is
+the union of the component rows.</p>
+<p>A record literal <code>#{val x = e; ...}</code> builds a structural record whose field
+names, mutabilities and types are the written ones.  A field qualifier may be
+omitted, and an omitted qualifier means <code>val</code>.  A field written as just an
+unqualified name is shorthand for <code>name = name</code>; it is not accepted in an
+update and takes no type annotation.  Each field's right-hand
+side is checked and the record receives a fresh pending row bounded by the
+field rows and their mention rows.  A field may carry a type annotation; the
+annotation is an upper bound, so a field with a smaller pending row fits it.  A
+record literal with at least one <code>var</code> field creates storage and adds <code>Cell</code>
+to its expression row.</p>
+<p>A record update <code>#{base | val x = e; ...}</code> requires <code>base</code> to have a record
+type.  An omitted update qualifier also means <code>val</code>.  Each written field must
+already exist in the base with the same mutability; changing <code>val</code> to <code>var</code> or
+<code>imm</code> or vice versa is <code>E0015</code>.  Fields not written are inherited from the
+base by reading them through the base, and
+the result type has the full field set of the base.  The update's pending row
+is bounded by the written fields' rows, the base's pending row and the mention
+rows.  Adding a field that the base does not have is allowed by the grammar
+and elaboration as a new field of the resulting structural record; an existing
+field with a different mutability is rejected.  Reading a field of a record
+through <code>r@field</code> charges the record's pending row, the row of <code>r</code>, and <code>Read</code>
+when the field is <code>var</code>.  An unknown field is <code>E0015</code> with a suggestion from the
+record's fields; projecting from a non-record is <code>E0015</code>.</p>
+<p>The pending row attached to an aggregate type is described in
+<a href="../05-types/">chapter 5</a> §5.5.  Writing <code>@</code> with a row on a non-aggregate type
+atom is rejected during elaboration.</p>
+<h2 id="63-lambdas-and-blocks">6.3. Lambdas and blocks<a class="headerlink" href="#63-lambdas-and-blocks" title="Permanent link">&para;</a></h2>
+<p>A lambda <code>{ ... }</code> is a value of a function type.  Its parameter type is the
+annotation if given, otherwise a fresh metavariable; its result type is the
+annotation if given, otherwise a fresh metavariable.  The parameter is bound as
+a <code>val</code> whose forcing row is the lambda's latent row: a use of the parameter
+inside the body pays that latent row, and the body's evaluation row and mention
+row must both be included in it.  The lambda itself has an empty evaluation
+row: its latent effects are paid when it is applied.  A lambda that builds a
+value from one of its own type parameters is type-directed and consumes those
+type parameters before its ordinary value argument.</p>
+<p>A block opens a scope, runs its statements in order and evaluates its final
+expression.  Each expression statement is evaluated to weak head normal form
+(see <a href="../09-evaluation/">chapter 9</a>).  The block's result type is the final
+expression's type, and the block's evaluation row is the union of the
+statements' and final expression's rows, plus a marker effect:</p>
+<ul>
+<li>if the block has no local <code>var</code> bindings, no marker is added;</li>
+<li>if it has local <code>var</code> bindings and the block's result type can hold state
+  that is reachable from one of those variables, the block adds <code>Cell</code>;</li>
+<li>otherwise, if it has local <code>var</code> bindings, the block adds <code>Var</code>.</li>
+</ul>
+<p>A block binding is <code>val</code>, <code>var</code> or <code>imm</code> (chapter 3 §3.6; rules in
+<a href="../04-names/">chapter 4</a> §4.5).  The right-hand side of a <code>val</code> is delayed.
+A <code>val rec</code> is recursive: its name is visible in its right-hand side at a fresh
+metavariable unified with the binding's type.  The annotation is only a type
+and does not make a binding recursive; an annotated self-mention without <code>rec</code>
+reports a one-release migration diagnostic (<code>E0018</code>), while an unannotated
+self-mention without <code>rec</code> reads an outer binding or is <code>E0007</code>.  <code>var rec</code> and
+<code>imm rec</code> are rejected (<code>E0018</code>).  A <code>var</code> is not recursive: its right-hand
+side sees the previous scope, the binding is allocated as a delayed cell and
+adds <code>Var</code>; reading it adds <code>Read</code>; assignment adds <code>Rebind</code>.  The row variable of a <code>var</code> starts open and
+is bounded below by the declaration's right-hand side and every later
+assignment.  An <code>imm</code> freezes the copied value or closure graph at the
+declaration point; the static restrictions on snapshots are in
+<a href="../04-names/">chapter 4</a> §4.5 and <a href="../09-evaluation/">chapter 9</a> §9.6.</p>
+<p>A binding's annotation is checked by subsumption, not equality, so an
+aggregate value with a smaller pending row fits an annotated type.  For <code>imm</code>
+the frozen type and row are what the binding exposes; freezing rewrites
+captured <code>var</code> bindings to <code>val</code>, rejects a function that applies a
+constructor with a <code>var</code> field (such a constructor allocates storage each time
+it is called and the frozen row promises none), and rejects an enumeration
+whose content contains mutable state (see <a href="../09-evaluation/">chapter 9</a> §9.6).</p>
+<p>Assignment <code>x := e</code> targets a <code>var</code> binding and replaces its cell with a
+delayed right-hand side that sees the old binding.  Assignment to <code>val</code>, <code>imm</code>
+or a parameter is <code>E0008</code>.  A path assignment <code>r@a@b := e</code> reads the traversed
+records, requires every intermediate field to be a record and the assigned
+field to be <code>var</code>; the right-hand side sees a shallow copy of the path with the
+old field value and is delayed.  A plain assignment does not read the target;
+a path assignment reads the base name when it is <code>var</code> and each intermediate
+<code>var</code> field it traverses.</p>
+<h2 id="64-if-let-and-match">6.4. <code>if</code>, <code>let</code> and <code>match</code><a class="headerlink" href="#64-if-let-and-match" title="Permanent link">&para;</a></h2>
+<p><code>if c then t else f</code> requires <code>c : Boolean</code>.  Its type is the common type of
+the two branches; <code>Nothing</code> (the type of an empty array) is bottom, so an empty
+array branch takes the other branch's type.  Its row is the union of the
+condition's, the two branches' and any <code>Cell</code> created by an aggregate or
+branch expression that escapes.  At run time the condition is forced to weak
+head normal form and the selected branch remains delayed.</p>
+<p><code>let p = e in b</code> checks <code>e</code> in the enclosing scope and binds the names of <code>p</code>
+in a new scope around <code>b</code>.  The right-hand side is evaluated where the <code>let</code>
+stands (its effects happen at that point), and a plain-name binding aliases the
+value's cell, so forcing the name later costs the right-hand side's row.
+<code>let rec x = e in b</code> makes the single name <code>x</code> visible in <code>e</code>; if <code>x</code> does not
+occur free there, it is an ordinary alias, exactly as <code>let x = e in b</code>.
+Without <code>rec</code>, a self-mention in <code>e</code> refers to an outer binding of that
+spelling or is <code>E0007</code>; for one release an annotated single-name <code>let</code> that
+mentions itself without <code>rec</code> reports the migration diagnostic (<code>E0018</code>).  A
+destructuring <code>let</code> pattern is never recursive and does not accept <code>rec</code>: its
+names are bound only after the right-hand side is checked, and a mention in the
+right-hand side refers to an outer binding.  A destructuring pattern forces the
+right-hand side to weak head normal form to inspect it; a plain name pattern
+does not force it.  A <code>let</code> pattern accepts
+names, <code>_</code>, <code>()</code>, parenthesised patterns, comma pairs and record patterns (with
+optional nested let patterns); it does not accept literals, constructor
+patterns or <code>val</code> patterns.  Duplicate names in one <code>let</code> pattern are <code>E0009</code>.</p>
+<p><code>match subject to | p1 ... =&gt; block ...</code> evaluates <code>subject</code> to weak head
+normal form and tries clauses in order.  A clause has one or more alternative
+patterns; the first alternative that accepts the subject supplies the clause's
+bindings.  A guard is evaluated only after a pattern matches and must be
+<code>Boolean</code>; if it is <code>false</code>, the next clause is tried.  A clause without a
+guard is an unguarded clause for coverage purposes.  Every alternative of one
+clause must bind the same names at the same types; otherwise the clause is
+rejected.  A pattern may not bind the same name twice, and a pattern binder may
+not shadow a binding in the same scope (<code>E0009</code>).  Clause bodies share one
+result type, joined by <code>Nothing</code> as bottom for aggregates, and the match's row
+is the union of the subject's, every guard's, every clause body's and every
+pattern's row.  A non-exhaustive match is <code>E0021</code>.</p>
+<h2 id="65-patterns">6.5. Patterns<a class="headerlink" href="#65-patterns" title="Permanent link">&para;</a></h2>
+<p>The pattern forms are:</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Accepts</th>
+<th>Binds / effects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>literal (<code>Int</code>, <code>Float</code>, <code>String</code>, <code>Boolean</code>, <code>()</code>)</td>
+<td>a value equal to the literal</td>
+<td>nothing; forces the subject</td>
+</tr>
+<tr>
+<td><code>_</code></td>
+<td>every value</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>name</td>
+<td>every value</td>
+<td>binds the matched cell; no read</td>
+</tr>
+<tr>
+<td>tuple <code>p, q</code> or <code>(p, q)</code></td>
+<td>a pair of exactly two components</td>
+<td>component binders and rows</td>
+</tr>
+<tr>
+<td>constructor <code>#C p ...</code></td>
+<td>an enumeration value of case <code>C</code> with exactly that many fields</td>
+<td>field binders; a binder of a <code>var</code> field is mutable, and inspecting a <code>var</code> field adds <code>Read</code></td>
+</tr>
+<tr>
+<td>record <code>#{name; name = p; ...}</code></td>
+<td>a record with the named fields; exact without <code>...</code>, partial with a trailing <code>...</code></td>
+<td>field binders and rows; the subject is forced to WHNF and its pending row is charged once; a <code>var</code> field binder is mutable, and touching a <code>var</code> field adds <code>Read</code></td>
+</tr>
+<tr>
+<td><code>val path</code></td>
+<td>a value structurally equal (<code>==</code>) to the value of <code>path</code></td>
+<td>nothing; adds <code>Read</code> when the compared type holds a cell, plus the row of evaluating <code>path</code></td>
+</tr>
+<tr>
+<td>array <code>[p ...]</code>, <code>[p ...; tail]</code></td>
+<td>exact prefix, optionally followed by a tail array</td>
+<td>prefix and tail binders and rows</td>
+</tr>
+<tr>
+<td><code>p : T</code></td>
+<td>values accepted by <code>p</code> at type <code>T</code></td>
+<td>same binders; unifies <code>T</code></td>
+</tr>
+<tr>
+<td><code>p as n</code></td>
+<td>values accepted by <code>p</code></td>
+<td>binders of <code>p</code> plus <code>n</code> for the whole value</td>
+</tr>
+<tr>
+<td><code>front |-&gt; rest</code></td>
+<td>a <code>String</code> with a split into prefix <code>front</code> and suffix <code>rest</code></td>
+<td>binders of both sides; first split that satisfies both</td>
+</tr>
+<tr>
+<td><code>rest &lt;-| back</code></td>
+<td>a <code>String</code> with a split into prefix <code>rest</code> and suffix <code>back</code></td>
+<td>binders of both sides; first split that satisfies both</td>
+</tr>
+</tbody>
+</table>
+<p>A record pattern in <code>match</code> writes its fields without qualifiers or type
+annotations: <code>name</code> binds the field, and <code>name = p</code> matches the field against
+any match pattern <code>p</code>.  Without <code>...</code> the pattern is exact and the subject must
+have exactly the named fields; a trailing <code>...</code> after <code>;</code> makes it partial and
+ignores fields not named.  <code>...</code> may appear only last, and <code>#{...}</code> with no
+named field is rejected.  A field must exist in the subject's record type
+(<code>E0015</code> otherwise); a duplicate field or a duplicate binder, and a binder that
+shadows another binder in the same pattern scope, are <code>E0009</code>.  The subject is
+forced to WHNF and its record pending row is charged once.  A plain binder
+aliases the field cell without forcing it; a nested pattern forces only when it
+needs the value.  A <code>var</code> field touched by anything other than <code>_</code> adds <code>Read</code>;
+a binder of a <code>var</code> field is a mutable alias whose assignment updates the field
+and whose right-hand side sees the old value, while <code>_</code> declines the field
+without a read.  Record patterns may be alternatives and may carry <code>as</code>.
+<code>let</code> record patterns keep their own form and qualifiers (chapter 3 §3.6).</p>
+<p>A bare name pattern binds the cell without reading it; reading the name later
+pays its pending row.  A constructor pattern requires the constructor to be in
+scope and the subject to be that enumeration; the field count must equal the
+constructor's arity (otherwise the type error reports the expected number of
+fields).  A bare name that binds a <code>var</code> field is a mutable alias of the
+field's cell: reading the name adds <code>Read</code>, and <code>x := e</code> replaces the field's
+value (the right-hand side still sees the old value), just as a path assignment
+replaces a <code>var</code> record field.  A pattern that inspects or destructures a
+<code>var</code> field reads it when the pattern matches, while <code>_</code> declines the component
+and costs nothing; an alias around a destructuring such as <code>(a, b) as whole</code>
+binds <code>whole</code> to the mutable field cell and the inner names to its components.
+Every alternative of one clause must bind the same names at the same types and
+with the same mutability.  A binder of a <code>val</code> or <code>imm</code> field is immutable;
+assigning it is <code>E0008</code>.  A <code>val</code> pattern evaluates its
+path at the pattern's position and compares with structural equality <code>==</code>; if
+the compared type contains a <code>var</code> field or an enumeration with a <code>var</code> field,
+the comparison adds <code>Read</code>.  <code>|-&gt;</code> and <code>&lt;-|</code> require a <code>String</code> subject and
+infer both sides as <code>String</code>; matching tries split positions from left to right
+(the first position whose prefix and suffix both match wins).  A tuple pattern
+must have exactly two components.</p>
+<p>A pattern may be annotated with a type; the annotation is unified with the
+subject type.  <code>as</code> on a pattern binds the whole matched cell, and in a match
+clause an <code>as</code> written after all alternatives belongs to the clause (chapter 3
+§3.5).</p>
+<h2 id="66-match-exhaustiveness">6.6. Match exhaustiveness<a class="headerlink" href="#66-match-exhaustiveness" title="Permanent link">&para;</a></h2>
+<p>The checker reports <code>E0021</code> when an unguarded set of clauses cannot cover every
+value of the subject's resolved type.  The check is intentionally conservative
+and examines only top-level patterns of unguarded clauses:</p>
+<ul>
+<li>A clause that contains any irrefutable pattern covers every value, so the
+  match is exhaustive.  A top-level pattern is irrefutable when it is a name,
+  <code>_</code>, a tuple of irrefutable components, a record pattern whose field patterns
+  are all irrefutable, or an alias/cast around an irrefutable pattern.  A
+  refutable field pattern makes the whole record pattern refutable, so it does
+  not cover the subject.</li>
+<li>For an enumeration type, each constructor must appear in some unguarded
+  clause as a constructor pattern whose fields are all irrefutable.  A
+  constructor covered only by a nested pattern, a literal field or a <code>val</code>
+  field is not considered covered.  Missing constructors produce the hint
+  <code>missing: #Ctor _ ...</code> with one wildcard per field.</li>
+<li>For <code>Boolean</code>, both <code>true</code> and <code>false</code> must appear as literal patterns; the
+  hint lists the missing literal(s), for example <code>missing: true, false</code>.</li>
+<li>For <code>()</code>, a <code>()</code> literal pattern must appear; the hint is <code>missing: ()</code>.</li>
+<li>For an array type, some unguarded clause must have a pattern with an
+  irrefutable prefix and an irrefutable tail (covering every length from that
+  prefix length onward), and every shorter length from zero to that prefix
+  length minus one must be covered by an irrefutable exact array pattern.  If
+  not, the hint is <code>add `[]` and a `[first; rest]` clause to cover every length</code>.</li>
+<li>Every other subject type (integers, floats, strings, pairs, records,
+  functions and type variables) has no enumerable literals, so it requires an
+  irrefutable top-level pattern; the hint is <code>add a wildcard `_`</code> clause to
+  cover the remaining values`.  A record pattern with a refutable field is not
+  irrefutable and does not cover the subject.</li>
+</ul>
+<p>Guards are ignored by the coverage analysis: a guarded clause never counts as
+covering values.  Nested patterns are not analysed recursively; only the
+top-level pattern shape and the irrefutability of its immediate components
+matter.  Aliases and casts are stripped when deciding coverage.  An
+enumeration with a missing definition in scope falls back to the wildcard hint.</p>
+<h2 id="67-using-lifetimes">6.7. <code>using</code> lifetimes<a class="headerlink" href="#67-using-lifetimes" title="Permanent link">&para;</a></h2>
+<p><code>using name = acquire in body</code> evaluates <code>acquire</code>, checks that its type is a
+declared foreign handle type, and binds <code>name</code> as an immutable binding in the
+scope of <code>body</code>.  The static effect row is the union of the acquisition row,
+the body row and the close operation's effect.  At run time the acquired
+handle is released through the handle type's declared <code>close</code> operation on
+every exit from <code>body</code>: normal completion, a catchable <code>Error</code> handled by an
+outer handler, an aborting or returning handler clause, and a <code>resume</code> that
+leaves the body or the clause.  A close runs exactly once per <code>using</code>; nested
+and sequential <code>using</code> scopes close innermost first, and every remaining close
+runs before a chosen error is propagated.  If the close call itself fails at run time on a
+normal exit (for example a missing symbol, stale handle or callback error),
+that failure is raised as an ordinary <code>Error</code>; the close operation's returned
+value is discarded, so a non-zero C status is not treated as a failure unless
+a wrapper checks it.  If the body already exits with an error, the body error
+wins.  A handle that escapes without <code>using</code> is
+closed once at shutdown as the finalizer safety net, unless it was already
+released, so a handle is never closed twice.</p>
+<h2 id="68-foreign-operation-calls">6.8. Foreign operation calls<a class="headerlink" href="#68-foreign-operation-calls" title="Permanent link">&para;</a></h2>
+<p>An operation of a <code>foreign effect</code> is called like a curried function with its
+single tuple argument: <code>open 'file'</code> for a single parameter and
+<code>exec (db, 'sql')</code> for a tuple.  The operation has no implicit <code>Error</code> row and
+returns the declared raw boundary result.  The logical library name in the
+<code>foreign</code> declaration is resolved through the project's <code>marr.av</code> manifest and
+allowlist; a missing, denied or wrong-ABI library is rejected statically, and
+a missing file, load failure or missing C symbol is a run-time diagnostic that
+names the library and symbol.  A stale or mismatched handle is rejected before
+the C call.  A returned handle token is matched to a live table entry of the
+same library and type (reusing its identity) or creates a fresh entry with a
+fresh generation.  Callback arguments are pure Mårran functions invoked through
+libffi closures for the duration of the call; an error in a callback is
+returned as a diagnostic after the C call rather than unwinding through C.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

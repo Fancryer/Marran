@@ -1,0 +1,2404 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/15-index/">
+      
+      
+        <link rel="prev" href="../14-compatibility/">
+      
+      
+        <link rel="next" href="../../names/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>15. Index - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#15-index" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              15. Index
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#151-diagnostic-code-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15.1. Diagnostic-code index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#152-syntax-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15.2. Syntax index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#153-term-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15.3. Term index
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#151-diagnostic-code-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15.1. Diagnostic-code index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#152-syntax-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15.2. Syntax index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#153-term-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15.3. Term index
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/15-index.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="15-index">15. Index<a class="headerlink" href="#15-index" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This index is maintained from the chapters of the reference manual.  A term or
+syntax form links to the chapter that defines it; a diagnostic code links to
+<a href="../11-diagnostics/">chapter 11</a> §11.5.</p>
+<h2 id="151-diagnostic-code-index">15.1. Diagnostic-code index<a class="headerlink" href="#151-diagnostic-code-index" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Subject</th>
+<th>Chapter</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>E0001</code></td>
+<td>internal type error / constructor suggestion</td>
+<td><a href="../11-diagnostics/">11</a> §11.3, §11.5</td>
+</tr>
+<tr>
+<td><code>E0002</code></td>
+<td>type-argument error</td>
+<td><a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0003</code></td>
+<td>types cannot be unified</td>
+<td><a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0004</code></td>
+<td>type arguments cannot be unified</td>
+<td><a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0005</code></td>
+<td>effect rows cannot be unified / undeclared effect</td>
+<td><a href="../08-effects/">8</a> §8.6, <a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0006</code></td>
+<td>effects cannot be unified</td>
+<td><a href="../08-effects/">8</a> §8.6, <a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0007</code></td>
+<td>name not in scope / value suggestion</td>
+<td><a href="../04-names/">4</a> §4.4, <a href="../11-diagnostics/">11</a> §11.3</td>
+</tr>
+<tr>
+<td><code>E0008</code></td>
+<td>assignment to <code>val</code> or <code>imm</code></td>
+<td><a href="../04-names/">4</a> §4.5, <a href="../06-expressions/">6</a> §6.3</td>
+</tr>
+<tr>
+<td><code>E0009</code></td>
+<td>same-scope shadowing</td>
+<td><a href="../04-names/">4</a> §4.4</td>
+</tr>
+<tr>
+<td><code>E0010</code></td>
+<td>handler-related effect error</td>
+<td><a href="../08-effects/">8</a> §8.3</td>
+</tr>
+<tr>
+<td><code>E0011</code></td>
+<td>handler clause resumes more than once</td>
+<td><a href="../08-effects/">8</a> §8.3</td>
+</tr>
+<tr>
+<td><code>E0012</code></td>
+<td>unimplemented construct</td>
+<td><a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0013</code></td>
+<td>syntax error</td>
+<td><a href="../02-lexical/">2</a>, <a href="../03-grammar/">3</a>, <a href="../11-diagnostics/">11</a> §11.1</td>
+</tr>
+<tr>
+<td><code>E0014</code></td>
+<td>duplicate definition or handler clause</td>
+<td><a href="../07-declarations/">7</a> §7.1, <a href="../08-effects/">8</a> §8.3</td>
+</tr>
+<tr>
+<td><code>E0015</code></td>
+<td>record error / field suggestion</td>
+<td><a href="../05-types/">5</a> §5.6, <a href="../06-expressions/">6</a> §6.2, <a href="../11-diagnostics/">11</a> §11.3</td>
+</tr>
+<tr>
+<td><code>E0016</code></td>
+<td>handler error / effect suggestion</td>
+<td><a href="../08-effects/">8</a> §8.3, <a href="../11-diagnostics/">11</a> §11.3</td>
+</tr>
+<tr>
+<td><code>E0017</code></td>
+<td>application, arity or <code>with</code> error</td>
+<td><a href="../05-types/">5</a> §5.7, <a href="../06-expressions/">6</a> §6.1</td>
+</tr>
+<tr>
+<td><code>E0018</code></td>
+<td>inference limitation</td>
+<td><a href="../04-names/">4</a> §4.6, <a href="../05-types/">5</a> §5.8</td>
+</tr>
+<tr>
+<td><code>E0019</code></td>
+<td>memory exhaustion</td>
+<td><a href="../09-evaluation/">9</a> §9.9, <a href="../11-diagnostics/">11</a> §11.4</td>
+</tr>
+<tr>
+<td><code>E0020</code></td>
+<td>program failure / cycle</td>
+<td><a href="../09-evaluation/">9</a> §9.5, §9.9, <a href="../11-diagnostics/">11</a> §11.4</td>
+</tr>
+<tr>
+<td><code>E0021</code></td>
+<td>non-exhaustive <code>match</code></td>
+<td><a href="../06-expressions/">6</a> §6.6, <a href="../11-diagnostics/">11</a> §11.5</td>
+</tr>
+<tr>
+<td><code>E0022</code></td>
+<td>invalid configuration or warning group</td>
+<td><a href="../12-cli/">12</a> §12.4, §12.5</td>
+</tr>
+<tr>
+<td><code>E0023</code></td>
+<td>invalid or stale <code>ilyn</code> interface</td>
+<td><a href="../13-artifacts/">13</a> §13.2</td>
+</tr>
+<tr>
+<td><code>E0024</code></td>
+<td>invalid, stale or unsupported BAMSE archive</td>
+<td><a href="../13-artifacts/">13</a> §13.3</td>
+</tr>
+</tbody>
+</table>
+<p>Loader, <code>morko</code> and elaborator errors carry no code; see
+<a href="../11-diagnostics/">11</a> §11.2, §11.6 and <a href="../13-artifacts/">13</a> §13.6.</p>
+<h2 id="152-syntax-index">15.2. Syntax index<a class="headerlink" href="#152-syntax-index" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Where</th>
+<th>Grammar or rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>module Name</code> and export list</td>
+<td><a href="../04-names/">4</a> §4.3, <a href="../07-declarations/">7</a> §7.1</td>
+<td><a href="../03-grammar/">3</a> §3.1</td>
+</tr>
+<tr>
+<td><code>import name [...]</code>, <code>as</code> and <code>[_]</code></td>
+<td><a href="../04-names/">4</a> §4.3</td>
+<td><a href="../03-grammar/">3</a> §3.1</td>
+</tr>
+<tr>
+<td><code>import @native</code></td>
+<td><a href="../04-names/">4</a> §4.3, <a href="../10-standard-library/">10</a></td>
+<td><a href="../03-grammar/">3</a> §3.1</td>
+</tr>
+<tr>
+<td><code>import @package Module</code> and <code>import @package</code></td>
+<td><a href="../04-names/">4</a> §4.3, <a href="../13-artifacts/">13</a> §13.5</td>
+<td><a href="../03-grammar/">3</a> §3.1</td>
+</tr>
+<tr>
+<td><code>Module::Name</code> and <code>package::Module::Name</code> qualified names</td>
+<td><a href="../02-lexical/">2</a> §2.2, <a href="../04-names/">4</a> §4.2</td>
+<td><a href="../03-grammar/">3</a></td>
+</tr>
+<tr>
+<td>Line comment <code>//|</code>, block comment <code>/| ... |\</code></td>
+<td><a href="../02-lexical/">2</a> §2.1</td>
+<td><a href="../03-grammar/">3</a> §3.1</td>
+</tr>
+<tr>
+<td>Integer, float, string literals</td>
+<td><a href="../02-lexical/">2</a> §2.4</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Keywords and reserved tokens</td>
+<td><a href="../02-lexical/">2</a> §2.3</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>type Name [params] = type</code></td>
+<td><a href="../07-declarations/">7</a> §7.2</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>opaque type Name [params] = type</code></td>
+<td><a href="../05-types/">5</a> §5.2, <a href="../07-declarations/">7</a> §7.7</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>foreign 'lib' effect E ... end</code></td>
+<td><a href="../07-declarations/">7</a> §7.8, <a href="../08-effects/">8</a> §8.2</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>foreign 'lib' type Name close</code></td>
+<td><a href="../05-types/">5</a> §5.2.1, <a href="../07-declarations/">7</a> §7.8</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>using name = acquire in body</code></td>
+<td><a href="../06-expressions/">6</a> §6.7, <a href="../09-evaluation/">9</a> §9.11</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>C scalar types <code>CInt8</code>..<code>CDouble</code></td>
+<td><a href="../05-types/">5</a> §5.1, <a href="../10-standard-library/">10</a> §10.2.19</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td><code>enum Name [params] | Case ...</code></td>
+<td><a href="../07-declarations/">7</a> §7.3</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>effect Name ... end</code></td>
+<td><a href="../07-declarations/">7</a> §7.4, <a href="../08-effects/">8</a> §8.2</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>row Name [params] = effect-row</code></td>
+<td><a href="../07-declarations/">7</a> §7.5</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>funct name [T] {| R} (...) : ... = block</code></td>
+<td><a href="../07-declarations/">7</a> §7.6</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td><code>module val name : T = expr</code></td>
+<td><a href="../07-declarations/">7</a> §7.9</td>
+<td><a href="../03-grammar/">3</a> §3.2</td>
+</tr>
+<tr>
+<td>Type application <code>Name#[...]</code></td>
+<td><a href="../05-types/">5</a> §5.3</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td>Function type <code>A -&gt; B</code>, <code>A -&gt; {E} B</code>, <code>A -&gt; `R B</code></td>
+<td><a href="../05-types/">5</a> §5.4</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td>Pending row <code>@</code> on an aggregate</td>
+<td><a href="../05-types/">5</a> §5.5</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td>Record type <code>#{val x : T}</code></td>
+<td><a href="../05-types/">5</a> §5.6</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td>Array type <code>[T]</code>, pair type <code>(A, B)</code>, unit <code>()</code></td>
+<td><a href="../05-types/">5</a> §5.1</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td><code>forall</code> in an annotation</td>
+<td><a href="../05-types/">5</a> §5.7</td>
+<td><a href="../03-grammar/">3</a> §3.3</td>
+</tr>
+<tr>
+<td><code>with</code> type/effect arguments</td>
+<td><a href="../05-types/">5</a> §5.7</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Application, operator precedence, backticks</td>
+<td><a href="../06-expressions/">6</a> §6.1</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Array and pair expressions</td>
+<td><a href="../06-expressions/">6</a> §6.2</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Record literal and update</td>
+<td><a href="../06-expressions/">6</a> §6.2</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Record projection <code>r@x</code> and path <code>r@a@b</code></td>
+<td><a href="../06-expressions/">6</a> §6.2, <a href="../04-names/">4</a> §4.2</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Lambda <code>{ params [: T] = block }</code></td>
+<td><a href="../06-expressions/">6</a> §6.3</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Block <code>( stat ; ... )</code>, <code>val</code>, <code>var</code>, <code>imm</code>, <code>let</code></td>
+<td><a href="../04-names/">4</a> §4.5, <a href="../06-expressions/">6</a> §6.3</td>
+<td><a href="../03-grammar/">3</a> §3.6</td>
+</tr>
+<tr>
+<td>Assignment <code>x := e</code> and path assignment <code>r@a := e</code></td>
+<td><a href="../04-names/">4</a> §4.5, <a href="../09-evaluation/">9</a> §9.4</td>
+<td><a href="../03-grammar/">3</a> §3.6</td>
+</tr>
+<tr>
+<td><code>if ... then ... else ...</code></td>
+<td><a href="../06-expressions/">6</a> §6.4</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td><code>let ... in ...</code></td>
+<td><a href="../06-expressions/">6</a> §6.4</td>
+<td><a href="../03-grammar/">3</a> §3.6</td>
+</tr>
+<tr>
+<td><code>match ... to | pattern =&gt; ...</code></td>
+<td><a href="../06-expressions/">6</a> §6.4, §6.5</td>
+<td><a href="../03-grammar/">3</a> §3.5</td>
+</tr>
+<tr>
+<td>Patterns: wildcard, variable, literal, constructor, tuple, array, record, <code>as</code>, cast, <code>val</code>, starts/ends</td>
+<td><a href="../06-expressions/">6</a> §6.5</td>
+<td><a href="../03-grammar/">3</a> §3.5</td>
+</tr>
+<tr>
+<td><code>under ... to ... handle ...</code> and <code>then</code></td>
+<td><a href="../08-effects/">8</a> §8.3, §8.4</td>
+<td><a href="../03-grammar/">3</a> §3.4</td>
+</tr>
+<tr>
+<td>Assignment operator <code>&lt;-</code></td>
+<td><a href="../02-lexical/">2</a> §2.3 (reserved only)</td>
+<td><a href="../03-grammar/">3</a> §3.1</td>
+</tr>
+<tr>
+<td><code>|-&gt;</code>, <code>&lt;-|</code> patterns</td>
+<td><a href="../02-lexical/">2</a> §2.5, <a href="../06-expressions/">6</a> §6.5</td>
+<td><a href="../03-grammar/">3</a> §3.5</td>
+</tr>
+</tbody>
+</table>
+<h2 id="153-term-index">15.3. Term index<a class="headerlink" href="#153-term-index" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Chapter or section</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>alias, type</td>
+<td><a href="../05-types/">5</a> §5.2, <a href="../07-declarations/">7</a> §7.2</td>
+</tr>
+<tr>
+<td>application</td>
+<td><a href="../06-expressions/">6</a> §6.1</td>
+</tr>
+<tr>
+<td>array</td>
+<td><a href="../05-types/">5</a> §5.1, <a href="../06-expressions/">6</a> §6.2</td>
+</tr>
+<tr>
+<td>assignment, path</td>
+<td><a href="../09-evaluation/">9</a> §9.4</td>
+</tr>
+<tr>
+<td>binding</td>
+<td><a href="../04-names/">4</a> §4.5</td>
+</tr>
+<tr>
+<td>BAMSE archive</td>
+<td><a href="../13-artifacts/">13</a> §13.3</td>
+</tr>
+<tr>
+<td>block</td>
+<td><a href="../06-expressions/">6</a> §6.3, <a href="../09-evaluation/">9</a> §9.3</td>
+</tr>
+<tr>
+<td>call-by-need</td>
+<td><a href="../09-evaluation/">9</a> §9.1</td>
+</tr>
+<tr>
+<td>cell, <code>var</code></td>
+<td><a href="../04-names/">4</a> §4.5, <a href="../09-evaluation/">9</a> §9.4</td>
+</tr>
+<tr>
+<td>conformance suite</td>
+<td><a href="../01-scope/">1</a> §1.4</td>
+</tr>
+<tr>
+<td>constructor</td>
+<td><a href="../06-expressions/">6</a> §6.5, <a href="../07-declarations/">7</a> §7.3</td>
+</tr>
+<tr>
+<td>declaration order</td>
+<td><a href="../07-declarations/">7</a> §7.1</td>
+</tr>
+<tr>
+<td>deprecation</td>
+<td><a href="../14-compatibility/">14</a> §14.3</td>
+</tr>
+<tr>
+<td>diagnostic</td>
+<td><a href="../11-diagnostics/">11</a></td>
+</tr>
+<tr>
+<td>effect</td>
+<td><a href="../08-effects/">8</a> §8.1, §8.2</td>
+</tr>
+<tr>
+<td>effect row</td>
+<td><a href="../05-types/">5</a> §5.4, <a href="../08-effects/">8</a> §8.1</td>
+</tr>
+<tr>
+<td>enumeration</td>
+<td><a href="../07-declarations/">7</a> §7.3</td>
+</tr>
+<tr>
+<td>exhaustiveness</td>
+<td><a href="../06-expressions/">6</a> §6.6</td>
+</tr>
+<tr>
+<td>export</td>
+<td><a href="../04-names/">4</a> §4.3</td>
+</tr>
+<tr>
+<td>expression</td>
+<td><a href="../06-expressions/">6</a></td>
+</tr>
+<tr>
+<td>field mutability</td>
+<td><a href="../05-types/">5</a> §5.6</td>
+</tr>
+<tr>
+<td><code>force</code></td>
+<td><a href="../09-evaluation/">9</a> §9.7</td>
+</tr>
+<tr>
+<td>function</td>
+<td><a href="../07-declarations/">7</a> §7.6</td>
+</tr>
+<tr>
+<td>generalization</td>
+<td><a href="../05-types/">5</a> §5.7</td>
+</tr>
+<tr>
+<td>handler</td>
+<td><a href="../08-effects/">8</a> §8.3, §8.4</td>
+</tr>
+<tr>
+<td><code>ilyn</code> interface</td>
+<td><a href="../13-artifacts/">13</a> §13.2</td>
+</tr>
+<tr>
+<td><code>imm</code> snapshot</td>
+<td><a href="../04-names/">4</a> §4.5, <a href="../09-evaluation/">9</a> §9.6</td>
+</tr>
+<tr>
+<td>import</td>
+<td><a href="../04-names/">4</a> §4.3</td>
+</tr>
+<tr>
+<td>keyword</td>
+<td><a href="../02-lexical/">2</a> §2.3</td>
+</tr>
+<tr>
+<td>lambda</td>
+<td><a href="../06-expressions/">6</a> §6.3</td>
+</tr>
+<tr>
+<td>literal</td>
+<td><a href="../02-lexical/">2</a> §2.4</td>
+</tr>
+<tr>
+<td><code>marr.av</code></td>
+<td><a href="../12-cli/">12</a> §12.4, <a href="../13-artifacts/">13</a> §13.1</td>
+</tr>
+<tr>
+<td><code>morko.av</code>, <code>morko.lock</code></td>
+<td><a href="../13-artifacts/">13</a> §13.4</td>
+</tr>
+<tr>
+<td><code>match</code></td>
+<td><a href="../06-expressions/">6</a> §6.4, §6.6</td>
+</tr>
+<tr>
+<td>module</td>
+<td><a href="../04-names/">4</a> §4.3, <a href="../07-declarations/">7</a> §7.1</td>
+</tr>
+<tr>
+<td>name, qualified</td>
+<td><a href="../02-lexical/">2</a> §2.2, <a href="../04-names/">4</a> §4.2</td>
+</tr>
+<tr>
+<td>namespace</td>
+<td><a href="../04-names/">4</a> §4.1</td>
+</tr>
+<tr>
+<td>native module</td>
+<td><a href="../04-names/">4</a> §4.7, <a href="../10-standard-library/">10</a></td>
+</tr>
+<tr>
+<td>package</td>
+<td><a href="../13-artifacts/">13</a> §13.4, §13.5</td>
+</tr>
+<tr>
+<td>pair</td>
+<td><a href="../05-types/">5</a> §5.1, <a href="../06-expressions/">6</a> §6.2</td>
+</tr>
+<tr>
+<td>pattern</td>
+<td><a href="../06-expressions/">6</a> §6.5</td>
+</tr>
+<tr>
+<td>pending row</td>
+<td><a href="../05-types/">5</a> §5.5</td>
+</tr>
+<tr>
+<td>polymorphism</td>
+<td><a href="../05-types/">5</a> §5.4, §5.7</td>
+</tr>
+<tr>
+<td>record</td>
+<td><a href="../05-types/">5</a> §5.6, <a href="../06-expressions/">6</a> §6.2</td>
+</tr>
+<tr>
+<td>recursion</td>
+<td><a href="../04-names/">4</a> §4.6</td>
+</tr>
+<tr>
+<td>reserved token</td>
+<td><a href="../02-lexical/">2</a> §2.3</td>
+</tr>
+<tr>
+<td><code>resume</code></td>
+<td><a href="../08-effects/">8</a> §8.3, §8.4</td>
+</tr>
+<tr>
+<td>foreign handle</td>
+<td><a href="../05-types/">5</a> §5.2.1, <a href="../09-evaluation/">9</a> §9.11</td>
+</tr>
+<tr>
+<td>FFI conversions</td>
+<td><a href="../10-standard-library/">10</a> §10.2.19</td>
+</tr>
+<tr>
+<td><code>using</code> lifetime</td>
+<td><a href="../06-expressions/">6</a> §6.7, <a href="../09-evaluation/">9</a> §9.11</td>
+</tr>
+<tr>
+<td>row alias</td>
+<td><a href="../07-declarations/">7</a> §7.5</td>
+</tr>
+<tr>
+<td>shadowing</td>
+<td><a href="../04-names/">4</a> §4.4</td>
+</tr>
+<tr>
+<td>snapshot, <code>imm</code></td>
+<td><a href="../09-evaluation/">9</a> §9.6</td>
+</tr>
+<tr>
+<td>standard library</td>
+<td><a href="../10-standard-library/">10</a></td>
+</tr>
+<tr>
+<td><code>then</code> clause</td>
+<td><a href="../08-effects/">8</a> §8.3</td>
+</tr>
+<tr>
+<td>type</td>
+<td><a href="../05-types/">5</a></td>
+</tr>
+<tr>
+<td>type argument, <code>with</code></td>
+<td><a href="../05-types/">5</a> §5.7</td>
+</tr>
+<tr>
+<td>unification</td>
+<td><a href="../05-types/">5</a> §5.8</td>
+</tr>
+<tr>
+<td><code>val</code></td>
+<td><a href="../04-names/">4</a> §4.5</td>
+</tr>
+<tr>
+<td><code>var</code></td>
+<td><a href="../04-names/">4</a> §4.5, <a href="../09-evaluation/">9</a> §9.4</td>
+</tr>
+<tr>
+<td><code>whnf</code></td>
+<td><a href="../09-evaluation/">9</a> §9.7</td>
+</tr>
+<tr>
+<td>warning, unused</td>
+<td><a href="../12-cli/">12</a> §12.5</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

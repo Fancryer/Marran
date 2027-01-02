@@ -1,0 +1,4082 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/13-artifacts/">
+      
+      
+        <link rel="prev" href="../12-cli/">
+      
+      
+        <link rel="next" href="../14-compatibility/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>13. Artifacts and formats - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#13-artifacts-and-formats" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              13. Artifacts and formats
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#131-the-av-data-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1. The Av data profiles
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.1. The Av data profiles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1311-common-data-core" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1.1. Common data core
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1312-configuration-profile-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1.2. Configuration profile schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1313-canonical-writer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1.3. Canonical writer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#132-the-ilyn-interface-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2. The ilyn interface format
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.2. The ilyn interface format">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1321-files-and-directories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.1. Files and directories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1322-the-document-envelope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.2. The document envelope
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1323-payload-types-rows-effects-and-schemes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.3. Payload types, rows, effects and schemes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1324-canonical-form-and-hashing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.4. Canonical form and hashing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1325-foreign-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.5. Foreign declarations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#133-bamse-archives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3. BAMSE archives
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.3. BAMSE archives">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1331-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.1. Conventions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1332-file-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.2. File layout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1333-sections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.3. Sections
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1334-linking-and-initialization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.4. Linking and initialization
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1335-determinism" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.5. Determinism
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1336-the-marrbamse-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.6. The marr.bamse index
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1337-loader-checks-and-e0024" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.7. Loader checks and E0024
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#134-package-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4. Package files
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.4. Package files">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1341-morkoav" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.1. morko.av
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1342-package-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.2. Package names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1343-morkolock" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.3. morko.lock
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1344-registry-entries-and-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.4. Registry entries and pages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1345-the-package-tarball" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.5. The package tarball
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1346-format-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.6. Format versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1347-documentation-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.7. Documentation files
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#135-package-caches-and-containment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.5. Package caches and containment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#136-package-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.6. Package errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#137-conformance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.7. Conformance
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#131-the-av-data-profiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1. The Av data profiles
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.1. The Av data profiles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1311-common-data-core" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1.1. Common data core
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1312-configuration-profile-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1.2. Configuration profile schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1313-canonical-writer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.1.3. Canonical writer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#132-the-ilyn-interface-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2. The ilyn interface format
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.2. The ilyn interface format">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1321-files-and-directories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.1. Files and directories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1322-the-document-envelope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.2. The document envelope
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1323-payload-types-rows-effects-and-schemes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.3. Payload types, rows, effects and schemes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1324-canonical-form-and-hashing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.4. Canonical form and hashing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1325-foreign-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.2.5. Foreign declarations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#133-bamse-archives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3. BAMSE archives
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.3. BAMSE archives">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1331-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.1. Conventions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1332-file-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.2. File layout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1333-sections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.3. Sections
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1334-linking-and-initialization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.4. Linking and initialization
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1335-determinism" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.5. Determinism
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1336-the-marrbamse-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.6. The marr.bamse index
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1337-loader-checks-and-e0024" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.3.7. Loader checks and E0024
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#134-package-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4. Package files
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13.4. Package files">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1341-morkoav" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.1. morko.av
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1342-package-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.2. Package names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1343-morkolock" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.3. morko.lock
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1344-registry-entries-and-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.4. Registry entries and pages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1345-the-package-tarball" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.5. The package tarball
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1346-format-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.6. Format versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1347-documentation-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.4.7. Documentation files
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#135-package-caches-and-containment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.5. Package caches and containment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#136-package-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.6. Package errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#137-conformance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13.7. Conformance
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/13-artifacts.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="13-artifacts-and-formats">13. Artifacts and formats<a class="headerlink" href="#13-artifacts-and-formats" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This chapter specifies the file formats a Mårran compiler writes and reads:
+the Av data profiles, the <code>ilyn</code> interface schema, the BAMSE archive and its
+index, and the <code>morko</code> package formats.  The language surface is specified in
+chapters <a href="../02-lexical/">2</a>–<a href="../09-evaluation/">9</a>; the formats here carry its
+results.</p>
+<h2 id="131-the-av-data-profiles">13.1. The Av data profiles<a class="headerlink" href="#131-the-av-data-profiles" title="Permanent link">&para;</a></h2>
+<p>The base grammar is Av <code>0.2</code>.  Av <code>0.3</code> is out of scope.  Mårran uses two
+strict profiles of Av, sharing one lexer and one data parser:</p>
+<ul>
+<li><code>marr.av</code> and <code>morko.av</code> are the <strong>configuration profile</strong>.  A person writes
+  them, so <code>:</code> and <code>,</code> are optional.</li>
+<li><code>ilyn</code>, <code>morko.lock</code>, registry entries and registry pages are the
+  <strong>interface profile</strong>.  They are data-only, canonical and strict: <code>:</code> is
+  required, and generated files carry no comments.</li>
+</ul>
+<h3 id="1311-common-data-core">13.1.1. Common data core<a class="headerlink" href="#1311-common-data-core" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>document  := entries? EOF                     ; configuration profile
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>           | '{' entries? '}' EOF             ; interface profile
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>entries   := entry (','? entry)* ','?
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>entry     := key ':'? value                   ; configuration profile
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>           | key ':' value                    ; interface profile, ':' required
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>key       := atom | string
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>value     := atom | string | int | list | map
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>atom      := [A-Za-z_][A-Za-z0-9_]*
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>string    := '"' character* '"'
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>int       := '-'? [0-9]+
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>list      := '[' (value (','? value)* ','?)? ']'
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>map       := '{' entries? '}'
+</code></pre></div>
+<p>Whitespace separates tokens.  A comment starts with <code>;</code> and runs to the end of
+the line.  Strings are UTF-8 and use the Av escapes <code>\"</code>, <code>\\</code>, <code>\b</code>, <code>\f</code>,
+<code>\n</code>, <code>\r</code>, <code>\t</code> and <code>\uXXXX</code>.</p>
+<p>Both profiles reject: floats (<code>1.5</code>, <code>1e3</code>), hexadecimal integers (<code>#ff</code>),
+<code>bytes</code> literals (<code>(#ff #00)</code>), declaration entries (<code>name := value</code>,
+<code>name ::= value</code>), variable references (<code>'name</code>) and references (<code>exp.name</code>),
+borrow operators (<code>~ + | &amp; - ^ @</code> and their word spellings), and string
+interpolation (<code>\(exp)</code>).  <code>;</code> always starts a comment, never a terminator.
+A reader reports these as profile errors.</p>
+<p>All Mårran names, including <code>Base::map</code>, <code>#Some</code> and <code>Box#[Int]</code>, are written
+as strings.  If a tag collides with a reserved Av word (<code>true</code>, <code>false</code>, <code>nil</code>,
+<code>null</code>, <code>overlay</code>, <code>unite</code>, <code>default</code>, <code>intersect</code>, <code>differ</code>, <code>either</code>,
+<code>push</code>), write it as a string.</p>
+<h3 id="1312-configuration-profile-schema">13.1.2. Configuration profile schema<a class="headerlink" href="#1312-configuration-profile-schema" title="Permanent link">&para;</a></h3>
+<p><code>marr.av</code> has bare entries at the top level or one map.  Its schema, defaults,
+search order and layers are specified in <a href="../12-cli/">chapter 12</a> §12.4.
+Relative paths in a configuration file resolve against that file's directory;
+a path on the command line resolves against the working directory.  Unknown
+keys, duplicate keys and wrong types are errors.</p>
+<h3 id="1313-canonical-writer">13.1.3. Canonical writer<a class="headerlink" href="#1313-canonical-writer" title="Permanent link">&para;</a></h3>
+<p>The interface writer must produce the same bytes for the same data on every
+platform:</p>
+<ul>
+<li>UTF-8, LF line endings, no BOM.</li>
+<li>Top-level keys are written in schema order.  Every <code>:</code> is explicit.</li>
+<li>A map is written one entry per line.  A list is written one item per line
+  when it contains a map or is long; a short list of atoms, strings or integers
+  may stay on one line with <code>,</code> between items.</li>
+<li>Multi-line entries and items are separated by a newline; there are no
+  trailing commas and no comments.</li>
+<li>Strings escape <code>"</code>, <code>\</code>, and control characters; other Unicode is written
+  as UTF-8.</li>
+<li>Lists whose order is not semantic are sorted: modules and index entries by
+  key, dependencies by unit, published names by <code>(kind, name)</code>, declarations
+  and values by name, constructors and operations by name.</li>
+<li>Integers are decimal, without <code>+</code>, leading zeros, floats or hex.</li>
+</ul>
+<p>The same writer is used for files and for <code>publicHash</code>.</p>
+<h2 id="132-the-ilyn-interface-format">13.2. The <code>ilyn</code> interface format<a class="headerlink" href="#132-the-ilyn-interface-format" title="Permanent link">&para;</a></h2>
+<p>An interface is the public boundary of one <strong>compilation unit</strong>, which is one
+module or one strongly connected component of mutually importing modules.</p>
+<h3 id="1321-files-and-directories">13.2.1. Files and directories<a class="headerlink" href="#1321-files-and-directories" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>project/
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  marr.av
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  src/
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    Main.marr
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    Base.marr
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    A.marr
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    B.marr
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>  .marran/
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>    ilyn/
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>      Base.ilyn
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>      A+B-&lt;hash&gt;.ilyn
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>      marr.ilyn
+</code></pre></div>
+<ul>
+<li>A unit file (<code>Base.ilyn</code>) contains exactly one unit.</li>
+<li><code>marr.ilyn</code> is the project document: it always has an index, and it may
+  also carry the full units as a bundle.</li>
+<li>The directory is <code>.marran/ilyn</code>; it is generated and not committed.</li>
+<li>A cycle file is named from the sorted module keys plus a short hash, for
+  example <code>A+B-8f14e45f.ilyn</code>.  The index maps module keys and aliases to unit
+  files.</li>
+<li>Native and built-in interfaces are embedded in the compiler, never in the
+  project build directory.</li>
+</ul>
+<p>A write failure is <code>E0023</code>.</p>
+<h3 id="1322-the-document-envelope">13.2.2. The document envelope<a class="headerlink" href="#1322-the-document-envelope" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nl">format</span><span class="p">:</span><span class="w"> </span><span class="s2">"ilyn"</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nl">formatVersion</span><span class="p">:</span><span class="w"> </span><span class="mi">4</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nl">compilerVersion</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.3.0.9"</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nl">index</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>?
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span><span class="nl">units</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>?
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li>A unit file has <code>units</code> with exactly one element and no <code>index</code>.</li>
+<li>A working <code>marr.ilyn</code> has <code>index</code> and no <code>units</code>.</li>
+<li>A distribution <code>marr.ilyn</code> has both: the index and the full units.</li>
+<li><code>formatVersion</code> is the schema version.  Version <code>1</code> is the original schema;
+  version <code>2</code> adds the <code>bytes</code> type tag; version <code>3</code> adds opaque types; version
+  <code>4</code> adds declaration documentation fields (<code>doc</code>), and the current writer
+  emits <code>4</code>.  A reader accepts versions 1–4 and rejects any other version
+  (<code>E0023</code>).</li>
+<li><code>compilerVersion</code> is the package version of the compiler that wrote the
+  file.  A consumer of an interface treats a different <code>compilerVersion</code> as a
+  stale file; <code>0.3.0</code> writes interfaces but does not read them back as a
+  cache, so the field changes no build result.</li>
+</ul>
+<p>A unit record:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nl">key</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Base.marr"</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nl">publicHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nl">deps</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nl">unit</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Lib.marr"</span><span class="p">,</span><span class="w"> </span><span class="nl">publicHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nl">modules</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="p">}</span>
+</code></pre></div>
+<p>A module record:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nl">key</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Base.marr"</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span><span class="nl">header</span><span class="p">:</span><span class="w"> </span><span class="s2">"Base"</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span><span class="nl">doc</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span>?
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span><span class="nl">names</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Base"</span><span class="p">]</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">  </span><span class="nl">source</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Base.marr"</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">  </span><span class="nl">sourceHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">  </span><span class="nl">publicHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">  </span><span class="nl">published</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="w">  </span><span class="nl">values</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="w">  </span><span class="nl">types</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="w">  </span><span class="nl">effects</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="w">  </span><span class="nl">rows</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="w">  </span><span class="nl">support</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nl">types</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">],</span><span class="w"> </span><span class="nl">effects</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">],</span><span class="w"> </span><span class="nl">rows</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="w">  </span><span class="nl">spans</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>key</code> is the normalized source path relative to the project root.  A source
+  outside the root gets a logical key (for example <code>external/&lt;sha256&gt;</code>) and a
+  <code>source</code> hint.</li>
+<li><code>header</code> is the name written in <code>module ...</code>.</li>
+<li><code>doc</code> is the documentation attached to the module header, omitted when
+  absent (formatVersion 4 and later).</li>
+<li><code>names</code> is the header name plus the file's base name, deduplicated; these
+  are the spellings <code>import</code> and <code>M::x</code> may use.</li>
+<li><code>source</code> is the source path, relative to the project root when possible.</li>
+<li><code>sourceHash</code> is the hash of the normalized source text: UTF-8, LF, no BOM.</li>
+<li><code>publicHash</code> is the hash of the module's canonical public surface.</li>
+<li><code>published</code> is the name table the module offers to an importer, including
+  re-exports.  A <code>published</code> entry is:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="p">{</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"map"</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nl">kind</span><span class="p">:</span><span class="w"> </span><span class="s2">"funct"</span><span class="w">          </span><span class="c1">; funct | val | type | enum | effect | row</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nl">origin</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Base.marr"</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span><span class="nl">target</span><span class="p">:</span><span class="w"> </span><span class="s2">"map"</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span><span class="nl">originPublicHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>?<span class="w">   </span><span class="c1">; re-exports only</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">  </span><span class="nl">enum</span><span class="p">:</span><span class="w"> </span><span class="s2">"Maybe"</span>?<span class="w">         </span><span class="c1">; constructors only</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">  </span><span class="nl">op</span><span class="p">:</span><span class="w"> </span><span class="s2">"read"</span>?<span class="w">            </span><span class="c1">; effect operations only</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="p">}</span>
+</code></pre></div>
+<p>A re-export keeps the origin of the declaration, not the module that
+re-exported it.  Constructors and effect operations are derived from the
+enumeration or effect definition, not duplicated in <code>values</code>.  <code>values</code> holds
+top-level <code>funct</code> and <code>module val</code> declarations; a constant is published with
+kind <code>val</code>.</p>
+<p><code>support</code> holds the private type, effect and row definitions reachable from
+the public surface, transitively within the same module.  It is sorted,
+deduplicated and participates in <code>publicHash</code>.</p>
+<p>An index entry:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nl">module</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Base.marr"</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="nl">names</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Base"</span><span class="p">]</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">  </span><span class="nl">unit</span><span class="p">:</span><span class="w"> </span><span class="s2">"Base.ilyn"</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">  </span><span class="nl">publicHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="p">}</span>
+</code></pre></div>
+<p>The index is the list of units a built tree contains.  <code>build</code> writes it and
+<code>run</code>, <code>test</code> and <code>dump bamse</code> read it.  <code>0.3.0</code> does not scan unit files or
+rebuild a missing or stale index: such an index is <code>E0024</code>, and the message
+asks for <code>marran build</code>.</p>
+<h3 id="1323-payload-types-rows-effects-and-schemes">13.2.3. Payload types, rows, effects and schemes<a class="headerlink" href="#1323-payload-types-rows-effects-and-schemes" title="Permanent link">&para;</a></h3>
+<p>References are either <code>{ module: "src/Base.marr", name: "Maybe" }</code> or
+<code>{ native: "Int" }</code>.  Binders are grouped by sort:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>vars := {
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>  types:   [binder]
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>  effects: [binder]
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>  rows:    [binder]
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>}
+</code></pre></div>
+<p>Binder names are canonical (<code>a0</code>, <code>a1</code>, ... for types; <code>e0</code>, ... for effects;
+<code>r0</code>, ... for rows), globally unique inside one declaration.  The order of
+each binder list is semantic and preserved.  A <code>display</code> hint maps canonical
+binders to source spellings:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>display := { names: { "a0": "T", "r0": "R" } }
+</code></pre></div>
+<p>It is written only when a source spelling differs, and is excluded from
+<code>publicHash</code>.</p>
+<p>Types:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>type :=
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    { tag: "int" }
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>  | { tag: "float" }
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>  | { tag: "boolean" }
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>  | { tag: "string" }
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>  | { tag: "bytes" }                      ; formatVersion 2 and later
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>  | { tag: "unit" }
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>  | { tag: "nothing" }
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>  | { tag: "ref", ref: ref }
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>  | { tag: "array", elem: type, row: row }
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>  | { tag: "pair", first: type, second: type, row: row }
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>  | { tag: "funct", arg: type, ret: type, row: row }
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>  | { tag: "record", fields: [field], row: row }
+<a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>  | { tag: "enum", ref: ref,
+<a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a>      types: [type-arg], effects: [effect], rows: [row] }
+<a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a>  | { tag: "var", name: binder }
+<a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a>  | { tag: "forall", vars: vars, lacks: lacks, body: type }
+<a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a>
+<a id="__codelineno-9-19" name="__codelineno-9-19" href="#__codelineno-9-19"></a>type-arg := the grammar of `type` without the `forall` case
+<a id="__codelineno-9-20" name="__codelineno-9-20" href="#__codelineno-9-20"></a>
+<a id="__codelineno-9-21" name="__codelineno-9-21" href="#__codelineno-9-21"></a>field := { mut: "val" | "var" | "imm", name: "x", type: type, doc: "..."? }
+</code></pre></div>
+<p><code>type-arg</code> is <code>forall</code>-free.  A <code>type</code> field, array element, pair component or
+function argument may contain a <code>forall</code>; nominal argument groups may not.
+<code>bytes</code> appears in version 2 and later; a version-1 document cannot contain
+it.  Record and enumeration fields always carry their mutability.</p>
+<p>Rows and effects:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>row :=
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    { tag: "closed", effects: [effect] }
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>  | { tag: "open", effects: [effect], tail: binder }
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>  | { tag: "var", name: binder }
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>effect :=
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>    { tag: "effect", ref: ref,
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>      types: [type-arg], effects: [effect], rows: [row] }
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>  | { tag: "var", name: binder }
+</code></pre></div>
+<p><code>lacks</code> stores effect identities:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>lacks := {
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>  effects: [ { var: binder, without: [effect] } ]
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>  rows:    [ { var: binder, without: [effect] } ]
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>}
+</code></pre></div>
+<p><code>without</code> is a sorted, deduplicated set.  <code>welds</code> is the plain union of rows
+and is not stored; <code>fuses</code> does not appear in the schema.</p>
+<p>A value scheme is:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>scheme := {
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>  vars: vars
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>  lacks: lacks
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>  type: type
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>}
+</code></pre></div>
+<p>Declarations:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>type-def :=
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>    { kind: "alias", name: "Pair", vars: vars, body: type,
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>      doc: "..."?, display: display? }
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>  | { kind: "enum", name: "Maybe", vars: vars, cases: [case],
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>      doc: "..."?, display: display? }
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>  | { kind: "opaque", name: "Id", vars: vars,
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>      doc: "..."?, display: display? }
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>  | { kind: "foreign", name: "Db", library: "db", close: "close",
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a>      doc: "..."? }
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a>
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>case := { name: "Some", fields: [field], doc: "..."? }
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>effect-def := {
+<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a>  name: "State"
+<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a>  vars: vars
+<a id="__codelineno-13-16" name="__codelineno-13-16" href="#__codelineno-13-16"></a>  operations: [operation]
+<a id="__codelineno-13-17" name="__codelineno-13-17" href="#__codelineno-13-17"></a>  doc: "..."?
+<a id="__codelineno-13-18" name="__codelineno-13-18" href="#__codelineno-13-18"></a>  display: display?
+<a id="__codelineno-13-19" name="__codelineno-13-19" href="#__codelineno-13-19"></a>}
+<a id="__codelineno-13-20" name="__codelineno-13-20" href="#__codelineno-13-20"></a>
+<a id="__codelineno-13-21" name="__codelineno-13-21" href="#__codelineno-13-21"></a>operation := { name: "get", type: type, doc: "..."? }   ; a funct type
+<a id="__codelineno-13-22" name="__codelineno-13-22" href="#__codelineno-13-22"></a>
+<a id="__codelineno-13-23" name="__codelineno-13-23" href="#__codelineno-13-23"></a>row-def := { name: "Console", vars: vars, body: row, doc: "..."?, display: display? }
+<a id="__codelineno-13-24" name="__codelineno-13-24" href="#__codelineno-13-24"></a>
+<a id="__codelineno-13-25" name="__codelineno-13-25" href="#__codelineno-13-25"></a>value-def := { name: "id", scheme: scheme, doc: "..."?, display: display? }
+</code></pre></div>
+<p>An alias stores its body, not its expansion.  An enumeration is nominal and
+stores its cases.  A row alias expands.  A <code>span</code> is:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>span := {
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>  kind: "funct" | "val" | "type" | "enum" | "effect" | "row"
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>  name: "map"
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>  start: [line, column]
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>  end:   [line, column]
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>}
+</code></pre></div>
+<p><code>spans</code> are sorted by <code>(kind, name)</code>; a declaration without a span is omitted.
+Constructors and operations do not get separate entries.</p>
+<p>The encoding follows the first-order discipline of <a href="../05-types/">chapter 5</a>:
+full application only, no <code>forall</code> in type arguments, non-recursive aliases,
+rows as ACUI sets with a tail, an occurs check across sorts, and structural
+sort checking.  The current exact-equality label matcher is sound but not
+principal; that is an implementation limitation of <code>0.3.0</code>, not a
+permission to change the schema.</p>
+<h3 id="1324-canonical-form-and-hashing">13.2.4. Canonical form and hashing<a class="headerlink" href="#1324-canonical-form-and-hashing" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Binder names are assigned <code>a0, a1, ...</code>, <code>e0, ...</code>, <code>r0, ...</code> in traversal
+  order; a nested <code>forall</code> gets fresh names.</li>
+<li>Effects in <code>RClosed</code> and <code>ROpen</code> are sorted by canonical encoding and
+  deduplicated; an <code>ROpen</code> tail is written after the effects.</li>
+<li>Record fields are sorted by name; enumeration cases and effect operations
+  are sorted by name.  Duplicate fields, cases or operations are rejected.</li>
+<li><code>published</code> is sorted by <code>(kind, name)</code>; declarations and values by name;
+  every <code>lacks</code> entry by binder; every <code>without</code> set by effect identity.</li>
+<li>Argument groups keep the order <code>types</code>, <code>effects</code>, <code>rows</code>; within a group
+  the order is positional.  Every <code>vars</code> and every nominal application writes
+  all three groups, even when empty.</li>
+<li><code>display</code>, <code>doc</code> and <code>spans</code> are stored but never hashed.</li>
+</ul>
+<p><code>sourceHash</code> is <code>sha256:</code> plus the lowercase hex SHA-256 of the normalized
+source text: UTF-8 without BOM, LF line endings.  Comments and whitespace are
+preserved.</p>
+<p>A module's <code>publicHash</code> is the hash of the canonical public form: <code>header</code>,
+<code>names</code>, <code>published</code>, <code>values</code>, <code>types</code>, <code>effects</code>, <code>rows</code> and <code>support</code>.  It
+excludes <code>key</code>, <code>source</code>, <code>sourceHash</code>, <code>spans</code>, <code>display</code> and <code>deps</code>.  A
+unit's <code>publicHash</code> is the hash of its sorted module public hashes.  <code>deps</code>
+stores <code>{ unit, publicHash }</code> sorted by unit and is excluded from the unit's
+own <code>publicHash</code>.</p>
+<p><code>0.3.0</code> does not implement incremental rechecking.  Every command that
+writes interfaces checks the sources it was given and rewrites them; no
+<code>sourceHash</code> or <code>publicHash</code> is consulted to skip a unit.  The hashes and
+<code>deps</code> are recorded so a later compiler can decide what to recheck, but they
+are not a cache in this release.</p>
+<h3 id="1325-foreign-declarations">13.2.5. Foreign declarations<a class="headerlink" href="#1325-foreign-declarations" title="Permanent link">&para;</a></h3>
+<p>The <code>ilyn</code> interface carries <code>foreign</code> and <code>opaque</code> declarations: an opaque
+declaration's name and parameters without its representation, a foreign type's
+logical library and <code>close</code> name, and a foreign effect's logical library,
+operations, C symbols and signatures (<a href="#132-the-ilyn-interface-format">§13.2</a>).
+BAMSE code carries only the compiled subset; a function that uses FFI,
+<code>using</code> or an opaque boundary stays interpreted and is reached through the
+unit's import table, so the same unit can run on the interpreter and through
+TROLL.  A BAMSE unit that calls FFI is platform specific because it names the
+logical library and target of its <code>marr.av</code> manifest.</p>
+<h2 id="133-bamse-archives">13.3. BAMSE archives<a class="headerlink" href="#133-bamse-archives" title="Permanent link">&para;</a></h2>
+<p>BAMSE (Bytecode Archive for Mårran Stack Evaluation) is the binary archive that
+TROLL executes.  The interpreter remains the reference implementation; the
+archive records the same graph and the same event counts.</p>
+<h3 id="1331-conventions">13.3.1. Conventions<a class="headerlink" href="#1331-conventions" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A <strong>word</strong> is 32 bits, unsigned, little-endian.</li>
+<li>A <strong>u64</strong> is little-endian.</li>
+<li>A <strong>string</strong> is <code>u32 length</code> followed by that many bytes of UTF-8, no NUL.  A
+  reader validates UTF-8; a length above <code>0x7fffffff</code> is invalid.</li>
+<li>An <strong>int</strong> is <code>u8 sign</code> (0 non-negative, 1 negative), <code>u32 length</code>, then
+  <code>length</code> bytes of big-endian magnitude.  No leading zero; zero is
+  <code>sign = 0, length = 0</code>.</li>
+<li>A <strong>hash</strong> is the 32 raw bytes of SHA-256; its text form is lowercase
+  hexadecimal with a <code>sha256:</code> prefix.</li>
+<li>Every section starts at an 8-byte boundary and its length is padded with
+  zero bytes to a multiple of 8.  Padding is not part of the logical payload.</li>
+<li>There is no compression, no timestamp, no absolute path and no
+  locale-dependent text in a unit.</li>
+</ul>
+<h3 id="1332-file-layout">13.3.2. File layout<a class="headerlink" href="#1332-file-layout" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>+--------------------------------------------------+
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>| magic "BAMSE\0\0\0"                 8 bytes      |
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>| formatVersion                       u32          |
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>| sectionCount                        u32          |
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>| sectionTable[sectionCount]         24 bytes each |
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>|   tag[4] | reserved u32 | offset u64 | length u64|
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>+--------------------------------------------------+
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>| section payloads, 8-byte aligned                 |
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a>+--------------------------------------------------+
+</code></pre></div>
+<ul>
+<li><code>magic</code> is exactly <code>42 41 4d 53 45 00 00 00</code>.</li>
+<li><code>formatVersion</code> is <code>4</code>.  Version 2 added the instruction flags word
+  (<code>CALL.delayed</code>) and the import form of <code>CLOSURE</code>; version 3 adds the module
+  key to <code>SYM</code> exports and imports so two modules of one merged cycle unit can
+  publish the same name; version 4 adds the record pattern kind to <code>PAT</code> and
+  the <code>FIELDGET.box</code> flag for a linked record <code>var</code> field binder.  A reader
+  rejects any other version with <code>E0024</code>.</li>
+<li><code>sectionCount</code> is at most 64.</li>
+<li><code>offset</code> is absolute from the start of the file; <code>length</code> is the logical
+  payload length.  Sections do not overlap and do not include the preamble.</li>
+<li><code>reserved</code> is zero and ignored by a reader.</li>
+<li>A tag is four ASCII bytes.  Unknown tags are skipped; duplicate tags are an
+  error.</li>
+</ul>
+<p>The canonical writer emits sections in this order:</p>
+<p><code>META</code>, <code>FILE</code>, <code>STR</code>, <code>CST</code>, <code>TYPE</code>, <code>PAT</code>, <code>HAND</code>, <code>CODE</code>, <code>SYM</code>,
+<code>GLOB</code>, <code>EFF</code>, <code>NAT</code>, <code>SPAN</code>, <code>NAME</code>, <code>SRC</code>, <code>DBG</code>.</p>
+<p>The constant table is <code>CST</code>, not <code>CONST</code>.  Required sections are <code>META</code>,
+<code>FILE</code>, <code>STR</code>, <code>CST</code>, <code>TYPE</code>, <code>CODE</code>, <code>SYM</code>, <code>GLOB</code>, <code>EFF</code>, <code>NAT</code>,
+<code>SPAN</code>, <code>NAME</code> and <code>SRC</code>.  <code>PAT</code>, <code>HAND</code> and <code>DBG</code> are optional; an
+absent table is empty.  The reader accepts any section order; offsets are the
+only guide.</p>
+<h3 id="1333-sections">13.3.3. Sections<a class="headerlink" href="#1333-sections" title="Permanent link">&para;</a></h3>
+<p><code>META</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>u32      flags            ; bit 0 runtime unit, bit 1 executable, bit 2 debug
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>u32      builtinVersion
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>u32      entryBlock       ; 0xffffffff when not executable
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>u32      fileCount
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>[32]byte interfaceHash
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>string   compilerVersion
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>string   unitKey
+</code></pre></div>
+<p><code>unitKey</code> is the normalized project-relative unit key, the
+<code>external/&lt;sha256&gt;</code> key, or <code>@runtime</code> for the runtime unit.  <code>interfaceHash</code>
+is the unit's public hash from <code>ilyn</code>.  A runtime unit has bit 0 set, no
+entry, no source, <code>fileCount = 0</code> and a zero <code>interfaceHash</code>.</p>
+<p><code>FILE</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>u32 count
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>entry {
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>  u32      pathString      ; index into STR
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>  [32]byte sourceHash
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>  u64      sourceOffset    ; into SRC
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>  u64      sourceLength
+<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a>  u32      flags           ; bit 0 external, others reserved
+<a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a>}
+</code></pre></div>
+<p>Source is normalized as in <code>ilyn</code>: UTF-8, LF, no BOM.  Paths use <code>/</code> on every
+platform.  The source bytes are stored once in <code>SRC</code>.</p>
+<p><code>STR</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>u32 count
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>entry: u32 length, then `length` bytes of UTF-8
+</code></pre></div>
+<p>Strings are deduplicated and sorted by UTF-8 bytes.</p>
+<p><code>CST</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>u32 count
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>entry {
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>  u8 tag
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>  tag 1: int        { int value }                    ; Int
+<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>  tag 2: float      { u8 kind; finite payload? }     ; Float
+<a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>  tag 3: string     { u32 stringIndex }              ; String
+<a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a>  tag 4: bytes      { u32 length; u8[length] data }   ; Bytes
+<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>  tag 5: ctor       { u32 nameString; u32 typeIndex; u32 arity;
+<a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>                      u8[arity] mutability }
+<a id="__codelineno-19-10" name="__codelineno-19-10" href="#__codelineno-19-10"></a>  tag 6: boolean    { u8 value }                      ; Boolean, 0 or 1
+<a id="__codelineno-19-11" name="__codelineno-19-11" href="#__codelineno-19-11"></a>  tag 7: nil        { }                               ; ()
+<a id="__codelineno-19-12" name="__codelineno-19-12" href="#__codelineno-19-12"></a>}
+</code></pre></div>
+<p>For a float, <code>kind</code> is 0 finite, 1 <code>+Infinity</code>, 2 <code>-Infinity</code>, 3 <code>NaN</code>.  A
+finite value is <code>{ int coefficient; i64 exponent }</code>, the exact <code>Scientific</code>
+pair; trailing zeros are removed from the coefficient and the exponent adjusted
+so that zero is <code>coefficient = 0, exponent = 0</code>.  <code>mutability</code> is 0 <code>val</code>,
+1 <code>var</code>, 2 <code>imm</code>.  Constants are deduplicated and sorted by canonical bytes.
+<code>VBottom</code> is a runtime value, not a constant.</p>
+<p><code>TYPE</code> is the binary envelope of the <code>ilyn</code> type schema:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>u32 typeCount
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>type {
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>  u32 length
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>  u8[length] canonicalType        ; an `ilyn` `type`, UTF-8
+<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>}
+<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>u32 enumCount
+<a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>enum {
+<a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a>  u32 nameString
+<a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>  u32 paramCount
+<a id="__codelineno-20-10" name="__codelineno-20-10" href="#__codelineno-20-10"></a>  param[] { u32 binderString }    ; canonical a0, a1, ...
+<a id="__codelineno-20-11" name="__codelineno-20-11" href="#__codelineno-20-11"></a>  u32 caseCount
+<a id="__codelineno-20-12" name="__codelineno-20-12" href="#__codelineno-20-12"></a>  case[] {
+<a id="__codelineno-20-13" name="__codelineno-20-13" href="#__codelineno-20-13"></a>    u32 nameString
+<a id="__codelineno-20-14" name="__codelineno-20-14" href="#__codelineno-20-14"></a>    u32 fieldCount
+<a id="__codelineno-20-15" name="__codelineno-20-15" href="#__codelineno-20-15"></a>    field[] { u8 mutability; u32 nameString; u32 typeIndex }
+<a id="__codelineno-20-16" name="__codelineno-20-16" href="#__codelineno-20-16"></a>  }
+<a id="__codelineno-20-17" name="__codelineno-20-17" href="#__codelineno-20-17"></a>}
+<a id="__codelineno-20-18" name="__codelineno-20-18" href="#__codelineno-20-18"></a>u32 argTupleCount
+<a id="__codelineno-20-19" name="__codelineno-20-19" href="#__codelineno-20-19"></a>tuple { u32 arity; u32 typeIndex[arity] }
+</code></pre></div>
+<p>A type entry is canonical <code>ilyn</code> text.  Enum entries carry the enumeration
+declarations the compiled types name, including declarations reached through
+type arguments, recursive fields and <code>with</code> arguments.  Types and tuples are
+deduplicated and sorted by canonical bytes; enums are ordered by name.  A
+record type is written with a closed empty row.</p>
+<p><code>PAT</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>u32 count
+<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>entry { u8 kind; u32 length; u8[length] canonicalPattern }
+</code></pre></div>
+<p>The pattern table is for diagnostics and the pattern id of <code>MATCH</code>; the
+decision tree is compiled into the code.  <code>canonicalPattern</code> is the pattern as
+the shared pretty-printer writes it.  <code>kind</code> labels literal, bind, as, cast,
+wildcard, array, tuple, constructor, <code>val</code>, starts, ends or record.</p>
+<p><code>HAND</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>u32 count
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>entry {
+<a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>  u32 effectIndex
+<a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a>  u32 thenBlock
+<a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a>  u32 captureCount
+<a id="__codelineno-22-6" name="__codelineno-22-6" href="#__codelineno-22-6"></a>  capture[] { u32 depth; u32 index }
+<a id="__codelineno-22-7" name="__codelineno-22-7" href="#__codelineno-22-7"></a>  u32 clauseCount
+<a id="__codelineno-22-8" name="__codelineno-22-8" href="#__codelineno-22-8"></a>  clause[] { u32 opIndex; u32 arity; u32 block; u32 flags }
+<a id="__codelineno-22-9" name="__codelineno-22-9" href="#__codelineno-22-9"></a>}
+</code></pre></div>
+<p><code>thenBlock</code> is a block of arity 1 applied to the body's WHNF result after the
+handler is popped.  <code>flags</code> bit 0 marks a clause that mentions <code>resume</code>; such
+a clause block takes <code>arity + 1</code> parameters (the operation's arguments, then
+the continuation), while a clause without the flag takes <code>arity</code>.</p>
+<p><code>CODE</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>u32 blockCount
+<a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>block {
+<a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>  u32 nameString        ; 0 = empty
+<a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>  u32 arity
+<a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>  u32 freeVars
+<a id="__codelineno-23-6" name="__codelineno-23-6" href="#__codelineno-23-6"></a>  u32 frameSlots
+<a id="__codelineno-23-7" name="__codelineno-23-7" href="#__codelineno-23-7"></a>  u32 codeOffset        ; instruction index into the stream
+<a id="__codelineno-23-8" name="__codelineno-23-8" href="#__codelineno-23-8"></a>  u32 codeLength        ; instruction count
+<a id="__codelineno-23-9" name="__codelineno-23-9" href="#__codelineno-23-9"></a>  u32 flags
+<a id="__codelineno-23-10" name="__codelineno-23-10" href="#__codelineno-23-10"></a>}
+<a id="__codelineno-23-11" name="__codelineno-23-11" href="#__codelineno-23-11"></a>u32 instructionWordCount
+<a id="__codelineno-23-12" name="__codelineno-23-12" href="#__codelineno-23-12"></a>u32 words[]
+</code></pre></div>
+<p><code>codeOffset</code> and <code>codeLength</code> count instructions, not words.  A jump target is
+an absolute instruction index in the unit's stream.  A block is a contiguous
+instruction range; <code>SPAN</code> entries are parallel to instructions.  <code>freeVars</code> is
+the number of captured cells a closure of the block carries; <code>LOADCAP depth index</code> reads capture <code>index</code> of the current block at slot <code>arity + index</code>.</p>
+<p>The instruction frame:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>word0: bits 0..7   opcode
+<a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>       bits 8..15  operand count n (0..15)
+<a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>       bits 16..31 flags (opcode-specific)
+<a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>operand: u32, little-endian, n of them
+</code></pre></div>
+<p>Flag bit 0 is <code>delayed</code>: the instruction is in a position the interpreter does
+not evaluate until the value is forced.  It is meaningful on <code>CALL</code>,
+<code>TAILCALL</code>, <code>NATIVE</code>, <code>PERFORM</code> and <code>HANDLE</code>.  A reader rejects any other flag
+bit, and a flag on any other opcode, with <code>E0024</code>.  <code>CLOSURE</code> owns bit 1,
+<code>value</code>: the closure names a declaration the interpreter bound once and pushes
+that binding instead of a block of the unit.  <code>FRESHVAR</code> owns bit 1, <code>quiet</code>:
+the box it makes aliases an existing cell, so no creation is counted.
+<code>OPVALUE</code> owns bit 1, <code>lexical</code>: the lookup starts in the enclosing handler's
+environment.  <code>SELFCLOSURE</code> bit 1 is <code>deferred</code>: the cell holds the delayed
+call of a zero-argument block rather than the block's closure.  <code>CASEFIELD</code>
+takes no flags; a pattern binder of a <code>var</code> field keeps the field's box and
+<code>LOADVAR</code> counts its read.  <code>FIELDGET</code> bit 1 is <code>box</code>: the read pushes a
+linked box for a record <code>var</code> field binder instead of the field's cell.  <code>FREEZE</code> bit 1
+is <code>value</code>: the top value is copied in place as an eager snapshot.  <code>HANDLE</code>
+carries the <code>delayed</code> flag to build a cell that installs the handler when
+forced.</p>
+<p>A <code>ref32</code> operand is a <code>u32</code> whose bit 31 selects the namespace: 0 is a local
+table index, 1 is an import index resolved by the linker.  <code>CALL</code>'s <code>cont</code> is
+a <code>ref32</code> with an extra rule: bit 30 set means a local slot holding a computed
+continuation; clear means a static instruction index.</p>
+<p>The closed opcode set:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Name</th>
+<th>Operands</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>00</code></td>
+<td><code>NOP</code></td>
+<td>—</td>
+<td>no operation</td>
+</tr>
+<tr>
+<td><code>01</code></td>
+<td><code>CONST</code></td>
+<td>const</td>
+<td>push a constant</td>
+</tr>
+<tr>
+<td><code>02</code></td>
+<td><code>LOADLOCAL</code></td>
+<td>slot</td>
+<td>push a local slot</td>
+</tr>
+<tr>
+<td><code>03</code></td>
+<td><code>STORELOCAL</code></td>
+<td>slot</td>
+<td>pop into a local slot</td>
+</tr>
+<tr>
+<td><code>04</code></td>
+<td><code>LOADCAP</code></td>
+<td>depth, index</td>
+<td>push a captured cell</td>
+</tr>
+<tr>
+<td><code>05</code></td>
+<td><code>LOADGLOBAL</code></td>
+<td>ref32</td>
+<td>push a global <code>var</code> cell</td>
+</tr>
+<tr>
+<td><code>06</code></td>
+<td><code>STOREGLOBAL</code></td>
+<td>ref32</td>
+<td>pop into a global <code>var</code> cell</td>
+</tr>
+<tr>
+<td><code>07</code></td>
+<td><code>POP</code></td>
+<td>—</td>
+<td>force the top to WHNF and drop it</td>
+</tr>
+<tr>
+<td><code>08</code></td>
+<td><code>DUP</code></td>
+<td>—</td>
+<td>duplicate the top</td>
+</tr>
+<tr>
+<td><code>09</code></td>
+<td><code>SWAP</code></td>
+<td>—</td>
+<td>swap the top two</td>
+</tr>
+<tr>
+<td><code>0a</code></td>
+<td><code>JUMP</code></td>
+<td>target</td>
+<td>jump</td>
+</tr>
+<tr>
+<td><code>0b</code></td>
+<td><code>JUMPIF</code></td>
+<td>target</td>
+<td>pop a Boolean, jump if true</td>
+</tr>
+<tr>
+<td><code>0c</code></td>
+<td><code>JUMPIFNOT</code></td>
+<td>target</td>
+<td>pop a Boolean, jump if false</td>
+</tr>
+<tr>
+<td><code>0d</code></td>
+<td><code>CLOSURE</code></td>
+<td>block ref32, n</td>
+<td>pop n captures, push a closure</td>
+</tr>
+<tr>
+<td><code>0e</code></td>
+<td><code>CALL</code></td>
+<td>n, cont</td>
+<td>call with n arguments and a continuation</td>
+</tr>
+<tr>
+<td><code>0f</code></td>
+<td><code>TAILCALL</code></td>
+<td>n</td>
+<td>tail call with the caller's continuation</td>
+</tr>
+<tr>
+<td><code>10</code></td>
+<td><code>RETURN</code></td>
+<td>—</td>
+<td>apply the current continuation</td>
+</tr>
+<tr>
+<td><code>11</code></td>
+<td><code>CONSTRUCT</code></td>
+<td>ctor const, n</td>
+<td>pop n fields, push the value</td>
+</tr>
+<tr>
+<td><code>12</code></td>
+<td><code>FIELDGET</code></td>
+<td>field, mutability</td>
+<td>pop a record or enum, push the field; bit 1 <code>box</code> pushes a linked box for a record <code>var</code> field binder</td>
+</tr>
+<tr>
+<td><code>13</code></td>
+<td><code>FIELDSET</code></td>
+<td>path length, base <code>var</code> flag</td>
+<td>pop value block, path and base names, and record, and write the field</td>
+</tr>
+<tr>
+<td><code>14</code></td>
+<td><code>MATCH</code></td>
+<td>pattern</td>
+<td>set the pattern id for diagnostics</td>
+</tr>
+<tr>
+<td><code>15</code></td>
+<td><code>RAISE</code></td>
+<td>—</td>
+<td>pop the message and perform <code>Error.error</code></td>
+</tr>
+<tr>
+<td><code>16</code></td>
+<td><code>PERFORM</code></td>
+<td>op ref32, n</td>
+<td>perform an effect operation</td>
+</tr>
+<tr>
+<td><code>17</code></td>
+<td><code>HANDLE</code></td>
+<td>handler, body, cont</td>
+<td>install a handler and run the body, or build a delayed cell</td>
+</tr>
+<tr>
+<td><code>18</code></td>
+<td><code>RESUME</code></td>
+<td>—</td>
+<td>resume the current continuation</td>
+</tr>
+<tr>
+<td><code>19</code></td>
+<td><code>NATIVE</code></td>
+<td>native ref32, n</td>
+<td>call a native, or push a partial below its arity</td>
+</tr>
+<tr>
+<td><code>1a</code></td>
+<td><code>FORCE</code></td>
+<td>—</td>
+<td>force the top to WHNF</td>
+</tr>
+<tr>
+<td><code>1b</code></td>
+<td><code>TYPEAPP</code></td>
+<td>tuple</td>
+<td>apply a type-argument tuple (<code>with</code>)</td>
+</tr>
+<tr>
+<td><code>1c</code></td>
+<td><code>ARRAY</code></td>
+<td>n</td>
+<td>pop n cells, push an array of them</td>
+</tr>
+<tr>
+<td><code>1d</code></td>
+<td><code>PAIR</code></td>
+<td>—</td>
+<td>pop two cells, push the pair</td>
+</tr>
+<tr>
+<td><code>1e</code></td>
+<td><code>CASE</code></td>
+<td>ctor const, n, fail</td>
+<td>pop the subject, jump unless it is that case with n fields</td>
+</tr>
+<tr>
+<td><code>1f</code></td>
+<td><code>TESTCONST</code></td>
+<td>const, fail</td>
+<td>pop the subject, jump unless it is that literal</td>
+</tr>
+<tr>
+<td><code>20</code></td>
+<td><code>CASEFIELD</code></td>
+<td>field</td>
+<td>pop a case and push its field entry; a <code>var</code> field entry is its box cell</td>
+</tr>
+<tr>
+<td><code>21</code></td>
+<td><code>PAIRGET</code></td>
+<td>component</td>
+<td>pop a pair, push the cell of one component</td>
+</tr>
+<tr>
+<td><code>22</code></td>
+<td><code>ARRAYTEST</code></td>
+<td>n, tail, fail</td>
+<td>pop the subject, jump unless it is an array of n elements (or at least n with a tail)</td>
+</tr>
+<tr>
+<td><code>23</code></td>
+<td><code>ARRAYFIELD</code></td>
+<td>index</td>
+<td>pop an array, push the cell of one element</td>
+</tr>
+<tr>
+<td><code>24</code></td>
+<td><code>ARRAYREST</code></td>
+<td>n</td>
+<td>pop an array, push the array of the elements after the first n</td>
+</tr>
+<tr>
+<td><code>25</code></td>
+<td><code>NATIVEVAL</code></td>
+<td>native ref32</td>
+<td>push the interpreter's binding of a native</td>
+</tr>
+<tr>
+<td><code>26</code></td>
+<td><code>FRESH</code></td>
+<td>—</td>
+<td>pop a value, push a fresh cell forwarding to it</td>
+</tr>
+<tr>
+<td><code>27</code></td>
+<td><code>SELFCLOSURE</code></td>
+<td>block, n, self</td>
+<td>pop n captures, push the cell of a closure (or of the block's delayed call) that captures that cell</td>
+</tr>
+<tr>
+<td><code>28</code></td>
+<td><code>LOADVAR</code></td>
+<td>slot</td>
+<td>push the cell a mutable local's box names, counting the read</td>
+</tr>
+<tr>
+<td><code>29</code></td>
+<td><code>LOADCAPVAR</code></td>
+<td>depth, index</td>
+<td>the same for a captured mutable binding</td>
+</tr>
+<tr>
+<td><code>2a</code></td>
+<td><code>STOREVAR</code></td>
+<td>slot</td>
+<td>pop a cell into the box of the mutable local, counting the assignment</td>
+</tr>
+<tr>
+<td><code>2b</code></td>
+<td><code>FRESHVAR</code></td>
+<td>—</td>
+<td>pop a cell, push a box naming it, counting the creation</td>
+</tr>
+<tr>
+<td><code>2c</code></td>
+<td><code>STORECAPVAR</code></td>
+<td>depth, index</td>
+<td>the same assignment for a captured mutable binding</td>
+</tr>
+<tr>
+<td><code>2d</code></td>
+<td><code>FORKVAR</code></td>
+<td>slot</td>
+<td>push a copy of a mutable local's box, naming the same cell, silently</td>
+</tr>
+<tr>
+<td><code>2e</code></td>
+<td><code>FORKCAPVAR</code></td>
+<td>depth, index</td>
+<td>the same for a captured mutable binding</td>
+</tr>
+<tr>
+<td><code>2f</code></td>
+<td><code>OPVALUE</code></td>
+<td>op ref32</td>
+<td>push the interpreter's value for the effect operation</td>
+</tr>
+<tr>
+<td><code>30</code></td>
+<td><code>FREEZE</code></td>
+<td>block ref32, n captures</td>
+<td>pop n captured cells and push the frozen deferred call, or with bit 1 <code>value</code>, pop a value and push its snapshot</td>
+</tr>
+<tr>
+<td><code>31</code></td>
+<td><code>IADD</code></td>
+<td>—</td>
+<td>pop two cells, force both as <code>Int</code> left to right, push their sum</td>
+</tr>
+<tr>
+<td><code>32</code></td>
+<td><code>ISUB</code></td>
+<td>—</td>
+<td>the difference</td>
+</tr>
+<tr>
+<td><code>33</code></td>
+<td><code>IMUL</code></td>
+<td>—</td>
+<td>the product</td>
+</tr>
+<tr>
+<td><code>34</code></td>
+<td><code>IEQ</code></td>
+<td>—</td>
+<td>the Boolean equality test</td>
+</tr>
+<tr>
+<td><code>35</code></td>
+<td><code>INEQ</code></td>
+<td>—</td>
+<td>the Boolean inequality test</td>
+</tr>
+<tr>
+<td><code>36</code></td>
+<td><code>ILT</code></td>
+<td>—</td>
+<td>the Boolean less-than test</td>
+</tr>
+<tr>
+<td><code>37</code></td>
+<td><code>IGT</code></td>
+<td>—</td>
+<td>the Boolean greater-than test</td>
+</tr>
+<tr>
+<td><code>38</code></td>
+<td><code>ILE</code></td>
+<td>—</td>
+<td>the Boolean less-than-or-equal test</td>
+</tr>
+<tr>
+<td><code>39</code></td>
+<td><code>IGE</code></td>
+<td>—</td>
+<td>the Boolean greater-than-or-equal test</td>
+</tr>
+</tbody>
+</table>
+<p><code>IADD</code>–<code>IGE</code> fuse a saturated, non-delayed call of the integer natives
+<code>+</code>, <code>-</code>, <code>*</code>, <code>&lt;</code>, <code>&gt;</code>, <code>&lt;=</code> and <code>&gt;=</code>, and <code>IEQ</code>/<code>INEQ</code> fuse <code>Conv::==</code> and
+<code>Conv::!=</code> when their instantiated type is <code>Int -&gt; Int -&gt; Boolean</code>.  Each pops
+the two operands, forces both with the native's own <code>Int</code> shape check and
+message, left to right, and pushes a fresh cell holding the result — an <code>Int</code>
+for the three arithmetic opcodes, a <code>Boolean</code> for the six tests.  They carry no
+operands and no flags.  A partial or delayed application is not fused: it
+keeps its cell and its deferral, and <code>NATIVE</code> performs it.  <code>/</code>, <code>%</code>, the
+float operators and <code>Conv::==</code>/<code>Conv::!=</code> at other types are not fused and
+stay <code>NATIVE</code>.</p>
+<p>Opcode numbers are append-only: a later compiler may add an opcode, never
+renumber one.  A reader rejects an unknown opcode with <code>E0024</code>.  The stack
+effects and control rules are those of the interpreter and the ABI; the table
+fixes the encoding, not a second semantics.  Every operation on a <code>var</code> cell
+logs the same <code>EvRead</code>, <code>EvRebind</code>, <code>EvCreate</code> and <code>EvSnapRead</code> events as the
+interpreter.</p>
+<p>A record pattern in <code>match</code> is a <code>PAT</code> entry of kind <code>record</code>; its decision
+tree reads each field with <code>FIELDGET</code>.  A plain or nested field pattern uses
+the ordinary read (counting a <code>var</code> read when the pattern inspects the field),
+while a <code>var</code> field binder uses <code>FIELDGET.box</code> to push a linked box.  The
+linked box names the field's record environment and field, so <code>STOREVAR</code>
+through the pattern name updates the record's field cell as well as the box;
+the right-hand side of an assignment sees the old cell.  An enumeration <code>var</code>
+field uses <code>CASEFIELD</code> and keeps its unlinked box in the field entry.</p>
+<p><code>SYM</code> and <code>GLOB</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>SYM:
+<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>u32 exportCount
+<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>export { u8 kind; u32 moduleString; u32 nameString; u32 target; u32 flags }
+<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a>u32 importCount
+<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a>import { u32 unitString; u8 kind; u32 moduleString; u32 nameString }
+<a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>
+<a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a>GLOB:
+<a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a>u32 count
+<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>entry { u32 nameString; u32 initBlock; u32 flags }
+</code></pre></div>
+<p>Export kinds: 1 code (target is a block index), 2 <code>var</code> (target is a <code>GLOB</code>
+index), 3 type alias (target is a <code>TYPE</code> type entry), 4 effect (target is an
+<code>EFF</code> index), 5 operation (target is the flat operation index), 6 native
+(target is a <code>NAT</code> index), 7 enum (target is a <code>TYPE</code> enum entry), 8 row
+(checking-only; target is <code>0xffffffff</code> and the entry always carries the
+not-compiled flag), 9 <code>val</code> (target is a <code>GLOB</code> index for an immutable module
+constant).  <code>moduleString</code> is the normalized module path of the module that
+publishes the declaration as its own; a declaration re-exported from another
+module or a native module keeps its origin and adds no symbol to the
+re-exporting unit.  <code>(unit, kind, module, name)</code> identifies a symbol, so two
+modules merged into one cycle unit may publish the same name.  Flags bit 0
+means the declaration is <strong>not compiled</strong>: the linker binds the qualified name
+to the interpreter's declaration and ignores <code>target</code>.  Imports name the unit
+key, the kind, the declaration's module key and the name the target publishes;
+a missing symbol is <code>E0024</code>.  An import may name the importing unit itself.</p>
+<p><code>GLOB</code> is the table of top-level cells.  A <code>module val</code> constant is one
+immutable entry: <code>initBlock</code> names the zero-argument block that returns its
+initial value (<code>0xffffffff</code> when there is no initializer), and flags bit 0
+marks the cell immutable.  The generator emits <code>LOADGLOBAL</code> to read a constant
+and never emits <code>STOREGLOBAL</code>; TROLL initializes every global before the entry
+block and runs a global's initializer on demand if another initializer reads it
+first, reporting a cycle as <code>E0020</code>.  A <code>val</code> import/export symbol targets its
+<code>GLOB</code> index, and the linker patches an imported constant to the target
+global's merged index.</p>
+<p><code>EFF</code> and <code>NAT</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>EFF:
+<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>u32 effectCount
+<a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>effect { u32 nameString; u32 opCount; op[] { u32 nameString; u32 arity } }
+<a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a>
+<a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a>NAT:
+<a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a>u32 count
+<a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a>entry { u32 moduleString; u32 nameString; u32 arity; u32 flags }
+</code></pre></div>
+<p>Names are qualified and stored as written by the compiler.  The loader merges
+the tables of linked units, assigns dense ids, resolves <code>NATIVE</code> against the
+native table and patches the operands.  An unknown effect, operation or native
+is <code>E0024</code>.</p>
+<p><code>SPAN</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>u32 count
+<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>entry { u32 fileIndex; u32 startLine; u32 startColumn;
+<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>        u32 endLine; u32 endColumn }
+</code></pre></div>
+<p>One entry per instruction; <code>SPAN[i]</code> is the span of the source expression or
+statement that produced instruction <code>i</code>.  A <code>0xffffffff</code> file index means no
+span.  Lines and columns are 1-based and match source spans.  Before executing
+an instruction the machine moves the diagnostic position to its span, so an
+uncaught runtime error names the call the interpreter names.</p>
+<p><code>NAME</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>u32 frameCount
+<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>entry {
+<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>  u32 blockIndex
+<a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a>  u32 bindingCount
+<a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a>  binding[] { u32 nameString; u8 mutability; u32 depth; u32 index }
+<a id="__codelineno-28-6" name="__codelineno-28-6" href="#__codelineno-28-6"></a>}
+</code></pre></div>
+<p><code>frameCount</code> equals <code>blockCount</code>; a block with no source names has
+<code>bindingCount = 0</code>.  The table lets the interpreter fallback rebuild the same
+environment chain with the same <code>Address</code> cells.  A unit that omits an entry
+cannot be crossed; the declaration escalates.</p>
+<p><code>SRC</code> is the concatenated normalized source bytes; <code>FILE</code> gives each file's
+range.  <code>DBG</code> is optional labels and comments; a reader skips it when
+<code>META.flags</code> bit 2 is clear.</p>
+<h3 id="1334-linking-and-initialization">13.3.4. Linking and initialization<a class="headerlink" href="#1334-linking-and-initialization" title="Permanent link">&para;</a></h3>
+<p>The loader reads the index, then each unit in dependency order:</p>
+<ol>
+<li>Check magic, <code>formatVersion</code>, <code>compilerVersion</code> and <code>builtinVersion</code>.</li>
+<li>Validate the section table, the counts and every index before allocating.</li>
+<li>Verify the index <code>compilerVersion</code> and <code>builtinVersion</code>; for each unit verify
+   its <code>metaUnitKey</code>, <code>interfaceHash</code> and <code>payloadHash</code> against the index
+   entry, its <code>compilerVersion</code> and <code>builtinVersion</code>, and each embedded <code>FILE</code>
+   source hash against <code>SRC</code>.  The loader does not compare <code>interfaceHash</code>
+   with the current <code>ilyn</code> files.</li>
+<li>Merge <code>STR</code>, <code>TYPE</code>, <code>EFF</code> and <code>NAT</code> into the process tables; assign
+   dense ids and patch <code>ref32</code> operands.</li>
+<li>Resolve imports against the exporting unit's symbols by
+   <code>(unit, kind, module, name)</code>.  An export with the not-compiled flag is
+   bound to the interpreter.  Concatenate the <code>GLOB</code>
+   tables in dependency order and rebase every local or imported constant
+   reference; a compiled <code>val</code> import becomes the target's merged <code>GLOB</code> index,
+   while an uncompiled one stays an import resolved through the interpreter
+   fallback.</li>
+<li>Run every global initializer in dependency order, then start TROLL at the
+   root unit's <code>entryBlock</code>; a runtime unit is linked read-only and is not an
+   entry point.</li>
+</ol>
+<p>A <code>CLOSURE</code> import reference becomes a block reference when the target was
+compiled and stays an import when the declaration remains interpreted.  The
+merged image keeps the tables the evaluator reads; <code>FILE</code> and <code>SPAN</code> move into
+it with rebased file indices, while <code>NAME</code>, <code>SRC</code> and <code>DBG</code> stay in the
+per-unit archives.  A missing or stale unit is not rebuilt silently: <code>run</code>
+asks for <code>build</code>.</p>
+<h3 id="1335-determinism">13.3.5. Determinism<a class="headerlink" href="#1335-determinism" title="Permanent link">&para;</a></h3>
+<p>The canonical writer fixes every choice that could vary:</p>
+<ul>
+<li>section order as above; tables sorted as specified; strings by UTF-8 bytes;
+  constants by canonical bytes; types by canonical text; enums and tuples by
+  canonical bytes; exports by <code>(kind, module, name)</code>; imports by
+  <code>(unit, kind, module, name)</code>; globals in declaration order;</li>
+<li>integers and float coefficients canonical as specified;</li>
+<li>zero padding, no timestamps, no absolute paths, no platform-dependent
+  newlines;</li>
+<li>a <code>ref32</code> namespace bit is part of the value, not of the formatting.</li>
+</ul>
+<p>The same source, compiler version, builtin table and flags produce the same
+bytes.</p>
+<h3 id="1336-the-marrbamse-index">13.3.6. The <code>marr.bamse</code> index<a class="headerlink" href="#1336-the-marrbamse-index" title="Permanent link">&para;</a></h3>
+<p><code>marr.bamse</code> is an Av document in the strict <code>ilyn</code> profile:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="p">{</span>
+<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="w">  </span><span class="nl">format</span><span class="p">:</span><span class="w"> </span><span class="s2">"bamse"</span>
+<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="w">  </span><span class="nl">formatVersion</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a><span class="w">  </span><span class="nl">compilerVersion</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.3.0.9"</span>
+<a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a><span class="w">  </span><span class="nl">builtinVersion</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span>
+<a id="__codelineno-29-6" name="__codelineno-29-6" href="#__codelineno-29-6"></a><span class="w">  </span><span class="nl">units</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-29-7" name="__codelineno-29-7" href="#__codelineno-29-7"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-29-8" name="__codelineno-29-8" href="#__codelineno-29-8"></a><span class="w">      </span><span class="nl">unit</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/Base.marr"</span>
+<a id="__codelineno-29-9" name="__codelineno-29-9" href="#__codelineno-29-9"></a><span class="w">      </span><span class="nl">file</span><span class="p">:</span><span class="w"> </span><span class="s2">"Base.bamse"</span>
+<a id="__codelineno-29-10" name="__codelineno-29-10" href="#__codelineno-29-10"></a><span class="w">      </span><span class="nl">sourceHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-29-11" name="__codelineno-29-11" href="#__codelineno-29-11"></a><span class="w">      </span><span class="nl">interfaceHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-29-12" name="__codelineno-29-12" href="#__codelineno-29-12"></a><span class="w">      </span><span class="nl">payloadHash</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:..."</span>
+<a id="__codelineno-29-13" name="__codelineno-29-13" href="#__codelineno-29-13"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-29-14" name="__codelineno-29-14" href="#__codelineno-29-14"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-29-15" name="__codelineno-29-15" href="#__codelineno-29-15"></a><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li>The canonical writer sorts units by <code>unit</code> and uses the rules of §13.1.3.</li>
+<li><code>file</code> is relative to <code>.marran/bamse/</code>; a cycle unit is <code>A+B-&lt;hash&gt;.bamse</code>,
+  a single module <code>Base.bamse</code>.</li>
+<li><code>sourceHash</code> is the hash of the sorted <code>(path, sourceHash)</code> pairs of the
+  unit's files, written as the canonical Av list of
+  <code>{ path: &lt;unit key&gt;; sourceHash: &lt;file hash&gt; }</code> maps.</li>
+<li><code>interfaceHash</code> is the unit's <code>ilyn</code> public hash; <code>payloadHash</code> is SHA-256
+  over the whole <code>.bamse</code> file.</li>
+<li><code>build</code> writes each unit atomically (temporary file, rename) and writes the
+  index last under a lock file.  A crash leaves at most an unreferenced unit
+  and, when the previous index survives, a stale index that asks for <code>build</code>.</li>
+<li><code>dump bamse --check</code> validates the preamble, every section, the cross-table
+  indices, the hashes and the index, and reports the first failure as <code>E0024</code>.</li>
+</ul>
+<h3 id="1337-loader-checks-and-e0024">13.3.7. Loader checks and <code>E0024</code><a class="headerlink" href="#1337-loader-checks-and-e0024" title="Permanent link">&para;</a></h3>
+<p><code>E0024</code> means the BAMSE archive is invalid, stale or unsupported.  The message
+names the unit path and the reason; there is no source span, so the renderer
+uses the path and, when known, the byte offset.  The loader checks, in order:</p>
+<ol>
+<li>magic, <code>formatVersion</code>, <code>sectionCount</code>;</li>
+<li>section ranges: inside the file, 8-byte aligned, non-overlapping,
+   non-duplicated;</li>
+<li>required sections present; counts and lengths within their section; <code>SPAN</code>
+   has exactly one entry per instruction; <code>PAT</code> and <code>HAND</code> are present when a
+   <code>MATCH</code> or <code>HANDLE</code> names one;</li>
+<li>UTF-8 validity and string indices; type, constant, pattern, handler, block,
+   span, name and symbol indices in range;</li>
+<li>instruction decode: operand count, opcode, jump target, <code>ref32</code> namespace;</li>
+<li>effect, operation and native names resolvable; imports resolvable;</li>
+<li>hashes: source, interface, payload;</li>
+<li><code>compilerVersion</code> and <code>builtinVersion</code> equal to the running compiler's.</li>
+</ol>
+<p>A failure is one diagnostic and a non-zero exit; no exception and no partial
+run.  A newer <code>formatVersion</code> is unsupported, not a crash.</p>
+<h2 id="134-package-files">13.4. Package files<a class="headerlink" href="#134-package-files" title="Permanent link">&para;</a></h2>
+<p>The package tool <code>morko</code> reads and writes the following files.  Its commands
+and resolution rules are in <code>docs/morko.md</code>; the normative bytes are here.</p>
+<table>
+<thead>
+<tr>
+<th>file</th>
+<th>profile</th>
+<th>written by</th>
+<th>read by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>morko.av</code></td>
+<td>configuration</td>
+<td>a person, or <code>morko add</code>/<code>remove</code></td>
+<td>the manifest reader</td>
+</tr>
+<tr>
+<td><code>morko.lock</code></td>
+<td>interface</td>
+<td><code>morko</code>, from a resolution</td>
+<td>the lock reader, the loader</td>
+</tr>
+<tr>
+<td><code>entries/&lt;name&gt;/&lt;version&gt;.av</code></td>
+<td>interface</td>
+<td>a person, or <code>morko publish</code>/<code>yank</code></td>
+<td><code>morko index build</code>, <code>morko index check</code></td>
+</tr>
+<tr>
+<td><code>index/&lt;name&gt;.av</code></td>
+<td>interface</td>
+<td><code>morko index build</code></td>
+<td>the resolver</td>
+</tr>
+<tr>
+<td><code>index.av</code></td>
+<td>interface</td>
+<td><code>morko index build</code></td>
+<td>the site; never a resolution</td>
+</tr>
+<tr>
+<td><code>docs/&lt;name&gt;/&lt;version&gt;.av</code></td>
+<td>interface</td>
+<td><code>marran docs</code> / <code>morko docs</code></td>
+<td><code>morko index site</code></td>
+</tr>
+</tbody>
+</table>
+<p>All six are closed schemas: an unknown key, a repeated key and a value of the
+wrong type are errors, never defaults.  Every list the tool writes has one
+fixed order that its reader checks.  A <code>git</code> or <code>path</code> list in a manifest is
+the author's and is read in the order written.  A generated file is not edited
+by hand; <code>morko index check</code> renders what <code>entries/</code> says and compares byte
+for byte.  A bad package file is reported with the diagnostic renderer; <code>morko</code>
+errors carry no code.</p>
+<h3 id="1341-morkoav">13.4.1. <code>morko.av</code><a class="headerlink" href="#1341-morkoav" title="Permanent link">&para;</a></h3>
+<p>The manifest is the configuration profile.  Its keys:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>type</th>
+<th>required</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>the package name (§13.4.2)</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>string</td>
+<td>yes</td>
+<td>semver 2.0, three numbers and an optional fourth; no build metadata</td>
+</tr>
+<tr>
+<td><code>marr</code></td>
+<td>string</td>
+<td>yes</td>
+<td>the compiler range the package is written for</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>no</td>
+<td>one line, republished by the index</td>
+</tr>
+<tr>
+<td><code>license</code></td>
+<td>string</td>
+<td>no</td>
+<td>the licence of this package</td>
+</tr>
+<tr>
+<td><code>repository</code></td>
+<td>string</td>
+<td>no</td>
+<td>where the source lives</td>
+</tr>
+<tr>
+<td><code>deps</code></td>
+<td>map</td>
+<td>no</td>
+<td>at most the three tables below</td>
+</tr>
+</tbody>
+</table>
+<p><code>description</code>, <code>license</code> and <code>repository</code> are optional locally; a published
+version carries all three.  <code>marr</code> is read by the compiler, not the resolver: a
+compiler outside the range refuses to build the package and names the package,
+the range and itself.</p>
+<p><code>deps</code> has three optional tables; a dependency name occurs once across all of
+them:</p>
+<table>
+<thead>
+<tr>
+<th>table</th>
+<th>shape</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>registry</code></td>
+<td>a map from a package name to a range</td>
+</tr>
+<tr>
+<td><code>git</code></td>
+<td>a list of <code>{ name, url, rev }</code>, where <code>url</code> is <code>https://</code> and <code>rev</code> is a tag, branch or commit id</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>a list of <code>{ name, path }</code>, where <code>path</code> is relative to the manifest's directory</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>git</code> or <code>path</code> dependency is a source for the same name, not a second
+namespace.  A repeated name is an error naming both entries.  A <code>path</code>
+dependency has no range; the version its own manifest declares is what the
+lock records and what a drift breaks.</p>
+<p>Version ranges use Cargo's grammar: <code>^</code>, <code>~</code>, <code>=</code>, <code>&gt;=</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&lt;</code> and
+<code>*</code>, combined as a conjunction with spaces or commas.  A bare <code>1.2.3</code> means
+<code>^1.2.3</code>; <code>1.2</code> means <code>&gt;=1.2.0 &lt;2.0.0</code>; <code>0.2.9</code> means <code>^0.2.9</code>, below
+<code>0.3.0</code>; <code>*</code> accepts any stable version.  Four numbers are accepted wherever
+three are: <code>&gt;=0.2.9.5 &lt;0.3</code> excludes <code>0.2.9</code> and admits <code>0.2.9.6</code>; a
+three-number version sorts below the same three with a fourth.  A prerelease
+is selected only when a requirement names one.</p>
+<h3 id="1342-package-names">13.4.2. Package names<a class="headerlink" href="#1342-package-names" title="Permanent link">&para;</a></h3>
+<p>A name is 1–64 characters: a lowercase ASCII letter first, then lowercase
+letters, digits, <code>-</code> or <code>_</code>, with <code>-</code> and <code>_</code> as single separators that never
+start, end or repeat.  The only dotted form is <code>std.&lt;name&gt;</code>; <code>std.</code> belongs to
+the official standard library, and only <code>https://github.com/Fancryer/Marran</code>
+may publish such a name, which <code>morko publish</code> and <code>morko index check</code>
+enforce.  Every Mårran keyword is reserved, as are <code>native</code>, <code>std</code>, <code>marran</code>,
+<code>morko</code> and <code>marr</code>.  The same rule applies to a manifest, a lock and an entry.</p>
+<h3 id="1343-morkolock">13.4.3. <code>morko.lock</code><a class="headerlink" href="#1343-morkolock" title="Permanent link">&para;</a></h3>
+<p>The lock is the interface profile: one map, <code>:</code> required, keys in schema order,
+every list sorted.  The same graph always writes the same bytes.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="p">{</span>
+<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a><span class="w">  </span><span class="nl">format</span><span class="p">:</span><span class="w"> </span><span class="s2">"morko-lock"</span>
+<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="w">  </span><span class="nl">formatVersion</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span>
+<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a><span class="w">  </span><span class="nl">packages</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a><span class="w">      </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"local"</span>
+<a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a><span class="w">      </span><span class="nl">version</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.1.0"</span>
+<a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a><span class="w">      </span><span class="nl">source</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-30-9" name="__codelineno-30-9" href="#__codelineno-30-9"></a><span class="w">        </span><span class="nl">kind</span><span class="p">:</span><span class="w"> </span><span class="s2">"path"</span>
+<a id="__codelineno-30-10" name="__codelineno-30-10" href="#__codelineno-30-10"></a><span class="w">        </span><span class="nl">path</span><span class="p">:</span><span class="w"> </span><span class="s2">"../local"</span>
+<a id="__codelineno-30-11" name="__codelineno-30-11" href="#__codelineno-30-11"></a><span class="w">      </span><span class="p">}</span>
+<a id="__codelineno-30-12" name="__codelineno-30-12" href="#__codelineno-30-12"></a><span class="w">      </span><span class="nl">modules</span><span class="p">:</span><span class="w"> </span><span class="s2">"src"</span>
+<a id="__codelineno-30-13" name="__codelineno-30-13" href="#__codelineno-30-13"></a><span class="w">      </span><span class="nl">deps</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"map"</span><span class="p">]</span>
+<a id="__codelineno-30-14" name="__codelineno-30-14" href="#__codelineno-30-14"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-30-15" name="__codelineno-30-15" href="#__codelineno-30-15"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-30-16" name="__codelineno-30-16" href="#__codelineno-30-16"></a><span class="p">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>type</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td>string</td>
+<td>exactly <code>"morko-lock"</code></td>
+</tr>
+<tr>
+<td><code>formatVersion</code></td>
+<td>integer</td>
+<td><code>2</code>; version <code>1</code> is still read, another number is a read error</td>
+</tr>
+<tr>
+<td><code>packages</code></td>
+<td>list</td>
+<td>one entry per resolved package, sorted by <code>name</code></td>
+</tr>
+</tbody>
+</table>
+<p>A package has five fields: <code>name</code>, <code>version</code>, <code>source</code>, <code>modules</code> and <code>deps</code>.
+<code>deps</code> is the list of package names it depends on, sorted, without ranges;
+every name must also be a package of the same lock.  A name occurs once.
+<code>modules</code> is the package's module directory, copied from its <code>marr.av</code>; an
+absent key — every version-1 lock — means <code>.</code>.</p>
+<p><code>source</code> has a <code>kind</code>:</p>
+<table>
+<thead>
+<tr>
+<th><code>kind</code></th>
+<th>fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>registry</code></td>
+<td><code>url</code>, an <code>https://</code> tarball address; <code>sha256</code>, the digest of that tarball</td>
+</tr>
+<tr>
+<td><code>git</code></td>
+<td><code>url</code>, the written <code>rev</code>, and <code>commit</code>, the 40-hex commit the revision resolved to</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td><code>path</code>, the directory relative to the manifest</td>
+</tr>
+<tr>
+<td><code>builtin</code></td>
+<td>nothing else: this compiler carries that package at that version</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>builtin</code> entry is written when the standard-library packages of the lock are
+exactly the compiler's snapshot; <code>morko fetch</code> creates no tree for it.  A lock
+that names a standard-library package at another version turns the snapshot off
+for the whole library, and such an entry is an ordinary <code>registry</code> entry.</p>
+<p>The lock records the resolved graph and nothing else: no compiler version, no
+manifest hash, no index snapshot.  It is committed for a program and for a
+library, and excluded from a published tarball.</p>
+<p>The lock is stale when, and only when:</p>
+<ol>
+<li>a direct dependency of the manifest has no package in the lock;</li>
+<li>a registry dependency's locked version does not satisfy its range;</li>
+<li>a <code>git</code> or <code>path</code> dependency's source differs from the manifest (<code>url</code> and
+   <code>rev</code>, or <code>path</code>), or the path package's own manifest declares another
+   version;</li>
+<li>a package in the lock is not reachable from the direct dependencies through
+   <code>deps</code>.</li>
+</ol>
+<p>The check reads the manifest, the lock and the manifests of path
+dependencies — never the index.</p>
+<h3 id="1344-registry-entries-and-pages">13.4.4. Registry entries and pages<a class="headerlink" href="#1344-registry-entries-and-pages" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a>entries/&lt;name&gt;/&lt;version&gt;.av   the source of truth, one file per version
+<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a>index/&lt;name&gt;.av               generated: every entry of the package, oldest first
+<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a>index.av                      generated: the catalog
+</code></pre></div>
+<p><code>entries/</code> is the only part a person edits.  A directory is a package name and
+a file is a version; a directory with no versions, a file not named
+<code>&lt;version&gt;.av</code>, an entry whose <code>name</code> is not its directory, and an entry whose
+<code>version</code> is not its file name are errors of <code>morko index build</code> and
+<code>morko index check</code>.  Dotfiles are ignored.</p>
+<p>An entry has exactly these keys; all are required except <code>modules</code>, which
+defaults to <code>.</code>:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>type</th>
+<th>constraint</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>a package name; must equal the directory</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>string</td>
+<td>semver with an optional fourth number; must equal the file name</td>
+</tr>
+<tr>
+<td><code>marr</code></td>
+<td>string</td>
+<td>a compiler range</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td><code>https://</code>; the release tarball of this version</td>
+</tr>
+<tr>
+<td><code>sha256</code></td>
+<td>string</td>
+<td><code>sha256:</code> and 64 lowercase hex digits; the digest of that tarball</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>one line</td>
+</tr>
+<tr>
+<td><code>license</code></td>
+<td>string</td>
+<td>the licence of this package</td>
+</tr>
+<tr>
+<td><code>repository</code></td>
+<td>string</td>
+<td>where the source lives</td>
+</tr>
+<tr>
+<td><code>modules</code></td>
+<td>string</td>
+<td>the module directory, defaulting to <code>.</code></td>
+</tr>
+<tr>
+<td><code>deps</code></td>
+<td>list</td>
+<td><code>{ name, range }</code> records, sorted by name, no repeats, registry sources only</td>
+</tr>
+<tr>
+<td><code>yanked</code></td>
+<td>atom</td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>yanked</code> is always written and is <code>false</code> when a version is first published.  A
+version is never deleted.  A published package may not depend on a <code>path</code> or
+<code>git</code> source.</p>
+<p><code>index/&lt;name&gt;.av</code> carries the whole of every entry:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="p">{</span>
+<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a><span class="w">  </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;name&gt;"</span>
+<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a><span class="w">  </span><span class="nl">versions</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>&lt;<span class="n">entry</span>&gt;<span class="p">,</span><span class="w"> </span>&lt;<span class="n">entry</span>&gt;<span class="p">,</span><span class="w"> </span>...<span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a><span class="p">}</span>
+</code></pre></div>
+<p><code>name</code> is a string; every entry names that same package.  <code>versions</code> is not
+empty, ordered oldest first by semver (<code>0.9.0</code> before <code>0.10.0</code>, a prerelease
+before the release it leads to) and holds one entry per version.  A page that
+says something the generator would not have written is a failed read.</p>
+<p><code>index.av</code> is the catalog for the site:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="p">{</span>
+<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a><span class="w">  </span><span class="nl">packages</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a><span class="w">      </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"tui"</span>
+<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a><span class="w">      </span><span class="nl">version</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.2.0"</span>
+<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a><span class="w">      </span><span class="nl">marr</span><span class="p">:</span><span class="w"> </span><span class="s2">"&gt;=0.2.9 &lt;0.3.0"</span>
+<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a><span class="w">      </span><span class="nl">description</span><span class="p">:</span><span class="w"> </span><span class="s2">"Widgets and a terminal driver"</span>
+<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a><span class="p">}</span>
+</code></pre></div>
+<p>It is sorted by name, and <code>version</code> is the newest version the package has by
+semver; <code>marr</code> is that version's compiler range and is required.  A catalog or
+entry without <code>marr</code> is rejected, and an index written before the field existed
+must be rebuilt with <code>morko index build</code>.  A resolution never reads the catalog.</p>
+<p><code>morko index build</code> writes both and removes a page whose entries are gone;
+<code>morko index check</code> compares them with a fresh rendering byte for byte,
+downloads every tarball, verifies its digest and its <code>morko.av</code>, and with
+<code>--build</code> compiles the package.</p>
+<h3 id="1345-the-package-tarball">13.4.5. The package tarball<a class="headerlink" href="#1345-the-package-tarball" title="Permanent link">&para;</a></h3>
+<p><code>morko publish</code> writes <code>&lt;name&gt;-&lt;version&gt;.tar.gz</code> itself, so the same tree has
+the same bytes and the same <code>sha256</code> on every machine:</p>
+<ul>
+<li>the archive is ustar; a path that does not fit the 100-byte name and 155-byte
+  prefix fields gets a PAX <code>path</code> record in front of its header;</li>
+<li>the gzip wrapper uses stored deflate blocks, so no compression library or
+  compressor version can change the bytes;</li>
+<li>paths are relative, use <code>/</code>, are sorted by their UTF-8 bytes, and a directory
+  entry ends with <code>/</code>;</li>
+<li>a file has mode <code>0644</code>, a directory <code>0755</code>; uid and gid are <code>0</code> and mtime is
+  <code>0</code> for every entry;</li>
+<li><code>.git/</code>, <code>.marran/</code> and every <code>morko.lock</code> are left out, and <code>morko.av</code> is at
+  the root;</li>
+<li>a symlink, a path that would contain <code>..</code>, and anything that is neither a
+  regular file nor a directory are errors.</li>
+</ul>
+<p>The asset name is fixed by the same rule as the URL in an entry.  A reader
+does not trust the archive because its digest matched: before extracting,
+<code>morko</code> lists the members with <code>tar -tzf</code> and <code>tar -tvzf</code> and refuses an
+absolute path, a <code>..</code> component, and any member that is not a regular file or a
+directory.</p>
+<h3 id="1346-format-versions">13.4.6. Format versions<a class="headerlink" href="#1346-format-versions" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>morko.lock</code> names its format and version; a reader refuses a version it does
+  not know and reads versions 1 and 2.  Version 2 adds <code>modules</code> and
+  <code>kind "builtin"</code>; version 1 is read with absent <code>modules</code> as <code>.</code>.</li>
+<li><code>morko.av</code> has no format field; its keys are a closed schema.</li>
+<li>An index entry and a page have no format field.</li>
+<li><code>morko list --format av</code> prints a document naming itself (<code>format "morko-list"</code>, <code>formatVersion 1</code>); it is printed, never written, and nothing
+  reads it back.</li>
+<li><code>morko-docs</code> documentation files name their format and version; only
+  <code>formatVersion 1</code> is read and any other version is a read error.</li>
+</ul>
+<h3 id="1347-documentation-files">13.4.7. Documentation files<a class="headerlink" href="#1347-documentation-files" title="Permanent link">&para;</a></h3>
+<p>A registry may keep declaration documentation beside its entries at
+<code>docs/&lt;name&gt;/&lt;version&gt;.av</code>, one file per package version.  <code>marran docs</code> writes
+the document for the checked project to standard output; <code>morko docs --out DIR</code>
+captures it into <code>DIR/&lt;name&gt;/&lt;version&gt;.av</code> using the name and version of the
+project manifest.  The file is optional: a missing file means that version has
+no recorded API documentation, while a present but unreadable or invalid file
+is a site error.</p>
+<p>The document is in the interface profile:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a><span class="p">{</span>
+<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a><span class="w">  </span><span class="nl">format</span><span class="p">:</span><span class="w"> </span><span class="s2">"morko-docs"</span>
+<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a><span class="w">  </span><span class="nl">formatVersion</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a><span class="w">  </span><span class="nl">declarations</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a><span class="w">      </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"Widgets::greeting"</span>
+<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a><span class="w">      </span><span class="nl">signature</span><span class="p">:</span><span class="w"> </span><span class="s2">"() -&gt; String"</span>
+<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a><span class="w">      </span><span class="nl">definedIn</span><span class="p">:</span><span class="w"> </span><span class="s2">"Widgets (tui 0.1.0)"</span>
+<a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a><span class="w">      </span><span class="nl">doc</span><span class="p">:</span><span class="w"> </span><span class="s2">"Says hello."</span>
+<a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a><span class="w">      </span><span class="nl">examples</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-34-11" name="__codelineno-34-11" href="#__codelineno-34-11"></a><span class="w">        </span><span class="p">{</span>
+<a id="__codelineno-34-12" name="__codelineno-34-12" href="#__codelineno-34-12"></a><span class="w">          </span><span class="nl">kind</span><span class="p">:</span><span class="w"> </span><span class="s2">"code"</span>
+<a id="__codelineno-34-13" name="__codelineno-34-13" href="#__codelineno-34-13"></a><span class="w">          </span><span class="nl">text</span><span class="p">:</span><span class="w"> </span><span class="s2">"greeting ()"</span>
+<a id="__codelineno-34-14" name="__codelineno-34-14" href="#__codelineno-34-14"></a><span class="w">        </span><span class="p">}</span>
+<a id="__codelineno-34-15" name="__codelineno-34-15" href="#__codelineno-34-15"></a><span class="w">        </span><span class="p">{</span>
+<a id="__codelineno-34-16" name="__codelineno-34-16" href="#__codelineno-34-16"></a><span class="w">          </span><span class="nl">kind</span><span class="p">:</span><span class="w"> </span><span class="s2">"text"</span>
+<a id="__codelineno-34-17" name="__codelineno-34-17" href="#__codelineno-34-17"></a><span class="w">          </span><span class="nl">text</span><span class="p">:</span><span class="w"> </span><span class="s2">"hello"</span>
+<a id="__codelineno-34-18" name="__codelineno-34-18" href="#__codelineno-34-18"></a><span class="w">        </span><span class="p">}</span>
+<a id="__codelineno-34-19" name="__codelineno-34-19" href="#__codelineno-34-19"></a><span class="w">      </span><span class="p">]</span>
+<a id="__codelineno-34-20" name="__codelineno-34-20" href="#__codelineno-34-20"></a><span class="w">      </span><span class="nl">source</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-34-21" name="__codelineno-34-21" href="#__codelineno-34-21"></a><span class="w">        </span><span class="nl">module</span><span class="p">:</span><span class="w"> </span><span class="s2">"src/widgets.marr"</span>
+<a id="__codelineno-34-22" name="__codelineno-34-22" href="#__codelineno-34-22"></a><span class="w">        </span><span class="nl">line</span><span class="p">:</span><span class="w"> </span><span class="mi">4</span>
+<a id="__codelineno-34-23" name="__codelineno-34-23" href="#__codelineno-34-23"></a><span class="w">        </span><span class="nl">column</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-34-24" name="__codelineno-34-24" href="#__codelineno-34-24"></a><span class="w">      </span><span class="p">}</span>
+<a id="__codelineno-34-25" name="__codelineno-34-25" href="#__codelineno-34-25"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-34-26" name="__codelineno-34-26" href="#__codelineno-34-26"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-34-27" name="__codelineno-34-27" href="#__codelineno-34-27"></a><span class="p">}</span>
+</code></pre></div>
+<p>The top-level keys are exactly <code>format</code>, <code>formatVersion</code> and <code>declarations</code>.
+<code>format</code> is <code>"morko-docs"</code>; <code>formatVersion</code> is the integer <code>1</code>; <code>declarations</code>
+is a list of declaration records, each with:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>type</th>
+<th>required</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>the declaration's name, normally qualified as <code>Module::name</code></td>
+</tr>
+<tr>
+<td><code>signature</code></td>
+<td>string</td>
+<td>yes</td>
+<td>the canonical signature or declaration text</td>
+</tr>
+<tr>
+<td><code>definedIn</code></td>
+<td>string</td>
+<td>no</td>
+<td>the <code>Defined in ...</code> provenance line without the label</td>
+</tr>
+<tr>
+<td><code>doc</code></td>
+<td>string</td>
+<td>no</td>
+<td>the attached documentation as plain text</td>
+</tr>
+<tr>
+<td><code>examples</code></td>
+<td>list</td>
+<td>no</td>
+<td>ordered blocks of <code>{ kind: "code" \| "text", text }</code></td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td>map</td>
+<td>no</td>
+<td><code>{ module, line, column }</code>, where <code>module</code> is the source path recorded for the declaration and <code>line</code> and <code>column</code> are one-based</td>
+</tr>
+</tbody>
+</table>
+<p>An absent optional key means the declaration has no such section; an empty
+<code>examples</code> list is written as absent by the current writer.  <code>morko index site</code>
+renders the declarations beside the signatures on the package page, sorts them
+by name for display, escapes every string, and turns a <code>source</code> location into
+a link to the package repository at <code>/blob/HEAD/&lt;module&gt;#L&lt;line&gt;</code>.</p>
+<h2 id="135-package-caches-and-containment">13.5. Package caches and containment<a class="headerlink" href="#135-package-caches-and-containment" title="Permanent link">&para;</a></h2>
+<p><code>morko</code> caches downloaded content under <code>$XDG_CACHE_HOME/marr/</code>:</p>
+<table>
+<thead>
+<tr>
+<th>what</th>
+<th>where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tarballs</td>
+<td><code>$XDG_CACHE_HOME/marr/packages/&lt;sha256&gt;/</code>, an extracted tree</td>
+</tr>
+<tr>
+<td>git commits</td>
+<td><code>$XDG_CACHE_HOME/marr/git/&lt;sha256(repository URL)&gt;/&lt;commit&gt;/</code>, an extracted tree</td>
+</tr>
+<tr>
+<td>pages</td>
+<td><code>$XDG_CACHE_HOME/marr/index/&lt;sha256(registry URL)&gt;/&lt;name&gt;.av</code></td>
+</tr>
+</tbody>
+</table>
+<p>A cache directory is named by the hex part of a digest, without the <code>sha256:</code>
+prefix.  Nothing is ever deleted from a cache.  A page is refreshed on every
+online resolution with <code>If-None-Match</code> from the validator saved beside it; a
+host that still has the same page answers <code>304</code> and the file is left alone.
+There is no TTL.  The caches are a directory layout, not a format; nothing in a
+project refers to one, and deleting a cache costs a download, never a build.</p>
+<p>A tarball is refused if a member's path is absolute, has a <code>..</code> component, or
+is not a regular file or a directory.  <code>fetch</code> copies a package into
+<code>&lt;project&gt;/.marran/packages/&lt;name&gt;/</code> — a copy, not a symlink — and a <code>path</code>
+dependency is read where it lives.  The bytes are moved by <code>curl</code>, <code>tar</code> and
+<code>git</code> from <code>PATH</code>.</p>
+<p>The loader looks for a bare module next to the importer, in the project's
+configured module directories, in the bundled directories, and finally in the
+standard library compiled into the executable.  A package root is reached only
+through <code>@package</code>: <code>import @tui Widgets</code> is
+<code>&lt;root of tui&gt;/&lt;modules&gt;/Widgets.marr</code>, and <code>import @tui</code> alone provides the
+package qualifier for <code>tui::Widgets::draw</code> on demand.  A bare name is never a
+package path, so a package's own imports stay relative to it.  <code>modules</code> comes
+from the lock; absent means <code>.</code>.</p>
+<p>Every file inside a package must stay inside that package after normalization.
+An absolute path, a <code>..</code> that leaves the root, and a symlink that resolves
+outside are errors — including a package's own imports, so a dependency cannot
+read the consumer's files with <code>import '../../secret'</code>.  A module path two
+roots provide is an error naming both, not a precedence rule.  The <code>@package</code> marker
+is the surface: a package name never contains a slash, and <code>@tui/widgets</code> is
+rejected with the directory spelling <code>import @tui 'widgets/' [Widgets]</code>.</p>
+<h2 id="136-package-errors">13.6. Package errors<a class="headerlink" href="#136-package-errors" title="Permanent link">&para;</a></h2>
+<p>A bad package file is reported with the compiler's diagnostic renderer: a
+message, the file, the line and the column, and the quoted line.  <code>morko</code>
+errors carry no code, because they are the package tool's own; the position is
+what makes them actionable.  For every file in §13.4, these are read errors,
+not warnings and not defaults:</p>
+<ul>
+<li>Av that the profile does not accept — an unclosed map or list, a missing
+  colon in the interface profile, or a profile feature such as a float or an
+  interpolation;</li>
+<li>a key outside the schema, and a key written twice;</li>
+<li>a value of the wrong type, a name that is not a package name, a version or a
+  range that does not parse, a digest that is not <code>sha256:</code> and 64 lowercase
+  hex digits, a <code>url</code> that is not <code>https://</code>;</li>
+<li>a list whose order or uniqueness the format fixes;</li>
+<li>for a generated file, any byte that differs from the rendering.</li>
+</ul>
+<h2 id="137-conformance">13.7. Conformance<a class="headerlink" href="#137-conformance" title="Permanent link">&para;</a></h2>
+<p>An implementation must read and write every format in this chapter as
+specified, accept every supported version and reject every unsupported one
+with <code>E0023</code>, <code>E0024</code> or a package read error as appropriate, and preserve the
+canonical bytes for the same input.  The BAMSE instruction set is closed for
+<code>0.3.0</code>: an unknown opcode or flag is <code>E0024</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

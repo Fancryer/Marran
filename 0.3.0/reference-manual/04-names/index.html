@@ -1,0 +1,2353 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/04-names/">
+      
+      
+        <link rel="prev" href="../03-grammar/">
+      
+      
+        <link rel="next" href="../05-types/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>4. Names, bindings and modules - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#4-names-bindings-and-modules" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              4. Names, bindings and modules
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#41-namespaces-and-declaration-kinds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1. Namespaces and declaration kinds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#42-names-and-qualification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2. Names and qualification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#43-modules-exports-and-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.3. Modules, exports and imports
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.3. Modules, exports and imports">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#module-search-and-packages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Module search and packages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#private-names-and-re-exports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Private names and re-exports
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#native-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#44-scopes-and-shadowing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.4. Scopes and shadowing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#45-bindings-val-var-and-imm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.5. Bindings: val, var and imm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#46-recursive-and-mutually-recursive-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.6. Recursive and mutually recursive declarations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#47-native-versus-source-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.7. Native versus source modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#48-reserved-and-contextual-spellings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.8. Reserved and contextual spellings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#49-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.9. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#41-namespaces-and-declaration-kinds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1. Namespaces and declaration kinds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#42-names-and-qualification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2. Names and qualification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#43-modules-exports-and-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.3. Modules, exports and imports
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.3. Modules, exports and imports">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#module-search-and-packages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Module search and packages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#private-names-and-re-exports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Private names and re-exports
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#native-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#44-scopes-and-shadowing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.4. Scopes and shadowing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#45-bindings-val-var-and-imm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.5. Bindings: val, var and imm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#46-recursive-and-mutually-recursive-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.6. Recursive and mutually recursive declarations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#47-native-versus-source-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.7. Native versus source modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#48-reserved-and-contextual-spellings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.8. Reserved and contextual spellings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#49-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.9. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/04-names.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="4-names-bindings-and-modules">4. Names, bindings and modules<a class="headerlink" href="#4-names-bindings-and-modules" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This chapter defines what a name denotes, how declarations and imports are
+resolved, how scopes nest, and how the three binding qualifiers behave.  The
+forms that introduce names are in <a href="../03-grammar/">chapter 3</a>; the type and
+effect rules are in <a href="../05-types/">chapter 5</a> and
+<a href="../08-effects/">chapter 8</a>.</p>
+<h2 id="41-namespaces-and-declaration-kinds">4.1. Namespaces and declaration kinds<a class="headerlink" href="#41-namespaces-and-declaration-kinds" title="Permanent link">&para;</a></h2>
+<p>Mårran has two syntactic namespaces:</p>
+<ul>
+<li>the <strong>value namespace</strong>: functions, module constants, constructors, effect
+  operations and bindings (<code>val</code>, <code>var</code>, <code>imm</code>, parameters, pattern binders);</li>
+<li>the <strong>type-level namespace</strong>: type aliases, enumerations, effects and rows.</li>
+</ul>
+<p>A value and a type may share a spelling.  An export or import item may carry
+an explicit kind to choose one of them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">M</span><span class="w"> </span><span class="p">[</span><span class="kd">funct</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="kd">type</span><span class="w"> </span><span class="n">f</span><span class="p">]</span>
+</code></pre></div>
+<p>The kinds are <code>funct</code>, <code>val</code>, <code>type</code>, <code>effect</code>, <code>row</code> and <code>enum</code>.  <code>funct</code> and
+<code>val</code> name the same value namespace, and <code>enum</code> and <code>type</code> name the same
+type-level namespace; the choice of spelling records how the name is declared.
+A top-level constant declared by <code>module val</code> is imported and exported under
+the kind <code>val</code>.  Effects and rows are declarations of their own kind and are
+imported and exported with <code>effect</code> and <code>row</code>.  An opaque type, a foreign type
+and a <code>type</code> alias share the type-level namespace; a foreign effect and an
+<code>effect</code> declaration share the effect namespace.  A foreign operation is a
+value in the namespace of the effect that declares it, like an ordinary
+effect operation.</p>
+<p>Enumeration constructors are values.  A constructor is used as a value by its
+plain name (<code>Some 5</code>); a constructor pattern writes <code>#Some x</code>.  Naming an
+enumeration in an export or import list also names its constructors, because
+the enumeration's values could not otherwise be written.  An alias on the
+enumeration renames the type only: <code>enum Colour as Shade</code> makes <code>Shade</code> the
+type spelling while <code>Red</code> keeps its declared constructor name.  Two
+enumerations that both declare <code>Red</code> clash as values unless one constructor is
+renamed explicitly, for example <code>[enum Shade funct Red as Crimson]</code>.</p>
+<p>An effect declaration introduces the effect name in the type-level namespace
+and each of its operations in the value namespace.</p>
+<h2 id="42-names-and-qualification">4.2. Names and qualification<a class="headerlink" href="#42-names-and-qualification" title="Permanent link">&para;</a></h2>
+<p>A qualified reference has two or three segments:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nn">M</span><span class="o">::</span><span class="n">map</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nn">tui</span><span class="o">::</span><span class="nn">Widgets</span><span class="o">::</span><span class="n">draw</span>
+</code></pre></div>
+<p>The module part is the imported module's header name or the base name of its
+file, unless an import aliases it (<code>import Lib as L</code>).  If <code>lib.marr</code> has
+header <code>module Library</code>, both <code>Library::name</code> and <code>lib::name</code> name its exported
+declarations.  Keeping the header name and the file base name equal is a
+convention, not a requirement.  A three-segment name requires a package import
+(<code>import @tui</code> or <code>import @tui Widgets</code>); a longer chain is rejected.</p>
+<p>Qualification is disambiguation, not a way around the module system: the name
+must be exported by the module and imported.  An import is qualified-only by
+default, so <code>import Lib</code> makes <code>Lib::identify</code> available and leaves the bare
+<code>identify</code> out of scope.  A selective list adds unqualified names without
+narrowing the qualified table, and <code>[_]</code> adds every export:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">import</span><span class="w"> </span><span class="nc">Base</span><span class="w"> </span><span class="c1">//| qualified only</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kd">import</span><span class="w"> </span><span class="nc">Base</span><span class="w"> </span><span class="p">[</span><span class="n">map</span><span class="w"> </span><span class="n">filter</span><span class="w"> </span><span class="kd">as</span><span class="w"> </span><span class="n">keep</span><span class="p">]</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kd">import</span><span class="w"> </span><span class="nc">Base</span><span class="w"> </span><span class="p">[</span><span class="n">_</span><span class="p">]</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kd">import</span><span class="w"> </span><span class="nc">Base</span><span class="w"> </span><span class="kd">as</span><span class="w"> </span><span class="nc">B</span><span class="w"> </span><span class="p">[</span><span class="n">map</span><span class="p">]</span><span class="w"> </span><span class="c1">//| B::map and map</span>
+</code></pre></div>
+<p>A local declaration of the importing module takes only the unqualified
+spelling:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Use</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kd">import</span><span class="w"> </span><span class="nc">Lib</span><span class="w"> </span><span class="p">[</span><span class="n">identify</span><span class="p">]</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="kd">funct</span><span class="w"> </span><span class="n">identify</span><span class="w"> </span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="nc">Int</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="nc">Int</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">x</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="kd">funct</span><span class="w"> </span><span class="n">use</span><span class="w"> </span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="nc">Int</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="nc">Int</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nn">Lib</span><span class="o">::</span><span class="n">identify</span><span class="w"> </span><span class="p">(</span><span class="n">identify</span><span class="w"> </span><span class="n">x</span><span class="p">)</span>
+</code></pre></div>
+<p>Here <code>identify</code> is the local function and <code>Lib::identify</code> is the import.  The
+same holds for type, effect, row and constructor names.  A local binding does
+not affect a qualified name either.</p>
+<p>An import can rename a name locally with <code>as</code> inside the brackets:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kd">import</span><span class="w"> </span><span class="nc">Base</span><span class="w"> </span><span class="p">[</span><span class="n">map</span><span class="w"> </span><span class="kd">as</span><span class="w"> </span><span class="n">transform</span><span class="p">]</span>
+</code></pre></div>
+<p>The renamed spelling is the one the importing module uses unqualified; the
+qualified spelling <code>Base::map</code> still names the declaration.  A rename reaches
+the body of the imported declaration: types, rows, effect signatures,
+constructors and operations are rewritten into the importing module's local
+vocabulary, so an importer that writes <code>Shade</code> does not receive a declaration
+that still mentions <code>Colour</code>.</p>
+<h2 id="43-modules-exports-and-imports">4.3. Modules, exports and imports<a class="headerlink" href="#43-modules-exports-and-imports" title="Permanent link">&para;</a></h2>
+<p>A file begins with a <code>module</code> header and may have an export list.  A module
+without an export list offers its own declarations only; there are no implicit
+re-exports.  Re-exporting an imported name requires an explicit export list:
+either the import brought the name into the unqualified scope (a selective
+list or <code>[_]</code>) and the list names it, or the list uses a qualified group
+<code>M [entries]</code> (or <code>@P M [entries]</code>) for a module imported qualified.  The
+group re-exports those declarations without adding them to the exporting
+module's unqualified scope.  <code>import B [_]</code> sees only B's export table.</p>
+<p>An export item names a declared or imported name, or a qualified group whose
+entries take the same kind and <code>as</code> syntax as an import list.  If a kind is
+written, the name must exist in that namespace; a wrong kind is reported at
+the export item or import item.  A qualified group requires the qualifier to
+be an imported qualified module (or package module), and a name that is not
+offered by it is an error.  Two exports of one name in one namespace are an
+explicit error unless one is renamed with <code>as</code>; the same declaration named
+twice is harmless.  An imported name that is not exported by its source is
+reported at the import line, with a note if it is declared privately.</p>
+<p>Import forms:</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>import Base</code></td>
+<td>makes <code>Base::name</code> available for every export; no unqualified names</td>
+</tr>
+<tr>
+<td><code>import Base [map filter as keep]</code></td>
+<td>adds the listed names to the unqualified scope, with optional renames; the qualified table is unchanged</td>
+</tr>
+<tr>
+<td><code>import Base [_]</code></td>
+<td>adds every export to the unqualified scope; the qualified table stays</td>
+</tr>
+<tr>
+<td><code>import Base as B [map]</code></td>
+<td>uses <code>B</code> as the module qualifier instead of <code>Base</code> (or the file name)</td>
+</tr>
+<tr>
+<td><code>import 'lib/' [Base Util]</code></td>
+<td>loads <code>lib/Base.marr</code> and <code>lib/Util.marr</code>; the trailing slash is optional</td>
+</tr>
+<tr>
+<td><code>import @native</code></td>
+<td>puts every native module in the qualified table</td>
+</tr>
+<tr>
+<td><code>import @native Numbers</code></td>
+<td>puts one native module in the qualified table</td>
+</tr>
+<tr>
+<td><code>import @native Numbers [f]</code> / <code>[_]</code></td>
+<td>adds the listed names or every export of the named native module unqualified</td>
+</tr>
+<tr>
+<td><code>import @p</code></td>
+<td>introduces the package qualifier for <code>p::m::d</code>, loading modules on demand</td>
+</tr>
+<tr>
+<td><code>import @p Module [f]</code></td>
+<td>loads a package module, giving <code>Module::name</code> and <code>p::Module::name</code>; the list adds unqualified names</td>
+</tr>
+<tr>
+<td><code>import @p as T Module as M</code></td>
+<td>aliases both segments: <code>M::name</code> and <code>T::M::name</code></td>
+</tr>
+</tbody>
+</table>
+<p>A selective list is additive: after <code>import Base [map]</code>, <code>Base::filter</code> still
+resolves.  <code>[_]</code> must be the only element of its list and cannot take a kind.
+<code>import @native [_]</code> and <code>import @p [_]</code> are not forms; the wildcard applies to
+a named module.  The old <code>#</code> selector is a syntax error with migration help.
+Two imports that bring two values or two types of the same unqualified name
+are an error, and <code>as</code> is the way to resolve the clash.  A function and a type
+of the same name from different imports do not clash because they occupy
+different namespaces.  Two imports that bring the same declaration twice are
+harmless and deduplicated.</p>
+<h3 id="module-search-and-packages">Module search and packages<a class="headerlink" href="#module-search-and-packages" title="Permanent link">&para;</a></h3>
+<p>A bare <code>import Name</code> looks for <code>Name.marr</code> next to the importing file, in the
+project's configured module directories, in the bundled example directories,
+and finally in the standard library embedded in the executable.  A package
+root is reached only through <code>@package</code>.  A module path provided by two roots
+is an error naming both rather than a precedence rule.  A path import is
+resolved against the importing file and must stay inside the project/package
+root; a package's own imports are confined to that package's root.</p>
+<p>The project's <code>marr.av</code> may set <code>modules</code> to a directory (relative to that
+file) whose <code>*.marr</code> files join the bare search; the default is <code>.</code>.  For a
+package, <code>morko</code> copies the package's module directory into <code>morko.lock</code>, and
+the loader reads that key rather than the package's own configuration.  A
+package is addressed with the <code>@package</code> marker:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kd">import</span><span class="w"> </span><span class="na">@tui</span><span class="w"> </span><span class="nc">Widgets</span><span class="w"> </span><span class="p">[</span><span class="n">draw</span><span class="p">]</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kd">import</span><span class="w"> </span><span class="na">@tui</span><span class="w"> </span><span class="s">'widgets/buttons/'</span><span class="w"> </span><span class="p">[</span><span class="nc">Buttons</span><span class="p">]</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="kd">import</span><span class="w"> </span><span class="na">@tui</span>
+</code></pre></div>
+<p>This loads <code>Widgets.marr</code> (or the directory unit) under the <code>modules</code>
+directory of package <code>tui</code>; the package's own imports stay relative to it, and
+a candidate that leaves the package root is an error.  <code>import @tui</code> alone
+provides <code>tui::Widgets::draw</code> on demand; two packages with a module of the same
+name make the bare qualifier ambiguous.  The old 0.2 path prefix
+(<code>import tui/Widgets</code>) is no longer accepted and is reported with the
+<code>@package</code> spelling.  The exact package resolution and containment rules are
+in <a href="../13-artifacts/">chapter 13</a>.</p>
+<h3 id="private-names-and-re-exports">Private names and re-exports<a class="headerlink" href="#private-names-and-re-exports" title="Permanent link">&para;</a></h3>
+<p>A module's published table contains only what it exports.  A private name is
+not absent because of runtime hiding; it never enters an importer's resolved
+table.  An import that names a private name receives a diagnostic saying the
+name is declared but not exported.  A chain of re-exports (<code>C -&gt; B -&gt; A</code>)
+resolves to the declaring module <code>A</code>; a name <code>B</code> does not export cannot leak
+through <code>B</code>.</p>
+<h3 id="native-names">Native names<a class="headerlink" href="#native-names" title="Permanent link">&para;</a></h3>
+<p><code>@native</code> is a scope marker for the built-in modules.  <code>import @native</code> puts
+every native module in the qualified table, <code>import @native Module</code> one
+module, and <code>[f]</code>/<code>[_]</code> add unqualified names by the same rules as source
+modules.  A native name keeps the module that declares it: <code>Output::sayn</code>
+resolves to the <code>sayn</code> of native module <code>Output</code>, while <code>Numbers::sayn</code> is
+refused because <code>Numbers</code> does not declare it.  A plain <code>sayn</code> is available
+only when the native module that declares it is imported unqualified.  Native
+operation names have no module prefix (<code>Bytes::empty</code>, <code>File::exists</code>,
+<code>Time::ms</code>, <code>Net::connect</code>, <code>Process::run</code>).  The native module names and their
+contents are specified in <a href="../10-standard-library/">chapter 10</a>.</p>
+<h2 id="44-scopes-and-shadowing">4.4. Scopes and shadowing<a class="headerlink" href="#44-scopes-and-shadowing" title="Permanent link">&para;</a></h2>
+<p>Scopes nest:</p>
+<ul>
+<li>a module scope holds its own declarations and resolved imports;</li>
+<li>a function body opens a scope containing its parameters and then its block
+  bindings in order;</li>
+<li>a lambda, parenthesised block, <code>if</code> branch, <code>let</code> body, <code>match</code> clause and
+  handler clause open their own nested scopes;</li>
+<li>a match clause binds its pattern variables (including <code>as</code> names) in a
+  scope around its guard and body;</li>
+<li>a handler clause binds its operation arguments and <code>resume</code> in a scope
+  around its body, and a <code>then</code> clause binds its name around its body;</li>
+<li><code>using name = acquire in body</code> binds <code>name</code> as an immutable binding in the
+  scope of <code>body</code> only; the handle is released when that scope exits by any
+  path (normal return, <code>Error</code>, an aborting or resumed continuation).</li>
+</ul>
+<p>A nested scope may shadow an outer binding of the same spelling.  A local
+binding shadows a top-level function, native name or imported name in its
+block; the shadowed name remains reachable by qualification.  A type parameter,
+effect parameter or row parameter shadows a top-level type, effect, row or alias
+of the same spelling inside its declaration.</p>
+<p>Within one scope, two bindings of one name in the same syntactic namespace are
+rejected with <code>E0009</code>.  This applies to two <code>val</code>/<code>var</code>/<code>imm</code> bindings, two
+parameters of one function, two pattern binders in one pattern, and an exported
+or imported declaration that collides in the same namespace (except the same
+declaration brought twice).  A function and a type of the same name in one
+scope are allowed.  Top-level duplicate functions, effects or colliding
+constructors are <code>E0014</code>; duplicate type aliases or row aliases are rejected
+during elaboration.</p>
+<p>References are resolved lexically: an unqualified name resolves to the
+innermost binding in scope; a qualified name resolves through the import table
+to the declaration, independently of local bindings.  A local <code>let</code> does not
+affect a qualified name.</p>
+<h2 id="45-bindings-val-var-and-imm">4.5. Bindings: <code>val</code>, <code>var</code> and <code>imm</code><a class="headerlink" href="#45-bindings-val-var-and-imm" title="Permanent link">&para;</a></h2>
+<p>A block binding is one of:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kd">val</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">e</span><span class="p">;</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kd">var</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">e</span><span class="p">;</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kd">imm</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">e</span><span class="p">;</span>
+</code></pre></div>
+<p>with an optional type annotation (<code>val x : T = e</code> or <code>val x T = e</code>).</p>
+<ul>
+<li><strong><code>val</code></strong> introduces an immutable binding.  Its right-hand side is a delayed
+  computation (call-by-need; see <a href="../09-evaluation/">chapter 9</a>); each use reads
+  the shared cell, which is forced at most once.  A <code>val</code> cannot be assigned:
+  assignment to a <code>val</code> is <code>E0008</code>.  A <code>val rec name = e</code> binding is recursive:
+  the name is visible in <code>e</code> at a fresh metavariable, which is unified with the
+  inferred type (or the annotation when present); the binding is then
+  generalised like an ordinary <code>val</code>.  <code>rec</code> stands immediately before the
+  bound name, and a type annotation is only a type, not a recursion marker.
+  Without <code>rec</code>, a mention of the bound spelling in the right-hand side refers
+  to an outer binding of that spelling, or is <code>E0007</code> when there is none; for
+  one release an annotated binding that mentions its own name without <code>rec</code>
+  reports a migration diagnostic (<code>E0018</code>) asking for <code>rec</code>.  <code>val rec x = e</code>
+  where <code>e</code> does not mention <code>x</code> is an ordinary <code>val</code>.</li>
+<li><strong><code>var</code></strong> introduces a mutable binding (a cell).  Reading it contributes
+  <code>Read</code>, declaring it contributes <code>Var</code>, assigning to it contributes <code>Rebind</code>,
+  and letting a state-bearing value escape contributes <code>Cell</code>; the exact
+  effect rules are in <a href="../08-effects/">chapter 8</a>.  A <code>var</code> is not recursive and
+  cannot be assigned to an <code>imm</code> either; <code>var rec</code> and <code>imm rec</code> are rejected
+  (<code>E0018</code>).</li>
+<li><strong><code>imm</code></strong> takes a snapshot of the value (or closure and its captured graph)
+  at the declaration point.  The snapshot is immutable and cannot be assigned
+  (<code>E0008</code>).  It freezes mutable state in the copied graph and preserves
+  sharing within the copy; a later write through the original does not reach
+  it.  An enumeration whose content contains mutable state cannot be
+  snapshotted.  The dynamic rules are in <a href="../09-evaluation/">chapter 9</a>.</li>
+</ul>
+<p>Bindings in a block are sequential: a binding's right-hand side is checked in
+the scope that precedes the binding, and the binding becomes visible in the
+rest of the block.  <code>rec</code> is the exception: the bound name is visible in its
+own right-hand side.  A <code>let</code> expression opens its own scope for its body, and
+its right-hand side is checked in the enclosing scope, so <code>let x = x in ...</code>
+reads the outer <code>x</code>.</p>
+<p>A <code>let</code> pattern that is a single name may carry <code>rec</code>: in
+<code>let rec x = e in b</code> the name is visible in <code>e</code>; if <code>x</code> does not occur free in
+<code>e</code>, the binding is the ordinary alias of <code>e</code>'s cell, exactly as
+<code>let x = e in b</code>.  Without <code>rec</code>, the right-hand side is checked in the
+enclosing scope, so a mention of the bound spelling reads an outer binding or
+is <code>E0007</code>; for one release an annotated single-name <code>let</code> that mentions its
+own name without <code>rec</code> reports the migration diagnostic (<code>E0018</code>).  A
+destructuring <code>let</code> pattern is never recursive, and <code>rec</code> is accepted only on a
+single-name pattern; a use of a name a destructuring pattern binds refers to an
+outer binding of that spelling, and the pattern names are bound only after the
+right-hand side is checked.</p>
+<p>A parameter, pattern binder or <code>let</code> binder is an ordinary binding (<code>val</code> by
+mutation discipline).  Assignment targets a plain name with an optional field
+path; assignment to a field of a record requires the field and path rules of
+<a href="../06-expressions/">chapter 6</a>.</p>
+<h2 id="46-recursive-and-mutually-recursive-declarations">4.6. Recursive and mutually recursive declarations<a class="headerlink" href="#46-recursive-and-mutually-recursive-declarations" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Functions declared with <code>funct</code> may call themselves and any other function,
+  enumeration constructor or effect declared in the same module, regardless of
+  textual order.  A function's signature is its type; it provides the
+  recursive occurrence's type.  The reference implementation registers all
+  top-level effects, enumerations and function signatures before checking
+  bodies, so mutual recursion among <code>funct</code> declarations is allowed.</li>
+<li>Type aliases and row aliases are non-recursive.  A cycle in alias expansion
+  is rejected during elaboration (<code>Cyclic type alias</code> / <code>Cyclic row alias</code>),
+  as is an alias applied to the wrong number of arguments.</li>
+<li>Enumerations are nominal and may be recursive: a field may mention the
+  enumeration itself (for example <code>enum Nat | Z | S (val n Nat)</code>).  Recursion
+  is not expanded during alias elaboration.</li>
+<li>Effect declarations are nominal.  Their operations may mention the effect
+  name and each other's signatures as the signature language allows; the
+  effect's parameters are rigid in its operations.</li>
+<li>Top-level type aliases, enumerations, effects, row aliases and functions are
+  all collected before bodies are checked, so a declaration may refer to a
+  later declaration of the same module.  There are no local <code>funct</code> or <code>enum</code>
+  declarations.</li>
+</ul>
+<h2 id="47-native-versus-source-modules">4.7. Native versus source modules<a class="headerlink" href="#47-native-versus-source-modules" title="Permanent link">&para;</a></h2>
+<p>A native module is part of the compiler/interpreter; a source module is a file
+under the project, a package root, the bundled directories or the embedded
+standard library.  A source file can override an embedded standard-library
+module of the same name because disk search precedes the embedded table.  A
+source module's import of a native module brings names from <code>@native</code>, not
+from a file.  The distinction is visible to the loader and to the <code>ilyn</code>
+interface: native references use a <code>native</code> key, while source declarations use
+a module key and name.</p>
+<h2 id="48-reserved-and-contextual-spellings">4.8. Reserved and contextual spellings<a class="headerlink" href="#48-reserved-and-contextual-spellings" title="Permanent link">&para;</a></h2>
+<p>The hard-reserved spellings of <a href="../02-lexical/">chapter 2</a> cannot be names.
+<code>old</code>, <code>decreases</code>, <code>invariant</code>, <code>variant</code> and <code>modifies</code> are not reserved.
+If later releases add contract spellings, they are contextual or annotation
+forms; in <code>0.3.0</code> they are ordinary names and have no special syntax.</p>
+<h2 id="49-example">4.9. Example<a class="headerlink" href="#49-example" title="Permanent link">&para;</a></h2>
+<p>The following complete program exercises recursive functions, lexical scope,
+shadowing and sequential bindings.  Its expected output is checked in CI from
+<code>app/marr/reference/04-names.out</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">+</span><span class="w"> </span><span class="o">-</span><span class="p">]</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Conv</span><span class="w"> </span><span class="p">[</span><span class="o">==</span><span class="p">]</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="c1">//| Recursive functions, lexical scope and sequential bindings.</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="kd">funct</span><span class="w"> </span><span class="n">count_down</span><span class="w"> </span><span class="p">(</span><span class="n">n</span><span class="w"> </span><span class="nc">Int</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">then</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="s">'done'</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">(</span><span class="n">sayn</span><span class="w"> </span><span class="n">n</span><span class="p">;</span><span class="w"> </span><span class="n">count_down</span><span class="w"> </span><span class="p">(</span><span class="o">-</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="mi">1</span><span class="p">))</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="w">  </span><span class="kd">val</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span><span class="k">then</span><span class="w"> </span><span class="p">(</span><span class="kd">val</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="n">x</span><span class="p">)</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">();</span>
+<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="n">x</span><span class="p">;</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="k">let</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">20</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="mi">1</span><span class="p">);</span>
+<a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="w">  </span><span class="n">count_down</span><span class="w"> </span><span class="mi">2</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

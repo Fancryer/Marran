@@ -1,0 +1,2884 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/12-cli/">
+      
+      
+        <link rel="prev" href="../11-diagnostics/">
+      
+      
+        <link rel="next" href="../13-artifacts/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>12. Configuration and the command line - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#12-configuration-and-the-command-line" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              12. Configuration and the command line
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#121-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1. Commands
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="12.1. Commands">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1211-new" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.1. new
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1212-dump" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.2. dump
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1213-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.3. build
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1214-fmt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.4. fmt
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1215-doc-and-docs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.5. doc and docs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1216-lsp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.6. lsp
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#122-interfaces-written-by-run-test-check-and-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.2. Interfaces written by run, test, check and build
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#123-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.3. Options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#124-configuration-marrav" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4. Configuration: marr.av
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="12.4. Configuration: marr.av">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1241-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.1. Schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1242-search-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.2. Search order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1243-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.3. Layers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1244-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.4. Errors
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#125-unused-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.5. Unused warnings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#126-exit-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.6. Exit codes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#127-conformance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.7. Conformance
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#128-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.8. Examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#121-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1. Commands
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="12.1. Commands">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1211-new" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.1. new
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1212-dump" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.2. dump
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1213-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.3. build
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1214-fmt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.4. fmt
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1215-doc-and-docs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.5. doc and docs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1216-lsp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.1.6. lsp
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#122-interfaces-written-by-run-test-check-and-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.2. Interfaces written by run, test, check and build
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#123-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.3. Options
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#124-configuration-marrav" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4. Configuration: marr.av
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="12.4. Configuration: marr.av">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1241-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.1. Schema
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1242-search-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.2. Search order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1243-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.3. Layers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1244-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.4.4. Errors
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#125-unused-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.5. Unused warnings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#126-exit-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.6. Exit codes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#127-conformance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.7. Conformance
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#128-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12.8. Examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/12-cli.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="12-configuration-and-the-command-line">12. Configuration and the command line<a class="headerlink" href="#12-configuration-and-the-command-line" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>The executable is <code>marran</code> from <code>0.3.0.1</code> on; the <code>0.2</code> line called it
+<code>marran-exe</code>.  It accepts an optional configuration, one command, and (for
+<code>run</code> and <code>test</code>) the program's own arguments.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">marran</span><span class="w"> </span><span class="p">[</span><span class="na">--config</span><span class="w"> </span><span class="nv">FILE</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--input-file</span><span class="w"> </span><span class="nv">FILE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="na">-i</span><span class="w"> </span><span class="nv">FILE</span><span class="p">]</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">           </span><span class="p">[</span><span class="na">--interpreter</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--vm-trace</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--color</span><span class="w"> </span><span class="n">auto</span><span class="o">|</span><span class="n">always</span><span class="o">|</span><span class="n">never</span><span class="p">]</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">           </span><span class="p">[</span><span class="na">--warn</span><span class="w"> </span><span class="n">unused.</span><span class="nv">&lt;group&gt;</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--no-warn</span><span class="w"> </span><span class="n">unused.</span><span class="nv">&lt;group&gt;</span><span class="p">]</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">           </span><span class="nv">COMMAND</span><span class="w"> </span><span class="p">...</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="nf">marran</span><span class="w"> </span><span class="na">--help</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="na">-h</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nf">marran</span><span class="w"> </span><span class="na">--version</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="na">-V</span>
+</code></pre></div>
+<h2 id="121-commands">12.1. Commands<a class="headerlink" href="#121-commands" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>(no command)</em></td>
+<td>run the configured program (the same as <code>run</code> with no target)</td>
+</tr>
+<tr>
+<td><code>run [FILE] [-- ARGS...]</code></td>
+<td>elaborate, type-check and run a program</td>
+</tr>
+<tr>
+<td><code>--run [FILE] [-- ARGS...]</code></td>
+<td>the long spelling of <code>run</code></td>
+</tr>
+<tr>
+<td><code>test [FILE] [-- ARGS...]</code></td>
+<td>run a test program, defaulting to <code>tests.marr</code>; needs no built tree</td>
+</tr>
+<tr>
+<td><code>check [FILE]</code></td>
+<td>elaborate and type-check without running; the file may be a library</td>
+</tr>
+<tr>
+<td><code>build [FILE]</code></td>
+<td>write the <code>ilyn</code> and BAMSE artifacts of a program</td>
+</tr>
+<tr>
+<td><code>new NAME</code></td>
+<td>write a project: <code>marr.av</code>, <code>main.marr</code> and <code>.gitignore</code></td>
+</tr>
+<tr>
+<td><code>fmt [--check] PATH...</code></td>
+<td>rewrite sources in the canonical layout, or report the files that are not</td>
+</tr>
+<tr>
+<td><code>doc NAME</code></td>
+<td>print the structured documentation of one declaration</td>
+</tr>
+<tr>
+<td><code>docs</code></td>
+<td>print the package documentation document for the checked project</td>
+</tr>
+<tr>
+<td><code>dump PHASE [--format FORMAT] [FILE]</code></td>
+<td>stop after one phase and print the result</td>
+</tr>
+<tr>
+<td><code>dump bamse [--check] [FILE|DIR]</code></td>
+<td>disassemble a BAMSE unit or tree, or validate it silently</td>
+</tr>
+<tr>
+<td><code>lsp</code></td>
+<td>run the language server on stdin/stdout</td>
+</tr>
+<tr>
+<td><code>completions SHELL</code></td>
+<td>write a completion script to standard output</td>
+</tr>
+<tr>
+<td><code>--help</code>, <code>-h</code></td>
+<td>print the usage and exit 0</td>
+</tr>
+<tr>
+<td><code>--version</code>, <code>-V</code></td>
+<td>print the compiler version and exit</td>
+</tr>
+<tr>
+<td><code>bench [CRITERION_ARGS...]</code></td>
+<td>run the Criterion benchmark executable</td>
+</tr>
+<tr>
+<td><code>--bench [CRITERION_ARGS...]</code></td>
+<td>the long spelling of <code>bench</code></td>
+</tr>
+<tr>
+<td><code>--bench-edges [CRITERION_ARGS...]</code></td>
+<td>run the edge-sweep benchmarks</td>
+</tr>
+</tbody>
+</table>
+<p><code>completions</code> takes <code>bash</code>, <code>zsh</code>, <code>fish</code> or <code>pwsh</code> and writes one static
+script to standard output; it writes no file and reads neither the project nor
+the registry.  The script completes the commands, the flags, their fixed values
+(the phases of <code>dump</code>, the two formats, the three colour modes) and file paths.
+<code>--help</code> lists the same commands and flags, generated from the same table.</p>
+<p>With no command at all, <code>marran</code> behaves like <code>run</code> with no target: it runs the
+configured <code>inputFile</code> (or <code>main.marr</code> when none is configured).  The target is
+<code>FILE</code> when given, otherwise the configured <code>inputFile</code>, and otherwise
+<code>main.marr</code>.  A bare name is tried as written and then under the
+bundled example directories (<code>app/marr</code>, <code>../app/marr</code>, <code>../../app/marr</code>); a
+name that contains a path separator is used exactly as written.  The <code>.marr</code>
+suffix is added when the target omits it.</p>
+<p><code>test</code> is the exception: its target is <code>FILE</code> when given, otherwise
+<code>--input-file</code>, otherwise <code>tests.marr</code>.  The configured <code>inputFile</code> names the
+program that <code>run</code> executes, not the test suite, so <code>test</code> does not consult it.
+The test file is an ordinary program whose <code>main</code> calls <code>test.run_main</code>; there
+is no discovery and no separate effect, and the per-case lines and the summary
+go to standard output.  <code>test</code> does not inspect a report itself: it runs the
+program exactly as <code>run</code> does, so the exit code is the program's own.
+<code>test.run_main</code> calls <code>System.exit</code> with 0 when every case passed and 1 when
+one failed.</p>
+<p><code>--</code> ends option parsing.  Arguments after it are passed to the program as
+<code>System.args</code>; when any are given they replace the configured <code>args</code> for this
+run.</p>
+<p><code>run</code> and <code>test</code> stream the program's output to standard output.  After the
+program's <code>main</code> returns normally, the command prints the line <code>(done)</code> and
+then writes the interfaces of §12.2; the line is CLI output, not part of the
+program's output, and is absent when the run fails or when the program ends
+itself with <code>System.exit</code> (as <code>test.run_main</code> does).  A failure to write the
+interfaces after <code>(done)</code> is reported as <code>E0023</code> and exits 2.</p>
+<p><code>check</code> reads a module, not only a program: the file may be a library such as
+<code>module List</code>, and the check covers that file and every module it imports.  A
+file that is executed still has to be a program: <code>run</code>, <code>test</code> and <code>dump interpret</code> require <code>module Main</code>, while <code>dump lex</code>, <code>parse</code>, <code>elaborate</code> and
+<code>infer</code> read the file the way <code>check</code> does.</p>
+<h3 id="1211-new">12.1.1. <code>new</code><a class="headerlink" href="#1211-new" title="Permanent link">&para;</a></h3>
+<p><code>new NAME</code> writes a project into <code>NAME/</code>: <code>marr.av</code> with <code>inputFile "main.marr"</code> and all ten <code>warnings.unused</code> groups listed as <code>false</code>, the
+quickstart program and a <code>.gitignore</code> for <code>.marran/</code>.  On success it prints
+<code>created NAME</code>.  Nothing package-related is written — no <code>morko.av</code>, no lock —
+and the compiler is not run.  The name is required; <code>.</code> and a path with no
+final component are refused, and the directory must not exist, or must be
+empty.  A <code>new</code> failure is reported on standard error and exits 2.</p>
+<h3 id="1212-dump">12.1.2. <code>dump</code><a class="headerlink" href="#1212-dump" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Stops after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lex</code></td>
+<td>tokenisation</td>
+</tr>
+<tr>
+<td><code>parse</code></td>
+<td>parsing</td>
+</tr>
+<tr>
+<td><code>elaborate</code></td>
+<td>name resolution and elaboration</td>
+</tr>
+<tr>
+<td><code>infer</code></td>
+<td>type checking</td>
+</tr>
+<tr>
+<td><code>interpret</code></td>
+<td>parsing, checking and interpretation (the same as <code>run</code>, without program arguments)</td>
+</tr>
+<tr>
+<td><code>bamse</code></td>
+<td>reading and validating a BAMSE archive (the target is a <code>.bamse</code> unit, the <code>marr.bamse</code> index, or a project directory)</td>
+</tr>
+</tbody>
+</table>
+<p><code>--format</code> selects <code>pretty</code> (the default) or <code>sexp</code> for the source phases; it
+is accepted only after the phase name, before the target.  <code>bamse</code> has one
+format: the disassembly specified in <a href="../13-artifacts/">chapter 13</a> §13.3; with
+<code>--check</code> it prints nothing and only reports the first problem as <code>E0024</code>.
+Both writers are the ones the compiler uses internally; a dump is meant for
+debugging and for tests, not as a stable machine format.</p>
+<h3 id="1213-build">12.1.3. <code>build</code><a class="headerlink" href="#1213-build" title="Permanent link">&para;</a></h3>
+<p><code>build [FILE]</code> elaborates, type-checks and writes two artifact trees under
+<code>.marran/</code>: <code>ilyn/</code> with the interface sidecars and <code>marr.ilyn</code>, and <code>bamse/</code>
+with one <code>.bamse</code> unit per checking unit and the <code>marr.bamse</code> index.  It
+writes the same files that <code>check</code> and <code>run</code> refresh, so a build is not a
+separate compilation mode.  The <code>ilyn/</code> tree is written before the BAMSE tree
+is planned and written.  A failure to plan or validate the BAMSE tree is
+<code>E0024</code> and exits 1; a filesystem error writing it exits 2.</p>
+<p>The code generator compiles a total, scalar subset that never performs an
+effect earlier than the interpreter; everything else is interpreted.  A call
+in a postponed position keeps its time through the delayed form, so an
+operation or an effectful callee bound to a <code>val</code> runs when the binding is
+forced.  A compiled unit carries its blocks and instruction stream, and the
+entry unit whose <code>main</code> was compiled gets the executable flag and an entry
+block.  <code>build</code> prints one <code>interpreted UNIT KIND NAME</code> line for each
+declaration that stays with the interpreter, then a summary line
+<code>declarations: N interpreted, M compiled</code>.  A normal <code>run</code> or <code>test</code> prints no
+interpreted/compiled lines: what the program writes is what appears on standard
+output, followed by the CLI's <code>(done)</code> line when the program returns normally
+(§12.1).  <code>build</code> itself does not print <code>(done)</code>.</p>
+<p><code>dump bamse</code> with no target, or with a directory target, reads the tree in
+<code>.marran/bamse/</code>: the default target is <code>.</code> and a directory target means
+<code>DIR/.marran/bamse/marr.bamse</code>.  Without <code>--check</code> a tree or <code>marr.bamse</code>
+index prints every unit's disassembly with a <code>== unit (file) ==</code> header; a
+single <code>.bamse</code> unit prints its disassembly without that header.  With
+<code>--check</code> a single unit validates its archive, and a tree or index validates
+the index, every unit and the hashes that tie them together; both print
+nothing on success.  An invalid, stale or unsupported archive is <code>E0024</code> and
+exits 1.</p>
+<h3 id="1214-fmt">12.1.4. <code>fmt</code><a class="headerlink" href="#1214-fmt" title="Permanent link">&para;</a></h3>
+<p><code>marran fmt PATH...</code> rewrites sources in place and says nothing when it
+succeeds.  An explicit file path is formatted whatever its suffix; a directory
+is walked in name order and contributes its <code>*.marr</code> files, skipping entries
+whose names begin with <code>.</code> (including <code>.marran/</code>).  <code>fmt -</code> reads standard
+input and writes the canonical text to standard output instead; <code>-</code> must be
+the only path.  At least one path is required, and naming the same file twice
+(after directory expansion) is refused.  Those usage problems exit 2.
+<code>--check</code> is accepted anywhere among the paths and writes nothing: it names
+every file that is not canonical, one per line, and exits 1.  <code>fmt - --check</code>
+names <code>-</code> and exits 1 when the input would change, and prints nothing when it
+would not.</p>
+<p>The layout has width 90.  Every construct that fits is one line, however the
+author split it; a construct that does not fit breaks where its rule says, with
+the body at <code>base+2</code>, and <code>if</code>/<code>else</code>, the arms of <code>match</code> and <code>handle</code>, blocks,
+lambdas and <code>let ... in</code> have a fixed shape.  Two files with the same abstract
+syntax have the same canonical form.  A comment and a blank line stay where the
+author put them.  A literal is copied from the source, so <code>0x20</code> stays
+hexadecimal and an escape sequence keeps its spelling.  The sequence of tokens
+does not change, and neither does the program.  The form is not configurable in
+this release.</p>
+<p>Every file is parsed before the first one is written, so a parse failure leaves
+the tree alone and exits 3 with the diagnostic.  A file that cannot be read, or
+that is not valid UTF-8, is reported the same way and also writes nothing: the
+formatter works on text and does not guess at bytes.  The written file has no
+trailing whitespace, ends at its last character with no final newline, and
+uses LF on every platform: a file with CRLF is rewritten with LF.</p>
+<p>The editor gets the same layout through <code>textDocument/formatting</code>; whether a
+save formats is the editor's setting, not the server's.</p>
+<h3 id="1215-doc-and-docs">12.1.5. <code>doc</code> and <code>docs</code><a class="headerlink" href="#1215-doc-and-docs" title="Permanent link">&para;</a></h3>
+<p><code>marran doc NAME</code> checks the project the same way <code>check</code> does and prints the
+structured hover of one declaration as the Markdown the language server would
+return, without running the program or writing artifacts.  <code>NAME</code> is <code>name</code>,
+<code>M::name</code> for a module declaration or <code>pkg::M::name</code> for a package
+declaration; an unknown or ambiguous name is reported on standard error and
+exits 2.  <code>morko doc NAME</code> runs this command as a child process, so a project
+declaration and a cached dependency use the same text and structure.</p>
+<p><code>marran docs</code> checks the project and writes the <code>morko-docs</code> documentation
+document of all its declarations to standard output; <code>morko docs --out DIR</code>
+captures that output into <code>DIR/&lt;name&gt;/&lt;version&gt;.av</code>.  The format is specified
+in <a href="../13-artifacts/">chapter 13</a> §13.4.7.</p>
+<h3 id="1216-lsp">12.1.6. <code>lsp</code><a class="headerlink" href="#1216-lsp" title="Permanent link">&para;</a></h3>
+<p><code>marran lsp</code> speaks the Language Server Protocol over stdin/stdout.  It
+takes no arguments and is meant to be started by an editor, not by hand; the
+process reads JSON-RPC frames from stdin and must not print anything else
+there.  Diagnostics and log messages reach the editor through the protocol,
+and the server's own tracing goes to stderr.</p>
+<p>The workspace folder sent in <code>initialize</code> is the project root: the server
+changes to that directory, so bundled modules and <code>marr.av</code> are found the same
+way as for <code>run</code> and <code>check</code>.  The root <code>marr.av</code> supplies the extra module
+directories and the unused-warning settings, read as a project layer only; a
+missing, unreadable or invalid file leaves the extra module directories empty
+and every warning group off.  Every change rechecks the whole program after a
+short delay; a newer change cancels a pending check, and a check that is
+already running is not published if the document has moved on.  A
+<code>$/cancelRequest</code> cancels pending work and invalidates checks in progress.</p>
+<p>This release provides:</p>
+<ul>
+<li>diagnostics for open documents and the files they import;</li>
+<li>structured hover for declarations, types, effects, enums, constructors,
+  effect operations, record fields, module headers, natives and built-ins:
+  canonical signature, <code>Defined in ...</code>, full documentation, optional native
+  <code>Examples</code>, optional <code>Source</code> link, with the exact name token as its range;
+  code-only type hover for local bindings and expressions, and syntax-target
+  hover on <code>if</code>/<code>then</code>/<code>else</code>, <code>match</code>, guards, patterns, <code>=&gt;</code>, <code>handle</code>/
+  <code>under</code>/<code>to</code>, handler <code>then</code>, operation and argument names and <code>let</code>/
+  <code>using</code>/<code>in</code>, with the range of the highlighted construct or token
+  (<a href="https://github.com/Fancryer/Marran/blob/0.3/design/hover.md"><code>design/hover.md</code></a>);
+  path segments answer on their own tokens, including on the left of <code>:=</code>,
+  and pending rows are preserved in the rendered type;</li>
+<li>go to definition for names the elaborator resolved;</li>
+<li>completion for declarations and builtins;</li>
+<li>document symbols for top-level declarations, with the name token as the
+  selection range;</li>
+<li>references to a top-level or local name, with and without the declaration;</li>
+<li>rename of a top-level or local name, constructor, record field or type
+  variable, and prepare-rename, which refuses a built-in and an import alias
+  spelling that is not the symbol's own name.  Only the name token is edited;
+  in an import that renames the name with <code>as</code>, the imported spelling is
+  renamed and the local alias is left alone; a module or package alias is a
+  qualifier, not a declaration, and is left alone;</li>
+<li>code actions for <code>E0007</code>: the did-you-mean replacement the diagnostic carries
+  and an <code>import</code> of a name another module in the checked program declares.
+  A module reached under another directory is not suggested, because its import
+  needs the directory form; a package module is offered with its <code>@package</code>
+  spelling (<code>import @tui Widgets [name]</code>);</li>
+<li>formatting of the whole document in the canonical layout of <code>fmt</code>, which is
+  what an editor's <code>format on save</code> asks for.  A document that does not parse
+  is answered with null, so the editor leaves the text alone;</li>
+<li>semantic tokens for the checked file, full document only.  Only names are
+  tokenised: declarations and references the checker resolved, module names
+  and qualifiers, and built-in type and effect names; a name no declaration or
+  import resolves is left out.  The kinds are the standard legend's namespace,
+  type, enum, type parameter, parameter, variable, property, enum member and
+  function; the modifiers are declaration, readonly for a non-function
+  immutable binding, and default library for native or built-in spellings.
+  The result id is the SHA-256 of the checked source text, and the server asks
+  a capable client to refresh tokens after a check.</li>
+</ul>
+<p>The server reads warning settings from the root <code>marr.av</code> and publishes
+enabled unused-name warnings as diagnostics with severity Warning, tag
+Unnecessary (<code>DiagnosticTag.Unnecessary</code>) and source <code>marran</code>.  They have no
+error code and do not stop the analysis.</p>
+<p>The server opens any module, not only <code>module Main</code>: like <code>check</code>, it reads
+the file and the imports it reaches, which is what a multi-file project needs.
+<code>run</code> and <code>test</code> still require a <code>Main</code> module, because that is a rule about
+running a file rather than about reading it.</p>
+<p>Hover uses the value scope, so a parameter, <code>val</code>, <code>let</code>, match pattern or
+handler argument describes itself and not a built-in of the same spelling.  A
+top-level name shows its declared scheme rather than the type instantiated at
+that use; a binder that no expression uses takes its type from the bound
+expression.  Name hover and go to definition only answer on a lexer name
+token, so a word inside a comment or a string is not mistaken for a name;
+syntax-target hover answers only on the tokens of its settled construct.  A
+parse failure is reported at the token that caused it, not at the start of the
+parse.</p>
+<p>Names are resolved from the parsed syntax and the loader's tables.  Value
+scopes are precise: a parameter, a <code>val</code>, a match pattern or a handler argument
+shadows a top-level name of the same spelling, and a rename does not touch the
+shadowed declaration.  Type and effect parameters are local binders too, so
+they do not resolve to a top-level type of the same spelling.</p>
+<p>The server keeps a bounded cache of at most eight whole-program analyses.  A
+hit requires the document text, every imported file and the warning settings
+to be unchanged, so the cache cannot serve a stale program; it avoids checking
+the same text twice after a save or a reopen.  It does not make a change
+cheaper: the checker rechecks the whole program.  Interfaces are not cached
+and modules are not rebuilt incrementally.</p>
+<h2 id="122-interfaces-written-by-run-test-check-and-build">12.2. Interfaces written by <code>run</code>, <code>test</code>, <code>check</code> and <code>build</code><a class="headerlink" href="#122-interfaces-written-by-run-test-check-and-build" title="Permanent link">&para;</a></h2>
+<p>When <code>run</code> or <code>test</code> returns from the program normally, or <code>check</code> accepts a
+file, the compiler writes its interfaces to <code>.marran/ilyn</code> relative to the
+working directory:</p>
+<ul>
+<li>one file per compilation unit, usually one module;</li>
+<li><code>marr.ilyn</code>, the project index.</li>
+</ul>
+<p>A library writes the same interfaces as a program: they describe the unit, not
+a run.  <code>build</code> writes the same <code>ilyn/</code> tree and then the BAMSE tree.  The
+directory is generated and is not committed.  <code>dump</code> does not write
+interfaces.  A write failure is reported as <code>E0023</code> and
+exits 2; the file format and hashing rules are in
+<a href="../13-artifacts/">chapter 13</a> §13.2.</p>
+<h2 id="123-options">12.3. Options<a class="headerlink" href="#123-options" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--config FILE</code></td>
+<td>use <code>FILE</code> as the project configuration</td>
+</tr>
+<tr>
+<td><code>--input-file FILE</code>, <code>-i FILE</code></td>
+<td>set the source file when the command names no target</td>
+</tr>
+<tr>
+<td><code>--interpreter</code></td>
+<td>run <code>run</code> and <code>test</code> with the interpreter instead of TROLL</td>
+</tr>
+<tr>
+<td><code>--vm-trace</code></td>
+<td>write every TROLL instruction to standard error</td>
+</tr>
+<tr>
+<td><code>--color auto|always|never</code></td>
+<td>whether diagnostics on standard error carry colour</td>
+</tr>
+<tr>
+<td><code>--warn unused.&lt;group&gt;</code></td>
+<td>enable an unused-warning group; <code>--warn=unused.&lt;group&gt;</code> is also accepted</td>
+</tr>
+<tr>
+<td><code>--no-warn unused.&lt;group&gt;</code></td>
+<td>disable an unused-warning group; <code>--no-warn=unused.&lt;group&gt;</code> is also accepted</td>
+</tr>
+<tr>
+<td><code>--allow-foreign NAME</code></td>
+<td>add a logical foreign library to the allowlist; repeatable, one name per occurrence</td>
+</tr>
+<tr>
+<td><code>--help</code>, <code>-h</code></td>
+<td>print the usage and exit 0</td>
+</tr>
+</tbody>
+</table>
+<p>The configuration, colour and warning options are global and appear before the
+command.  <code>run</code> and <code>test</code> also accept <code>--interpreter</code> and <code>--vm-trace</code>
+immediately after the command, before the target.  <code>dump PHASE</code> accepts
+<code>--format</code> only after the phase, <code>dump bamse</code> accepts <code>--check</code> after <code>bamse</code>,
+and <code>fmt</code> accepts <code>--check</code> anywhere among its paths.  <code>--help</code> or <code>-h</code>
+anywhere before a <code>--</code> separator prints the usage and exits 0, even when other
+arguments are present; a <code>--help</code> after <code>--</code> is a program argument.  A command
+may appear only once.  An unknown option, an unknown dump phase or a missing
+option argument is a usage error.  An unknown warning group is <code>E0022</code>, and a
+<code>--warn</code> / <code>--no-warn</code> flag overrides the configuration files.  The <code>--color</code>
+value is accepted in any case.</p>
+<p><code>--color</code> defaults to <code>auto</code>.  With <code>auto</code>, <code>CLICOLOR_FORCE</code> set to any value
+other than <code>0</code> paints even a pipe and wins over the other variables;
+otherwise <code>NO_COLOR</code> (set to anything) or <code>CLICOLOR=0</code> forces plain;
+otherwise a diagnostic is painted when standard error is a terminal and
+<code>TERM</code> is not <code>dumb</code>.  On Windows <code>auto</code> paints only where the console reads
+escape sequences already, which is a Windows Terminal session (<code>WT_SESSION</code>)
+or a <code>TERM</code> inherited from a POSIX layer, unless <code>CLICOLOR_FORCE</code> overrides
+it; <code>--color=always</code> prints them anyway.  An explicit <code>--color=always</code> or
+<code>--color=never</code> wins over the environment in either direction.  The language
+server and a pipe are plain, so a redirected diagnostic is byte-for-byte what
+earlier releases wrote.</p>
+<p><code>run</code> reads the tree <code>build</code> wrote under <code>.marran/bamse</code> and checks it against
+the current sources; a missing, stale or invalid tree is <code>E0024</code> with a request
+to run <code>build</code>, not a silent rebuild, and exits 1.  With a fresh tree it
+executes TROLL when the code generator compiled the entry unit's <code>main</code>, and
+falls back to the interpreter otherwise.  <code>test</code> plans its target in memory
+instead and needs no built tree: the default <code>tests.marr</code> is not the tree
+<code>build</code> writes for the configured input file, so it runs TROLL when compiled
+and falls back to the interpreter otherwise.  <code>--interpreter</code>
+deselects TROLL, needs no artifacts and runs the interpreter directly.
+<code>--vm-trace</code> adds an instruction trace on standard error for a run that TROLL
+performs, and reports the fallback there.  Neither flag changes standard
+output, which is what keeps a differential run against the interpreter
+byte-identical.</p>
+<h2 id="124-configuration-marrav">12.4. Configuration: <code>marr.av</code><a class="headerlink" href="#124-configuration-marrav" title="Permanent link">&para;</a></h2>
+<h3 id="1241-schema">12.4.1. Schema<a class="headerlink" href="#1241-schema" title="Permanent link">&para;</a></h3>
+<p>A configuration file is an Av document with bare entries at the top level, or
+one map:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1">; Mårran project</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nl">inputFile</span><span class="w"> </span><span class="s2">"src/Main.marr"</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nl">args</span><span class="w"> </span><span class="p">[</span><span class="s2">"--verbose"</span><span class="p">,</span><span class="w"> </span><span class="s2">"input.dat"</span><span class="p">]</span>
+</code></pre></div>
+<p>The colon and the comma between entries are optional.  A value is one atom,
+string, integer, list or map; there is no application.  The Av profile is the
+<code>marr.av</code> configuration profile of <a href="../13-artifacts/">chapter 13</a> §13.1.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inputFile</code></td>
+<td>string</td>
+<td><code>main.marr</code></td>
+<td>the source file a command starts from</td>
+</tr>
+<tr>
+<td><code>modules</code></td>
+<td>string</td>
+<td><code>.</code></td>
+<td>the directory whose <code>*.marr</code> files are this project's modules</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>list of strings</td>
+<td><code>[]</code></td>
+<td>default arguments for a <code>run</code> or <code>test</code> program</td>
+</tr>
+<tr>
+<td><code>log</code></td>
+<td>map</td>
+<td>unset</td>
+<td>the <code>log.level</code> used by the command line</td>
+</tr>
+<tr>
+<td><code>warnings</code></td>
+<td>map</td>
+<td>all off</td>
+<td>opt-in unused-name warnings under <code>warnings.unused</code></td>
+</tr>
+<tr>
+<td><code>foreign</code></td>
+<td>map</td>
+<td>empty</td>
+<td>project allowlist and manifest for <code>foreign</code> declarations; project layer only</td>
+</tr>
+<tr>
+<td><code>registry</code></td>
+<td>string</td>
+<td>unset</td>
+<td>the registry base used by <code>morko</code>; user configuration only</td>
+</tr>
+</tbody>
+</table>
+<p><code>inputFile</code> and <code>modules</code> must not be empty strings.  <code>modules</code> names the
+directory, relative to the file that declares it, whose <code>*.marr</code> files join
+the search for a bare import; it is what lets a <code>tests.marr</code> at the root import
+a module from <code>src/</code> by its flat name, and <code>morko</code> records it in the lock for a
+dependency because the loader reads no package's configuration.  The built-in
+default is <code>.</code>, but a project configuration that omits <code>modules</code> defaults it to
+the directory containing that configuration file.  <code>modules</code> is a project key:
+the user configuration may not set it, and doing so is an error.</p>
+<p><code>registry</code> is the registry base address read by <code>morko</code>; <code>MORKO_REGISTRY</code>
+overrides it when set.  Only the user configuration may set <code>registry</code>; a
+project configuration or the <code>MARR_CONFIG</code> file that sets it is an error.  Its
+value must not be empty, must contain no whitespace after trimming, and must
+begin with <code>https://</code> or <code>file://</code>.</p>
+<p><code>log</code> has one key, <code>level</code>, whose string value is stripped, lowercased and
+checked against <code>debug</code>, <code>info</code>, <code>warn</code> and <code>error</code>.  When it is set, the
+command line exports the normalised value as <code>MARR_LOG_LEVEL</code> before it runs
+the program, so <code>log.default</code> picks it up; when it is absent, the caller's
+<code>MARR_LOG_LEVEL</code> is left alone.  The command line only sets the variable for
+<code>run</code> and <code>test</code>, not for <code>check</code>, <code>dump</code> or <code>lsp</code>.</p>
+<p>Unknown keys, duplicate keys and values of the wrong type are configuration
+errors (<code>E0022</code>).</p>
+<p><code>warnings</code> has one key, <code>unused</code>, a map from a warning group to <code>true</code> or
+<code>false</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nl">warnings</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nl">unused</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nl">bindings</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nl">parameters</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="nl">patterns</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span><span class="nl">declarations</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">    </span><span class="nl">effectOperations</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">    </span><span class="nl">effects</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">    </span><span class="nl">imports</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">    </span><span class="nl">typeVariables</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">    </span><span class="nl">constructors</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">    </span><span class="nl">fields</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">  </span><span class="p">}</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="p">}</span>
+</code></pre></div>
+<p>Every warning leaf defaults to false, so absent leaves are false unless a
+lower layer enables them.  Layers merge per warning leaf, and the command line
+overrides the files.  Unknown keys or groups and non-boolean leaves are
+configuration errors (<code>E0022</code>).</p>
+<p><code>foreign</code> has two keys, both project-level: <code>allow</code> is a list of logical
+library names, and <code>libs</code> maps a logical library name to a map with <code>file</code> and
+<code>abi</code>.  The <code>file</code> is resolved relative to the directory containing the
+<code>marr.av</code> that declares it, and <code>abi</code> must equal the compiler's FFI ABI version
+(1 in <code>0.3.0</code>).  The user configuration may not set <code>foreign</code>; a package in
+<code>morko.av</code> cannot grant permission.  <code>--allow-foreign=NAME</code> adds names to the
+allowlist for one run but never supplies a <code>libs</code> entry.  Duplicate, unknown or
+malformed keys are <code>E0022</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nl">foreign</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nl">allow</span><span class="w"> </span><span class="p">[</span><span class="s2">"sqlite"</span><span class="p">]</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nl">libs</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nl">sqlite</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">      </span><span class="nl">file</span><span class="w"> </span><span class="s2">"libsqlite3.so"</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">      </span><span class="nl">abi</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">  </span><span class="p">}</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">}</span>
+</code></pre></div>
+<p>Relative paths in a configuration file are resolved against the directory of
+that file, not against the working directory.  A path on the command line is
+resolved against the working directory.</p>
+<h3 id="1242-search-order">12.4.2. Search order<a class="headerlink" href="#1242-search-order" title="Permanent link">&para;</a></h3>
+<p>The project configuration is the first of:</p>
+<ol>
+<li><code>--config FILE</code>, when given;</li>
+<li><code>./marr.av</code>;</li>
+<li><code>marr.av</code> in the directory of the input file named by <code>--input-file</code>, or of
+   <code>main.marr</code> when none is given, then in each parent directory.</li>
+</ol>
+<p>The positional target is not consulted for this search.  If none exists,
+there is no project layer.</p>
+<p>The user configuration is always loaded on its own:</p>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>XDG_CONFIG_HOME</code> is set and non-empty</td>
+<td><code>$XDG_CONFIG_HOME/marr/marr.av</code></td>
+</tr>
+<tr>
+<td>otherwise on Windows (<code>mingw32</code>), <code>APPDATA</code> is set and non-empty</td>
+<td><code>%APPDATA%\marr\marr.av</code></td>
+</tr>
+<tr>
+<td>otherwise</td>
+<td><code>~/.config/marr/marr.av</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="1243-layers">12.4.3. Layers<a class="headerlink" href="#1243-layers" title="Permanent link">&para;</a></h3>
+<p>From weakest to strongest:</p>
+<ol>
+<li>built-in defaults;</li>
+<li>the user configuration;</li>
+<li>the project configuration;</li>
+<li>the file named by <code>MARR_CONFIG</code>;</li>
+<li>the command line.</li>
+</ol>
+<p>A layer only states the fields it changes.  Within <code>warnings.unused</code>, each
+warning leaf merges independently: an absent leaf leaves the lower layer's
+value in place, and the command line's <code>--warn</code> / <code>--no-warn</code> flags override
+the files; when several command-line toggles name the same group, the later
+one wins.  <code>MARR_CONFIG</code> names one extra file when it is set and non-empty; an
+empty value is ignored.  Apart from the platform path variables
+<code>XDG_CONFIG_HOME</code> and <code>APPDATA</code>, it is the only environment variable that
+affects configuration resolution.  (<code>MARR_LOG_LEVEL</code> is exported from
+<code>log.level</code> for the program; it is not a configuration input.)</p>
+<h3 id="1244-errors">12.4.4. Errors<a class="headerlink" href="#1244-errors" title="Permanent link">&para;</a></h3>
+<p>A configuration problem is reported with the ordinary diagnostic renderer and
+exit code <code>2</code>.  It never aborts through a Haskell exception.</p>
+<h2 id="125-unused-warnings">12.5. Unused warnings<a class="headerlink" href="#125-unused-warnings" title="Permanent link">&para;</a></h2>
+<p>Unused-binding warnings are opt-in and off by default.  A group can be enabled
+or disabled in <code>marr.av</code> under <code>warnings.unused</code> (§12.4.1) or with
+<code>--warn unused.&lt;group&gt;</code> and <code>--no-warn unused.&lt;group&gt;</code>; the command line wins
+over every configuration layer.  An unknown group is <code>E0022</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Warns about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bindings</code></td>
+<td>local <code>val</code>, <code>var</code> and <code>imm</code> and <code>let</code> bindings, except record-pattern bindings (<code>fields</code>)</td>
+</tr>
+<tr>
+<td><code>parameters</code></td>
+<td>function, lambda and handler parameters, and the <code>then</code>-binding</td>
+</tr>
+<tr>
+<td><code>patterns</code></td>
+<td>names bound in <code>match</code> patterns and <code>as</code> patterns</td>
+</tr>
+<tr>
+<td><code>declarations</code></td>
+<td>types, functions, enums, rows and effects</td>
+</tr>
+<tr>
+<td><code>effectOperations</code></td>
+<td>operations declared in effects and unused by the file</td>
+</tr>
+<tr>
+<td><code>effects</code></td>
+<td>concrete effect names in declared signature rows that the function body does not perform; row variables and <code>main</code> are skipped, and exported functions are still checked</td>
+</tr>
+<tr>
+<td><code>imports</code></td>
+<td>imported names and modules unused by the file</td>
+</tr>
+<tr>
+<td><code>typeVariables</code></td>
+<td>unused type, effect and row parameters</td>
+</tr>
+<tr>
+<td><code>constructors</code></td>
+<td>unused enum constructors</td>
+</tr>
+<tr>
+<td><code>fields</code></td>
+<td>named fields in record types and literals unused by access, update or destructuring, and record-pattern bindings in <code>let #{val x} = r</code> whose bound name is never used</td>
+</tr>
+</tbody>
+</table>
+<p>Visibility follows the module's exports: a declaration named in an explicit
+export list is considered used, and so is every declaration in a library
+module without an export list.  In <code>module Main</code> without an export list, only
+declarations reachable from <code>main</code> are considered used.</p>
+<p>With a group enabled, <code>check</code>, <code>run</code>, <code>test</code> and <code>build</code> print <code>warning: ...</code>
+lines to standard error.  Standard output and exit codes are unchanged, and
+warnings carry no error code and do not fail a command.  <code>dump</code> is untouched
+and prints no warnings.  The language server reads the same settings from
+<code>marr.av</code> and publishes warnings as diagnostics with severity Warning, tag
+Unnecessary and source <code>marran</code>.</p>
+<h2 id="126-exit-codes">12.6. Exit codes<a class="headerlink" href="#126-exit-codes" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>success</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>the program failed at run time; a BAMSE artifact is missing, stale, invalid or cannot be built (<code>E0024</code>); <code>fmt --check</code> found a file that is not canonical</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>a usage or configuration error; a target or program was not found; <code>new</code> failed; or a filesystem error writing the interfaces (<code>E0023</code>) or the BAMSE tree</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>a lexer, parser, loader, elaboration or type error; or <code>fmt</code> cannot read, decode or parse a source</td>
+</tr>
+</tbody>
+</table>
+<p>A program that calls <code>System.exit</code> ends the process with its argument, so that
+code can be any integer.  <code>lsp</code> exits with the language server's own code;
+<code>--help</code>, <code>--version</code> and <code>completions</code> exit 0 when they succeed.</p>
+<h2 id="127-conformance">12.7. Conformance<a class="headerlink" href="#127-conformance" title="Permanent link">&para;</a></h2>
+<p>An implementation must accept the commands, options, configuration keys,
+defaults, search order, layers, warning groups, exit codes and file-discovery
+rules stated in this chapter, and must reject unknown keys, options, phases,
+warning groups and malformed values with the stated code.  The layout of <code>fmt</code>
+and the protocol surface of <code>lsp</code> are required as stated; the exact bytes of
+<code>dump</code> output are a debugging aid and are not a stable machine format.</p>
+<h2 id="128-examples">12.8. Examples<a class="headerlink" href="#128-examples" title="Permanent link">&para;</a></h2>
+<p>Run the configured program with its configured arguments:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nf">marran</span><span class="w"> </span><span class="nf">run</span>
+</code></pre></div>
+<p>Check a single file, ignoring the configured <code>inputFile</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nf">marran</span><span class="w"> </span><span class="nf">check</span><span class="w"> </span><span class="n">src/Main.marr</span>
+</code></pre></div>
+<p>Print the typed program:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nf">marran</span><span class="w"> </span><span class="nf">dump</span><span class="w"> </span><span class="n">infer</span><span class="w"> </span><span class="na">--format</span><span class="w"> </span><span class="n">pretty</span><span class="w"> </span><span class="n">src/Main.marr</span>
+</code></pre></div>
+<p>Pass arguments to the program:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nf">marran</span><span class="w"> </span><span class="nf">run</span><span class="w"> </span><span class="n">src/Main.marr</span><span class="w"> </span><span class="n">--</span><span class="w"> </span><span class="na">--verbose</span><span class="w"> </span><span class="n">input.dat</span>
+</code></pre></div>
+<p>Use a project configuration explicitly:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nf">marran</span><span class="w"> </span><span class="na">--config</span><span class="w"> </span><span class="n">tools/marr.av</span><span class="w"> </span><span class="n">check</span><span class="w"> </span><span class="n">src/Main.marr</span>
+</code></pre></div>
+<p>Start the language server over stdio (normally done by an editor):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nf">marran</span><span class="w"> </span><span class="nf">lsp</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

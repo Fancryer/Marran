@@ -1,0 +1,2676 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/guide/16-stdlib/">
+      
+      
+        <link rel="prev" href="../15-handlers/">
+      
+      
+        <link rel="next" href="../17-diagnostics/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Standard library - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#the-standard-library" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Standard library
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-importing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Importing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-the-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. The modules
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. The modules">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-the-marran-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 The Mårran modules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-text-data-and-numbers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Text, data and numbers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-the-system-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 The system modules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-testing-and-logging" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Testing and logging
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#25-the-network-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.5 The network modules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#26-the-ffi-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.6 The FFI values
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-a-tour-through-the-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. A tour through the values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-the-effect-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. The effect modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-reading-a-signature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Reading a signature
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-next" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Next
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference-manual/15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-importing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Importing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-the-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. The modules
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. The modules">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-the-marran-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 The Mårran modules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-text-data-and-numbers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Text, data and numbers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-the-system-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 The system modules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-testing-and-logging" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Testing and logging
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#25-the-network-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.5 The network modules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#26-the-ffi-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.6 The FFI values
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-a-tour-through-the-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. A tour through the values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-the-effect-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. The effect modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-reading-a-signature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Reading a signature
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-next" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Next
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    
+                  
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/guide/16-stdlib.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="the-standard-library">The standard library<a class="headerlink" href="#the-standard-library" title="Permanent link">&para;</a></h1>
+<p>The standard library has two layers.  <strong>Native modules</strong> are compiled into the
+compiler; an import brings their names into scope, and without an import even
+<code>+</code> and <code>sayn</code> are unknown.  <strong>Mårran modules</strong> are ordinary source files that
+ship with the compiler and are imported by file name; they add the containers
+and the small types built on top of the natives.  The
+<a href="../../reference-manual/10-standard-library/">standard library chapter</a> has the full signatures of both
+layers; this chapter is the map and one worked example.</p>
+<h2 id="1-importing">1. Importing<a class="headerlink" href="#1-importing" title="Permanent link">&para;</a></h2>
+<p>An import is qualified-only by default.  <code>import @native</code> puts every native
+module in the qualified table, and naming a module adds only that module:
+<code>Output::sayn</code> and <code>Numbers::+</code> resolve, while a bare <code>sayn</code> does not.  A
+bracketed list adds names to the unqualified scope, and <code>[_]</code> adds every
+export of that module:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">+</span><span class="p">]</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="mi">2</span><span class="p">)</span>
+</code></pre></div>
+<p>A native name resolves like a declared one: <code>Output::sayn</code> is the qualified
+spelling, and a local binding may shadow it.  <code>import @native Numbers [_]</code>
+brings every <code>Numbers</code> name unqualified; <code>import @native [_]</code> is not a form,
+because the scope marker has no module of its own.</p>
+<p><code>@native</code> marks the namespace so it cannot be confused with a user module.
+<code>import Numbers</code> looks for <code>Numbers.marr</code>; <code>import @native Numbers</code> looks for
+the native module.  Native operation names have no module prefix any more:
+<code>Bytes::empty</code>, <code>File::exists</code>, <code>Time::ms</code>, <code>Net::connect</code> and <code>Process::run</code>
+are the qualified spellings, and a bracket list adds the bare name.</p>
+<h2 id="2-the-modules">2. The modules<a class="headerlink" href="#2-the-modules" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it provides</th>
+<th>Effects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Numbers</code></td>
+<td>integer and float arithmetic, comparisons, conversions</td>
+<td><code>/</code> and <code>%</code> may perform <code>Error</code></td>
+</tr>
+<tr>
+<td><code>Strings</code></td>
+<td>concatenation, length, slicing, case, search</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>Booleans</code></td>
+<td>negation, conjunction, disjunction, xor</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>Functions</code></td>
+<td><code>id</code>, <code>const</code>, <code>flip</code>, <code>compose</code>, <code>apply</code>, <code>curry</code>, <code>uncurry</code></td>
+<td>row-polymorphic</td>
+</tr>
+<tr>
+<td><code>Arrays</code></td>
+<td>head/tail, map/filter, folds, zip, indexing, <code>range</code>/<code>range.</code></td>
+<td><code>head</code>, <code>tail</code>, <code>at</code>, <code>range</code> and <code>range.</code> may perform <code>Error</code></td>
+</tr>
+<tr>
+<td><code>Pairs</code></td>
+<td><code>fst</code>, <code>snd</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>Conv</code></td>
+<td><code>show</code>, <code>parse</code>, structural and identity comparison</td>
+<td><code>parse</code> may perform <code>Error</code></td>
+</tr>
+<tr>
+<td><code>Memory</code></td>
+<td><code>force</code>, <code>whnf</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>Output</code></td>
+<td><code>say</code>, <code>sayn</code>, <code>trace</code>, <code>esay</code>, <code>esayn</code></td>
+<td><code>Output</code></td>
+</tr>
+<tr>
+<td><code>Input</code></td>
+<td><code>read_*</code>, <code>input_eof</code>, <code>read_all</code>, <code>read_all_lines</code></td>
+<td><code>Input</code></td>
+</tr>
+<tr>
+<td><code>Random</code></td>
+<td><code>random_int</code>, <code>random_float</code>, <code>random_boolean</code>, <code>random_string</code>, <code>random_seed</code></td>
+<td><code>Random</code></td>
+</tr>
+<tr>
+<td><code>Time</code></td>
+<td><code>ms</code>, the monotonic and wall clocks, the local offset, <code>sleep</code></td>
+<td><code>Time</code></td>
+</tr>
+<tr>
+<td><code>Env</code></td>
+<td><code>get_env</code>, <code>set_env</code>, <code>env_has</code>, <code>unset_env</code>, <code>env_names</code></td>
+<td><code>Env</code></td>
+</tr>
+<tr>
+<td><code>File</code></td>
+<td>text, bytes, directories, rename, size and mtime</td>
+<td><code>File</code>; failures also <code>Error</code></td>
+</tr>
+<tr>
+<td><code>Process</code></td>
+<td><code>run</code>, <code>run_in</code>, <code>run_with_stdin</code>, <code>run_bytes</code>, <code>run_bytes_in</code></td>
+<td><code>Process</code>; failures also <code>Error</code></td>
+</tr>
+<tr>
+<td><code>Net</code></td>
+<td>TCP connect, listen, accept, resolve and the byte operations</td>
+<td><code>Net</code>; failures also <code>Error</code></td>
+</tr>
+<tr>
+<td><code>System</code></td>
+<td><code>args</code>, <code>hostname</code>, <code>system</code>, <code>exit</code></td>
+<td><code>System</code></td>
+</tr>
+<tr>
+<td><code>Error</code></td>
+<td><code>error</code>, <code>assert</code>, <code>try</code></td>
+<td><code>Error</code></td>
+</tr>
+<tr>
+<td><code>FFI</code></td>
+<td>C scalar conversions between <code>Int</code>/<code>Float</code> and <code>CInt*</code>, <code>CUInt*</code>, <code>CSize</code>, <code>CFloat</code>, <code>CDouble</code></td>
+<td>conversions may perform <code>Error</code></td>
+</tr>
+</tbody>
+</table>
+<p>A module of operations is named after its effect: importing <code>Output</code> brings
+the effect name <code>Output</code> (for a row) and the operations <code>say</code>, <code>sayn</code>, <code>esay</code>,
+<code>esayn</code> and <code>trace</code>.  The value modules have no effect of their own.</p>
+<h3 id="21-the-marran-modules">2.1 The Mårran modules<a class="headerlink" href="#21-the-marran-modules" title="Permanent link">&para;</a></h3>
+<p>The source modules add types and functions that the natives do not provide:</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it provides</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ordering</code></td>
+<td><code>Ordering</code>, the integer, float and string comparators, <code>is_lt</code>/<code>is_eq</code>/<code>is_gt</code>, <code>chain</code>, <code>reverse</code></td>
+</tr>
+<tr>
+<td><code>maybe</code></td>
+<td><code>Maybe</code>, <code>map</code>, <code>and_then</code>, <code>or_else</code>, the unwraps and <code>to_array</code></td>
+</tr>
+<tr>
+<td><code>either</code></td>
+<td><code>Either</code>, both-side maps, <code>and_then</code>/<code>or_else</code>, <code>swap</code>, the conversions to <code>Maybe</code></td>
+</tr>
+<tr>
+<td><code>prelude</code></td>
+<td>the types, their constructors and the unambiguous predicates in one import</td>
+</tr>
+<tr>
+<td><code>array</code></td>
+<td>the native array functions plus <code>last</code>, <code>reverse</code>, <code>find</code>, <code>find_index</code>, <code>index_of</code>, <code>init</code>, <code>make</code> and <code>is_empty</code></td>
+</tr>
+<tr>
+<td><code>list</code></td>
+<td>a linked <code>List</code>, its <code>init</code>/<code>make</code> constructors, <code>find_index</code>/<code>index_of</code>, folds and the usual list operations</td>
+</tr>
+<tr>
+<td><code>iter</code></td>
+<td>a lazy <code>Iter</code> stream: <code>init</code>/<code>make</code>, <code>take</code>, <code>drop</code>, <code>take_while</code>, <code>drop_while</code>, <code>map</code>, <code>filter</code>, <code>zip</code>, <code>chain</code>, <code>enumerate</code>, <code>iterate</code>, <code>cycle</code> and folds</td>
+</tr>
+<tr>
+<td><code>map</code></td>
+<td>a key-value container that stores its key comparator</td>
+</tr>
+<tr>
+<td><code>set</code></td>
+<td>the key-only counterpart of <code>map</code></td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td>code-point length, splitting, padding and comparison</td>
+</tr>
+<tr>
+<td><code>bytes</code></td>
+<td>an opaque, contiguous byte string with <code>ends_with</code></td>
+</tr>
+<tr>
+<td><code>encoding</code></td>
+<td>UTF-8, hex and base64, with total decoders</td>
+</tr>
+<tr>
+<td><code>parse</code></td>
+<td><code>parse_text</code> and the concrete parsers built on it</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td>builders, fixed-precision floats and <code>{}</code> templates</td>
+</tr>
+<tr>
+<td><code>json</code></td>
+<td>the <code>Json</code> tree, its parser and typed accessors</td>
+</tr>
+<tr>
+<td><code>csv</code></td>
+<td>RFC 4180 rows, with line and column errors</td>
+</tr>
+<tr>
+<td><code>regex</code></td>
+<td>a Thompson NFA with <code>matches</code>, <code>find</code> and <code>replace</code></td>
+</tr>
+<tr>
+<td><code>math</code></td>
+<td>floating-point functions, constants and <code>clamp</code></td>
+</tr>
+<tr>
+<td><code>sort</code></td>
+<td>stable comparison and radix sorts</td>
+</tr>
+<tr>
+<td><code>random</code></td>
+<td>checked bounds, choice and shuffle</td>
+</tr>
+<tr>
+<td><code>io</code></td>
+<td>the standard streams, typed reads and EOF-aware line loops</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>total <code>Either</code> wrappers over the native file and directory operations, plus <code>is_file</code>, <code>is_dir</code>, <code>walk</code> and <code>copy</code></td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>lexical POSIX paths: join, split, normalize, basename, extension</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>flags, options and positionals over <code>System.args</code></td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>total <code>Maybe</code> access, removal and enumeration of the environment</td>
+</tr>
+<tr>
+<td><code>process</code></td>
+<td>run a child directly, capture text or bytes, feed stdin and check its code</td>
+</tr>
+<tr>
+<td><code>time</code></td>
+<td>the clocks, the local offset, civil dates, validation and ISO 8601/RFC 3339 formatting and parsing</td>
+</tr>
+<tr>
+<td><code>test</code></td>
+<td>row-polymorphic cases, assertions, a runner and the <code>marran test</code> entry point</td>
+</tr>
+<tr>
+<td><code>log</code></td>
+<td>four levels with a threshold and the <code>MARR_LOG_LEVEL</code> default</td>
+</tr>
+<tr>
+<td><code>net</code></td>
+<td><code>Either</code> wrappers over blocking TCP, including <code>recv_all</code> and <code>recv_line</code></td>
+</tr>
+<tr>
+<td><code>http</code></td>
+<td>HTTP/1.1 client and single-connection server over <code>net</code>, with binary bodies and limits</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kd">import</span><span class="w"> </span><span class="n">prelude</span><span class="w"> </span><span class="p">[</span><span class="nc">Maybe</span><span class="w"> </span><span class="nc">Some</span><span class="w"> </span><span class="n">is_some</span><span class="p">]</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">is_some</span><span class="w"> </span><span class="p">(</span><span class="nc">Some</span><span class="w"> </span><span class="mi">1</span><span class="p">))</span>
+</code></pre></div>
+<p><code>Map</code> and <code>Set</code> are records that store the comparator in the value.  The
+constructors (<code>empty</code>, <code>singleton</code>, <code>of_array</code>) take it; <code>insert</code>, <code>lookup</code>,
+<code>member</code>, <code>delete</code>, <code>filter</code> and <code>fold</code> read it.  Structural <code>==</code> compares the
+comparator field, which is a function, so these two modules export <code>show</code> and
+<code>equal</code> instead; import them with <code>as</code> when the native <code>show</code> is also in use.</p>
+<h3 id="22-text-data-and-numbers">2.2 Text, data and numbers<a class="headerlink" href="#22-text-data-and-numbers" title="Permanent link">&para;</a></h3>
+<p>The newer modules are aimed at programs that read and write data.  The next
+example uses <code>text</code> for code-point operations, <code>json</code> for a document and
+<code>format</code> for a message:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Strings</span><span class="w"> </span><span class="p">[</span><span class="o">++</span><span class="p">]</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Conv</span><span class="w"> </span><span class="p">[</span><span class="n">show</span><span class="p">]</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="kd">import</span><span class="w"> </span><span class="n">text</span><span class="w"> </span><span class="p">[</span><span class="n">length</span><span class="w"> </span><span class="n">words</span><span class="w"> </span><span class="n">pad_left</span><span class="p">]</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="kd">import</span><span class="w"> </span><span class="n">format</span><span class="w"> </span><span class="p">[</span><span class="n">format</span><span class="p">]</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="kd">import</span><span class="w"> </span><span class="n">json</span><span class="w"> </span><span class="p">[</span><span class="nc">Json</span><span class="w"> </span><span class="n">parse_json</span><span class="w"> </span><span class="n">show_json</span><span class="p">]</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="kd">import</span><span class="w"> </span><span class="n">either</span><span class="w"> </span><span class="p">[</span><span class="nc">Either</span><span class="w"> </span><span class="nc">Left</span><span class="w"> </span><span class="nc">Right</span><span class="p">]</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="c1">//| Turn a parse result into something printable; this keeps the example</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="c1">//| total without an unwrap that could fail.</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="kd">funct</span><span class="w"> </span><span class="n">rendered</span><span class="w"> </span><span class="p">(</span><span class="n">e</span><span class="w"> </span><span class="nc">Either</span><span class="p">#[</span><span class="nc">String</span><span class="p">;</span><span class="w"> </span><span class="nc">Json</span><span class="p">])</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="nc">String</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">  </span><span class="k">match</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="k">to</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">msg</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s">'error: '</span><span class="w"> </span><span class="nf">`++`</span><span class="w"> </span><span class="n">msg</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">j</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">show_json</span><span class="w"> </span><span class="n">j</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">;</span><span class="w"> </span><span class="nc">Error</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">length</span><span class="w"> </span><span class="s">'héllo'</span><span class="p">);</span>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">words</span><span class="w"> </span><span class="s">' one  two '</span><span class="p">);</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">pad_left</span><span class="w"> </span><span class="mi">6</span><span class="w"> </span><span class="s">'.'</span><span class="w"> </span><span class="s">'ab'</span><span class="p">);</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">rendered</span><span class="w"> </span><span class="p">(</span><span class="n">parse_json</span><span class="w"> </span><span class="s">'{"a": [1, true]}'</span><span class="p">));</span>
+<a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">format</span><span class="w"> </span><span class="s">'{} + {} = {}'</span><span class="w"> </span><span class="p">[</span><span class="n">show</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">show</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">show</span><span class="w"> </span><span class="mi">3</span><span class="p">])</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>5
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>[one, two]
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>....ab
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>{"a":[1,true]}
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>1 + 2 = 3
+</code></pre></div>
+<ul>
+<li><code>text</code> is the total layer over <code>Strings</code>: code-point length, splitting,
+  padding, <code>index_of</code> and a case-sensitive <code>compare</code>.</li>
+<li><code>bytes</code> is an opaque, immutable byte string on one contiguous buffer;
+  <code>of_array</code> and <code>check</code> construct it, <code>to_array</code> crosses back to <code>[Int]</code>, and
+  <code>show</code> prints lowercase two-digit hex literals.</li>
+<li><code>encoding</code> covers UTF-8, hex and base64 (standard and URL-safe); the
+  encoders cannot fail and every decoder returns <code>Either</code> with an offset.</li>
+<li><code>parse</code> wraps the type-directed <code>parse</code> as <code>parse_text</code>, adds the concrete
+  parsers and <code>parse_or</code>, and writes its type argument with <code>with</code>.</li>
+<li><code>format</code> builds strings from pieces and fills <code>{}</code> templates; <code>sayf</code> and
+  <code>sayfn</code> add <code>Output</code>.  <code>Builder</code> is opaque and <code>empty</code> is a constant.</li>
+<li><code>json</code> is the <code>Json</code> tree, its RFC 8259 parser, the <code>field</code>/<code>index</code>
+  accessors and the typed <code>as_*</code> accessors; errors are <code>Either</code>.</li>
+<li><code>csv</code> reads and writes RFC 4180 rows; a malformed row is <code>Left</code> with the
+  line and the column.</li>
+<li><code>regex</code> compiles to a Thompson NFA and offers <code>matches</code>, <code>full_match</code>,
+  <code>find</code>, <code>find_all</code> and <code>replace</code>; <code>compile</code> returns <code>Either</code>.</li>
+<li><code>math</code> adds the floating-point functions, the <code>pi</code> and <code>e</code> constants,
+  <code>clamp</code> and <code>sign</code>.</li>
+<li><code>sort</code> provides stable radix and comparison sorts; <code>sort</code> is the radix sort
+  for <code>Int</code> and <code>sort_by</code> is the timsort.</li>
+<li><code>random</code> adds checked bounds, <code>choose</code> and <code>shuffle</code> on top of the native
+  generator.</li>
+</ul>
+<p>The full signatures and the error messages are in the
+<a href="../../reference-manual/10-standard-library/#103-marran-modules">chapter</a>.</p>
+<h3 id="23-the-system-modules">2.3 The system modules<a class="headerlink" href="#23-the-system-modules" title="Permanent link">&para;</a></h3>
+<p>The <code>0.2.8</code> group wraps the host in ordinary values: <code>io</code> for the standard
+streams, <code>file</code> for text, bytes and directories, <code>path</code> for lexical paths,
+<code>args</code> for command-line options, <code>env</code> for the environment, <code>process</code> for a
+child process and <code>time</code> for clocks and civil dates.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="kd">import</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="p">[</span><span class="n">write_text</span><span class="w"> </span><span class="n">read_text</span><span class="w"> </span><span class="n">delete</span><span class="p">]</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="kd">import</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">[</span><span class="n">join</span><span class="w"> </span><span class="n">basename</span><span class="w"> </span><span class="n">dirname</span><span class="w"> </span><span class="n">extension</span><span class="w"> </span><span class="n">is_absolute</span><span class="p">]</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="kd">import</span><span class="w"> </span><span class="n">env</span><span class="w"> </span><span class="p">[</span><span class="n">get_or</span><span class="p">]</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="kd">import</span><span class="w"> </span><span class="n">time</span><span class="w"> </span><span class="p">[</span><span class="n">of_unix_ms</span><span class="w"> </span><span class="n">to_iso8601</span><span class="w"> </span><span class="n">to_unix_ms</span><span class="p">]</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="kd">import</span><span class="w"> </span><span class="n">either</span><span class="w"> </span><span class="p">[</span><span class="nc">Either</span><span class="w"> </span><span class="nc">Left</span><span class="w"> </span><span class="nc">Right</span><span class="p">]</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">;</span><span class="w"> </span><span class="nc">File</span><span class="p">;</span><span class="w"> </span><span class="nc">Env</span><span class="p">;</span><span class="w"> </span><span class="nc">Time</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="w">  </span><span class="kd">val</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">join</span><span class="w"> </span><span class="s">'/tmp'</span><span class="w"> </span><span class="s">'marran-guide-note.txt'</span><span class="p">;</span>
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="w">  </span><span class="n">sayn</span>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="w">    </span><span class="p">(</span><span class="k">match</span><span class="w"> </span><span class="n">write_text</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="s">'system modules'</span><span class="w"> </span><span class="k">to</span>
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="w">      </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s">'written'</span>
+<a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="w">      </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">msg</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">msg</span><span class="p">);</span>
+<a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="k">match</span><span class="w"> </span><span class="n">read_text</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="k">to</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">text</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">text</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">msg</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">msg</span><span class="p">);</span>
+<a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="k">match</span><span class="w"> </span><span class="n">delete</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="k">to</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s">'deleted'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">msg</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">msg</span><span class="p">);</span>
+<a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">basename</span><span class="w"> </span><span class="n">path</span><span class="p">);</span>
+<a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">dirname</span><span class="w"> </span><span class="n">path</span><span class="p">);</span>
+<a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">extension</span><span class="w"> </span><span class="n">path</span><span class="p">);</span>
+<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="k">if</span><span class="w"> </span><span class="n">is_absolute</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="k">then</span><span class="w"> </span><span class="s">'absolute'</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s">'relative'</span><span class="p">);</span>
+<a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">get_or</span><span class="w"> </span><span class="s">'MARRAN_GUIDE_MISSING'</span><span class="w"> </span><span class="s">'default'</span><span class="p">);</span>
+<a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">to_iso8601</span><span class="w"> </span><span class="p">(</span><span class="n">of_unix_ms</span><span class="w"> </span><span class="mi">1700000000123</span><span class="p">));</span>
+<a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="k">match</span><span class="w"> </span><span class="n">to_unix_ms</span><span class="w"> </span><span class="p">(</span><span class="n">of_unix_ms</span><span class="w"> </span><span class="mi">1700000000123</span><span class="p">)</span><span class="w"> </span><span class="k">to</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>written
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>system modules
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>deleted
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>marran-guide-note.txt
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>/tmp
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>.txt
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>absolute
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>default
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>2023-11-14T22:13:20.123
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>1700000000123
+</code></pre></div>
+<ul>
+<li><code>io</code> is a thin layer over <code>Input</code> and <code>Output</code>: <code>read_line</code>, <code>read_line_opt</code>,
+  <code>read_lines</code> and <code>read_all</code>, the typed reads, and <code>esay</code>/<code>esayn</code> for
+  standard error.  The standard output is the native <code>say</code>/<code>sayn</code>.</li>
+<li><code>file</code> turns every host failure into a <code>Left</code> and keeps <code>exists</code> total.
+  <code>read_lines</code> and <code>write_lines</code> use <code>text.lines</code> and a trailing newline;
+  <code>copy</code> copies bytes to a target and replaces it.</li>
+<li><code>path</code> is pure and lexical: <code>/</code> is the separator, <code>join</code> keeps an absolute
+  second argument, and <code>normalize</code> resolves <code>.</code> and <code>..</code> without touching the
+  filesystem.</li>
+<li><code>args</code> parses flags and options from the strings <code>System.args ()</code> returns;
+  it does not read <code>marr.av</code> itself.</li>
+<li><code>env</code> distinguishes an unset variable from an empty one on hosts that can,
+  and <code>process</code> runs a command without a shell and captures both streams.</li>
+<li><code>time</code> converts milliseconds to civil dates in Mårran, validates dates,
+  clocks and offsets, and formats or parses ISO 8601 and RFC 3339.  There is
+  no IANA time-zone database; <code>now</code> uses the host's current offset.</li>
+</ul>
+<h3 id="24-testing-and-logging">2.4 Testing and logging<a class="headerlink" href="#24-testing-and-logging" title="Permanent link">&para;</a></h3>
+<p>The last two modules are for the program around the program.  <code>test</code> collects
+cases and prints a line for each one; <code>log</code> writes a tagged message to standard
+error when its level is enabled.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kd">import</span><span class="w"> </span><span class="n">test</span><span class="w"> </span><span class="p">[</span><span class="n">test</span><span class="w"> </span><span class="n">assert_eq</span><span class="w"> </span><span class="n">run</span><span class="p">]</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="kd">import</span><span class="w"> </span><span class="n">log</span><span class="w"> </span><span class="p">[</span><span class="nc">Logger</span><span class="w"> </span><span class="nc">Level</span><span class="w"> </span><span class="n">enabled</span><span class="p">]</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">+</span><span class="p">]</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="kd">funct</span><span class="w"> </span><span class="n">logger</span><span class="w"> </span><span class="p">(</span><span class="n">level</span><span class="w"> </span><span class="nc">Level</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="nc">Logger</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">#{</span><span class="kd">val</span><span class="w"> </span><span class="n">level</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">level</span><span class="p">}</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="w">  </span><span class="kd">val</span><span class="w"> </span><span class="n">cases</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="w">    </span><span class="n">test</span><span class="w"> </span><span class="s">'sum'</span><span class="w"> </span><span class="p">{()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">assert_eq</span><span class="w"> </span><span class="mi">4</span><span class="w"> </span><span class="p">(</span><span class="mi">2</span><span class="w"> </span><span class="nf">`+`</span><span class="w"> </span><span class="mi">2</span><span class="p">)},</span>
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="w">    </span><span class="n">test</span><span class="w"> </span><span class="s">'text'</span><span class="w"> </span><span class="p">{()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">assert_eq</span><span class="w"> </span><span class="s">'ok'</span><span class="w"> </span><span class="s">'ok'</span><span class="p">}</span>
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="w">  </span><span class="p">];</span>
+<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a><span class="w">  </span><span class="kd">val</span><span class="w"> </span><span class="n">report</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">run</span><span class="w"> </span><span class="n">cases</span><span class="p">;</span>
+<a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="n">report</span><span class="na">@passed</span><span class="p">;</span>
+<a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="n">report</span><span class="na">@failed</span><span class="p">;</span>
+<a id="__codelineno-6-18" name="__codelineno-6-18" href="#__codelineno-6-18"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">enabled</span><span class="w"> </span><span class="p">(</span><span class="n">logger</span><span class="w"> </span><span class="nc">Warn</span><span class="p">)</span><span class="w"> </span><span class="nc">Info</span><span class="p">);</span>
+<a id="__codelineno-6-19" name="__codelineno-6-19" href="#__codelineno-6-19"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">enabled</span><span class="w"> </span><span class="p">(</span><span class="n">logger</span><span class="w"> </span><span class="nc">Warn</span><span class="p">)</span><span class="w"> </span><span class="nc">Warn</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>ok sum
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>ok text
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>2
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>0
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>false
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>true
+</code></pre></div>
+<p><code>test name body</code> builds a <code>Case</code>; <code>run</code> executes every case and prints
+<code>ok name</code> or <code>FAIL name: message</code>, then returns the counts.  A case is
+row-polymorphic: the <code>Case</code> record's <code>body</code> carries the row <code>`R</code>, so a test
+body may perform <code>File</code>, <code>Net</code>, <code>Env</code> or <code>Process</code> as well as <code>Error</code> and
+<code>Output</code>.  The example uses the counts
+instead of <code>run_main</code>, which adds the <code>N passed, M failed</code> summary and exits
+with 1 when a case failed.  A <code>tests.marr</code> file whose <code>main</code> calls <code>run_main</code>
+is what <code>marran test</code> runs; the command has no discovery and uses <code>tests.marr</code>
+unless a target or <code>--input-file</code> names another file.</p>
+<p>The assertions are <code>assert_eq</code>, <code>assert_ne</code>, <code>assert_true</code>, <code>assert_false</code> and
+<code>assert_error</code>.  The equality assertions show both values in the message; the
+boolean ones use the caller's message verbatim; <code>assert_error</code> succeeds only
+when the body performs <code>Error</code>.</p>
+<p>A <code>Logger</code> carries one <code>Level</code>: <code>Debug</code>, <code>Info</code>, <code>Warn</code> or <code>Error</code>.
+<code>enabled logger level</code> compares them, and <code>debug</code>, <code>info</code>, <code>warn</code> and <code>error</code>
+write <code>TAG message</code> to standard error when the message's level is at least the
+logger's.  <code>default ()</code> reads <code>MARR_LOG_LEVEL</code> and falls back to <code>Info</code> when
+the variable is unset, empty or unknown; the command line sets that variable
+from <code>marr.av</code>'s <code>log.level</code> before it runs a program, and leaves it alone when
+the field is absent.</p>
+<h3 id="25-the-network-modules">2.5 The network modules<a class="headerlink" href="#25-the-network-modules" title="Permanent link">&para;</a></h3>
+<p><code>net</code> is blocking TCP and <code>http</code> is HTTP/1.1 built on top of it, both in
+Mårran.  <code>Socket</code> and <code>Listener</code> are opaque handles; the interpreter keeps
+the host socket and closes anything the program forgets when the program ends.
+A failure is ordinary data: <code>connect</code>, <code>send_all</code> and <code>recv_bytes</code> return
+<code>Either</code>, while <code>close</code> is total and idempotent.</p>
+<p><code>http</code> has a client and a one-connection-at-a-time server.  The client
+understands <code>Content-Length</code>, <code>chunked</code> and read-until-close; the server reads
+one request, calls a handler and writes the response.  Bodies are <code>Bytes</code>, so
+a binary body is not a failure; <code>body_text</code> decodes a text one and
+<code>request_text</code>/<code>post</code> encode one on the way out.  <code>Limits</code> caps the header
+block and the body, and <code>serve_n</code>/<code>close</code> are the bounded and explicit ways to
+stop a server.  There is no HTTPS, keep-alive, redirect, cookie jar,
+compression or HTTP/2 in this release.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">-</span><span class="w"> </span><span class="o">/</span><span class="p">]</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="kd">import</span><span class="w"> </span><span class="n">either</span><span class="w"> </span><span class="p">[</span><span class="nc">Either</span><span class="w"> </span><span class="nc">Left</span><span class="w"> </span><span class="nc">Right</span><span class="p">]</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="kd">import</span><span class="w"> </span><span class="n">http</span><span class="w"> </span><span class="p">[</span><span class="n">parse_url</span><span class="w"> </span><span class="n">show_url</span><span class="w"> </span><span class="n">parse_response_text</span><span class="w"> </span><span class="n">body_text</span><span class="p">]</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="w">  </span><span class="p">(</span><span class="k">match</span><span class="w"> </span><span class="n">parse_url</span><span class="w"> </span><span class="s">'http://example.com:8080/a?x=1'</span><span class="w"> </span><span class="k">to</span>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="w">    </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="n">e</span>
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="w">    </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">url</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">show_url</span><span class="w"> </span><span class="n">url</span><span class="p">));</span>
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="w">  </span><span class="k">match</span><span class="w"> </span><span class="n">parse_response_text</span><span class="w"> </span><span class="s">'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi'</span><span class="w"> </span><span class="k">to</span>
+<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="w">  </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="n">e</span>
+<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="w">  </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">response</span><span class="w"> </span><span class="o">=&gt;</span>
+<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="w">    </span><span class="k">match</span><span class="w"> </span><span class="n">body_text</span><span class="w"> </span><span class="n">response</span><span class="na">@body</span><span class="w"> </span><span class="k">to</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Left</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Right</span><span class="w"> </span><span class="n">body</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="n">body</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>http://example.com:8080/a?x=1
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>hi
+</code></pre></div>
+<p>The example parses a URL and a response without touching the network.  A real
+client calls <code>get url</code> or <code>request method url body headers</code> where <code>body</code> is
+<code>Bytes</code>; a real server calls <code>serve port handler</code> (or <code>serve_once listener handler</code> for one connection).  The handler is <code>Request -&gt; `R Response</code>, so it
+may perform any effect the server's row names.  Both need the <code>Net</code> effect, so
+a program that uses them names <code>Net</code> in its row.</p>
+<p>A TCP stream is a sequence of bytes, not messages.  <code>recv_bytes n</code> may return
+fewer than <code>n</code> bytes, and a UTF-8 code point may be split across reads;
+<code>recv_all</code> reads to the close under a cap and <code>recv_line</code> strips the LF (and a
+preceding CR), so a line protocol does not have to frame the bytes by hand.</p>
+<h3 id="26-the-ffi-values">2.6 The FFI values<a class="headerlink" href="#26-the-ffi-values" title="Permanent link">&para;</a></h3>
+<p>The <code>FFI</code> native module exposes the C scalar boundary types and the explicit
+conversions between them and Mårran's <code>Int</code>/<code>Float</code>:
+<code>cint32_of_int : Int -&gt; {Error} CInt32</code>, <code>int_of_cint32 : CInt32 -&gt; Int</code>,
+<code>cdouble_of_float : Float -&gt; {Error} CDouble</code>, <code>float_of_cdouble : CDouble -&gt; Float</code>, and the same pair for every other C scalar (<code>CInt8</code>..<code>CInt64</code>,
+<code>CUInt8</code>..<code>CUInt64</code>, <code>CSize</code>, <code>CFloat</code>).  An integer conversion outside the
+target range performs <code>Error</code>; a float conversion accepts every <code>Float</code> value
+and rounds to the chosen IEEE type.  A C scalar is not interchangeable with
+<code>Int</code> or <code>Float</code>.
+Calls through a <code>foreign</code> effect perform the library's declared effect rather
+than <code>Error</code> themselves; wrappers charge <code>Error</code> when they check a C status or
+perform a conversion.  Lifetimes use <code>using name = acquire in body</code>, and
+handles print as <code>&lt;handle lib::type #n&gt;</code>.</p>
+<h2 id="3-a-tour-through-the-values">3. A tour through the values<a class="headerlink" href="#3-a-tour-through-the-values" title="Permanent link">&para;</a></h2>
+<p>The example uses the pure modules:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">%</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="o">+.</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">abs</span><span class="w"> </span><span class="n">max</span><span class="w"> </span><span class="n">neg</span><span class="w"> </span><span class="n">to_float</span><span class="w"> </span><span class="n">to_int</span><span class="p">]</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Strings</span><span class="w"> </span><span class="p">[</span><span class="o">++</span><span class="w"> </span><span class="n">contains</span><span class="w"> </span><span class="n">join</span><span class="w"> </span><span class="n">lower</span><span class="w"> </span><span class="n">replace</span><span class="w"> </span><span class="n">length</span><span class="w"> </span><span class="n">split</span><span class="w"> </span><span class="n">sub</span><span class="w"> </span><span class="n">trim</span><span class="w"> </span><span class="n">upper</span><span class="p">]</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Booleans</span><span class="w"> </span><span class="p">[</span><span class="n">not</span><span class="p">]</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Arrays</span><span class="w"> </span><span class="p">[</span><span class="n">any</span><span class="w"> </span><span class="n">foldl</span><span class="w"> </span><span class="n">zip</span><span class="p">]</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Pairs</span><span class="w"> </span><span class="p">[</span><span class="n">fst</span><span class="p">]</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Conv</span><span class="w"> </span><span class="p">[</span><span class="n">parse</span><span class="w"> </span><span class="n">show</span><span class="p">]</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="c1">//| The pure part of the standard library: numbers, strings, booleans,</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="c1">//| functions, arrays, pairs and conversions.</span>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">;</span><span class="w"> </span><span class="nc">Error</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">+</span><span class="w"> </span><span class="mi">19</span><span class="w"> </span><span class="mi">23</span><span class="p">);</span>
+<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">/</span><span class="w"> </span><span class="mi">7</span><span class="w"> </span><span class="mi">2</span><span class="p">);</span>
+<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">%</span><span class="w"> </span><span class="mi">7</span><span class="w"> </span><span class="mi">2</span><span class="p">);</span>
+<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">+.</span><span class="w"> </span><span class="mf">0.1</span><span class="w"> </span><span class="mf">0.2</span><span class="p">);</span>
+<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">to_int</span><span class="w"> </span><span class="mf">3.9</span><span class="p">);</span>
+<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">to_float</span><span class="w"> </span><span class="mi">3</span><span class="p">);</span>
+<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">++</span><span class="w"> </span><span class="s">'Marran'</span><span class="w"> </span><span class="s">'!'</span><span class="p">);</span>
+<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">length</span><span class="w"> </span><span class="s">'hello'</span><span class="p">);</span>
+<a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">sub</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="s">'abcdef'</span><span class="p">);</span>
+<a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">split</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="s">'a,b,c'</span><span class="p">);</span>
+<a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">join</span><span class="w"> </span><span class="s">'-'</span><span class="w"> </span><span class="p">[</span><span class="s">'a'</span><span class="p">,</span><span class="w"> </span><span class="s">'b'</span><span class="p">]);</span>
+<a id="__codelineno-10-24" name="__codelineno-10-24" href="#__codelineno-10-24"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">trim</span><span class="w"> </span><span class="s">'  x  '</span><span class="p">);</span>
+<a id="__codelineno-10-25" name="__codelineno-10-25" href="#__codelineno-10-25"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">upper</span><span class="w"> </span><span class="s">'abc'</span><span class="p">);</span>
+<a id="__codelineno-10-26" name="__codelineno-10-26" href="#__codelineno-10-26"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">lower</span><span class="w"> </span><span class="s">'ABC'</span><span class="p">);</span>
+<a id="__codelineno-10-27" name="__codelineno-10-27" href="#__codelineno-10-27"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">contains</span><span class="w"> </span><span class="s">'ell'</span><span class="w"> </span><span class="s">'hello'</span><span class="p">);</span>
+<a id="__codelineno-10-28" name="__codelineno-10-28" href="#__codelineno-10-28"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">replace</span><span class="w"> </span><span class="s">'l'</span><span class="w"> </span><span class="s">'L'</span><span class="w"> </span><span class="s">'hello'</span><span class="p">);</span>
+<a id="__codelineno-10-29" name="__codelineno-10-29" href="#__codelineno-10-29"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">not</span><span class="w"> </span><span class="kc">true</span><span class="p">);</span>
+<a id="__codelineno-10-30" name="__codelineno-10-30" href="#__codelineno-10-30"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">any</span><span class="w"> </span><span class="p">{</span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">]);</span>
+<a id="__codelineno-10-31" name="__codelineno-10-31" href="#__codelineno-10-31"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">foldl</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">4</span><span class="p">]);</span>
+<a id="__codelineno-10-32" name="__codelineno-10-32" href="#__codelineno-10-32"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">zip</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="s">'a'</span><span class="p">,</span><span class="w"> </span><span class="s">'b'</span><span class="p">]);</span>
+<a id="__codelineno-10-33" name="__codelineno-10-33" href="#__codelineno-10-33"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">fst</span><span class="w"> </span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="s">'one'</span><span class="p">));</span>
+<a id="__codelineno-10-34" name="__codelineno-10-34" href="#__codelineno-10-34"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">show</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">]);</span>
+<a id="__codelineno-10-35" name="__codelineno-10-35" href="#__codelineno-10-35"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">parse</span><span class="w"> </span><span class="kd">with</span><span class="w"> </span><span class="p">[</span><span class="nc">Int</span><span class="p">]</span><span class="w"> </span><span class="s">'42'</span><span class="p">);</span>
+<a id="__codelineno-10-36" name="__codelineno-10-36" href="#__codelineno-10-36"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">max</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="mi">8</span><span class="p">);</span>
+<a id="__codelineno-10-37" name="__codelineno-10-37" href="#__codelineno-10-37"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">abs</span><span class="w"> </span><span class="p">(</span><span class="n">neg</span><span class="w"> </span><span class="mi">5</span><span class="p">))</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>42
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>3
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>1
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>0.3
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>3
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>3.0
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>Marran!
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>5
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>bcd
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>[a, b, c]
+<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a>a-b
+<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>x
+<a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>ABC
+<a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a>abc
+<a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a>true
+<a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>heLLo
+<a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a>false
+<a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a>false
+<a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a>10
+<a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>[(1, a), (2, b)]
+<a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a>1
+<a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a>[1, 2, 3]
+<a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a>42
+<a id="__codelineno-11-24" name="__codelineno-11-24" href="#__codelineno-11-24"></a>8
+<a id="__codelineno-11-25" name="__codelineno-11-25" href="#__codelineno-11-25"></a>5
+</code></pre></div>
+<p>The groups are:</p>
+<ul>
+<li><strong>Numbers.</strong>  <code>+</code>, <code>-</code>, <code>*</code> are integer operations; <code>/.</code> and the other
+  dotted names are float operations.  <code>/</code> truncates toward zero and <code>%</code> is the
+  matching integer remainder; both may perform <code>Error</code> on a zero divisor.  The
+  pure <code>quot</code> and <code>rem</code> instead report a zero divisor as the <code>E0020</code>
+  diagnostic.  <code>to_int</code> truncates a <code>Float</code> toward zero, and <code>to_float</code> widens
+  an <code>Int</code>.</li>
+<li><strong>Strings.</strong>  <code>++</code> concatenates, <code>length</code> counts characters, <code>sub</code> takes a
+  start and a length, <code>split</code> and <code>join</code> convert between text and arrays, and
+  <code>trim</code>, <code>upper</code>, <code>lower</code>, <code>contains</code> and <code>replace</code> are the usual text
+  operations, and <code>compare</code> gives the three-way code-point order.  Slicing
+  outside the string is clamped rather than failing.</li>
+<li><strong>Booleans.</strong>  <code>||</code> and <code>&amp;&amp;</code> short-circuit; <code>and</code> and <code>or</code> are eager
+  functions that force both arguments left to right.  <code>^</code> is exclusive or.</li>
+<li><strong>Functions.</strong>  <code>id</code>, <code>const</code>, <code>flip</code>, <code>compose</code>, <code>apply</code>, <code>curry</code> and
+  <code>uncurry</code> are the small combinators.  They are row-polymorphic, so a
+  function passed to <code>apply</code> keeps its effects.</li>
+<li><strong>Arrays.</strong>  The example shows <code>any</code>, <code>foldl</code>, <code>zip</code>, <code>fst</code>, <code>show</code> and
+  <code>parse</code>; chapter 12 covers the rest.  <code>at</code> is zero-based and raises <code>Error</code>
+  outside the array.  The collection constructors and literals are:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kd">import</span><span class="w"> </span><span class="n">array</span><span class="w"> </span><span class="p">[</span><span class="n">init</span><span class="w"> </span><span class="n">make</span><span class="w"> </span><span class="n">range</span><span class="p">]</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="kd">import</span><span class="w"> </span><span class="n">list</span><span class="w"> </span><span class="p">[</span><span class="nc">List</span><span class="w"> </span><span class="n">of_array</span><span class="w"> </span><span class="n">to_array</span><span class="w"> </span><span class="kd">as</span><span class="w"> </span><span class="n">list_to_array</span><span class="p">]</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="kd">import</span><span class="w"> </span><span class="n">iter</span><span class="w"> </span><span class="p">[</span><span class="nc">Iter</span><span class="w"> </span><span class="n">to_array</span><span class="w"> </span><span class="kd">as</span><span class="w"> </span><span class="n">iter_to_array</span><span class="p">]</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="kd">val</span><span class="w"> </span><span class="n">threes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">init</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="mi">7</span><span class="p">;</span><span class="w"> </span><span class="c1">//| [7, 7, 7]</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="kd">val</span><span class="w"> </span><span class="n">squares</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">make</span><span class="w"> </span><span class="mi">4</span><span class="w"> </span><span class="p">{</span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="n">i</span><span class="p">};</span><span class="w"> </span><span class="c1">//| [0, 1, 4, 9]</span>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="kd">val</span><span class="w"> </span><span class="n">evens</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="n">x</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">4</span><span class="p">]</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">(</span><span class="o">%</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="mi">2</span><span class="p">)];</span><span class="w"> </span><span class="c1">//| [2, 4]</span>
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="kd">val</span><span class="w"> </span><span class="n">pairs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[(</span><span class="n">x</span><span class="p">,</span><span class="w"> </span><span class="n">y</span><span class="p">)</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">4</span><span class="p">]];</span><span class="w"> </span><span class="c1">//| [(1, 3), (1, 4), (2, 3), (2, 4)]</span>
+<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a><span class="kd">val</span><span class="w"> </span><span class="n">both</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="o">...</span><span class="w"> </span><span class="p">[</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="o">...</span><span class="w"> </span><span class="p">[</span><span class="mi">3</span><span class="p">]];</span><span class="w"> </span><span class="c1">//| [1, 2, 3]</span>
+<a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a><span class="kd">val</span><span class="w"> </span><span class="n">up</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">range</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="mi">3</span><span class="p">;</span><span class="w"> </span><span class="c1">//| [0, 1, 2, 3]</span>
+<a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a><span class="kd">val</span><span class="w"> </span><span class="n">halves</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mf">0.0</span><span class="p">,</span><span class="w"> </span><span class="mf">0.5</span><span class="p">;</span><span class="w"> </span><span class="mf">1.0</span><span class="p">];</span><span class="w"> </span><span class="c1">//| [0.0, 0.5, 1.0]</span>
+</code></pre></div>
+<p><code>init</code> shares one evaluated cell in every element; <code>make</code> calls its
+  callback for <code>0 .. n - 1</code> in order and builds distinct elements.  <code>list</code>
+  and <code>iter</code> expose the same two constructors, eager for <code>List</code> and lazy for
+  <code>Iter</code>.  A range literal <code>[start, step; bound]</code> is inclusive and carries
+  <code>Error</code> like the <code>range</code> functions; a zero step or a non-finite <code>Float</code>
+  operand is caught by <code>try</code> or <code>under Error</code>.  A comprehension is eager and
+  accepts only arrays; its generators run as left-to-right nested loops, each
+  with its own optional guard that sees earlier binders.  Spread is shallow
+  and accepts arrays only.
+- <strong>Conv.</strong>  <code>show</code> is the text form used by <code>sayn</code>; <code>parse with [T]</code> builds a
+  value of a type from text.  <code>==</code> compares structure, while <code>===</code> compares the
+  values themselves and is therefore <code>false</code> for two separately written <code>1</code>s.
+  <code>!=</code> and <code>!==</code> are the negations.</p>
+<h2 id="4-the-effect-modules">4. The effect modules<a class="headerlink" href="#4-the-effect-modules" title="Permanent link">&para;</a></h2>
+<p>The effect modules are ordinary operations with a row:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kd">funct</span><span class="w"> </span><span class="n">ask_name</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Input</span><span class="p">;</span><span class="w"> </span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">say</span><span class="w"> </span><span class="s">'name? '</span><span class="p">;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="n">read_string</span><span class="w"> </span><span class="p">())</span>
+</code></pre></div>
+<p><code>read_string</code> consumes one line, without interpreting quotes; <code>read_int</code>,
+<code>read_float</code> and <code>read_boolean</code> parse the line and report a malformed line as a
+runtime diagnostic.  Reaching the end of the input is a diagnostic, not an
+empty string.</p>
+<p><code>Random</code> produces values on demand.  <code>random_int low high</code> is inclusive,
+<code>random_float</code> is in <code>[0, 1]</code>, and <code>random_string n</code> uses printable ASCII.
+A fresh run is not reproducible; <code>random_seed n</code> (or the source module's
+<code>seed</code>) resets the process generator, so two runs that seed with the same
+number draw the same sequence.</p>
+<p><code>Time</code> gives the CPU time in milliseconds, a monotonic clock, wall-clock
+milliseconds since the epoch, the host's current offset and a microsecond
+<code>sleep</code>.  The source module <code>time</code> adds <code>sleep_ms</code>, civil dates, validators and
+exact ISO 8601 and RFC 3339 formatting and parsing.</p>
+<p><code>Env</code>, <code>File</code>, <code>Process</code> and <code>System</code> are the host interface: <code>get_env</code> returns
+the empty string for a missing variable, <code>env_has</code> tells "unset" from "set to
+the empty string", and <code>set_env</code> changes the process environment.  The native
+file operations report failures through <code>Error</code>; the source <code>file</code> module turns
+the same failures into <code>Left</code>.  <code>run</code> starts a child without a shell
+and returns its code and both streams.  <code>system command</code> runs a shell command
+and returns only its exit code; <code>exit n</code> ends the process with that code
+without running the rest of the program.</p>
+<p><code>Error</code> is the one effect with a bottom handler, so an uncaught <code>error</code> becomes
+diagnostic <code>E0020</code>.  <code>try body on_error</code> is the in-language handler; <code>assert</code>
+reports a failed condition through the same effect.</p>
+<h2 id="5-reading-a-signature">5. Reading a signature<a class="headerlink" href="#5-reading-a-signature" title="Permanent link">&para;</a></h2>
+<p>The reference writes a type as <code>A -&gt; B</code>, with an effect row before the result.
+In a signature, a capital letter without a backtick is a type metavariable and
+a backticked variable such as <code>`R</code> is an effect or row variable; a program
+writes an unbound type variable with a backtick and an effect or row variable
+with a backtick in a row.  Binder lists are omitted from signatures; in source
+they go before the parameters, as in <code>funct map [A B] {| R} ...</code>, and binders
+stay plain.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">map</span><span class="w">    </span><span class="o">:</span><span class="w"> </span><span class="p">(</span><span class="nc">A</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="nv">`R</span><span class="w"> </span><span class="nc">B</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">[</span><span class="nc">A</span><span class="p">]</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="nv">`R</span><span class="w"> </span><span class="p">[</span><span class="nc">B</span><span class="p">]</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">at</span><span class="w">     </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nc">A</span><span class="p">]</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="nc">Int</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span><span class="nc">Error</span><span class="p">}</span><span class="w"> </span><span class="nc">A</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="n">try</span><span class="w">    </span><span class="o">:</span><span class="w"> </span><span class="p">(()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span><span class="nc">Error</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="nv">`R</span><span class="p">}</span><span class="w"> </span><span class="nc">A</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">(</span><span class="nc">String</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="nv">`R</span><span class="w"> </span><span class="nc">A</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="nv">`R</span><span class="w"> </span><span class="nc">A</span>
+</code></pre></div>
+<p>The row before the result type (on the last arrow of the signature) is what
+calling the function costs.  <code>map</code> charges the row <code>R</code> of the function it
+applies; <code>at</code> always charges <code>Error</code>, even when the
+index happens to be valid, because the type cannot depend on the value of the
+index.  <code>try</code> removes <code>Error</code> from the body's row and charges the rest to the
+handler.</p>
+<p>The reference marks in prose the operations that need a type argument at the
+call.  <code>parse_text</code> and <code>parse_or</code> take one, as in <code>parse_text with [Int] ...</code>;
+the native <code>parse</code> spells it out in a comment instead.</p>
+<h2 id="6-next">6. Next<a class="headerlink" href="#6-next" title="Permanent link">&para;</a></h2>
+<p>Chapter 17, <em>Diagnostics</em>, reads the error format and the codes the checker
+uses.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

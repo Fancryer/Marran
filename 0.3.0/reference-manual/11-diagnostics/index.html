@@ -1,0 +1,2421 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/11-diagnostics/">
+      
+      
+        <link rel="prev" href="../10-standard-library/">
+      
+      
+        <link rel="next" href="../12-cli/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>11. Diagnostics - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#11-diagnostics" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              11. Diagnostics
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#111-syntax-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.1. Syntax errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#112-modules-and-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.2. Modules and imports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#113-suggestions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.3. Suggestions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#114-runtime-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.4. Runtime diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#115-diagnostic-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.5. Diagnostic codes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="11.5. Diagnostic codes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#foreign-and-ffi-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Foreign and FFI diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#116-warnings-and-uncoded-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.6. Warnings and uncoded errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#117-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.7. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#111-syntax-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.1. Syntax errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#112-modules-and-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.2. Modules and imports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#113-suggestions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.3. Suggestions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#114-runtime-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.4. Runtime diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#115-diagnostic-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.5. Diagnostic codes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="11.5. Diagnostic codes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#foreign-and-ffi-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Foreign and FFI diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#116-warnings-and-uncoded-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.6. Warnings and uncoded errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#117-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11.7. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/11-diagnostics.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="11-diagnostics">11. Diagnostics<a class="headerlink" href="#11-diagnostics" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>Every error the front end reports is rendered in the style of Rust's
+diagnostics: a header line with a stable code, the location, the offending
+line with a caret run under the region the error is about, and the chain of
+expressions the checker passed through as notes.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>error[E0003]: cannot unify the type `Boolean` with the type `Int`
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a> --&gt; app/marr/x.marr:2:9
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>  |
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>2 |   sayn (+ true 1)
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>  |         ^^^^^^^
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>  |
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>  = + true
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>  = + true 1
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>  = (+ true 1) at app/marr/x.marr:2:8
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>  = sayn (+ true 1) at app/marr/x.marr:2:3
+</code></pre></div>
+<p>Notes are the innermost frames first, adjacent duplicates are collapsed, and
+a stack longer than six frames ends with <code>... N more</code>.  The location of the
+frame that is already shown as the primary label is omitted from its note.
+A note that is a message rather than a frame (a <code>did you mean</code> hint, see
+below) is never capped, never merged with its neighbours, and comes after the
+trace.</p>
+<p>Positions are attached by the parser and carried through every stage: the
+declarations, the AST, the IR and the typed IR all record the region of source
+they came from.  A declaration, node or statement that loses its span is a
+defect in the implementation; it is not a permitted diagnostic without a
+location.</p>
+<h2 id="111-syntax-errors">11.1. Syntax errors<a class="headerlink" href="#111-syntax-errors" title="Permanent link">&para;</a></h2>
+<p>The lexer and the grammar report failures through Megaparsec.  The first error
+of a bundle becomes the same diagnostic value the checker uses: the reported
+offset is turned into a line and column, and the rendering of the offending
+token gives the caret run its width, so a three-letter token gets three
+carets rather than one.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>error[E0013]: unexpected `sayn`
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a> --&gt; app/marr/bad.marr:2:3
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  |
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>2 |   sayn 1
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  |   ^^^^
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  |
+</code></pre></div>
+<p>At the end of a line the message names what the grammar would have accepted
+there, capped at four alternatives so that a parser with many branches does
+not produce a wall of text.  End of input is reported as such instead of as an
+empty token.</p>
+<p>A file has to open with its <code>module</code> header, so a file that was written before
+the header became mandatory fails on its first token.  The message names the
+fix rather than the token it tripped over:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>error[E0013]: a file must start with a module header: `module Main` for a program, `module Name` for a module
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a> --&gt; scratch/program.marr:1:1
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>  |
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>1 | funct main () : {Output} () =
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>  | ^
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>  |
+</code></pre></div>
+<p>The removed <code>#</code> import selector is a syntax error with the bracket spelling in
+its message, not a bare <code>E0013</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>error[E0013]: `#` is no longer accepted in an import; write `import Base [map]`
+</code></pre></div>
+<p>The same help rewrites <code>import Base#map as transform</code> to
+<code>import Base [map as transform]</code> and <code>import Base#funct map</code> to
+<code>import Base [funct map]</code>.  A wildcard that is mixed with names, kinded, or
+written after a scope alone is rejected with the form it should take.</p>
+<h2 id="112-modules-and-imports">11.2. Modules and imports<a class="headerlink" href="#112-modules-and-imports" title="Permanent link">&para;</a></h2>
+<p>Imports are resolved before the type checker runs, so a mistake about a file is
+reported by the loader: there is no code, and the position is the <code>import</code> line
+(or the export name) that is wrong.  The renderer quotes the file the import is
+in, and the notes say what to do next.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>error: cannot find the module `numders`
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a> --&gt; scratch/main.marr:3:1
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>  |
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>3 | import numders
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>  | ^^^^^^^^^^^^^^
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>  |
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>  = looked for: scratch/numders.marr, ./numders.marr, app/marr/numders.marr, app/numders.marr
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>  = also checked the standard library compiled into this executable
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>  = did you mean `numbers`?
+</code></pre></div>
+<p>The suggestion is computed from the modules that are actually on disk, not
+from the paths that were tried: a path list repeats the spelling that failed.
+The standard-library note is the built-in note above when the whole standard
+library is available; with a <code>morko.lock</code> it instead says that the lock pins no
+standard-library package, or names the versions the lock pins.</p>
+<p>The cases the loader reports:</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Message</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a module is not on disk</td>
+<td><code>cannot find the module `a`</code>, with the list of paths tried and the standard-library or lock note</td>
+</tr>
+<tr>
+<td>a name the export list names is unknown</td>
+<td><code>`f` is not declared or imported here, so it cannot be exported</code>, with the names the module does have</td>
+</tr>
+<tr>
+<td>a name the import list names is unknown</td>
+<td><code>`f` is not offered by the module `a.marr`</code>, with the names the source does offer</td>
+</tr>
+<tr>
+<td>an import list names the wrong kind</td>
+<td><code>`f` is a function in a.marr, not a type</code>, with the advice to write the kind it is</td>
+</tr>
+<tr>
+<td>an export list names the wrong kind</td>
+<td><code>`f` is a function here, not a type</code>, with the advice to write the kind it is or drop the kind and rename it with <code>as</code></td>
+</tr>
+<tr>
+<td>an import names a native module that is not there</td>
+<td><code>there is no native module `Nosuch`</code>, with the list of native modules</td>
+</tr>
+<tr>
+<td>two imports bring one name</td>
+<td><code>two imports bring `f`: a.marr (a function) and b.marr (a function)</code>, with the advice to rename one</td>
+</tr>
+<tr>
+<td>a file that is run is not <code>module Main</code></td>
+<td><code>`Lib` is a library, not a program: a file that is run must say `module Main`</code></td>
+</tr>
+<tr>
+<td>a package name contains a slash</td>
+<td><code>a package name cannot contain `/`: write `import @tui 'widgets/' [Widgets]`</code></td>
+</tr>
+<tr>
+<td>the old package path prefix is used</td>
+<td><code>`tui/Tui` is not a local module; package modules use `@package`</code>, with the <code>import @tui Tui</code> hint</td>
+</tr>
+<tr>
+<td>a package module is missing</td>
+<td><code>cannot find the module `Tui` in package `tui`</code>, with the path tried</td>
+</tr>
+<tr>
+<td>two packages provide one module name</td>
+<td><code>`Widgets` names more than one imported module</code>, naming the package-qualified alternatives</td>
+</tr>
+</tbody>
+</table>
+<p>A name an import list writes is a claim about another file, so the loader checks
+it at the line that makes it.  Waiting for the checker to say the name is not in
+scope would report the symptom three functions later; the loader knows which
+file the list is about, and it reports the mistake where a reader can fix it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>error: `nosuch` is not offered by the module `numbers.marr`
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a> --&gt; main.marr:3:13
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  |
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>3 | import numbers [funct nosuch]
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>  |             ^^^^^^^^^^^^
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>  |
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>  = it offers: one
+</code></pre></div>
+<p>Two imports of <em>different</em> namespaces do not clash: a function and a type may
+share a name, exactly as two declarations of one file may.  Only two values, or
+two types, of one name are an error, and <code>as</code> is the way out.  A table entry is
+therefore a list: one spelling, one declaration per namespace.</p>
+<p>The kind a list writes chooses the namespace.  A bare name brings every
+declaration of that spelling, and <code>[type f]</code> or <code>[funct f]</code> asks for one of
+them.  A kind that the source does not have there is a mistake about the kind,
+not about the spelling, and the note says which one the source has:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>error: `cell` is not offered by the module `func.marr`
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a> --&gt; main.marr:3:11
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  |
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>3 | import func [type cell]
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>  |           ^^^^^^^^^
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>  |
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>  = `cell` is a function in func.marr, not a type
+</code></pre></div>
+<p>Shadowing follows the same rule: a file's own <code>funct f</code> wins over an imported
+<code>funct f</code>, but an imported <code>type f</code> still arrives, because a use tells the two
+apart by position.</p>
+<p>An enumeration carries its constructors.  Naming <code>enum Colour</code> in an export or
+import list names <code>Red</code> and <code>Green</code> too.  Repeating a constructor in the list
+is the same declaration twice, not a clash.  <code>as</code> renames the type only —
+<code>enum Colour as Shade</code> makes <code>Shade</code> the spelling in signatures while <code>Red</code>
+keeps its declared name — and two enums that both have a <code>Red</code> clash unless
+one of them spells the constructor out and renames it:
+<code>[enum Shade funct Red as Crimson]</code>.</p>
+<p>A rename reaches the body of the declaration, not only its table entry: the
+types a declaration mentions are written in the vocabulary of the module that
+declares it, so an importer that writes <code>Shade</code> must not receive a constructor
+or an operation that still says <code>Colour</code>.  Function and constructor schemes,
+enum fields, the signatures and rows of an effect's operations, and a type or
+row alias' body all take the local spelling.</p>
+<p>A private name is not offered to an importer: a module's table holds only what
+it exports.  An import that names it is told so at the import line — <code>`f` is not offered by the module `a.marr`</code>, with the note <code>`f` is declared in a.marr but not exported: a module offers the names its export list names</code>.
+A use of a name that never came through any import says the same thing, and
+does not suggest the private spelling:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>error[E0007]: `hidden` is not in scope
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>  |
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>  = `hidden` is declared in `Numbers` but not exported
+</code></pre></div>
+<p>A file without an export list offers its own declarations only; there are no
+implicit re-exports.  A module that wants an importer to see a name it
+imported, native or not, names it in an export list.</p>
+<p>The entry point is the only <code>main</code> that runs.  A library may declare one; the
+interpreter calls the <code>main</code> of the module named on the command line.</p>
+<h2 id="113-suggestions">11.3. Suggestions<a class="headerlink" href="#113-suggestions" title="Permanent link">&para;</a></h2>
+<p>An unknown name is often a typo, so the checker looks for a name that is close
+to the one it could not resolve and appends a note when it finds one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>error[E0007]: `coutner` is not in scope
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a> --&gt; app/marr/x.marr:3:8
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  |
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>3 |   sayn coutner
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>  |        ^^^^^^^
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>  |
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>  = coutner
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>  = sayn coutner at app/marr/x.marr:3:3
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>  = did you mean `counter`?
+</code></pre></div>
+<p>The distance is the optimal string alignment distance: insertions, deletions,
+substitutions and transpositions of adjacent characters, where a transposition
+counts as one edit (<code>lenght</code> → <code>length</code> is one, not two).  A candidate is
+offered when its distance is at most <code>max 1 (length / 3)</code>, so a typo in a long
+identifier may be further away than one in a short one.  At most three
+candidates are collected, nearest first.</p>
+<p>The note is deliberately quiet:</p>
+<ul>
+<li>nothing is suggested when the nearest candidate is beyond the threshold;</li>
+<li>nothing is suggested when two candidates are equally close, because picking
+  one of them by the order of a <code>Map</code> would teach the wrong name;</li>
+<li>the name itself is never suggested.</li>
+</ul>
+<p>Suggestions are produced for these kinds of mistake:</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Candidates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a value (<code>E0007</code>)</td>
+<td>every binding visible from the current scope, walking the parent scope, and the operations of the effects in scope</td>
+</tr>
+<tr>
+<td>a constructor (<code>E0001</code>)</td>
+<td>every constructor of an enumeration in scope</td>
+</tr>
+<tr>
+<td>an effect named by a handler (<code>E0016</code>)</td>
+<td>every declared effect and every native effect</td>
+</tr>
+<tr>
+<td>a record field (<code>E0015</code>)</td>
+<td>the fields of the record being projected</td>
+</tr>
+<tr>
+<td>a type alias name</td>
+<td>the declared aliases plus the built-in type names</td>
+</tr>
+<tr>
+<td>a row alias name</td>
+<td>the declared rows</td>
+</tr>
+</tbody>
+</table>
+<p>A value name that an aliased import renamed is not a typo, and a did-you-mean
+would point at the wrong thing.  The import brought the declaration under the
+local spelling, and the module-qualified spelling still reaches it, so the note
+names that spelling instead:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>error[E0007]: `identify` is not in scope
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>  |
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>  = write `Lib::identify`: the import renames it
+</code></pre></div>
+<p>A name that the file imported only into the qualified table is not a typo
+either.  The note names one qualified spelling and the two ways to bring the
+name into the unqualified scope:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>error[E0007]: `one` is not in scope
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>  |
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>  = `one` is imported qualified only: write `Numbers::one`, add it to an import list, or use `[_]`
+</code></pre></div>
+<p>The note is offered only for a name the file actually imports; a name that
+never came through any import gets the ordinary did-you-mean, if one is close.</p>
+<p>The first four keep the name and add a note.  The last two cannot: an unknown
+type or row name has no sensible meaning, so it is rejected at elaboration,
+with the hint in the message itself:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>error: unknown type 'Prise'; did you mean `Price`?
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>error: Unknown row alias: Mutatoin; did you mean `Mutation`?
+</code></pre></div>
+<p>An unknown type name uses a stricter rule, because a program may legitimately
+name a type that it does not declare (an opaque type).  A type suggestion is
+reported only when the name is at least four characters long, exactly one edit
+from a known name, and that name is the unique candidate at that distance;
+<code>Prise</code> next to <code>Price</code> is a typo, while <code>Foo</code> next to <code>Food</code> is left alone and
+stays opaque.  A type name that is not close to anything also stays opaque and
+fails later at unification.  A row alias name does not have that excuse: it
+uses the ordinary suggestion threshold and tie rule above (<code>Mutatoin</code> next to
+<code>Mutation</code> is offered by the same <code>max 1 (length / 3)</code> test and tie
+suppression), and the hint becomes part of the elaboration error.</p>
+<h2 id="114-runtime-diagnostics">11.4. Runtime diagnostics<a class="headerlink" href="#114-runtime-diagnostics" title="Permanent link">&para;</a></h2>
+<p>A program that type-checks can still fail while it runs, and those failures go
+through the same renderer: a code, a position and a caret run.  The position is
+the innermost expression being evaluated when the failure is raised: the call
+that divided or performed <code>error</code>, not the statement around it and not the
+callee's declaration.  A tail call keeps its position too, so a function whose
+whole body divides by zero still names the division.  The interpreter and the
+compiled TROLL program report the same position and the same diagnostic bytes.</p>
+<p>Two codes are expected of a well-typed program:</p>
+<ul>
+<li><code>E0020</code> — the program itself failed.  An uncaught failure through the effect
+  <code>Error</code>: <code>error</code>, a failed <code>assert</code>, a zero divisor of <code>/</code> or <code>%</code>, <code>head</code> or
+  <code>tail</code> of an empty array, an invalid <code>chr</code> or failed <code>parse</code>, or a <code>File</code>,
+  <code>Net</code> or <code>System</code> failure reported through <code>Error</code>; a failure outside any
+  handler: a zero divisor of the pure <code>quot</code> or <code>rem</code>, a non-finite <code>Float</code>
+  passed to <code>to_int</code>, <code>floor</code>, <code>ceil</code>, <code>round</code> or <code>trunc</code>, or reversed bounds
+  of the native <code>random_int</code>; or a value or constant that needs itself (including an initialization cycle):
+  <code>val y = + x 1; x := + y 1</code> makes the two cells wait for each other.  The
+  interpreter reports the cycle at the delayed expression instead of spinning
+  forever (<a href="../09-evaluation/">chapter 9</a>).</li>
+<li><code>E0019</code> — the program exhausted memory: the Haskell heap or the stack.  The
+  position is the body of <code>main</code>, since the exhaustion is not tied to a node.</li>
+</ul>
+<p>The <code>Input</code> operations are an expected source of uncoded runtime diagnostics:
+<code>read_string</code>, <code>read_int</code>, <code>read_float</code> and <code>read_boolean</code> report end of input
+or an input failure without a code, the three parsing readers report a line
+that does not parse without a code, and <code>read_all_lines</code> reports an input
+failure without a code.  Any other uncoded runtime diagnostic is a defect in
+the implementation: a value of the wrong shape reached a primitive, a handler
+went missing, a native signature arrived as a value.</p>
+<h2 id="115-diagnostic-codes">11.5. Diagnostic codes<a class="headerlink" href="#115-diagnostic-codes" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Phase</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>E0001</code></td>
+<td>checker</td>
+<td>an internal type error; reaching the user means a defect in the implementation</td>
+</tr>
+<tr>
+<td><code>E0002</code></td>
+<td>checker</td>
+<td>a type-argument error</td>
+</tr>
+<tr>
+<td><code>E0003</code></td>
+<td>checker</td>
+<td>two types cannot be unified</td>
+</tr>
+<tr>
+<td><code>E0004</code></td>
+<td>checker</td>
+<td>two type arguments cannot be unified</td>
+</tr>
+<tr>
+<td><code>E0005</code></td>
+<td>checker</td>
+<td>two effect rows cannot be unified, or the body performs effects the signature does not declare</td>
+</tr>
+<tr>
+<td><code>E0006</code></td>
+<td>checker</td>
+<td>two effects cannot be unified</td>
+</tr>
+<tr>
+<td><code>E0007</code></td>
+<td>checker</td>
+<td>a name is not in scope</td>
+</tr>
+<tr>
+<td><code>E0008</code></td>
+<td>checker</td>
+<td>assignment to a <code>val</code> or <code>imm</code> binding</td>
+</tr>
+<tr>
+<td><code>E0009</code></td>
+<td>checker</td>
+<td>a binding shadows another binding in the same scope</td>
+</tr>
+<tr>
+<td><code>E0010</code></td>
+<td>checker</td>
+<td>a handler-related effect error, such as <code>resume</code> outside a handler clause</td>
+</tr>
+<tr>
+<td><code>E0011</code></td>
+<td>checker</td>
+<td>a handler clause resumes more than once</td>
+</tr>
+<tr>
+<td><code>E0012</code></td>
+<td>checker</td>
+<td>an unimplemented construct reached the checker</td>
+</tr>
+<tr>
+<td><code>E0013</code></td>
+<td>lexer, parser</td>
+<td>a syntax error</td>
+</tr>
+<tr>
+<td><code>E0014</code></td>
+<td>checker</td>
+<td>a duplicate definition (a function, an effect, or a handler clause)</td>
+</tr>
+<tr>
+<td><code>E0015</code></td>
+<td>checker</td>
+<td>a record error (an unknown field, a non-record base, a field whose mutability changes)</td>
+</tr>
+<tr>
+<td><code>E0016</code></td>
+<td>checker</td>
+<td>a handler error (an operation the effect does not declare, a missing or repeated clause, a marker effect such as <code>Var</code> that has no operations, a foreign effect that only the runtime handler provides, or an effect declared with no operations)</td>
+</tr>
+<tr>
+<td><code>E0017</code></td>
+<td>checker</td>
+<td>an application or arity error (<code>with</code> arguments, an effect parameter list, a non-function head)</td>
+</tr>
+<tr>
+<td><code>E0018</code></td>
+<td>checker</td>
+<td>an inference limitation (an occurs check, an escaping rigid variable, a failed instantiation, a forbidden effect in a constrained row, an operation name provided by two effects in the same row), <code>rec</code> on a <code>var</code> or <code>imm</code>, the one-release migration diagnostic for an annotated self-mention without <code>rec</code>, or a <code>module val</code> type that is not first-order data</td>
+</tr>
+<tr>
+<td><code>E0019</code></td>
+<td>runtime</td>
+<td>the program exhausted memory (the heap or the stack), reported at the body of <code>main</code></td>
+</tr>
+<tr>
+<td><code>E0020</code></td>
+<td>runtime</td>
+<td>the program itself failed: an uncaught failure through the effect <code>Error</code> (including <code>error</code>, a failed <code>assert</code>, a zero divisor in <code>/</code> or <code>%</code>, <code>head</code>/<code>tail</code> of an empty array, an invalid <code>chr</code> or failed <code>parse</code>, a <code>File</code>/<code>Net</code>/<code>System</code> failure, a C scalar integer conversion out of range, or a runtime <code>using</code> close failure on normal exit), a zero divisor in <code>quot</code>/<code>rem</code>, a non-finite <code>Float</code> converted to <code>Int</code>, reversed bounds of the native <code>random_int</code>, or a value or constant that needs itself (including an initialization cycle)</td>
+</tr>
+<tr>
+<td><code>E0021</code></td>
+<td>checker</td>
+<td>a <code>match</code> does not cover every value of its subject's type</td>
+</tr>
+<tr>
+<td><code>E0022</code></td>
+<td>configuration, CLI</td>
+<td>a configuration file is invalid (it cannot be read, is not valid Av, has an unknown or duplicate key, a <code>foreign</code> section in the user layer, a duplicate or malformed <code>foreign.allow</code>/<code>foreign.libs</code> entry, or a value has the wrong type), or the command line names an unknown warning group or malformed <code>--allow-foreign</code></td>
+</tr>
+<tr>
+<td><code>E0023</code></td>
+<td>artifacts</td>
+<td>an interface file is invalid or stale: it cannot be read, its <code>formatVersion</code> is not supported, or it does not match the source</td>
+</tr>
+<tr>
+<td><code>E0024</code></td>
+<td>artifacts, VM</td>
+<td>a BAMSE archive is invalid or stale: it cannot be read, its <code>formatVersion</code> is not supported, its sections or tables are inconsistent, or it does not match the source or the compiler</td>
+</tr>
+</tbody>
+</table>
+<p>Codes are stable identifiers for the <code>0.3.0</code> line: a code keeps its meaning
+across releases, and a new condition receives a new code rather than reusing
+an existing one.</p>
+<h3 id="foreign-and-ffi-diagnostics">Foreign and FFI diagnostics<a class="headerlink" href="#foreign-and-ffi-diagnostics" title="Permanent link">&para;</a></h3>
+<p>A <code>foreign</code> declaration is checked statically against the project allowlist
+and manifest.  The static messages name the logical library: it is denied by
+<code>foreign.allow</code> and the command line, missing from <code>foreign.libs</code>, or declares
+an ABI different from the compiler's FFI ABI version (1 in <code>0.3.0</code>).  A
+foreign operation with a type outside the boundary allowlist (for example
+<code>Int</code>, <code>Float</code>, a record, an enum, a pair outside the tuple argument or an
+effectful callback) is rejected with a checker type error; <code>Int</code>/<code>Float</code>
+messages point at the explicit <code>FFI</code> conversion.  A <code>close</code> that is not an
+operation of a foreign effect of the same library, does not take exactly one
+parameter of the handle type, or matches more than one visible foreign effect
+of that library, is rejected at the declaration (the last as an ambiguous
+release operation).</p>
+<p>Run-time FFI failures are diagnostics with the call position: a missing file,
+a load failure, a missing C symbol, a stale or mismatched handle, invalid
+UTF-8 returned as <code>String</code>, a null buffer with non-zero length, or a callback
+boundary error.  They are not catchable through the <code>Error</code> effect; the one
+exception is a runtime failure of a <code>using</code> close on a normal exit, which is
+raised as an ordinary <code>Error</code> so a handler can catch it, while a body error
+wins over a close failure and remaining closes still run first.  A non-zero
+value returned by the close operation is discarded, not treated as failure.</p>
+<h2 id="116-warnings-and-uncoded-errors">11.6. Warnings and uncoded errors<a class="headerlink" href="#116-warnings-and-uncoded-errors" title="Permanent link">&para;</a></h2>
+<p>Warnings are not in the code table: the opt-in unused-binding warnings
+configured under <code>warnings.unused</code> (or with <code>--warn</code> / <code>--no-warn</code>) carry no
+code, print <code>warning: ...</code> to standard error, and never fail a check, run,
+test or build.  The ten warning groups and their scope are specified in
+<a href="../12-cli/">chapter 12</a> §12.5.</p>
+<p>Errors raised by the elaborator (the phase between the parser and the type
+checker) carry a message but no code: they are about the shape of the program
+rather than about types.  They still go through the same renderer, and their
+<code>Show</code> instance prints the user-facing message instead of a constructor.</p>
+<p>The loader's module and import errors and the package tool's <code>morko</code> errors
+also carry no code (<a href="../12-cli/">chapter 12</a>, <a href="../13-artifacts/">chapter 13</a>
+§13.6); their position, quoted line and notes are the actionable part.  A
+configuration, interface or archive error carries <code>E0022</code>, <code>E0023</code> or <code>E0024</code>
+respectively.</p>
+<h2 id="117-example">11.7. Example<a class="headerlink" href="#117-example" title="Permanent link">&para;</a></h2>
+<p>The following complete program is rejected at compile time with <code>E0003</code>; the
+error code and message are checked in CI from
+<code>app/marr/reference/11-diagnostics.err</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">+</span><span class="p">]</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="c1">//| `+` needs two `Int`s; `'one'` is a `String`.</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="s">'one'</span><span class="p">)</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

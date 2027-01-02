@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: pygments-marran
+Version: 0.1.0
+Summary: A Pygments lexer for the Mårran language
+Requires-Python: >=3.9
+Requires-Dist: pygments>=2.10

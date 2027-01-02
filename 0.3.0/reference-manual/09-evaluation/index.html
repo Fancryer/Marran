@@ -1,0 +1,2385 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/09-evaluation/">
+      
+      
+        <link rel="prev" href="../08-effects/">
+      
+      
+        <link rel="next" href="../10-standard-library/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>9. Evaluation dynamics - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#9-evaluation-dynamics" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              9. Evaluation dynamics
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#91-call-by-need-and-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.1. Call-by-need and values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#92-expression-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.2. Expression evaluation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#93-blocks-and-statements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.3. Blocks and statements
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#94-mutable-cells-assignment-and-path-assignment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.4. Mutable cells, assignment and path assignment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#95-recursion-and-cycles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.5. Recursion and cycles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#96-imm-snapshots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.6. imm snapshots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#97-force-and-whnf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.7. force and whnf
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#98-observation-of-effects-and-event-checking" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.8. Observation of effects and event checking
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#99-run-time-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.9. Run-time failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#910-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.10. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#911-foreign-calls-handles-and-using" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.11. Foreign calls, handles and using
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#91-call-by-need-and-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.1. Call-by-need and values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#92-expression-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.2. Expression evaluation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#93-blocks-and-statements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.3. Blocks and statements
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#94-mutable-cells-assignment-and-path-assignment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.4. Mutable cells, assignment and path assignment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#95-recursion-and-cycles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.5. Recursion and cycles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#96-imm-snapshots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.6. imm snapshots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#97-force-and-whnf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.7. force and whnf
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#98-observation-of-effects-and-event-checking" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.8. Observation of effects and event checking
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#99-run-time-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.9. Run-time failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#910-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.10. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#911-foreign-calls-handles-and-using" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.11. Foreign calls, handles and using
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/09-evaluation.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="9-evaluation-dynamics">9. Evaluation dynamics<a class="headerlink" href="#9-evaluation-dynamics" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This chapter defines how a well-typed program runs: delayed evaluation,
+sharing, weak head normal form and deep forcing, the order in which effects are
+performed, mutable cells and their events, snapshots, and failures that arise
+at run time.  Typing and effect rules are in <a href="../05-types/">chapter 5</a> and
+<a href="../08-effects/">chapter 8</a>; patterns are in
+<a href="../06-expressions/">chapter 6</a> §6.5.</p>
+<h2 id="91-call-by-need-and-values">9.1. Call-by-need and values<a class="headerlink" href="#91-call-by-need-and-values" title="Permanent link">&para;</a></h2>
+<p>Mårran is <strong>call-by-need (lazy)</strong>: an expression that is bound or passed as an
+argument need not be evaluated until its value is demanded.  When it is
+demanded, it is evaluated to a value and the result is stored in the cell, so
+the same delayed expression is evaluated <strong>at most once</strong> and every reader
+shares the same value.  Sharing is guaranteed, not an optimization; a program
+that inspects mutation events or performs an effect in a delayed expression
+observes that the effect runs once and at the point of the first demand.</p>
+<p>A value is one of:</p>
+<ul>
+<li>an integer, float, Boolean, string, byte string or unit;</li>
+<li>an array, whose elements are cells;</li>
+<li>a pair, whose two components are cells;</li>
+<li>a record, whose fields are cells with their declared mutabilities;</li>
+<li>an enumeration value, whose fields are cells with their mutabilities;</li>
+<li>a closure (a lambda, function or partially applied native/constructor);</li>
+<li>a type argument value waiting to be applied (from <code>with</code>).</li>
+</ul>
+<p>The <strong>weak head normal form (WHNF)</strong> of an expression is a value at the outer
+level: a literal, a closure, or an aggregate whose components may still be
+delayed.  Forcing a delayed expression to WHNF evaluates only enough to expose
+that outer value.  <strong>Deep forcing</strong> additionally forces every component of an
+aggregate, recursively, including record fields, array elements, pair
+components and enumeration fields.</p>
+<p>Two delayed expressions denote the same cell address after forcing; the
+interpreter does not copy an evaluated value for each reader.  A pure closure
+may additionally remember the result of applying it to one argument cell; this
+memoization is an optimization (<strong>recommended</strong>) and never changes a program's
+observable result, because a pure closure performs no effects.</p>
+<h2 id="92-expression-evaluation">9.2. Expression evaluation<a class="headerlink" href="#92-expression-evaluation" title="Permanent link">&para;</a></h2>
+<p>Evaluation of an expression proceeds as follows.  Effects run in the order the
+corresponding expressions are evaluated or forced:</p>
+<ul>
+<li>A literal, <code>()</code>, a lambda or a type argument evaluates to itself.  Forming a
+  lambda creates a closure over the current environment and performs no
+  effects; its latent row is paid when the closure is applied.</li>
+<li>A name evaluates to the cell of its binding.  Reading a <code>var</code> binding logs a
+  <code>Read</code> event immediately; it does not force the cell.  Reading a <code>val</code>,
+  <code>imm</code>, parameter, pattern binder or top-level name hands out its cell
+  without forcing it.</li>
+<li>An array literal <code>[e1, ..., en]</code> allocates one delayed cell per element in
+  the current environment.  A pair literal allocates delayed cells for both
+  components.  No element or component is evaluated while the aggregate is
+  built.</li>
+<li>An array literal with a spread entry evaluates its entries left to right:
+  an ordinary entry becomes one delayed cell, while a spread source expression
+  is evaluated and forced to array WHNF immediately.  Its element cells are
+  inserted into the result array unchanged and shared, with no per-element
+  copy and no forcing of those elements.  An empty spread contributes nothing;
+  the result is a new array, not an alias of the source.  A source's own
+  effects happen when the literal's WHNF is demanded, while an ordinary
+  element's evaluation stays delayed until that element is forced.</li>
+<li>A range literal <code>[start, step; bound]</code> is sugar for the corresponding native
+  <code>Arrays::range</code> or <code>Arrays::range.</code> call.  When its WHNF is demanded, the
+  three operands are evaluated once from left to right and checked before the
+  result array is built; the check is a catchable <code>Error</code> for a zero step, and
+  for <code>Float</code> also for <code>NaN</code> or either infinity in any operand.  A valid range
+  walks upwards for a positive step and downwards for a negative step while
+  the value is at most or at least the inclusive bound; a direction mismatch
+  is empty and <code>start == bound</code> gives one element.  The result is a finite,
+  eagerly built array; there are no infinite or lazy arrays.</li>
+<li>A comprehension <code>[ element | p1 in s1 if g1 | ... ]</code> evaluates its
+  generators as nested loops from left to right.  The first source is
+  evaluated once to an array; each later source is evaluated once per
+  surviving combination of earlier patterns, with those binders in scope.  For
+  each element the generator binds its pattern with <code>let</code> pattern rules
+  (forcing the parts it inspects) and evaluates its optional guard to a
+  <code>Boolean</code>.  A <code>false</code> guard skips the rest of that iteration: no later source
+  is evaluated and no element is produced.  A <code>true</code> guard continues with the
+  next generator, or in the last generator evaluates the element expression to
+  WHNF and appends the result.  Effects run per combination in the order
+  pattern, guard, next source, ..., element.  The result is a new array of the
+  produced elements in outer-to-inner order; it is not a lazy view of the
+  source.</li>
+<li>A record literal allocates a delayed cell for each field first; if any field
+  is <code>var</code>, it logs a <code>Create</code> event.  Field initializers stay delayed.</li>
+<li>Field access <code>r@f</code> evaluates and forces <code>r</code> to WHNF.  It then takes the
+  field's cell; if the field is <code>var</code>, it logs a <code>Read</code> event.  It does not
+  force the field's value.  Accessing an unknown field or a non-record is a
+  run-time failure (a well-typed program cannot reach it).</li>
+<li>Application <code>f x</code> evaluates and forces <code>f</code> to a function value.  An atomic
+  argument (a literal, unit, name, lambda or nil) is evaluated immediately; any
+  other argument becomes a delayed cell in the caller's environment.  The
+  function is then applied; if it demands the argument, the delayed cell is
+  forced and cached.  An application of a non-function is a run-time failure in
+  a well-typed program.</li>
+<li>An annotation <code>e : T</code> evaluates exactly <code>e</code>.  A <code>with</code> expression checks its
+  type arguments and either erases them (ordinary polymorphic binding) or
+  applies them to a type-directed value; the type-argument expressions are
+  resolved in the current environment.</li>
+<li><code>if c then t else f</code> forces <code>c</code> to a Boolean value.  The selected branch is
+  returned as a delayed cell closed over the current environment; an
+  unselected branch is not evaluated.</li>
+<li><code>match e to ...</code> first forces the subject <code>e</code> to WHNF, then tries clauses in
+  order.  A pattern forces only the parts of the subject it inspects: a
+  literal forces the subject value, a constructor/tuple/array/record pattern
+  forces the subject shape and matching components, and a name or <code>_</code> binds the
+  cell without forcing it.  A record pattern requires its named fields; an
+  exact pattern also requires the record to have no other fields, while a
+  partial pattern with <code>...</code> ignores fields not named.  A plain field binder
+  aliases the field cell without forcing it; a nested field pattern forces the
+  field only when it needs its shape.  Matching a <code>var</code> field with anything
+  other than <code>_</code> reads it; a binder of a <code>var</code> field is a mutable alias whose
+  assignment replaces the field's current cell (the right-hand side sees the
+  old cell), while <code>_</code> declines the field without a read.  When a clause
+  matches, its guard (if any) is forced to a Boolean; <code>false</code> continues with
+  the next clause.  The selected clause's block
+  is evaluated in a scope holding the pattern binders; alternatives of the
+  clause share that scope.  Exhaustiveness is statically proved, so reaching
+  the end of the clauses is an interpreter failure in a well-typed program.</li>
+<li><code>let p = e in b</code> evaluates <code>e</code> where the <code>let</code> stands.  If <code>p</code> is a single
+  name and (for <code>let rec</code>) the right-hand side does not mention it, the binding
+  aliases <code>e</code>'s cell without forcing it.  A <code>let rec x = e</code> whose right-hand
+  side mentions <code>x</code> binds a delayed cell closed over a scope that already
+  contains <code>x</code>.  Any other pattern is forced to WHNF to inspect its shape
+  before its names are bound; <code>e</code> itself is evaluated in the enclosing scope.
+  The body <code>b</code> then runs in the new scope.</li>
+<li>A <code>under Effect to body handle ...</code> handler evaluates its <code>then</code> clause
+  closure, installs the handler, evaluates <code>body</code> to a block result and then
+  forces that result to WHNF while the handler is still installed.  It removes
+  the handler before applying <code>then</code>.  Operations are dispatched as described
+  in <a href="../08-effects/">chapter 8</a> §8.4.</li>
+</ul>
+<p>The collection constructors in <code>array</code>, <code>list</code> and <code>iter</code> follow these rules.
+All three force <code>n</code> once when the constructor result is demanded; <code>n &lt;= 0</code>
+gives <code>[]</code>, <code>Nil</code> or <code>Done</code> without evaluating <code>x</code> or <code>f</code>.  <code>init n x</code>
+evaluates <code>x</code> once to WHNF and puts the same value/cell in every element, so a
+mutation through one mutable element is visible through all the others; use
+<code>make</code> for distinct copies.  <code>make n f</code> calls <code>f</code> with <code>0 .. n - 1</code> from left
+to right, forcing each result to WHNF before the next index, so the callback's
+effects happen in that order and its row <code>R</code> is the result row.  <code>array</code> and
+<code>list</code> are eager: producing their WHNF runs every callback (or forces <code>x</code>) and
+the array/list elements are already produced.  <code>iter</code> is lazy: forcing it to
+WHNF forces only <code>n</code>; <code>iter::make</code> calls <code>f i</code> only when the <code>i</code>-th item is
+demanded, and <code>iter::init</code> forces <code>x</code> when the first item is demanded and
+reuses that one evaluated value/cell thereafter.  <code>array::init</code> and
+<code>array::make</code> do not introduce <code>Error</code>.</p>
+<h2 id="93-blocks-and-statements">9.3. Blocks and statements<a class="headerlink" href="#93-blocks-and-statements" title="Permanent link">&para;</a></h2>
+<p>A block evaluates its statements in order and then its final expression.  Each
+statement is one of:</p>
+<ul>
+<li><code>val x = e</code>, <code>var x = e</code>, <code>imm x = e</code> (a binding);</li>
+<li>an assignment <code>x := e</code> or <code>r@...@f := e</code>;</li>
+<li>an expression statement <code>e;</code>.</li>
+</ul>
+<p>A <code>val</code> or <code>var</code> binding allocates a delayed cell closed over the environment
+before the binding; declaring a <code>var</code> logs a <code>Create</code> event.  A recursive
+<code>val rec</code> whose right-hand side mentions the name closes its cell over a scope
+that already contains the name; a <code>val rec</code> without that occurrence closes over
+the outer environment like an ordinary <code>val</code>.  A <code>var</code> is never recursive, and
+<code>var rec</code> and <code>imm rec</code> are rejected statically.  <code>imm</code> takes a snapshot (§9.6).</p>
+<p>An <strong>expression statement</strong> <code>e;</code> evaluates <code>e</code> and then forces it to WHNF; this
+is what makes effects in a discarded expression, an <code>if</code> branch or a
+parenthesised block happen at the statement rather than never.  Its value is
+discarded.  A binding statement or assignment statement also produces no value
+for the sequence; the block's value is its final expression.</p>
+<p>The environment of a block is local: bindings made by its statements are not
+visible after the block is left, and closures created earlier do not see
+bindings added later.  A function body is a block; the function's result is
+the block's final expression, forced by the caller when the caller needs it.</p>
+<h2 id="94-mutable-cells-assignment-and-path-assignment">9.4. Mutable cells, assignment and path assignment<a class="headerlink" href="#94-mutable-cells-assignment-and-path-assignment" title="Permanent link">&para;</a></h2>
+<p>A <code>var</code> binding denotes a cell whose content can be replaced.  Reading the
+binding hands out the current cell and logs <code>Read</code>; forcing a delayed
+expression that mentions a <code>var</code> therefore reads the cell as it is at the
+moment of forcing, not as it was when the expression was created.</p>
+<p>A plain assignment <code>x := e</code>:</p>
+<ol>
+<li>locates the innermost <code>var</code> binding <code>x</code>;</li>
+<li>creates a delayed cell for <code>e</code> closed over an environment in which <code>x</code>
+   denotes the <strong>old</strong> cell (so <code>x := + x 1</code> reads the old value when forced);</li>
+<li>replaces the binding's cell with the new cell and logs a <code>Rebind</code> event.</li>
+</ol>
+<p>A plain assignment does <strong>not</strong> read the target.  Its right-hand side is
+delayed; the assignment itself only allocates the new cell and rebinds the
+name.  If <code>e</code> is later forced, it is forced once and cached like any delayed
+expression.</p>
+<p>A path assignment <code>r@f1@...@fn := e</code>:</p>
+<ol>
+<li>reads the base name <code>r</code> (logging <code>Read</code> if <code>r</code> is a <code>var</code> binding) and
+   follows the path through record values, forcing each intermediate record to
+   WHNF and reading intermediate <code>var</code> fields (logging <code>Read</code> for each);</li>
+<li>requires the assigned field to be a <code>var</code> field;</li>
+<li>builds shallow copies of the traversed records from the inside out, so the
+   right-hand side sees the path with the <strong>old</strong> assigned field, while writes
+   to other fields through those copies do not affect the original records;</li>
+<li>allocates a delayed cell for <code>e</code> closed over the base name bound to the
+   shallow copy and installs it in the innermost target record's field, logging
+   a <code>Rebind</code> event.</li>
+</ol>
+<p>A pattern binder of a record or enumeration <code>var</code> field is a mutable alias of
+that field: a plain assignment <code>x := e</code> replaces the field's current cell, so
+subsequent matches and field reads see the new value, while the right-hand side
+still sees the old cell.  Reading the binder logs a <code>Read</code> and the assignment
+logs a <code>Rebind</code>.  An alias around a destructuring of a <code>var</code> field keeps the
+mutable field alias.  A binder of a <code>val</code> or <code>imm</code> field is immutable and
+assigning it is <code>E0008</code>.</p>
+<p>Assigning to a non-<code>var</code> binding or field is rejected statically (<code>E0008</code> or
+<code>E0015</code>); if a snapshot froze a field at run time despite an imprecise type,
+the assignment is refused at run time rather than mutating the snapshot.</p>
+<h2 id="95-recursion-and-cycles">9.5. Recursion and cycles<a class="headerlink" href="#95-recursion-and-cycles" title="Permanent link">&para;</a></h2>
+<p>Recursion through a function is ordinary: the function's closure closes over
+its own name, and applying it creates a new environment for the call while the
+closure environment is unchanged.  A recursive <code>val rec</code> with a self-mention
+is evaluated lazily through its cell; forcing it may call itself.</p>
+<p>A delayed value that needs itself never obtains a value.  Examples include
+<code>val rec x : Int = + x 1</code> and the two-cell cycle</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kd">val</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">x</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+</code></pre></div>
+<p>Forcing a cell that is already being forced is reported as <code>E0020</code> ("the
+value of this binding depends on itself"), with the position of the delayed
+expression that formed the cycle.  This is the release's defined response to a
+value whose computation diverges by depending on its own result; it is not an
+unspecified behaviour.  A program that simply recurses forever without a
+cyclic self-demand is not given a special diagnosis (it does not terminate).</p>
+<p>Module constants (<code>module val</code>, <a href="../07-declarations/">chapter 7</a> §7.9) are
+initialized once, in module dependency order, before <code>main</code>; reading one
+during another initializer initializes it on demand.  A direct or indirect
+initialization cycle, including one through a pure function call, is reported
+as <code>E0020</code> ("the constant ... is initialized through a cycle") rather than
+looping.  Both the interpreter and TROLL share this rule.</p>
+<p>Run-time memory exhaustion (the Haskell heap or stack) is reported as <code>E0019</code>
+at the body of <code>main</code> (<a href="../11-diagnostics/">chapter 11</a> §11.5).</p>
+<h2 id="96-imm-snapshots">9.6. <code>imm</code> snapshots<a class="headerlink" href="#96-imm-snapshots" title="Permanent link">&para;</a></h2>
+<p><code>imm x = e</code> takes an <strong>immutable snapshot</strong> at the declaration point.</p>
+<p>Statically, the checker freezes the value's type: every <code>var</code> record field
+reachable in the type becomes <code>val</code>, and the explicit marker effects <code>Var</code>,
+<code>Read</code>, <code>Rebind</code> and <code>Cell</code> are removed from rows that belong to the frozen
+value.  Row and effect variables controlled by the surrounding environment are
+kept as upper bounds rather than constrained (a later assignment to a captured
+<code>var</code> is legal even though the snapshot has already been taken).</p>
+<p>An enumeration declaration fixes the mutability and types of its fields, so
+the checker cannot rewrite an enum field to a frozen representation.  A
+snapshot therefore cannot freeze an enumeration whose content contains mutable
+state: an enum with a <code>var</code> field, an enum whose field type (after substituting
+its type arguments) contains a <code>var</code> record field, a mutation effect in a
+field's function type or a nested unfreezable enum, or an enum whose type
+argument carries such a type.  An abstract type variable in an enum's content
+is treated as potentially mutable state, because it may be instantiated with
+one.  An enumeration whose fields are <code>val</code>/<code>imm</code> and whose content is
+recursively freezable may be snapshotted; its static type is left unchanged
+and its contents are copied and frozen.  The visible case is rejected by the
+checker as <code>E0001</code>; a value hidden behind polymorphism or a closure is refused
+at run time by the copy as <code>E0020</code>.</p>
+<p>A snapshot cannot capture a handler's <code>resume</code> continuation, and a function
+that applies a constructor with a <code>var</code> field cannot be snapshotted: applying
+such a constructor allocates a cell on every call, while the frozen function's
+row promises no creation.  The snapshot binding's pending row includes the
+right-hand side's row and <code>Read</code> when the copied expression mentions a binding
+whose type carries state (see <a href="../08-effects/">chapter 8</a> §8.5).</p>
+<p>Dynamically:</p>
+<ol>
+<li>A fresh copy table is opened for the snapshot.  The free variables of <code>e</code>
+   are found through the environment chain; each <code>var</code> binding among them logs
+   a <code>SnapRead</code> event and is copied.  Native functions, operations and the
+   global environment are atoms and stay shared.</li>
+<li>The copy is transitive through thunks, aggregates, records, freezable
+   enumerations, closures and their captured environments.  It preserves
+   sharing: two occurrences of one cell in the copied graph map to one copied
+   cell.  It also terminates on cycles (such as a recursive function captured
+   by the closure) by placing a copy before descending.</li>
+<li>Copying a record field with mutability <code>var</code> logs <code>SnapRead</code> and freezes the
+   field's mutability to <code>val</code>.  An enumeration with mutable content is refused
+   before it is copied (see above); an enumeration with only freezable
+   <code>val</code>/<code>imm</code> fields is copied with its field mutabilities unchanged.  A
+   closure's captured <code>var</code> binding is counted as one <code>SnapRead</code> and replaced
+   by a copy of its cell.</li>
+<li>The copied code is rewritten by the freeze: <code>var</code> bindings inside it become
+   <code>val</code>, every assignment inside it becomes evaluation of its right-hand side
+   without writing or logging an event, and mutable fields in its code become
+   immutable.  A frozen closure therefore runs against its own copied state;
+   writes through the original binding do not reach it, and a write inside the
+   frozen code does not alter the original or log a <code>Rebind</code>.</li>
+<li>If <code>e</code> mentions a constructor that has a <code>var</code> field, the snapshot cannot
+   leave a delayed constructor application that would allocate after the
+   snapshot.  The expression is evaluated now; the resulting enumeration has
+   mutable content and is therefore refused as described above.  A delayed
+   thunk that mentions such a constructor is likewise forced and refused at
+   the snapshot.  Applying such a constructor directly inside a frozen closure
+   is refused at run time, and a frozen function that applies one is rejected
+   statically as described above.</li>
+<li>A snapshot capturing <code>resume</code> is refused at run time with a diagnostic,
+   because a continuation is one-shot and cannot be copied.</li>
+</ol>
+<p>The snapshot is bound as an <code>imm</code> binding: it cannot be assigned (<code>E0008</code>),
+and its value is shared and forced lazily like any other cell when the snapshot
+was taken lazily.  Taking the snapshot itself reads the state of captured
+<code>var</code> bindings (<code>Read</code>/<code>SnapRead</code>) and pays the right-hand side's row; a later
+write through the original binding is invisible through the snapshot.</p>
+<h2 id="97-force-and-whnf">9.7. <code>force</code> and <code>whnf</code><a class="headerlink" href="#97-force-and-whnf" title="Permanent link">&para;</a></h2>
+<p>The native module <code>Memory</code> provides two ordinary functions of polymorphic type
+<code>A -&gt; A</code>:</p>
+<ul>
+<li><code>whnf x</code> forces <code>x</code> to weak head normal form and returns the same value; the
+  components of an aggregate remain delayed.</li>
+<li><code>force x</code> deeply forces <code>x</code> — every component of an array, pair, record or
+  enumeration — and returns the same value.</li>
+</ul>
+<p>Both preserve the cell identity of the value (they return the value they were
+given, now evaluated), and forcing is idempotent: a second force of an
+evaluated value has no further effect.  These functions exist so a program can
+choose when a delayed computation, and the effects it performs, happens; they
+do not change the meaning of a value or make an effectful computation pure.</p>
+<h2 id="98-observation-of-effects-and-event-checking">9.8. Observation of effects and event checking<a class="headerlink" href="#98-observation-of-effects-and-event-checking" title="Permanent link">&para;</a></h2>
+<p>Effects performed by evaluating or forcing expressions happen in the order of
+the evaluation and demand points described above.  A delayed expression's
+effects happen when the expression is first forced (and are then cached), not
+when it is created.  The abstract rules of this chapter fix which points force;
+an implementation may choose any evaluation strategy that preserves these
+observations.</p>
+<p>For testing the mutation discipline, the reference interpreter and the
+compiled runner support the environment variable <code>MARRAN_CHECK_EVENTS</code>.  When
+it is set to any value, the program writes one report line to standard output
+after <code>main</code> returns:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>EVENTS: read=&lt;n&gt; snapshot-read=&lt;n&gt; rebind=&lt;n&gt; create=&lt;n&gt;
+</code></pre></div>
+<p>The counts are the mutation events logged during the run: <code>Read</code> (reads of a
+<code>var</code> binding or a touched <code>var</code> field), <code>SnapRead</code> (snapshot copies of
+<code>var</code> state), <code>Rebind</code> (plain and path assignments), and <code>Create</code> (<code>var</code>
+declarations and record literals with a <code>var</code> field).  The runner then checks
+the closed declared effect row of <code>main</code>:</p>
+<ul>
+<li>any read or snapshot read requires <code>Read</code>;</li>
+<li>any rebind requires <code>Rebind</code>;</li>
+<li>any creation requires <code>Var</code> or <code>Cell</code>;</li>
+<li>if the row licenses every observed event, the next line is
+  <code>EVENTS: licensed</code>;</li>
+<li>if not, the next line is
+  <code>EVENT-VIOLATION: not in the declared row: &lt;names&gt;</code>, naming each missing
+  entry;</li>
+<li>if the declared row is open or missing (for example in a library entry),
+  the line is <code>EVENTS: declared row is open or missing, not checked</code>.</li>
+</ul>
+<p>This variable is a diagnostic check of the release, not part of the normal
+output of a program; without it the report is not printed.  It is enabled in
+the test suite so that the effect discipline of every example is checked
+against the runtime events.</p>
+<h2 id="99-run-time-failures">9.9. Run-time failures<a class="headerlink" href="#99-run-time-failures" title="Permanent link">&para;</a></h2>
+<p>A well-typed program can fail at run time only through the defined failures of
+the language:</p>
+<ul>
+<li>an uncaught <code>error</code> or failed <code>assert</code> of the <code>Error</code> effect;</li>
+<li>an uncaught zero divisor in <code>/</code> or <code>%</code> (which perform <code>Error</code>);</li>
+<li>a zero divisor in the pure <code>quot</code> or <code>rem</code>;</li>
+<li>an uncaught <code>Error</code> from a library operation such as <code>head</code>, <code>tail</code> or <code>at</code>
+  of an empty array, or <code>parse</code> of an invalid value;</li>
+<li>a self-dependent value (the cycle of §9.5);</li>
+<li>exhaustion of the heap or stack (<code>E0019</code>);</li>
+<li>a run-time refusal of a snapshot construct that the static type could not
+  exclude (a frozen <code>var</code> field in an enum type argument, or a frozen
+  continuation).</li>
+</ul>
+<p>The <code>Error</code> effect has a bottom handler installed for the whole program: when
+a program performs <code>Error</code> and no user handler catches it, the bottom clause
+turns the message into an <code>E0020</code> diagnostic at the performing expression.
+A user <code>under Error to ... handle ...</code> (or <code>try</code>) replaces that bottom handler
+for its extent.  Run-time failures raised as <code>E0020</code> use the position of the
+innermost failing expression; a failure unrelated to a position (<code>E0019</code>)
+points at the body of <code>main</code>.  Diagnostics are described in
+<a href="../11-diagnostics/">chapter 11</a>.</p>
+<h2 id="910-example">9.10. Example<a class="headerlink" href="#910-example" title="Permanent link">&para;</a></h2>
+<p>The following complete program has a snapshot taken before a write, a mutable
+cell, and a delayed computation forced twice with one shared effect.  Its
+expected output is checked in CI from <code>app/marr/reference/09-evaluation.out</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Numbers</span><span class="w"> </span><span class="p">[</span><span class="o">+</span><span class="p">]</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="c1">//| A snapshot, a mutable cell and a shared delayed computation.</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">;</span><span class="w"> </span><span class="nc">Var</span><span class="p">;</span><span class="w"> </span><span class="nc">Read</span><span class="p">;</span><span class="w"> </span><span class="nc">Rebind</span><span class="p">;</span><span class="w"> </span><span class="nc">Cell</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span><span class="kd">var</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">  </span><span class="kd">imm</span><span class="w"> </span><span class="n">frozen</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">n</span><span class="p">;</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">  </span><span class="n">n</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="mi">2</span><span class="p">;</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="n">frozen</span><span class="p">;</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="n">n</span><span class="p">;</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">  </span><span class="kd">var</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">  </span><span class="kd">val</span><span class="w"> </span><span class="n">shared</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">hits</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span><span class="w"> </span><span class="mi">7</span><span class="p">);</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="p">(</span><span class="o">+</span><span class="w"> </span><span class="n">shared</span><span class="w"> </span><span class="n">shared</span><span class="p">);</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="w">  </span><span class="n">sayn</span><span class="w"> </span><span class="n">hits</span>
+</code></pre></div>
+<h2 id="911-foreign-calls-handles-and-using">9.11. Foreign calls, handles and <code>using</code><a class="headerlink" href="#911-foreign-calls-handles-and-using" title="Permanent link">&para;</a></h2>
+<p>A foreign operation call is synchronous: its argument expressions are
+evaluated, the boundary conversion copies <code>String</code> and <code>Bytes</code> in and out,
+and the C function runs before the call returns.  Each foreign handle resource
+receives a runtime table entry with a monotonically fresh entry number and
+generation; the Mårran value carries the library, type, entry and generation,
+while the C side sees only the stored <code>uint64_t</code> token.  Passing a live handle
+reuses its stored token; a returned token matching a live entry of the same
+library and type reuses that entry's identity, otherwise a fresh entry is
+created.  A stale, released or mismatched handle is rejected before the C
+call and produces a diagnostic rather than calling C with an invalid token.
+Snapshots copy the handle reference and preserve its identity; <code>==</code> compares
+entry and generation.</p>
+<p>Pure callback arguments are invoked through libffi closures that exist for
+the duration of the outer call.  A callback that fails (including a malformed
+boundary conversion) stores a diagnostic and causes the outer call to report
+it after returning from C; no exception or continuation unwinds through C.
+The <code>using name = acquire in body</code> form pushes a cleanup record before the
+body and removes/closes it on every exit: normal return, catchable <code>Error</code>
+handled by an enclosing handler, aborting or returning handler clauses, and
+<code>resume</code> leaving the body or a clause.  Nested and sequential scopes close
+innermost first; all remaining closes run before a chosen error propagates.
+A runtime close failure on a normal exit is raised as an ordinary <code>Error</code>,
+while an existing body error wins; a non-zero return value from the close
+operation is discarded and is not itself a failure.  At shutdown the runtime closes any still-active
+<code>using</code> scope and any leaked live handle once, using its stored token, without
+double-closing handles already released explicitly.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

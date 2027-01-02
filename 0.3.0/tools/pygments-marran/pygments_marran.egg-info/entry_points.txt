@@ -1,0 +1,6 @@
+[pygments.lexers]
+av = marran_av:MarranAvLexer
+cli = marran_cli:MarranCliLexer
+marr = marran_lexer:MarranLexer
+marr-ebnf = marran_ebnf:MarranEbnfLexer
+marr-sh = marran_cli:MarranShLexer

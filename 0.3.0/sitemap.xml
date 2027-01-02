@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/limitations/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/limitations/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/morko/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/morko/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/names/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/names/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/patterns/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/patterns/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/release-notes/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/release-notes/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/01-installation/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/01-installation/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/02-quickstart/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/02-quickstart/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/03-cli/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/03-cli/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/04-editor/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/04-editor/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/05-modules/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/05-modules/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/06-values/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/06-values/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/07-bindings/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/07-bindings/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/08-functions/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/08-functions/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/09-blocks/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/09-blocks/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/10-records/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/10-records/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/11-enums/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/11-enums/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/12-arrays/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/12-arrays/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/13-generics/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/13-generics/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/14-effects/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/14-effects/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/15-handlers/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/15-handlers/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/16-stdlib/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/16-stdlib/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/17-diagnostics/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/17-diagnostics/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/18-capstone/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/18-capstone/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/guide/19-ffi/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/guide/19-ffi/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/01-scope/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/01-scope/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/02-lexical/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/02-lexical/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/03-grammar/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/03-grammar/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/04-names/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/04-names/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/05-types/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/05-types/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/06-expressions/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/06-expressions/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/07-declarations/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/07-declarations/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/08-effects/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/08-effects/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/09-evaluation/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/09-evaluation/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/10-standard-library/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/10-standard-library/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/11-diagnostics/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/11-diagnostics/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/12-cli/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/12-cli/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/13-artifacts/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/13-artifacts/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/14-compatibility/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/14-compatibility/"/>
+    </url>
+    <url>
+        <loc>https://fancryer.github.io/Marran/0.3.0/reference-manual/15-index/</loc>
+        <lastmod>2027-01-02</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/15-index/"/>
+    </url>
+</urlset>

@@ -1,0 +1,2104 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/14-compatibility/">
+      
+      
+        <link rel="prev" href="../13-artifacts/">
+      
+      
+        <link rel="next" href="../15-index/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>14. Compatibility and versioning - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#14-compatibility-and-versioning" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              14. Compatibility and versioning
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#141-releases-and-the-freeze" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.1. Releases and the freeze
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#142-language-changes-and-library-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.2. Language changes and library changes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#143-deprecation-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.3. Deprecation policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#144-support-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.4. Support window
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#145-the-fixed-030-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.5. The fixed 0.3.0 plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#146-compatibility-of-artifacts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.6. Compatibility of artifacts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#147-conformance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.7. Conformance
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#141-releases-and-the-freeze" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.1. Releases and the freeze
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#142-language-changes-and-library-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.2. Language changes and library changes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#143-deprecation-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.3. Deprecation policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#144-support-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.4. Support window
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#145-the-fixed-030-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.5. The fixed 0.3.0 plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#146-compatibility-of-artifacts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.6. Compatibility of artifacts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#147-conformance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14.7. Conformance
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/14-compatibility.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="14-compatibility-and-versioning">14. Compatibility and versioning<a class="headerlink" href="#14-compatibility-and-versioning" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This chapter states what a release may change, how deprecations work, the
+difference between a language change and a library change, and the support
+window for the <code>0.2</code> line.</p>
+<h2 id="141-releases-and-the-freeze">14.1. Releases and the freeze<a class="headerlink" href="#141-releases-and-the-freeze" title="Permanent link">&para;</a></h2>
+<p>The compiler version is a four-number PVP version <code>0.2.x.y</code>; the release tag is
+<code>v0.2.x.y</code>.  Before <code>1.0</code>, patch numbers are milestones within a theme rather
+than strict PVP patch increments; strict PVP patch semantics begin after
+<code>1.0</code>.</p>
+<p>The language surface is frozen from <code>0.2.3.2</code> until <code>0.3.0</code>: after <code>0.2.3.2</code>,
+releases change errors and semantics, not the surface of the language.  New
+declaration forms, keywords and forms that change what existing forms mean
+are deferred to <code>0.3.0</code> or later.  The reserved tokens <code>pattern</code>, <code>demands</code>,
+<code>ensures</code>, <code>unwinds</code>, <code>${</code> and <code>&lt;-</code> stay reserved and have no production in
+the <code>0.2</code> line.</p>
+<p>A patch release within the <code>0.2</code> line does not change syntax, static semantics,
+the meaning of a well-typed program, or the value it evaluates to, except to
+fix a defect.  The <code>0.3.0</code> reference manual describes the language and the
+artifacts of this release; the formal small-step semantics is deferred to
+<code>0.3.x</code>.</p>
+<h2 id="142-language-changes-and-library-changes">14.2. Language changes and library changes<a class="headerlink" href="#142-language-changes-and-library-changes" title="Permanent link">&para;</a></h2>
+<p>A <strong>language change</strong> is a change to syntax, typing, effect and row
+semantics, evaluation, diagnostics semantics, or the built-in effects and
+types.  A <strong>library change</strong> is a change to a native module or a <code>std.*</code>
+module: adding, removing, renaming or retyping a name, or changing its failure
+behaviour.  The split matters because a library change is a source change in a
+program that uses the name, while a language change can affect every program.</p>
+<p>The compiler version, the <code>ilyn</code> <code>formatVersion</code>, the BAMSE <code>formatVersion</code>,
+the BAMSE index <code>formatVersion</code> and <code>builtinVersion</code>, and the <code>morko.lock</code>
+<code>formatVersion</code> are independent numbers.  A mismatch in an interface or
+archive version is a stale or unsupported artifact (<code>E0023</code> or <code>E0024</code>), not a
+language change.  The Av grammar version is <code>0.2</code>; a construct from <code>0.3</code> is
+not accepted.</p>
+<h2 id="143-deprecation-policy">14.3. Deprecation policy<a class="headerlink" href="#143-deprecation-policy" title="Permanent link">&para;</a></h2>
+<p>Before <code>1.0</code>, language and library changes land in minor releases, not patch
+releases.</p>
+<p>A name or behaviour to be removed is first documented as deprecated and, when
+warnings are enabled, emits a warning for at least one minor release before
+removal.  Deprecation warnings are opt-in in the same way as the unused-name
+warnings of <a href="../12-cli/">chapter 12</a> §12.5: they print <code>warning: ...</code> to
+standard error, carry no diagnostic code, and never change standard output,
+exit codes or the result of a command.  Removing a name without the documented
+deprecation window is not permitted in the <code>0.2</code> line.</p>
+<p>Deprecation is a statement about a name, not about its meaning: a deprecated
+name keeps its type, effects and behaviour until it is removed.</p>
+<h2 id="144-support-window">14.4. Support window<a class="headerlink" href="#144-support-window" title="Permanent link">&para;</a></h2>
+<p><code>0.2.9.x</code> receives only bug fixes and security fixes.  The <code>0.2</code> line closes
+after <code>0.2.9.9</code> and is no longer supported after that release.</p>
+<p><code>0.3</code> does not promise source compatibility with <code>0.2</code>.  <code>0.3.0</code> ships the
+FFI and opaque-type surface, <code>using</code> and the <code>rec</code>/signed-literal changes with
+migration notes for every breaking change.  <code>0.3.0.2</code> makes imports
+qualified-only by default, removes the <code>#</code> import selector and the native
+operation prefixes, and replaces the package path prefix with <code>@package</code>, with
+dedicated migration diagnostics for the old spellings.  <code>0.3.0.3</code> adds
+<code>module val</code> constants and replaces the nullary standard-library constants
+(<code>Bytes.empty</code>, <code>Math.pi</code>, <code>Math.e</code>, <code>Format.empty</code>, <code>Path.separator</code>,
+<code>Http.default_limits</code>) with top-level values; calling an old <code>name ()</code> spelling
+is rejected with a diagnostic pointing to the constant.  <code>0.3.0.4</code> is a breaking
+library change with no deprecated aliases: sequence lengths use <code>length</code>
+(<code>Arrays::length</code>, <code>Strings::length</code>, <code>Bytes::length</code>; <code>array::length</code>), the
+collection length is <code>size</code>, <code>alen</code>/<code>slen</code> and <code>array.len</code> are removed,
+<code>Numbers::ieq</code>/<code>ineq</code>/<code>feq</code>/<code>fneq</code> and <code>Strings::seq</code>/<code>sneq</code> are replaced by
+<code>Conv::==</code>/<code>!=</code>, <code>Numbers::fneg</code>/<code>fabs</code>/<code>fmax</code>/<code>fmin</code> become
+<code>neg.</code>/<code>abs.</code>/<code>max.</code>/<code>min.</code>, and <code>Booleans::and</code>/<code>or</code> are eager while <code>&amp;&amp;</code>/<code>||</code>
+stay short-circuiting.  A module that imports two natives exporting <code>length</code>
+unqualified must alias one with <code>as</code>.  The BAMSE <code>builtinVersion</code> becomes 2,
+so an index or unit built for the old native table is rejected as stale.
+<code>0.3.0.5</code> is a tooling patch: <code>morko index check --build</code> compiles only entries
+whose compiler range admits the running compiler, so historical entries stay
+in one index.  <code>0.3.0.6</code> adds the collection constructors (<code>init</code>/<code>make</code> in
+<code>array</code>, <code>list</code> and <code>iter</code>), array comprehensions with one or more generators
+and per-generator guards, finite range literals and the native
+<code>Arrays::range</code>/<code>Arrays::range.</code> functions, and shallow array spread; the
+BAMSE <code>builtinVersion</code> becomes 3, so an index or unit built for the older
+native table is rejected as stale, and the eight standard-library packages
+move to <code>0.3.0.6</code> with compiler range <code>&gt;=0.3.0.6 &lt;0.4.0</code>.  <code>0.3.0.7</code> adds
+structured hover and declaration documentation comments: documentation is
+attached to declarations, enumeration cases, effect operations, record fields
+and module headers, stored in the <code>ilyn</code> interface as format version 4
+(versions 1–3 are still read as having no documentation), and excluded from
+<code>publicHash</code>; <code>morko doc</code>, <code>morko docs</code> and the registry site consume the same
+structure.  <code>0.3.0.8</code> adds record patterns in <code>match … to</code> clauses, with
+partial and exact field selection, nested field patterns and mutable binders
+for <code>var</code> record and enumeration fields, and qualified names in backticked
+infix positions (<code>M::op</code>, <code>p::M::op</code>).  The BAMSE <code>formatVersion</code> becomes 4
+because <code>PAT</code> gains the record kind and <code>FIELDGET</code> gains the <code>.box</code> flag, so
+an archive or index built for an earlier compiler is stale;
+<code>builtinVersion</code> stays 3, and the <code>ilyn</code>, <code>morko.lock</code> and documentation
+format versions are unchanged.  <code>0.3.0.9</code> is the release candidate: hover
+signatures are formatted with explicit line breaks, the VS Code extension
+expands clickable type aliases in place, documentation is versioned by
+<code>0.x.y</code> line, and the standard library gains <code>time</code> validators and parsers
+plus small container, string, file, format and random helpers.  The artifact
+format versions stay unchanged; <code>compilerVersion</code> is <code>0.3.0.9</code>, and the eight
+standard-library packages move to <code>0.3.0.9</code> with compiler range
+<code>&gt;=0.3.0.9 &lt;0.4.0</code> and exact <code>=0.3.0.9</code> dependency pins.  In particular, the
+transparent <code>Map</code> and <code>Set</code> representation of <code>0.2</code> is temporary: <code>0.3.2</code>
+makes the containers opaque and makes <code>map::show</code>/<code>map::equal</code> and
+<code>set::show</code>/<code>set::equal</code> the only interface, with a migration note for code
+that printed or compared a container structurally.</p>
+<h2 id="145-the-fixed-030-plan">14.5. The fixed <code>0.3.0</code> plan<a class="headerlink" href="#145-the-fixed-030-plan" title="Permanent link">&para;</a></h2>
+<p>The language work after <code>0.2.9.9</code> is fixed as follows.</p>
+<ul>
+<li><strong><code>0.3.0</code> — FFI and the opaque declaration form.</strong>  The C ABI, <code>libffi</code>,
+  dynamic loading, the declaration-level trust boundary (<code>foreign effect</code> is
+  the trust marker), the <code>marr.av</code> allowlist and manifest, and the C scalar
+  conversions in the native module <code>FFI</code>.  The native effect handler is the
+  extension mechanism.  Opaque types land in the same release, because an FFI
+  handle must be opaque from the first release that exposes one: <code>opaque type</code>
+  hides a representation outside its module, foreign handles have no Mårran
+  representation and print <code>&lt;handle lib::type #n&gt;</code>, <code>==</code> compares handle
+  identity, and <code>using name = acquire in body</code> defines the lifetime.  <code>Map</code>/<code>Set</code>
+  stay transparent here, so FFI does not carry a breaking container change.
+  <code>val rec</code>/<code>let rec</code> replace the <code>0.2</code> rule where a type annotation marked a
+  binding recursive, with a one-release migration diagnostic for an annotated
+  self-mention without <code>rec</code>; negative numeric literals (<code>-1</code>, <code>-3.5</code>,
+  <code>-0x10</code>) are signed literals while <code>- 1</code> remains partial application.</li>
+<li><strong><code>0.3.0.1</code> — the command is <code>marran</code>.</strong>  The executable was <code>marran-exe</code>
+  in the <code>0.2</code> line only because the build tool names a component
+  <code>&lt;package&gt;-exe</code> by default; the program itself is <code>marran</code>.  The rename
+  lands in <code>0.3.0.1</code>, and <code>marran-exe</code> is not kept as an alias.</li>
+<li><strong><code>0.3.0.2</code> — imports and packages.</strong>  Imports are qualified-only by
+  default, with additive selective lists and the sole wildcard <code>[_]</code>;
+  module and package aliases, <code>@package</code> imports, three-segment <code>p::m::d</code>
+  names and on-demand package loading are added.  The <code>#</code> import selector,
+  the package path prefix and the native <code>bytes_</code>, <code>file_</code>, <code>net_</code>,
+  <code>process_</code> and <code>time_</code> prefixes are removed with migration diagnostics, and
+  <code>Mutation</code>, <code>Io</code> and <code>Main</code> are built-in row aliases.</li>
+<li><strong><code>0.3.0.3</code> — top-level constants and provisional standard library.</strong>
+  <code>module val</code> declares monomorphic, pure, first-order constants initialized
+  before <code>main</code> and stored as immutable <code>GLOB</code> cells.  <code>val</code> is the default
+  field qualifier, record literals accept field shorthand, and export lists
+  accept qualified re-export groups.  The constants <code>Bytes.empty</code>, <code>Math.pi</code>,
+  <code>Math.e</code>, <code>Format.empty</code>, <code>Path.separator</code> and <code>Http.default_limits</code> replace
+  their nullary functions, <code>net.Socket</code>, <code>net.Listener</code> and <code>format.Builder</code>
+  become opaque, and <code>net</code>, <code>http</code>, <code>format</code>, <code>path</code>, <code>bytes</code> and <code>math</code>
+  become stable for the rest of <code>0.3</code>.</li>
+<li><strong><code>0.3.0.4</code> — stabilization and native naming.</strong>  The native modules and
+  standard library use <code>length</code> for ordered sequences and <code>size</code> for
+  collections, remove the equality specialisations and the old float names,
+  make <code>and</code>/<code>or</code> eager, and specialise <code>Conv::==</code>/<code>!=</code> on <code>Int</code> to the
+  existing <code>IEQ</code>/<code>INEQ</code> opcodes.  The change is a library change with a
+  migration note and no deprecated aliases.</li>
+<li><strong><code>0.3.0.6</code> — collection constructors and literals.</strong>  <code>array</code>, <code>list</code> and
+  <code>iter</code> gain <code>init</code> and <code>make</code>; array comprehensions accept one or more
+  generators <code>[ expr | p1 in s1 [if g1] | ... ]</code> with nested left-to-right
+  evaluation and per-generator guards; range literals <code>[start, step; bound]</code>
+  and native <code>Arrays::range</code>/<code>Arrays::range.</code> build finite inclusive arrays
+  with catchable <code>Error</code> checks; and array literals accept shallow spread
+  <code>...expr</code>.  Infinite arrays and record spread remain out of scope.</li>
+<li><strong><code>0.3.0.9</code> — release candidate.</strong>  Adds formatted hover signatures with
+  interactive VS Code alias expansion, versioned documentation, <code>time</code>
+  validators and strict ISO 8601/RFC 3339 parsers, and small standard-library
+  additions (<code>bytes::ends_with</code>, <code>is_empty</code>, <code>list::find_index</code>/<code>index_of</code>,
+  <code>file::copy</code>, <code>format::fixed</code>, O(n log n) <code>random::shuffle</code>).  The eight
+  standard-library packages move to <code>0.3.0.9</code> with compiler range
+  <code>&gt;=0.3.0.9 &lt;0.4.0</code>; no artifact format version changes.</li>
+<li><strong><code>0.3.1</code> — graphics on FFI.</strong>  The <code>graphics</code> package through SDL2, the test
+  of FFI on a real task, and the first package with a native artifact that Mörkö
+  distributes.</li>
+<li><strong><code>0.3.2</code> — container opacity.</strong>  <code>Map</code>/<code>Set</code> become opaque and keep the
+  stored comparator; <code>map::show</code>/<code>map::equal</code> and <code>set::show</code>/<code>set::equal</code>
+  become the only interface.  The breaking change ships with a migration note.</li>
+<li><strong><code>0.3.3</code> — contracts (DbC).</strong>  <code>demands</code> (a pure <code>Bool</code> checked before the
+  body), <code>ensures</code> (a pure <code>Bool</code> checked after the body, with the result
+  bound) and <code>unwinds</code> (an abortive <code>Error</code> handler that returns the
+  function's result), desugared to <code>assert</code>/<code>try</code> with the existing typing
+  plus a purity check on the contract blocks.  These are runtime checks, not
+  proofs; <code>old</code>, <code>decreases</code>, <code>invariant</code>, <code>variant</code> and <code>modifies</code> are out of
+  scope.</li>
+<li><strong><code>0.3.4</code> — protocols.</strong>  Dictionaries with a package-level orphan rule, one
+  implementation per <code>(protocol, type head)</code>, MVP members <code>funct</code> and <code>val</code>,
+  and only <code>Show</code>, <code>Eq</code> and <code>Ord</code> native.  The call spelling is still open;
+  <code>Ord</code> may supply a default dictionary to <code>Map</code>/<code>Set</code>, but the stored
+  comparator stays.</li>
+<li><strong><code>0.3.5</code> — refactorings.</strong>  The language server gains code actions that
+  write code: extract a function, inline a <code>val</code>, move a declaration, rename a
+  module with its file and imports, implemented as token splices followed by
+  the canonical layout.</li>
+<li><strong><code>0.3.x</code> — TUI and concurrency.</strong>  The <code>tui</code> package (ANSI rendering, the
+  <code>Term</code> and <code>Input</code> effects, raw keys from a native builtin) and
+  <code>concurrent</code>/<code>sync</code> (tasks, channels, mutexes, structured concurrency).</li>
+<li><strong><code>0.3.x</code> — formal semantics, runtime and GC.</strong>  The small-step semantics of
+  the current language in prose, a standalone C runtime with its own heap and
+  GC, and the compact value representation.  Whether TROLL adopts that runtime
+  or stays on the GHC heap is open; the interpreter remains the reference
+  either way.</li>
+<li><strong><code>0.4.x</code> — the Lean prover.</strong>  The metatheory of the full language surface
+  after <code>0.3.x</code> is mechanized in Lean 4.</li>
+</ul>
+<p>Negative numeric literals are signed literals: <code>-1</code>, <code>-3.5</code> and <code>-0x10</code> have
+the sign in the token and no space after the minus; <code>- 1</code> is the ordinary <code>-</code>
+operator partially applied.</p>
+<h2 id="146-compatibility-of-artifacts">14.6. Compatibility of artifacts<a class="headerlink" href="#146-compatibility-of-artifacts" title="Permanent link">&para;</a></h2>
+<p>The interface and archive formats state their supported versions:</p>
+<ul>
+<li><code>ilyn</code> <code>formatVersion</code> 1–4 are read; 4 is written; any other version is
+  refused (<code>E0023</code>).  Versions 1–3 have no documentation fields and read as
+  having no documentation.  The compiler writes interfaces but does not read
+  them back as a cache, so a stale interface does not skip checking.</li>
+<li>BAMSE <code>formatVersion</code> 4 is the archive format; any other version is refused
+  (<code>E0024</code>).</li>
+<li><code>marr.bamse</code> index <code>formatVersion</code> 1 and <code>builtinVersion</code> 3 are the index
+  format; a mismatch is <code>E0024</code>.  <code>builtinVersion</code> 1 names the table before
+  <code>0.3.0.4</code>, 2 names the table of <code>0.3.0.4</code>–<code>0.3.0.5</code>, and 3 names the table
+  of <code>0.3.0.6</code> with the range natives.</li>
+<li><code>morko.lock</code> versions 1 and 2 are read; 2 is written.</li>
+<li><code>compilerVersion</code> records the compiler that wrote an artifact.  A mismatch
+  makes the artifact stale for a consumer that checks it (BAMSE checks it and
+  reports <code>E0024</code>); it is not a compatibility promise across compiler
+  releases.</li>
+</ul>
+<h2 id="147-conformance">14.7. Conformance<a class="headerlink" href="#147-conformance" title="Permanent link">&para;</a></h2>
+<p>An implementation of this chapter must follow the deprecation window and
+support window stated here, report the version numbers it writes and accepts
+in the formats of <a href="../13-artifacts/">chapter 13</a>, and reject unsupported format
+versions with the specified diagnostic codes.  The <code>0.3.0</code> plan is a
+statement of the scheduled work; later milestones are not provided by
+<code>0.3.0</code>.  A consolidated list of the known limitations and current deprecation
+status of the release is in
+<a href="../../limitations/">Known limitations and deprecations</a>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

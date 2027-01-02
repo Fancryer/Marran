@@ -1,0 +1,2460 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/morko/">
+      
+      
+        <link rel="prev" href="../names/">
+      
+      
+        <link rel="next" href="../limitations/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Packages - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#packages-and-morko" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Packages
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/03-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference-manual/15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Commands
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-morkoav" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. morko.av
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. morko.av">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#version-ranges" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version ranges
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-morkolock" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. morko.lock
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Resolution
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-the-registry-and-the-caches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. The registry and the caches
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-publishing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Publishing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-how-the-compiler-sees-a-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. How the compiler sees a package
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-package-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Package names
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Commands
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-morkoav" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. morko.av
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. morko.av">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#version-ranges" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version ranges
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-morkolock" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. morko.lock
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Resolution
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-the-registry-and-the-caches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. The registry and the caches
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-publishing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Publishing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-how-the-compiler-sees-a-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. How the compiler sees a package
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-package-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Package names
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    
+                  
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/morko.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="packages-and-morko">Packages and <code>morko</code><a class="headerlink" href="#packages-and-morko" title="Permanent link">&para;</a></h1>
+<p>Status: reference for <code>0.3.0</code>.  The design decisions behind it are in
+<code>design/morko-0.2.9.1.md</code>; this page is the user-facing reference, and the
+exact bytes of every file are in
+<a href="../reference-manual/13-artifacts/#134-package-files">chapter 13</a> of the reference manual.</p>
+<p>The commands here work against an index you point at yourself
+(<code>MORKO_REGISTRY</code>, section 5).  The hosted registry ships with the first
+published package, which is the last stage of the line.</p>
+<p>Two programs ship together:</p>
+<table>
+<thead>
+<tr>
+<th>program</th>
+<th>is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>marran</code></td>
+<td>the compiler.  It never reads <code>morko.av</code>, so a missing module is <code>cannot find the module</code>.</td>
+</tr>
+<tr>
+<td><code>morko</code></td>
+<td>the package manager.  It reads the manifest, the lock and the registry, and runs the compiler as a child process.</td>
+</tr>
+</tbody>
+</table>
+<p>A package problem and a type error are therefore never the same message, and a
+package operation never hides inside the compiler.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">check</span><span class="o">|</span><span class="nf">fetch</span><span class="o">|</span><span class="nf">build</span><span class="o">|</span><span class="nf">add</span><span class="o">|</span><span class="nf">remove</span><span class="o">|</span><span class="nf">update</span><span class="w"> </span><span class="p">[</span><span class="nv">name</span><span class="p">]</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">      </span><span class="p">[</span><span class="na">--locked</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--offline</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--manifest</span><span class="w"> </span><span class="nv">FILE</span><span class="p">]</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">      </span><span class="p">[</span><span class="na">--color</span><span class="w"> </span><span class="n">auto</span><span class="o">|</span><span class="n">always</span><span class="o">|</span><span class="n">never</span><span class="p">]</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">list</span><span class="w"> </span><span class="p">[</span><span class="nv">&lt;name&gt;</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--registry</span><span class="o">|</span><span class="na">--local</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--format</span><span class="w"> </span><span class="n">av</span><span class="p">]</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">add</span><span class="w"> </span><span class="nv">&lt;name&gt;</span><span class="p">[@</span><span class="nv">&lt;range&gt;</span><span class="p">]</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">add</span><span class="w"> </span><span class="na">--path</span><span class="w"> </span><span class="nv">&lt;dir&gt;</span><span class="w"> </span><span class="p">[</span><span class="nv">&lt;name&gt;</span><span class="p">]</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">add</span><span class="w"> </span><span class="na">--git</span><span class="w"> </span><span class="nv">&lt;url&gt;</span><span class="w"> </span><span class="na">--rev</span><span class="w"> </span><span class="nv">&lt;rev&gt;</span><span class="w"> </span><span class="nv">&lt;name&gt;</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">init</span><span class="w"> </span><span class="p">[</span><span class="nv">DIR</span><span class="p">]</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">index</span><span class="w"> </span><span class="nf">build</span><span class="o">|</span><span class="nf">check</span><span class="w"> </span><span class="p">[</span><span class="na">--build</span><span class="p">]</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">index</span><span class="w"> </span><span class="nf">site</span><span class="w"> </span><span class="na">--out</span><span class="w"> </span><span class="nv">DIR</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">doc</span><span class="w"> </span><span class="nv">&lt;name&gt;</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">docs</span><span class="w"> </span><span class="na">--out</span><span class="w"> </span><span class="nv">DIR</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">publish</span><span class="w"> </span><span class="p">[</span><span class="na">--dry-run</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--token</span><span class="w"> </span><span class="nv">TOKEN</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--index</span><span class="w"> </span><span class="nv">GIT-URL</span><span class="p">]</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">yank</span><span class="w"> </span><span class="nv">&lt;name&gt;</span><span class="p">@</span><span class="nv">&lt;version&gt;</span><span class="w"> </span><span class="p">[</span><span class="na">--dry-run</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--token</span><span class="w"> </span><span class="nv">TOKEN</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--index</span><span class="w"> </span><span class="nv">GIT-URL</span><span class="p">]</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">completions</span><span class="w"> </span><span class="nf">bash</span><span class="o">|</span><span class="nf">zsh</span><span class="o">|</span><span class="nf">fish</span><span class="o">|</span><span class="nf">pwsh</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="nf">morko</span><span class="w"> </span><span class="na">--version</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="na">-V</span>
+</code></pre></div>
+<p>Flags may appear before or after the command.  <code>--version</code> prints
+<code>morko &lt;version&gt;</code> and needs neither a project nor a configuration; it is the
+same number the compiler next to it reports.</p>
+<h2 id="1-commands">1. Commands<a class="headerlink" href="#1-commands" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>command</th>
+<th>does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>morko check</code></td>
+<td>verifies that the lock is fresh and materialised, then runs <code>marran check</code>.  Never resolves and never fetches: a missing tree is reported with the <code>morko fetch</code> that would restore it.</td>
+</tr>
+<tr>
+<td><code>morko fetch</code></td>
+<td>downloads what the cache lacks and materialises <code>.marran/packages/</code> from the lock.</td>
+</tr>
+<tr>
+<td><code>morko build</code></td>
+<td>resolves when the lock is missing or stale, fetches, then runs <code>marran build</code>.</td>
+</tr>
+<tr>
+<td><code>morko add &lt;name&gt;[@&lt;range&gt;]</code></td>
+<td>declares a registry dependency, resolves and fetches.  Without a range it resolves with <code>*</code> and then records the version it found as <code>^x.y.z</code>.</td>
+</tr>
+<tr>
+<td><code>morko add --path &lt;dir&gt; [&lt;name&gt;]</code></td>
+<td>declares a path dependency.  Without a name it is read from that directory's manifest.</td>
+</tr>
+<tr>
+<td><code>morko add --git &lt;url&gt; --rev &lt;rev&gt; &lt;name&gt;</code></td>
+<td>declares a git dependency, clones it and pins the commit <code>rev</code> resolves to.  The name is explicit: the repository is not read until the manifest names it.</td>
+</tr>
+<tr>
+<td><code>morko remove &lt;name&gt;</code></td>
+<td>drops the dependency from whichever table declares it, then resolves.</td>
+</tr>
+<tr>
+<td><code>morko update [&lt;name&gt;]</code></td>
+<td>forgets the lock preference for one package or for all, then resolves.</td>
+</tr>
+<tr>
+<td><code>morko list [&lt;name&gt;]</code></td>
+<td>prints the project's packages, the registry catalog, or every version of one package.  Reads only: it resolves nothing, fetches nothing when the answer is the project's, and never writes.</td>
+</tr>
+<tr>
+<td><code>morko init [DIR]</code></td>
+<td>writes a package project: manifest, configuration, a program, a test and a lock resolved without the network.</td>
+</tr>
+<tr>
+<td><code>morko index build</code></td>
+<td>in a registry checkout, renders <code>index/&lt;name&gt;.av</code> and <code>index.av</code> from <code>entries/</code>.</td>
+</tr>
+<tr>
+<td><code>morko index check [--build]</code></td>
+<td>in a registry checkout, proves that the generated pages match <code>entries/</code>, downloads every tarball, verifies its digest and its <code>morko.av</code>; <code>--build</code> also builds each package.</td>
+</tr>
+<tr>
+<td><code>morko index site --out DIR</code></td>
+<td>in a registry checkout, renders the human-facing HTML site from <code>entries/</code> and the optional <code>docs/</code> documentation files into <code>DIR</code>.</td>
+</tr>
+<tr>
+<td><code>morko doc &lt;name&gt;</code></td>
+<td>shows the structured documentation of one project declaration or cached dependency.</td>
+</tr>
+<tr>
+<td><code>morko docs --out DIR</code></td>
+<td>writes the package's documentation file <code>DIR/&lt;name&gt;/&lt;version&gt;.av</code>.</td>
+</tr>
+<tr>
+<td><code>morko publish</code></td>
+<td>builds the tarball, uploads it to the author's release and opens the index pull request.</td>
+</tr>
+<tr>
+<td><code>morko yank &lt;name&gt;@&lt;version&gt;</code></td>
+<td>opens the index pull request that marks one version yanked.</td>
+</tr>
+<tr>
+<td><code>morko completions bash|zsh|fish|pwsh</code></td>
+<td>writes a completion script to standard output.</td>
+</tr>
+<tr>
+<td><code>morko --version</code></td>
+<td>prints the version shared with the compiler.</td>
+</tr>
+</tbody>
+</table>
+<p><code>morko index</code> reads a registry repository rather than a project: it needs no
+<code>morko.av</code>, no lock and no configuration, and it runs in the directory it was
+started in.  <code>build</code> refuses to write anything while one entry is unreadable,
+and removes a page whose entries are gone; <code>check</code> compares the pages byte for
+byte, then checks the tarballs.  <code>--build</code> additionally resolves each package in
+a scratch project and builds every <code>.marr</code> file with the compiler on <code>PATH</code>
+when its <code>marr</code> range admits the running compiler; entries for another
+compiler line stay checked for pages, tarballs and manifests but are not
+built.  That is how the registry's own CI runs it.  It builds rather than
+checks because a package is a library: <code>check</code> reads a module too, but a build
+is what a consumer runs.  Dependencies of a package being built are resolved
+against <code>MORKO_REGISTRY</code> or the built-in registry; no project configuration is
+read.</p>
+<p><code>morko index site --out DIR</code> renders the human half of the same repository:
+<code>index.html</code> with every package, its newest version and its description, and
+one <code>&lt;name&gt;.html</code> per package with every version (each section carries an
+anchor equal to its version, for example <code>#0.2.0</code>), its compiler range, licence,
+repository, dependencies, tarball link and digest.  It reads <code>entries/</code> like
+<code>index build</code>, and the output is deterministic, so two runs over the same tree
+are the same bytes.  It writes only <code>*.html</code>: a page whose entries are gone is
+removed, so a deploy that reuses a directory cannot serve a deleted package,
+and other files in the directory are left alone, which is what lets the deploy
+put the <code>.av</code> files beside the HTML.  The site is written at deploy time
+rather than committed, so no generated HTML is reviewed in a pull request.</p>
+<p>When <code>docs/&lt;name&gt;/&lt;version&gt;.av</code> exists beside <code>entries/</code>, the package page
+shows the declaration documentation recorded for that version: each
+declaration carries its signature, <code>Defined in ...</code>, description, examples and
+optional <code>Source</code> link, rendered with the same section order and escaping as
+editor hover.  A <code>Source</code> link points to the package repository at
+<code>&lt;repository&gt;/blob/HEAD/&lt;file&gt;#L&lt;line&gt;</code>, using the source path recorded in the
+documentation file; it is omitted when the declaration has no source
+location.  A missing documentation file means that version has no recorded API
+documentation; a present but unreadable file is a site error.  The format is
+specified in <a href="../reference-manual/13-artifacts/#1347-documentation-files">chapter 13</a>.</p>
+<p><code>morko doc NAME</code> runs the compiler's <code>doc</code> command as a child process and
+prints the same structured hover for one declaration of the project, or for a
+dependency already in the cache without a network request.  <code>NAME</code> is a bare
+name, <code>M::name</code> for a module, or <code>pkg::M::name</code> for a package.  <code>morko docs --out DIR</code>
+runs the compiler's <code>docs</code> command for the checked project and writes the
+package documentation file at <code>DIR/&lt;package name&gt;/&lt;version&gt;.av</code>, ready to be
+placed in a registry's <code>docs/</code> directory beside <code>entries/</code>; the package name
+and version come from the project manifest.</p>
+<p><code>morko init [DIR]</code> writes a package project at <code>DIR</code> — the current directory
+when the name is omitted — and resolves its lock once without the network:
+<code>std.core</code> and <code>std.test</code> at the compiler's version are recorded as <code>builtin</code>,
+so the template builds before anything is downloaded.  The package name is the
+directory name and is validated by the rules in section 8; a directory that is
+not empty is refused rather than written over.  Its <code>marr.av</code> sets <code>modules "src"</code> and lists all ten <code>warnings.unused</code> groups as <code>false</code>.  The file list is
+in <a href="https://github.com/Fancryer/Marran/blob/0.3/design/stdlib-0.2.9.5.md">the design §7</a>.</p>
+<p><code>morko completions</code> writes the same kind of static script the compiler writes:
+the commands, the flags, their fixed values and file paths, with no project,
+lock or network read.  Install it where the shell looks for completions, for
+example <code>morko completions bash &gt; ~/.local/share/bash-completion/completions/morko</code>.</p>
+<p><code>morko list</code> answers three questions and touches the network only for the last
+two.  Alone, it prints one row per package in the lock: the name, the version,
+the source and whether the tree is on disk — <code>present</code> under
+<code>.marran/packages/</code>, <code>missing</code> (<code>morko fetch</code> restores it), <code>in place</code> for a path
+dependency and <code>—</code> for a builtin the compiler carries.  <code>--registry</code> prints the
+catalog the index publishes as <code>NAME</code>, <code>VERSION</code>, <code>MARR</code> and <code>DESCRIPTION</code>: one
+row per name with its newest version, that version's compiler range and its
+description.  A name argument means the versions of that package, newest first,
+with each entry's compiler range and whether it is yanked; <code>--local &lt;name&gt;</code> asks
+the same question about the project's lock instead.  <code>--format av</code> prints a
+document rather than a table: for the registry the fetched page itself, so the
+bytes are the ones <code>morko index check</code> compares, and for the project a
+<code>morko-list</code> document whose fields are the lock's plus the state.  <code>--offline</code>
+with <code>--registry</code> fails immediately and names the registry, rather than printing
+a stale page.</p>
+<p><code>--locked</code> and <code>--offline</code> are accepted by every command that may resolve or
+fetch and make it fail instead: <code>--locked</code> refuses to resolve at all, and
+<code>--offline</code> uses only what is on disk.</p>
+<p><code>--color</code> paints manifest and lock errors the way the compiler paints its own
+diagnostics, with the same palette and the same policy: <code>auto</code> colours a
+terminal, <code>NO_COLOR</code> and <code>CLICOLOR=0</code> turn it off, <code>CLICOLOR_FORCE</code> turns it on,
+and the flag wins over the three variables.  A one-line <code>morko:</code> message has no
+source line to quote and stays plain either way.</p>
+<p><code>add</code> and <code>remove</code> edit <code>morko.av</code> as text.  A dependency changes and every
+other byte stays — comments, key order and layout are part of a file a person
+wrote.  If the resolution that follows fails, the manifest is restored: a
+command that failed leaves the project as it found it.</p>
+<p><code>morko build</code> passes no target to the compiler.  The entry file is the
+compiler's own business (<code>inputFile</code> in <code>marr.av</code>, <code>main.marr</code> by default), so
+Mörkö does not add a second rule.  The compiler's terminal is its own: its
+diagnostics are printed by the compiler, in its order, and <code>morko</code> neither
+collects nor reprints them.  Its exit code becomes <code>morko</code>'s.</p>
+<h2 id="2-morkoav">2. <code>morko.av</code><a class="headerlink" href="#2-morkoav" title="Permanent link">&para;</a></h2>
+<p>An Av document in the configuration profile: bare entries, <code>;</code> comments, and an
+unknown key is an error.  A name, a version and a range are quoted strings
+unless the text happens to be an Av atom: an atom cannot contain <code>-</code>, <code>.</code>, <code>^</code>
+or <code>~</code>, so <code>my-pkg</code> and <code>std.core</code> are always strings.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1">; morko.av</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nl">name</span><span class="w"> </span><span class="s2">"tui"</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nl">version</span><span class="w"> </span><span class="s2">"0.1.0"</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nl">description</span><span class="w"> </span><span class="s2">"Widgets and a terminal driver"</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="nl">license</span><span class="w"> </span><span class="s2">"MIT"</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="nl">repository</span><span class="w"> </span><span class="s2">"https://github.com/Fancryer/marran-tui"</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="nl">marr</span><span class="w"> </span><span class="s2">"&gt;=0.2.9 &lt;0.3"</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="nl">deps</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">  </span><span class="nl">registry</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nl">map</span><span class="w"> </span><span class="s2">"^1.2"</span><span class="w">  </span><span class="nl">text</span><span class="w"> </span><span class="s2">"^0.4"</span><span class="w">  </span><span class="s2">"my-pkg"</span><span class="w"> </span><span class="s2">"^0.3"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">  </span><span class="nl">git</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nl">name</span><span class="w"> </span><span class="s2">"shared"</span><span class="w">  </span><span class="nl">url</span><span class="w"> </span><span class="s2">"https://github.com/Fancryer/shared"</span><span class="w">  </span><span class="nl">rev</span><span class="w"> </span><span class="s2">"v1.2"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">  </span><span class="nl">path</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nl">name</span><span class="w"> </span><span class="s2">"local"</span><span class="w">  </span><span class="nl">path</span><span class="w"> </span><span class="s2">"../local"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>name</code>, <code>version</code> and <code>marr</code> are required.  <code>description</code>, <code>license</code> and
+  <code>repository</code> are optional locally; <code>publish</code> will require them.</li>
+<li><code>version</code> is a semver core of three numbers with an optional fourth, and no
+  build metadata.  The fourth number is for a package that wants to publish a
+  fix without claiming a new minor: <code>0.2.9.5</code> is a version, it sorts after
+  <code>0.2.9</code> and before <code>0.2.9.6</code>, and <code>^0.2.9.5</code> still means <code>&lt;0.3.0</code>.</li>
+<li><code>marr</code> is a compiler range.  The resolver does not read it; the compiler
+  refuses to build when its own version is outside.</li>
+<li><code>deps</code> holds up to three tables.  <code>registry</code> maps a name to a range, <code>path</code>
+  lists directories relative to the manifest, and <code>git</code> lists an <code>https://</code>
+  URL and a revision — a tag, a branch or a commit id.  A closed repository or
+  a checkout on disk is a <code>path</code> dependency, because the URL has the same trust
+  as the registry: HTTPS.</li>
+<li>A dependency name occurs once across all three tables: one program has one
+  version of a package.</li>
+</ul>
+<h3 id="version-ranges">Version ranges<a class="headerlink" href="#version-ranges" title="Permanent link">&para;</a></h3>
+<p>The grammar is Cargo's.  <code>^</code>, <code>~</code>, <code>=</code>, <code>&gt;=</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&lt;</code> and <code>*</code> are the
+operators, and a range is a conjunction written with spaces or commas.</p>
+<table>
+<thead>
+<tr>
+<th>written</th>
+<th>means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>1.2.3</code></td>
+<td><code>^1.2.3</code> — at least <code>1.2.3</code>, below <code>2.0.0</code></td>
+</tr>
+<tr>
+<td><code>1.2</code></td>
+<td><code>&gt;=1.2.0 &lt;2.0.0</code></td>
+</tr>
+<tr>
+<td><code>0.2.9</code></td>
+<td><code>^0.2.9</code> — at least <code>0.2.9</code>, below <code>0.3.0</code></td>
+</tr>
+<tr>
+<td><code>&gt;=0.2.9 &lt;0.3</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td>any stable version</td>
+</tr>
+</tbody>
+</table>
+<p>A prerelease is selected only when a requirement names one (design D16).  Four
+numbers are accepted anywhere three are: <code>&gt;=0.2.9.5 &lt;0.3</code> excludes <code>0.2.9</code> and
+admits <code>0.2.9.6</code>, and a three-number version sorts below the same three with a
+fourth.</p>
+<h2 id="3-morkolock">3. <code>morko.lock</code><a class="headerlink" href="#3-morkolock" title="Permanent link">&para;</a></h2>
+<p>Data-only Av (the <code>ilyn</code> profile: one map, <code>:</code> required, keys sorted), so the
+same graph always writes the same bytes: packages are sorted by name and every
+list is sorted.  It pins the graph and nothing else — not the compiler version
+and not a hash of the manifest — so a comment edit cannot make it stale.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nl">format</span><span class="p">:</span><span class="w"> </span><span class="s2">"morko-lock"</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nl">formatVersion</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nl">packages</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">      </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"tui"</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">      </span><span class="nl">version</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.1.0"</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">      </span><span class="nl">source</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">        </span><span class="nl">kind</span><span class="p">:</span><span class="w"> </span><span class="s2">"registry"</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">        </span><span class="nl">url</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://example.test/tui-0.1.0.tar.gz"</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">        </span><span class="nl">sha256</span><span class="p">:</span><span class="w"> </span><span class="s2">"sha256:…"</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">      </span><span class="p">}</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">      </span><span class="nl">modules</span><span class="p">:</span><span class="w"> </span><span class="s2">"src"</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">      </span><span class="nl">deps</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="w">  </span><span class="p">]</span>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="p">}</span>
+</code></pre></div>
+<p><code>kind</code> is <code>registry</code> (with <code>url</code> and <code>sha256</code>), <code>path</code> (with <code>path</code>), <code>git</code>
+(with <code>url</code> and <code>commit</code>) or <code>builtin</code> (with nothing else).  A <code>path</code>
+dependency also records the version its own manifest declares, so a local edit
+that changes it breaks the build loudly instead of being silently accepted.</p>
+<p><code>modules</code> is the package's module directory, copied from its <code>marr.av</code>
+(section 7); an absent key means <code>.</code>.  A <code>builtin</code> entry names a package and a
+version and nothing else: it means <em>this</em> compiler carries exactly that
+version, so <code>morko fetch</code> creates no tree for it and the loader reads the
+binary.  Version 1 of the format is still read — absent <code>modules</code> is <code>.</code>, and
+no source is built in — while a <code>morko</code> from <code>0.2.9.4</code> says it reads version 1
+instead of failing on a key it does not know.</p>
+<p>The standard library is one snapshot: a lock whose standard-library packages
+are all <code>builtin</code> at the compiler's version uses the binary, and a lock that
+names any of them at another version turns the built-in set off for the whole
+library, so every standard-library import comes from the locked trees.  A
+<code>builtin</code> entry at a version this compiler does not carry is materialised from
+the index like a registry package and verified against the entry's digest.
+The built-in set is never a second answer beside the lock.</p>
+<p>Commit the lock for a program and for a library.  It is not part of a published
+tarball.</p>
+<p>The lock is stale when, and only when, one of four things changed: a
+dependency was added or removed in the manifest, a range no longer admits the
+locked version, a path dependency's manifest changed its name or version, or
+the lock cannot be read.  The check reads the manifest, the lock and the
+manifests of path dependencies — never the index, which is what lets
+<code>--offline</code> answer it.</p>
+<h2 id="4-resolution">4. Resolution<a class="headerlink" href="#4-resolution" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Names are visited in ascending order, candidates in descending semver order,
+  and nothing depends on directory order or on the network.</li>
+<li>One name, one version: every requirement on a name is merged and the
+  candidates are the versions satisfying all of them.  An empty candidate set
+  is an error naming each dependent with its range.</li>
+<li>A locked version is kept when it is among the candidates.  <code>update</code> drops
+  that preference for the named package, or for all of them.</li>
+<li>A <code>git</code> or <code>path</code> dependency has exactly one candidate.</li>
+<li>A yanked version is not a candidate unless the lock already pins exactly it.</li>
+<li>Offline, if every version the cached pages offer is yanked, the resolver
+  takes the highest and prints <code>warning: using yanked version X of ‘pkg’ because --offline</code>.  It is a warning, not an error, and it never changes the
+  exit code.</li>
+</ul>
+<h2 id="5-the-registry-and-the-caches">5. The registry and the caches<a class="headerlink" href="#5-the-registry-and-the-caches" title="Permanent link">&para;</a></h2>
+<p><code>morko</code> ships with one registry URL and reads <code>MORKO_REGISTRY</code> or <code>registry</code> in
+the user configuration to replace it.  A project or a package cannot redirect
+it.</p>
+<p>The index is a git repository of pages rendered to a static site.  One page per
+package name:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="w"> </span><span class="nl">name</span><span class="p">:</span><span class="w"> </span><span class="s2">"tui"</span><span class="p">,</span><span class="w"> </span><span class="nl">versions</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span>…<span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+</code></pre></div>
+<p>where each entry carries <code>name</code>, <code>version</code>, <code>marr</code>, <code>url</code>, <code>sha256</code>,
+<code>description</code>, <code>license</code>, <code>repository</code>, <code>modules</code>, <code>deps</code> and <code>yanked</code>.
+<code>modules</code> is the package's module directory (<code>morko publish</code> writes it from
+<code>marr.av</code>); an entry written before the key existed reads as <code>.</code>.  Versions are
+listed oldest first by semver, so <code>0.9.0</code> precedes <code>0.10.0</code>, a prerelease
+precedes the release it leads to, and three numbers precede the same three
+with a fourth.</p>
+<p>The HTML a person reads is generated from <code>entries/</code> at deploy time by
+<code>morko index site</code> (section 1), not committed.  The root of the same site is
+<code>index.av</code>, a catalog sorted by name:
+<code>{ packages: [ { name, version, marr, description } ] }</code>, where <code>version</code> is the
+newest one the package has and <code>marr</code> is that version's compiler range; <code>marr</code>
+is required, so an index built before the field existed is rejected until
+<code>morko index build</code> rewrites it.  It is for the site, <code>morko list --registry</code>
+and a future search; a resolution never reads it.</p>
+<p>Nothing is ever deleted from a cache:</p>
+<table>
+<thead>
+<tr>
+<th>what</th>
+<th>where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tarballs</td>
+<td><code>$XDG_CACHE_HOME/marr/packages/&lt;sha256&gt;/</code>, an extracted tree</td>
+</tr>
+<tr>
+<td>git commits</td>
+<td><code>$XDG_CACHE_HOME/marr/git/&lt;sha256(repository URL)&gt;/&lt;commit&gt;/</code>, an extracted tree</td>
+</tr>
+<tr>
+<td>pages</td>
+<td><code>$XDG_CACHE_HOME/marr/index/&lt;sha256(registry URL)&gt;/&lt;name&gt;.av</code></td>
+</tr>
+</tbody>
+</table>
+<p>A page is refreshed on every online resolution with <code>If-None-Match</code> from the
+validator saved beside it; a host that still has the same page answers <code>304</code>
+and the file is left alone.  There is no TTL: the page a resolution sees is the
+page the registry served at that moment.</p>
+<p>A directory is named by the hex part of a digest.  The <code>sha256:</code> prefix belongs
+to the digest a lock and an entry carry, not to a path: a colon is not a
+character Windows allows in a file name, and the cache is one layout on every
+platform.</p>
+<p>A tarball is a package author's bytes, so <code>morko</code> reads the archive's own
+listing before it extracts anything.  A member whose path is absolute, whose
+path has a <code>..</code> component, or whose type is not a regular file or a directory
+is refused, so a tarball cannot write outside its cache directory.  The digest
+says which bytes arrived; this says what they may contain.</p>
+<p><code>fetch</code> copies a package into <code>&lt;project&gt;/.marran/packages/&lt;name&gt;/</code> — a copy and
+not a symlink, so Windows behaves — and a <code>path</code> dependency is read where it
+lives.  <code>.marran/</code> is a build directory and is not committed; <code>morko.lock</code> and
+<code>morko fetch</code> reproduce it.</p>
+<p>The bytes are moved by <code>curl</code>, <code>tar</code> and <code>git</code> from <code>PATH</code>.  There is no TLS
+stack of our own, and a tool that cannot be started is reported by name.  A git
+dependency is cloned once per commit: the revision is resolved to a commit, the
+commit is checked out, and the tree is kept without <code>.git</code> so it looks exactly
+like an extracted tarball.  The lock pins the commit, so a moved tag changes
+the lock instead of the build.</p>
+<h2 id="6-publishing">6. Publishing<a class="headerlink" href="#6-publishing" title="Permanent link">&para;</a></h2>
+<p><code>morko publish</code> turns the project directory into one published version.  It
+builds the archive itself, uploads it to the author's GitHub release and opens
+a pull request against the index; it never merges, so a person reviews the
+entry before the registry serves it.</p>
+<p>The manifest must carry <code>description</code>, <code>license</code> and <code>repository</code>, and every
+dependency must come from the registry: a published package cannot point at a
+local directory or a repository whose bytes the index cannot check.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">publish</span><span class="w"> </span><span class="p">[</span><span class="na">--dry-run</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--token</span><span class="w"> </span><span class="nv">TOKEN</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--index</span><span class="w"> </span><span class="nv">GIT-URL</span><span class="p">]</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nf">morko</span><span class="w"> </span><span class="nf">yank</span><span class="w"> </span><span class="nv">&lt;name&gt;</span><span class="p">@</span><span class="nv">&lt;version&gt;</span><span class="w"> </span><span class="p">[</span><span class="na">--dry-run</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--token</span><span class="w"> </span><span class="nv">TOKEN</span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="na">--index</span><span class="w"> </span><span class="nv">GIT-URL</span><span class="p">]</span>
+</code></pre></div>
+<ul>
+<li>The asset is <code>&lt;name&gt;-&lt;version&gt;.tar.gz</code>.  The bytes are deterministic (sorted
+  paths, fixed timestamps and owners, no symlinks, no <code>..</code>), so the same tree
+  has the same <code>sha256</code>; <code>.git/</code>, <code>.marran/</code> and <code>morko.lock</code> are not part of a
+  package.  The exact archive is in
+  <a href="../reference-manual/13-artifacts/#1345-the-package-tarball">the package tarball</a>.</li>
+<li>The release is <code>v&lt;version&gt;</code> in the repository named by <code>repository</code>
+  (<code>https://github.com/&lt;owner&gt;/&lt;repo&gt;</code>).  An existing release is used, a
+  missing one is created, and a published version is immutable: an asset with
+  the same name is accepted only when its <code>sha256</code> digest is the one this
+  tarball has, and anything else is an error.  GitHub creates a missing tag at
+  the default branch, so tag the commit first when the package is not the head.</li>
+<li>A run that stopped after uploading the asset or after pushing the branch
+  finishes on the next run instead of refusing.  The asset is compared by its
+  digest, so the same bytes are not uploaded twice; a branch that already
+  carries the same entry is reused, its pages are rebuilt and the pull request
+  is opened.  A branch with a different entry, or an asset with a different
+  digest, is still an error: delete it on GitHub and run again.</li>
+<li>The entry is <code>entries/&lt;name&gt;/&lt;version&gt;.av</code>; the pull request also carries the
+  regenerated <code>index/&lt;name&gt;.av</code> and <code>index.av</code>, because the index check
+  requires them to match <code>entries/</code>.</li>
+<li>The token comes from <code>GITHUB_TOKEN</code> or <code>--token</code>.  It is sent in a header and
+  is never written to the entry, the clone, the lock or a log.  A token that
+  cannot push to the index forks it first; the pull request is opened either
+  way.</li>
+<li><code>--dry-run</code> prints the tarball, its digest, the release URL, the entry and
+  the archive listing, and sends nothing.  It needs no token and reads no
+  index, so a duplicate entry is reported by the real run rather than here.</li>
+<li><code>--index</code> overrides the index repository.  The built-in one is
+  <code>https://github.com/Fancryer/marran-index</code>; a registry mirror serves pages,
+  not pull requests, so <code>MORKO_REGISTRY</code> does not move it.</li>
+</ul>
+<p><code>morko yank &lt;name&gt;@&lt;version&gt;</code> flips <code>yanked</code> to <code>true</code> in one entry and opens
+the same kind of pull request.  The version stays in the index and keeps
+working for a lock that already pins it; a new resolution avoids it.  Its
+<code>--dry-run</code> reads the index to show the entry and the diff it would push, and
+pushes nothing.</p>
+<p>Neither command resolves the project: the bytes are the working tree and the
+metadata is what the manifest says.  Run <code>morko build</code> first when the package
+has dependencies that must compile.</p>
+<p><code>std.*</code> is published by the compiler's repository and by no other: the name
+space is what makes <code>std.core</code> mean "the library this compiler carries", so
+<code>morko publish</code> refuses a <code>std.*</code> name whose <code>repository</code> is not
+<code>https://github.com/Fancryer/Marran</code>, and <code>morko index check</code> refuses such an
+entry, naming the owner.  The check is in the index gate rather than in the
+entry reader, so a local registry can still serve <code>std.*</code> fixtures.</p>
+<h2 id="7-how-the-compiler-sees-a-package">7. How the compiler sees a package<a class="headerlink" href="#7-how-the-compiler-sees-a-package" title="Permanent link">&para;</a></h2>
+<p>The loader looks for a module next to the importer, in the project, in the
+roots the lock names, in the bundled directories and finally in the standard
+library compiled into the executable.</p>
+<ul>
+<li>A package module is named with <code>@package</code>: <code>import @tui Widgets</code> is
+  <code>&lt;root of tui&gt;/&lt;modules&gt;/Widgets.marr</code>, where <code>modules</code> comes from the lock.
+  <code>import @tui 'widgets/buttons/' [Buttons]</code> is
+  <code>&lt;root of tui&gt;/&lt;modules&gt;/widgets/buttons/Buttons.marr</code>.  A bare name is never
+  a package path, so a package's own imports stay relative to it; <code>import @tui</code>
+  alone provides the package qualifier <code>tui::Module::name</code> on demand.</li>
+<li><code>modules</code> is declared in the package's <code>marr.av</code> (<code>modules "src"</code>), and
+  <code>morko</code> records it in the lock so the loader reads no package configuration.
+  Absent means <code>.</code>, which is what every package written before <code>0.2.9.5</code>
+  means.  The project's own <code>marr.av</code> may declare it too: a <code>tests.marr</code> at
+  the root then imports a module from <code>src/</code> by its flat name.</li>
+<li>The directory resolves against the file that declares it, and containment
+  is still checked against the package root: a module under <code>src/</code> may import
+  <code>../shared</code> and stays inside the package.</li>
+<li>A module path two roots provide is an error naming both, not a precedence
+  rule.</li>
+<li>Every file inside a package must stay inside that package after
+  normalisation.  An absolute path, a <code>..</code> that leaves the root, and a symlink
+  that resolves outside are errors — including a package's own imports, so a
+  dependency cannot read the consumer's files with <code>import '../../secret'</code>.</li>
+</ul>
+<p>The <code>@package</code> marker is the surface: a package name never contains a slash,
+and <code>@tui/widgets</code> is rejected with the directory spelling
+<code>import @tui 'widgets/' [Widgets]</code>.</p>
+<h2 id="8-package-names">8. Package names<a class="headerlink" href="#8-package-names" title="Permanent link">&para;</a></h2>
+<p>A name is 1–64 characters: a lowercase letter first, then letters, digits, <code>-</code>
+and <code>_</code>, and a separator never repeats and never ends the name.</p>
+<p><code>std.&lt;name&gt;</code> is reserved for the standard library, and so are <code>native</code>, <code>std</code>,
+<code>marran</code>, <code>morko</code> and <code>marr</code>.  A <code>std.*</code> package is publishable only from
+<code>https://github.com/Fancryer/Marran</code>; both <code>morko publish</code> and
+<code>morko index check</code> refuse any other repository.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

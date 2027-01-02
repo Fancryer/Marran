@@ -1,0 +1,2474 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The Mårran programming language">
+      
+      
+      
+        <link rel="canonical" href="https://fancryer.github.io/Marran/0.3.0/reference-manual/03-grammar/">
+      
+      
+        <link rel="prev" href="../02-lexical/">
+      
+      
+        <link rel="next" href="../04-names/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>3. Grammar - Mårran</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="icon" href="../../assets/images/favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/images/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../../assets/images/favicon-16x16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#3-grammar" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Mårran" class="md-header__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mårran
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              3. Grammar
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Mårran" class="md-nav__button md-logo" aria-label="Mårran" data-md-component="logo">
+      
+  <img src="../../assets/logo/marran-compact.svg" alt="logo">
+
+    </a>
+    Mårran
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Fancryer/Marran" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Fancryer/Marran
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/01-installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/02-quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/03-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/04-editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/05-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/06-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/07-bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/08-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/09-blocks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/10-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/11-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enumerations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/12-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/13-generics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Generics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/14-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/15-handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/16-stdlib/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/17-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/18-capstone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A worked program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/19-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foreign functions and FFI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference manual
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference manual
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../01-scope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Scope and conformance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../02-lexical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#31-program-and-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.1. Program and module
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3.1. Program and module">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export-list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export list
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Imports
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#32-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.2. Declarations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#33-types-and-effects" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.3. Types and effects
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#34-expressions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.4. Expressions
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3.4. Expressions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#precedence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Precedence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#prefix-forms-and-clauses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prefix forms and clauses
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#literals-and-aggregates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Literals and aggregates
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#35-patterns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5. Patterns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#36-blocks-and-bindings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.6. Blocks and bindings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#37-accepted-surface-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.7. Accepted surface rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#38-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.8. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../04-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Names, bindings and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../05-types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Types
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../06-expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Expressions and patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../07-declarations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Declarations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../08-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Effects and handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../09-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Evaluation dynamics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../10-standard-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. The standard library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../11-diagnostics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Diagnostics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../12-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Configuration and the command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../13-artifacts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Artifacts and formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../14-compatibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Compatibility and versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../15-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../morko/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#31-program-and-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.1. Program and module
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3.1. Program and module">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export-list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export list
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Imports
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#32-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.2. Declarations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#33-types-and-effects" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.3. Types and effects
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#34-expressions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.4. Expressions
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3.4. Expressions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#precedence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Precedence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#prefix-forms-and-clauses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prefix forms and clauses
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#literals-and-aggregates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Literals and aggregates
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#35-patterns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5. Patterns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#36-blocks-and-bindings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.6. Blocks and bindings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#37-accepted-surface-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.7. Accepted surface rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#38-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.8. Example
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+    <div class="manual-page">
+      
+
+
+  
+    <a href="https://github.com/Fancryer/Marran/edit/0.3/docs/reference-manual/03-grammar.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="3-grammar">3. Grammar<a class="headerlink" href="#3-grammar" title="Permanent link">&para;</a></h1>
+<p>Status: normative for release <code>0.3.0</code>.</p>
+<p>This chapter gives the complete concrete grammar of Mårran in <code>0.3.0</code> in one
+place.  EBNF notation: <code>[x]</code> is optional, <code>{x}</code> is zero or more repetitions,
+<code>x | y</code> is a choice, and quoted text is a literal token.  This chapter is the
+single normative description of the concrete grammar; the lexical tokens are
+in <a href="../02-lexical/">chapter 2</a>.</p>
+<h2 id="31-program-and-module">3.1. Program and module<a class="headerlink" href="#31-program-and-module" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">chunk</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'module'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">export-list</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">import</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">declaration</span><span class="w"> </span><span class="p">}</span>
+</code></pre></div>
+<p>Every file starts with a <code>module</code> header.  <code>module Main</code> marks a program;
+<code>module Name</code> marks a library module.  The header has no <code>end</code>.  Imports
+appear after the header and before the first declaration.  Declarations are
+top-level only.</p>
+<h3 id="export-list">Export list<a class="headerlink" href="#export-list" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nf">export-list</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">export-item</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">export-item</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nf">export-item</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">export</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">               </span><span class="o">|</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'@'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">export</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">export</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nf">export</span><span class="w">       </span><span class="o">::=</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">kind</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'as'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="nf">kind</span><span class="w">         </span><span class="o">::=</span><span class="w"> </span><span class="s">'funct'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'val'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'type'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'effect'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'row'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'enum'</span>
+</code></pre></div>
+<p>The list is whitespace-separated, not comma-separated.  At least one export is
+required when brackets are present.  A missing kind imports or exports the
+name in whichever namespace it has.  <code>enum</code> and <code>type</code> name the same
+type-level namespace.</p>
+<p>A qualified export group <code>M [entries]</code> or <code>@P M [entries]</code> re-exports the
+named declarations of a module imported qualified under <code>M</code> (or as package
+<code>P</code> module <code>M</code>); its entries use the same kind and alias grammar as an import
+list.  The group does not add the names to the exporting module's unqualified
+scope, and a qualified import is required.  Naming an enum re-exports its
+constructors too.  Two exported names in one namespace clash unless one is
+renamed with <code>as</code>.</p>
+<h3 id="imports">Imports<a class="headerlink" href="#imports" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nf">import</span><span class="w">        </span><span class="o">::=</span><span class="w"> </span><span class="s">'import'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">scope</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">import-unit</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nf">scope</span><span class="w">         </span><span class="o">::=</span><span class="w"> </span><span class="s">'@native'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'@'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'as'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nf">import-unit</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="n">string</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">import-unit</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'as'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">import-names</span><span class="w"> </span><span class="s">']'</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="nf">import-names</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">export</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">export</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'_'</span>
+</code></pre></div>
+<p><code>@native</code> is a scope marker, not a keyword: <code>@native</code> alone puts every native
+module in the qualified table, and <code>@native Module</code> names one native module.
+A package marker <code>@p</code> names a package; <code>@p</code> alone introduces the package
+qualifier for <code>p::m::d</code>, and <code>@p Module</code> imports a module of the package.  An
+import is qualified-only unless a bracket list adds unqualified names; <code>[_]</code>
+is the sole-element wildcard and cannot be mixed or kinded.  <code>as</code> after the
+module aliases its qualifier; <code>as</code> inside the brackets renames an item.  A
+path import <code>import 'lib/' [Base Util]</code> (the trailing slash is optional) loads
+<code>lib/Base.marr</code> and <code>lib/Util.marr</code>.  A plain <code>import Base</code> loads the module
+offered under the name <code>Base</code>.  The <code>#</code> selector is not part of the grammar.</p>
+<h2 id="32-declarations">3.2. Declarations<a class="headerlink" href="#32-declarations" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nf">declaration</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">type-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">opaque-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">enum-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">effect-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">row-def</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">              </span><span class="o">|</span><span class="w"> </span><span class="n">foreign-effect-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">foreign-type-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">funct-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">module-val-def</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="nf">type-def</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="s">'type'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">type</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="nf">opaque-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'opaque'</span><span class="w"> </span><span class="s">'type'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">type</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="nf">foreign-effect-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'foreign'</span><span class="w"> </span><span class="n">string</span><span class="w"> </span><span class="s">'effect'</span><span class="w"> </span><span class="n">name</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">                         </span><span class="p">{</span><span class="w"> </span><span class="n">foreign-op</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">                       </span><span class="s">'end'</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="nf">foreign-op</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">string</span><span class="w"> </span><span class="s">'as'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="n">op-type</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="nf">foreign-type-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'foreign'</span><span class="w"> </span><span class="n">string</span><span class="w"> </span><span class="s">'type'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="n">name</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="nf">enum-def</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="s">'enum'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">enum-case</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">enum-case</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="nf">enum-case</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">qualifier</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="s">')'</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="nf">qualifier</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'val'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'var'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'imm'</span>
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="nf">effect-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'effect'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="w">                 </span><span class="p">{</span><span class="w"> </span><span class="n">effect-op</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="w">               </span><span class="s">'end'</span>
+<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="nf">effect-op</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="n">op-type</span>
+<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="nf">op-type</span><span class="w">    </span><span class="o">::=</span><span class="w"> </span><span class="n">pair-type</span><span class="w"> </span><span class="s">'-&gt;'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-row</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span>
+<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>
+<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="nf">row-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'row'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">effect-row</span>
+<a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a>
+<a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="nf">funct-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'funct'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-params</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a><span class="w">              </span><span class="n">funct-arg</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">funct-arg</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a><span class="w">              </span><span class="s">':'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-row</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">block</span>
+<a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a><span class="nf">funct-arg</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="w">            </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a>
+<a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="nf">module-val-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'module'</span><span class="w"> </span><span class="s">'val'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">expr</span>
+</code></pre></div>
+<ul>
+<li>An enumeration declares at least one case.  Every field is parenthesised;
+  its qualifier is optional and means <code>val</code> when omitted, and the colon before
+  its type is optional.</li>
+<li>An effect ends with <code>end</code>; operations are separated by <code>;</code> and a trailing <code>;</code>
+  is allowed.  An effect with zero operations is syntactically accepted but a
+  handler for it is rejected (<code>E0016</code>).</li>
+<li>A row alias has an <code>=</code> and an effect row.</li>
+<li>A function has one parenthesised group per argument; <code>()</code> is the unit
+  argument.  There are no commas between argument groups.  The colon before an
+  argument's type is optional.</li>
+<li>A module constant is <code>module val name : type = expr</code>.  The type annotation is
+  mandatory, the declaration takes no type parameters, and the initializer is a
+  pure expression whose type is first-order data (<a href="../07-declarations/">chapter 7</a>
+  §7.9).</li>
+<li>The return part's effect row and result type may both start with a name.
+  A braced row, a backticked row variable or a row alias followed by a type is
+  a row and a type; a bare name followed by <code>=</code> is the result type.  The empty
+  row may be omitted.</li>
+<li>An opaque type declares a nominal type whose representation is visible only
+  inside the defining module (<a href="../05-types/">chapter 5</a> §5.2,
+  <a href="../07-declarations/">chapter 7</a> §7.7).</li>
+<li>A <code>foreign</code> effect block names one logical library and declares at least one
+  operation; each operation has a mandatory C symbol string, a mandatory <code>as</code>,
+  and a single tuple argument followed by one boundary result.  A <code>foreign</code>
+  type declares an opaque handle type and the release operation used by
+  <code>using</code>; it has no <code>end</code> and no representation (<a href="../07-declarations/">chapter 7</a>
+  §7.8).  Foreign declarations carry no type parameters and cannot be handled
+  by an <code>under</code> handler (<a href="../08-effects/">chapter 8</a> §8.2).  The built-in type
+  names <code>CInt8</code>, <code>CInt16</code>, <code>CInt32</code>, <code>CInt64</code>, <code>CUInt8</code>, <code>CUInt16</code>, <code>CUInt32</code>,
+  <code>CUInt64</code>, <code>CSize</code>, <code>CFloat</code> and <code>CDouble</code> are ordinary type-atom names for
+  the C boundary scalars (<a href="../05-types/">chapter 5</a> §5.1).</li>
+</ul>
+<h2 id="33-types-and-effects">3.3. Types and effects<a class="headerlink" href="#33-types-and-effects" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nf">type</span><span class="w">       </span><span class="o">::=</span><span class="w"> </span><span class="n">pair-type</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'-&gt;'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-row</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nf">pair-type</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">type-atom</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">pair-type</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nf">type-atom</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">type-atom-base</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'@'</span><span class="w"> </span><span class="n">effect-row</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="nf">type-atom-base</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-apps</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">                 </span><span class="o">|</span><span class="w"> </span><span class="s">'()'</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">                 </span><span class="o">|</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">                 </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">                 </span><span class="o">|</span><span class="w"> </span><span class="n">type-variable</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">                 </span><span class="o">|</span><span class="w"> </span><span class="n">record-type</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="w">                 </span><span class="o">|</span><span class="w"> </span><span class="n">forall-type</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="nf">type-apps</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="s">'#['</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="nf">type-params</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="nf">effect-params</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'{'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>
+<a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="nf">effect-row</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">type-variable</span>
+<a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="w">             </span><span class="o">|</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-apps</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="w">             </span><span class="o">|</span><span class="w"> </span><span class="s">'{'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">row-entry</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">row-entry</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">type-variable</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="nf">row-entry</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">effect-constructor</span>
+<a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a><span class="w">             </span><span class="o">|</span><span class="w"> </span><span class="s">'...'</span><span class="w"> </span><span class="n">effect-row</span>
+<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="nf">effect-constructor</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">type-variable</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-apps</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>
+<a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a><span class="nf">forall-type</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="p">(</span><span class="s">'forall'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'∀'</span><span class="p">)</span><span class="w"> </span><span class="p">(</span><span class="n">type-params</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-params</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="w">                                </span><span class="o">|</span><span class="w"> </span><span class="n">effect-params</span><span class="p">)</span>
+<a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="w">                </span><span class="s">'==&gt;'</span><span class="w"> </span><span class="n">type</span>
+<a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>
+<a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a><span class="nf">type-arg</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">type-arg-atom</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a><span class="w">           </span><span class="o">|</span><span class="w"> </span><span class="n">type-arg-atom</span><span class="w"> </span><span class="s">'-&gt;'</span><span class="w"> </span><span class="n">type-arg</span>
+<a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a><span class="nf">type-arg-atom</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-apps</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'()'</span>
+<a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-4-32" name="__codelineno-4-32" href="#__codelineno-4-32"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-4-33" name="__codelineno-4-33" href="#__codelineno-4-33"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">type-variable</span>
+<a id="__codelineno-4-34" name="__codelineno-4-34" href="#__codelineno-4-34"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">record-type-arg</span>
+<a id="__codelineno-4-35" name="__codelineno-4-35" href="#__codelineno-4-35"></a>
+<a id="__codelineno-4-36" name="__codelineno-4-36" href="#__codelineno-4-36"></a><span class="nf">record-type</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'#{'</span><span class="w"> </span><span class="n">record-field</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">record-field</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-4-37" name="__codelineno-4-37" href="#__codelineno-4-37"></a><span class="nf">record-field</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">qualifier</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span>
+</code></pre></div>
+<ul>
+<li>The arrow is right-associative; a comma builds a pair type.  A type
+  application uses <code>#[...]</code> and separates its arguments with <code>;</code>.  A bare
+  <code>Name[...]</code> is rejected; a comma inside one type argument builds a pair.</li>
+<li><code>@</code> after an array, pair or record type atom attaches a pending effect row:
+  <code>[Int]@`R</code>.  Writing a pending row on another type atom is rejected.</li>
+<li>Type parameters are whitespace-separated.  In effect parameters, names before
+  <code>|</code> are effect variables and names after <code>|</code> are row variables.</li>
+<li>A row is a variable, a row alias/effect application, or a braced list.  A
+  braced list may end with <code>|</code> and a row variable; <code>...</code> spreads another row
+  into the list.</li>
+<li>A <code>forall</code> requires at least one of its type or effect parameter groups.
+  Bound type parameters stay bare in the body; effect and row variables are
+  backticked at a use in a row.</li>
+<li>A <code>forall</code> is not accepted inside a type-argument atom.</li>
+<li>A record type needs at least one field; fields are <code>;</code>-separated with an
+  optional trailing <code>;</code>; the colon before the type is optional.  An omitted
+  field qualifier means <code>val</code>.</li>
+</ul>
+<h2 id="34-expressions">3.4. Expressions<a class="headerlink" href="#34-expressions" title="Permanent link">&para;</a></h2>
+<h3 id="precedence">Precedence<a class="headerlink" href="#precedence" title="Permanent link">&para;</a></h3>
+<p>From loosest to tightest:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Form</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>annotation</td>
+<td><code>e : T</code></td>
+</tr>
+<tr>
+<td><code>resume</code></td>
+<td><code>resume e</code></td>
+</tr>
+<tr>
+<td><code>$</code></td>
+<td><code>f $ e</code> (right-associative)</td>
+</tr>
+<tr>
+<td>backtick infix</td>
+<td><code>a `op` b</code> (left-associative)</td>
+</tr>
+<tr>
+<td><code>with</code></td>
+<td><code>e with [T] {E}</code></td>
+</tr>
+<tr>
+<td>application</td>
+<td><code>f x y</code> (left-associative)</td>
+</tr>
+<tr>
+<td>access</td>
+<td><code>e@field</code></td>
+</tr>
+<tr>
+<td>prefix forms</td>
+<td><code>if</code>, <code>let</code>, <code>using</code>, <code>under</code>, <code>match</code>, literals, parentheses, names</td>
+</tr>
+</tbody>
+</table>
+<p><code>$</code> is low-precedence application; its right operand takes an annotation first,
+so <code>sayn $ [] : [Int]</code> means <code>sayn ([] : [Int])</code>.  An infix name inside
+backticks may be qualified: <code>M::op</code> and <code>p::M::op</code> resolve like an ordinary
+qualified name.  A record-field path is not an infix name.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nf">expr</span><span class="w">        </span><span class="o">::=</span><span class="w"> </span><span class="n">annot-expr</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nf">annot-expr</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">resume-expr</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="n">annot-type</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nf">resume-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'resume'</span><span class="w"> </span><span class="n">resume-expr</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">dollar-expr</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="nf">dollar-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">backtick-expr</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'$'</span><span class="w"> </span><span class="n">annot-expr</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="nf">backtick-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">with-expr</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">infix-name</span><span class="w"> </span><span class="n">with-expr</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="nf">infix-name</span><span class="w">    </span><span class="o">::=</span><span class="w"> </span><span class="s">'`'</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="s">'`'</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nf">with-expr</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="n">apply-expr</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">with-args</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="nf">apply-expr</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">access-expr</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">access-expr</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="nf">access-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">prefix-expr</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">'@'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">with-args</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="nf">with-args</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="s">'with'</span><span class="w"> </span><span class="p">(</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">type-arg</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">']'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-apps</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="w">                       </span><span class="o">|</span><span class="w"> </span><span class="n">effect-apps</span><span class="w"> </span><span class="p">)</span>
+<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="nf">effect-apps</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'{'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">eff-arg</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">eff-arg</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">effect-row</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">effect-row</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="nf">eff-arg</span><span class="w">     </span><span class="o">::=</span><span class="w"> </span><span class="n">effect-constructor</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'...'</span><span class="w"> </span><span class="n">effect-row</span>
+</code></pre></div>
+<p>Function application is juxtaposition and associates left.  <code>with</code> spells
+type arguments with a plain <code>[...]</code>; an ordinary application's type arguments
+use <code>#[...]</code> in type position.  In the table's shorthand <code>e with [T] {E}</code>, the
+braced <code>E</code> is an <strong>effect argument</strong> (an effect constructor, or a <code>...row</code>
+spread that must describe a closed row), not a row variable; row arguments
+follow the optional <code>|</code> inside the same braces, and the braces may be omitted
+when only type arguments are supplied.  A bare row variable or an open row is
+rejected in an effect argument.</p>
+<h3 id="prefix-forms-and-clauses">Prefix forms and clauses<a class="headerlink" href="#prefix-forms-and-clauses" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nf">if-expr</span><span class="w">    </span><span class="o">::=</span><span class="w"> </span><span class="s">'if'</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'then'</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'else'</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nf">let-expr</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="s">'let'</span><span class="w"> </span><span class="s">'rec'</span><span class="w"> </span><span class="n">lambda-param</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'in'</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">             </span><span class="o">|</span><span class="w"> </span><span class="s">'let'</span><span class="w"> </span><span class="n">let-pattern</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'in'</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="nf">using-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'using'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'in'</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="nf">match-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'match'</span><span class="w"> </span><span class="n">block</span><span class="w"> </span><span class="s">'to'</span><span class="w"> </span><span class="n">match-clause</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">match-clause</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="nf">under-expr</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'under'</span><span class="w"> </span><span class="n">effect-constructor</span><span class="w"> </span><span class="s">'to'</span><span class="w"> </span><span class="n">block</span><span class="w"> </span><span class="s">'handle'</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="w">               </span><span class="p">(</span><span class="w"> </span><span class="n">handler-clause</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">handler-clause</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="s">'then'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">'=&gt;'</span><span class="w"> </span><span class="n">block</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">               </span><span class="o">|</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="s">'then'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="s">'=&gt;'</span><span class="w"> </span><span class="n">block</span><span class="w"> </span><span class="p">)</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="nf">handler-clause</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">'=&gt;'</span><span class="w"> </span><span class="n">block</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="nf">match-clause</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">pattern-no-as</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">pattern-no-as</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'as'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'if'</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'=&gt;'</span><span class="w"> </span><span class="n">block</span>
+</code></pre></div>
+<p><code>using name = acquire in body</code> binds <code>name</code> to the foreign handle produced by
+<code>acquire</code> for the evaluation of <code>body</code> and releases it on every exit through
+the handle type's <code>close</code> operation (<a href="../06-expressions/">chapter 6</a> §6.7).
+<code>if</code> always has <code>else</code>.  <code>let</code> binds a <code>let</code> pattern.  <code>match</code> takes a block as
+its subject and one or more clauses.  In a match clause, patterns before <code>as</code>
+are alternatives of one clause: <code>| 1 2 3 as n =&gt; ...</code> matches any of the three
+and binds the matched value to <code>n</code>; a guard follows the alias.  There is no
+<code>else</code>; an unguarded wildcard clause is the explicit catch-all.</p>
+<p><code>under</code> handles one effect.  If a handler has operation clauses but no <code>then</code>,
+the identity continuation is supplied.  <code>resume</code> is only meaningful inside a
+handler clause.</p>
+<h3 id="literals-and-aggregates">Literals and aggregates<a class="headerlink" href="#literals-and-aggregates" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nf">array</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">array-item</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">array-item</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">        </span><span class="o">|</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">        </span><span class="o">|</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">comp-generator</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="n">comp-generator</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="nf">array-item</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'...'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="nf">comp-generator</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">let-pattern</span><span class="w"> </span><span class="s">'in'</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'if'</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="nf">record</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'#{'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">expr</span><span class="w"> </span><span class="s">'|'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">record-field-def</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">record-field-def</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="nf">record-field-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">qualifier</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">lambda-param</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="w">                   </span><span class="o">|</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">qualifier</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">name</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="nf">lambda</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'{'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">type-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">effect-params</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">lambda-head</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">block</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="nf">lambda-head</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">lambda-params</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'='</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="nf">lambda-params</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">lambda-param</span><span class="w"> </span><span class="p">}</span><span class="o">+</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">typed-param</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">typed-param</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="nf">lambda-param</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'()'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">typed-param</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="nf">typed-param</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a>
+<a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="nf">parenthesised</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">exp</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">exp</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">exp</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">exp</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">block</span><span class="w"> </span><span class="s">')'</span>
+</code></pre></div>
+<p>Arrays are comma-separated and may be empty or have a trailing comma.  A block
+expression used as an array element is written in parentheses:
+<code>[(val x = 1; x + 1), 2]</code>.</p>
+<p>An array entry may be a spread <code>... expr</code>; the expression is a full expression
+up to the next comma or <code>]</code>, so <code>[... f x]</code> spreads <code>f x</code>.  Spread is shallow
+and allowed only in array literals, not in patterns, records, comprehensions or
+range literals.</p>
+<p>A range literal <code>[start, step; bound]</code> has a semicolon before the inclusive
+bound.  Its three operands must all be <code>Int</code> or all <code>Float</code>; it is sugar for
+<code>Arrays::range start step bound</code> or <code>Arrays::range. start step bound</code> and
+carries <code>Error</code>.</p>
+<p>A comprehension <code>[ expr | pattern1 in source1 [if guard1] | ... ]</code> has one or
+more generators separated by <code>|</code>; each generator has an optional <code>if guard</code>
+attached to it.  The pattern is a <code>let</code> pattern and each <code>source</code> must be an
+array; a guard sees its own pattern and all earlier patterns, and later
+sources may refer to earlier patterns.  There is no reverse modifier.  A range
+or comprehension cannot be an array pattern.</p>
+<p>A record literal starts with <code>#{</code>.  The optional part before <code>|</code> is the base
+record; every field is a <code>val</code>, <code>var</code> or <code>imm</code> binding, separated by <code>;</code> with
+an optional trailing <code>;</code>.  An omitted field qualifier means <code>val</code>, including
+in an update.  The second field form <code>#{name}</code> is shorthand for <code>name = name</code>;
+it is allowed only in a literal (not in an update), takes no type annotation,
+and names only a plain unqualified variable.</p>
+<p>A lambda starts with <code>{</code>.  A head may be absent, in which case the braces hold
+a block and the lambda takes no arguments.  A head is one or more parameters,
+an optional result type, and <code>=</code>.  The parenthesised parameter form separates
+typed parameters with <code>;</code>; the unparenthesised form is whitespace-separated.</p>
+<p>Parentheses group an expression, build a tuple, or hold a block.  The tuple
+form is recognised when a comma follows the first expression.</p>
+<h2 id="35-patterns">3.5. Patterns<a class="headerlink" href="#35-patterns" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nf">pattern</span><span class="w">       </span><span class="o">::=</span><span class="w"> </span><span class="n">pattern-no-as</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'as'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="nf">pattern-no-as</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">pattern-tuple</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="nf">pattern-tuple</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">pattern-starts</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">pattern-no-as</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="nf">pattern-starts</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">pattern-suffix</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="w">                    </span><span class="p">[</span><span class="w"> </span><span class="s">'|-&gt;'</span><span class="w"> </span><span class="n">pattern-starts</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="w">                    </span><span class="o">|</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">'&lt;-|'</span><span class="w"> </span><span class="n">pattern-suffix</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="nf">pattern-suffix</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">pattern-atom</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="n">annot-type</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="nf">pattern-atom</span><span class="w">  </span><span class="o">::=</span><span class="w"> </span><span class="n">integer</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">float</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">string</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'()'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">boolean</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'val'</span><span class="w"> </span><span class="n">path</span>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">array-pattern</span>
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">match-record-pattern</span>
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'#'</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">pattern-no-as</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'_'</span>
+<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">pattern</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">name</span>
+<a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="nf">path</span><span class="w">          </span><span class="o">::=</span><span class="w"> </span><span class="n">qualified-name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">'@'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="nf">array-pattern</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'['</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">pattern</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">pattern</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">']'</span>
+<a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="nf">match-record-pattern</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'#{'</span><span class="w"> </span><span class="n">match-record-field</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">match-record-field</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'...'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a><span class="nf">match-record-field</span><span class="w">   </span><span class="o">::=</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">pattern</span><span class="w"> </span><span class="p">]</span>
+</code></pre></div>
+<p><code>|-&gt;</code> is right-associative and <code>&lt;-|</code> is left-associative.  A comma is looser
+than either arrow, so <code>a, b &lt;-| c</code> is a pair whose second component ends with
+<code>c</code>.  A <code>&lt;-|</code> chain cannot be followed by <code>|-&gt;</code> at the same level, while the
+right operand of <code>|-&gt;</code> may itself be a <code>&lt;-|</code> chain.</p>
+<p>A tuple pattern is <code>a, b</code> or <code>(a, b)</code>.  <code>#</code> introduces a constructor pattern;
+its arguments stop before <code>as</code>, because <code>as</code> belongs to the clause or to the
+whole pattern.  <code>val</code> compares against an existing value.  <code>_</code> matches
+anything and binds nothing.</p>
+<p>Array patterns:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="p">[]</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="p">[</span><span class="n">a</span><span class="w"> </span><span class="n">b</span><span class="p">]</span><span class="w">       </span><span class="c1">//| exactly two elements</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="p">[</span><span class="n">a</span><span class="p">;</span><span class="w"> </span><span class="n">rest</span><span class="p">]</span><span class="w">   </span><span class="c1">//| head and tail</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="p">[</span><span class="n">a</span><span class="w"> </span><span class="n">b</span><span class="p">;</span><span class="w"> </span><span class="n">rest</span><span class="p">]</span><span class="w"> </span><span class="c1">//| at least two elements, then the tail</span>
+</code></pre></div>
+<p>The semicolon separates the fixed head from the tail pattern.</p>
+<p>A record pattern in <code>match</code> writes fields without <code>val</code>, <code>var</code>, <code>imm</code> or a
+type annotation.  A field is <code>name</code> or <code>name = pattern</code>; a pattern after <code>=</code>
+may be any match pattern.  Without <code>...</code> the pattern is exact and requires
+exactly the named fields; a trailing <code>...</code> after <code>;</code> makes it partial and
+ignores unnamed fields.  <code>...</code> may appear only last, and <code>#{...}</code> with no named
+field is a syntax error.  Record patterns in <code>let</code> keep the separate form in
+§3.6.</p>
+<p><code>as</code> binds the whole matched value: <code>| #Some x as whole =&gt; whole</code>.  In a match
+clause, an alias after all alternatives belongs to the clause:
+<code>| 1 2 3 as n =&gt; n</code>.</p>
+<h2 id="36-blocks-and-bindings">3.6. Blocks and bindings<a class="headerlink" href="#36-blocks-and-bindings" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nf">block</span><span class="w">      </span><span class="o">::=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">block-stat</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nf">block-stat</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">bind-def</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">assignment</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="nf">bind-def</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">qualifier</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'rec'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">lambda-param</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="nf">qualifier</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'val'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'var'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="s">'imm'</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="nf">lambda-param</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">':'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">type</span><span class="w"> </span><span class="p">]</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="nf">assignment</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">'@'</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="s">':='</span><span class="w"> </span><span class="n">expr</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="nf">let-pattern</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="n">let-atom</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">','</span><span class="w"> </span><span class="n">let-atom</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="nf">let-atom</span><span class="w">    </span><span class="o">::=</span><span class="w"> </span><span class="n">let-atom-base</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">lambda-param</span>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="nf">let-atom-base</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'()'</span>
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'_'</span>
+<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="s">'('</span><span class="w"> </span><span class="n">let-pattern</span><span class="w"> </span><span class="s">')'</span>
+<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="w">                </span><span class="o">|</span><span class="w"> </span><span class="n">record-let-pattern</span>
+<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a><span class="nf">record-let-pattern</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="s">'#{'</span><span class="w"> </span><span class="n">let-record-field</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="n">let-record-field</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">';'</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="s">'}'</span>
+<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a><span class="nf">let-record-field</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="n">qualifier</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="n">lambda-param</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="s">'='</span><span class="w"> </span><span class="n">let-atom</span><span class="w"> </span><span class="p">]</span>
+</code></pre></div>
+<p>A block has zero or more statements, each followed by <code>;</code>, then one final
+expression without a trailing <code>;</code>.  The final expression is the value of the
+block.</p>
+<p><code>val</code>, <code>var</code> and <code>imm</code> are required qualifiers in a block binding.  A type
+annotation is optional and its colon is optional.  In a record-pattern field
+the qualifier is optional and means <code>val</code> when omitted.  <code>rec</code> stands
+immediately before the bound name and is accepted only with <code>val</code>; <code>var rec</code>
+and <code>imm rec</code>
+are rejected, and a record field does not take <code>rec</code>.  Assignment targets a
+plain name and an optional field path; the left side is not an arbitrary
+expression and is not qualified.</p>
+<p>A <code>let</code> pattern is a strict subset of a match pattern: names, <code>_</code>, <code>()</code>,
+parentheses, comma pairs and record patterns.  It does not accept literals,
+constructor patterns or <code>val</code> patterns in <code>0.3.0</code>.  <code>rec</code> is accepted only
+before a single name (<code>let rec x = e in b</code>), not before a destructuring or
+record pattern.  The <code>let</code> record pattern keeps its field qualifiers and
+optional type annotations; the <code>match</code> record pattern is the field-pattern
+form in §3.5.</p>
+<h2 id="37-accepted-surface-rules">3.7. Accepted surface rules<a class="headerlink" href="#37-accepted-surface-rules" title="Permanent link">&para;</a></h2>
+<p>The following behaviours are part of the normative grammar, not implementation
+accidents:</p>
+<ol>
+<li>The colon before a parameter or field type is optional in function
+   arguments, enum fields, bindings and record fields.</li>
+<li><code>as</code> serves export/import renaming, module and package aliases, and
+   pattern aliasing.</li>
+<li><code>@</code> serves property access, assignment paths, pending rows and the
+   <code>@native</code> and <code>@package</code> import markers.</li>
+<li><code>under</code> with operation clauses but no <code>then</code> inserts the identity handler.</li>
+<li><code>effect</code> allows zero operations syntactically, but handling such an effect is
+   rejected by the checker with <code>E0016</code>.</li>
+<li><code>pattern</code>, <code>demands</code>, <code>ensures</code>, <code>unwinds</code>, <code>${</code> and <code>&lt;-</code> are hard-reserved
+   and produce no program in <code>0.3.0</code>; <code>foreign</code>, <code>opaque</code> and <code>using</code> are
+   keywords with the productions above.</li>
+<li><code>//</code> is not a comment; only <code>//|</code> is.</li>
+<li>Type parameters are whitespace-separated; type arguments are
+   semicolon-separated.</li>
+<li>A <code>forall</code> is not accepted inside a type-argument atom.</li>
+</ol>
+<h2 id="38-example">3.8. Example<a class="headerlink" href="#38-example" title="Permanent link">&para;</a></h2>
+<p>The following complete program uses the module header, an export list, an
+enumeration, a function and a <code>match</code>.  Its expected output is checked in CI
+from <code>app/marr/reference/03-grammar.out</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kd">module</span><span class="w"> </span><span class="nc">Main</span><span class="w"> </span><span class="p">[</span><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="p">]</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="kd">import</span><span class="w"> </span><span class="nd">@native</span><span class="w"> </span><span class="nc">Output</span><span class="w"> </span><span class="p">[</span><span class="n">sayn</span><span class="p">]</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="c1">//| A module header, an enumeration, a function and a match.</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="kd">enum</span><span class="w"> </span><span class="nc">Answer</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="nc">Yes</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="nc">No</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="kd">funct</span><span class="w"> </span><span class="n">choose</span><span class="w"> </span><span class="p">(</span><span class="n">b</span><span class="w"> </span><span class="nc">Boolean</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="nc">Answer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="k">then</span><span class="w"> </span><span class="nc">Yes</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="nc">No</span>
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="kd">funct</span><span class="w"> </span><span class="n">main</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="nc">Output</span><span class="p">}</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">match</span><span class="w"> </span><span class="n">choose</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span><span class="k">to</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">Yes</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="s">'yes'</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">#</span><span class="nc">No</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">sayn</span><span class="w"> </span><span class="s">'no'</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+    </div>
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
