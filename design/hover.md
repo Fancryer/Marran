@@ -1,9 +1,10 @@
 # Structured hover
 
 Status: **decision record**, 2026-12-30; assigned to `0.3.0.7`;
-implemented in `0.3.0.7`.  This complements `design/doc-comments.md`, which
-owns comment attachment, interface fields and escaping, and
-`design/release-0.3.0.md` §3.8, which records the release scope.
+implemented in `0.3.0.7`; explicit signature line layout and VS Code alias expansion added in `0.3.0.9`.
+This complements `design/doc-comments.md`, which owns comment attachment,
+interface fields and escaping, and `design/release-0.3.0.md` §3.8, which
+records the release scope.
 
 ## 1. Presentation
 
@@ -14,7 +15,39 @@ emits its sections in this fixed order:
    tagged `marr`; the editor and documentation site syntax-highlight it with
    the Mårran grammar, while the renderer itself adds no ANSI colour.  Settled
    2027-01-01: the fence carries the `marr` info string explicitly so the
-   highlight does not depend on auto-detection.
+   highlight does not depend on auto-detection.  Settled 2027-01-02: signatures
+   are laid out in the structured hover data by the language server, with
+   explicit line breaks at the canonical width of 90 columns and the formatter's
+   break rules; LSP hover, `morko doc` and the registry site share the same
+   layout.  Settled 2027-01-02: when the VS Code extension opts in through
+   `initializationOptions.interactiveHover`, a signature with expandable
+   transparent type aliases is rendered as HTML (`supportHtml`) with
+   theme-coloured tokens and `marr.expandAlias` command links; clicking an
+   alias occurrence toggles its expansion by one level in place, nested aliases
+   in the expansion get child occurrence ids, and each command link carries the
+   current expanded id list so the extension does not keep stale state after a
+   hover closes.  The extension fetches the re-rendered Markdown before
+   triggering `editor.action.showHover` and anchors the request inside the
+   hover's own token range, alternating the anchor character so VS Code runs
+   the hover update again.  VS Code's synchronous hover pass would otherwise
+   publish an empty result and hide the old hover before the asynchronous
+   provider answers; the extension therefore supplies the new content as a
+   one-shot decoration hover message on the token range for that pass and
+   suppresses the matching asynchronous LSP hover request, so the content is
+   replaced in place without a hide/reopen gap.  The expanded signature is
+   laid out again with the same canonical width and explicit break rules as the
+   collapsed signature, so expanding an alias reflows the declaration instead
+   of producing a long horizontally scrolled line.  The signature is wrapped in
+   one inline-block code background padded to a stable width (at least 80
+   columns and at least the collapsed signature width), so the background spans
+   the whole block rather than each line separately and does not shrink-wrap
+   when aliases expand; 80 columns fits VS Code's minimum hover width at the
+   default editor font.  The extension sets the Marran language default
+   @editor.hover.above = false@ so hovers open below the anchor and expand
+   downward in place, rather than flipping from above to below when the
+   reformatted signature becomes taller; a user's explicit setting still wins.
+   This interactive rendering is VS Code-only; other clients, and signatures
+   with no expandable alias, keep the fenced `marr` block.
 2. A `Defined in ...` line.  Settled 2026-12-30: `Defined in <module path>`
    for a project declaration; `Defined in <module> (<package> <version>)` for
    a package declaration; `Defined in @native <module>` for a native
@@ -136,6 +169,16 @@ drop a pending row.
 - Record-pattern fields in `match` show the field's documentation and
   provenance, and nested patterns keep their types and pending rows.
 - Pending rows are never dropped from hover types.
+- Declaration, record-field, enum-constructor and effect-operation signatures
+  keep local type aliases named instead of printing the elaborated record
+  shape (fixed in `0.3.0.9`).
+- In the VS Code hover, transparent type aliases in those signatures are
+  clickable: one click expands that occurrence one level (with type arguments
+  substituted) while other aliases stay collapsed, nested aliases remain
+  clickable, and clicking the expanded alias collapses it.  The signature is
+  reflowed after every toggle with the same explicit line breaks at 90 columns,
+  so the hover does not grow a horizontal scrollbar.  The custom token colours
+  follow the active theme through `--vscode-symbolIcon-*Foreground` variables.
 
 ## 4. Consumers
 
@@ -167,12 +210,6 @@ Settled 2026-12-30: all three consumers belong to `0.3.0.7`.
 
 ## 6. Backlog
 
-- **Hover signature soft-wrap.**  Deferred to `0.3.0.9` (2027-01-01): format
-  hover signatures into lines with explicit breaks instead of relying on the
-  editor's soft-wrap.  The extension can post-process hover Markdown or the
-  language server can return an already formatted signature; the extension
-  ships with the compiler and `marran` is available beside it.  Choose the
-  mechanism when the milestone is scoped.
 - **Branch-start `|` in `match`.**  Wait for first-class patterns and their
   branch environments; hover on `|` should then show the environment of the
   branch rather than only a pattern type.

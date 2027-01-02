@@ -7,6 +7,7 @@ on:
       - "docs/**"
       - "app/marr/guide/**"
       - "CHANGELOG.md"
+      - "package.yaml"
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
@@ -16,6 +17,7 @@ on:
       - "docs/**"
       - "app/marr/guide/**"
       - "CHANGELOG.md"
+      - "package.yaml"
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
@@ -32,8 +34,12 @@ jobs:
   build:
     name: mkdocs build --strict
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
@@ -50,15 +56,48 @@ jobs:
       - name: Check the release notes page
         run: python docs/tools/release_notes.py --check
 
-      - name: Build
+      - name: Determine the documentation version
+        id: docs-version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version:[[:space:]]*//p' package.yaml | head -1)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::unexpected compiler version in package.yaml: $version"
+            exit 1
+          fi
+          echo "version=${version%.*}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the site with strict mode
         env:
           NO_MKDOCS_2_WARNING: "1"
-        run: mkdocs build --strict
+        run: mkdocs build --strict -d _site
+
+      - name: Deploy the versioned documentation
+        if: github.event_name != 'pull_request'
+        env:
+          DOCS_VERSION: ${{ steps.docs-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin docs-archive >/dev/null 2>&1; then
+            git fetch origin docs-archive:docs-archive
+          fi
+          mike deploy --branch docs-archive --push --update-aliases --alias-type redirect "$DOCS_VERSION" latest
+          mike set-default --branch docs-archive --push latest
+          rm -rf _site
+          mkdir -p _site
+          git archive docs-archive | tar -x -C _site
+          test -f _site/index.html
+          test -f _site/versions.json
+          test -f "_site/$DOCS_VERSION/index.html"
+          test -f _site/latest/index.html
 
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: _site
+          include-hidden-files: true
 
   deploy:
     name: deploy to GitHub Pages

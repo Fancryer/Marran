@@ -232,7 +232,7 @@ floatTotalOrder :: FloatValue -> FloatValue -> Ordering
 floatTotalOrder NotANumber NotANumber = EQ
 floatTotalOrder NotANumber _ = GT
 floatTotalOrder _ NotANumber = LT
-floatTotalOrder x y = maybe EQ id (floatOrder x y)
+floatTotalOrder x y = fromMaybe EQ $ floatOrder x y
 
 -- | Convert to the host double.  This is only the bridge to a host function or
 --   to the IEEE result of an operation with a special; finite decimals stay in
@@ -259,14 +259,14 @@ floatFromDouble x
 cScalarRange :: CScalar -> Maybe (Integer, Integer)
 cScalarRange = \case
   CInt8 -> Just (-128, 127)
-  CInt16 -> Just (-32768, 32767)
-  CInt32 -> Just (-2147483648, 2147483647)
-  CInt64 -> Just (-9223372036854775808, 9223372036854775807)
+  CInt16 -> Just (-32_768, 32_767)
+  CInt32 -> Just (-2_147_483_648, 2_147_483_647)
+  CInt64 -> Just (-9_223_372_036_854_775_808, 9_223_372_036_854_775_807)
   CUInt8 -> Just (0, 255)
-  CUInt16 -> Just (0, 65535)
-  CUInt32 -> Just (0, 4294967295)
-  CUInt64 -> Just (0, 18446744073709551615)
-  CSize -> Just (0, 18446744073709551615)
+  CUInt16 -> Just (0, 65_535)
+  CUInt32 -> Just (0, 4_294_967_295)
+  CUInt64 -> Just (0, 18_446_744_073_709_551_615)
+  CSize -> Just (0, 18_446_744_073_709_551_615)
   CFloat -> Nothing
   CDouble -> Nothing
 
@@ -519,7 +519,7 @@ vArrayValue = VArray . V.fromList
 --   alias of the field and an assignment changes the field's current cell
 --   without moving the box.
 mkEnumFields :: [Mutability] -> [Address] -> Interp [(Mutability, Address)]
-mkEnumFields muts args = zipWithM box muts args
+mkEnumFields = zipWithM box
   where
     box Var a = do
       f <- alloc (VVarBox a Nothing)
@@ -592,7 +592,7 @@ instance Pretty Value where
     VThunk e _env -> T.concat ["!vthunk: ", pretty e,"!"]
     VImmThunk e _env -> T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> T.concat ["!vthunk: ", pretty b,"!"]
-    VTailCall _ _ _ _ -> "<tail call>"
+    VTailCall {} -> "<tail call>"
     VIndirect a -> pretty a
     VVarBox a _ -> pretty a
     VDefer _ -> "<deferred call>"
@@ -652,7 +652,7 @@ instance Stringify Value where
     VThunk e _env -> pure $ T.concat ["!vthunk: ", pretty e,"!"]
     VImmThunk e _env -> pure $ T.concat ["!vthunk: ", pretty e,"!"]
     VBThunk b _env -> pure $ T.concat ["!bthunk: ", pretty b,"!"]
-    VTailCall _ _ _ _ -> pure "<tail call>"
+    VTailCall {} -> pure "<tail call>"
     VIndirect a -> stringify a
     VVarBox a _ -> stringify a
     VDefer _ -> pure "<deferred call>"
@@ -1497,8 +1497,8 @@ globalOps = [
       -- last line without turning the last read into an error.
       ("input_eof", Op 1 $ \_ _ -> do
         -- A handle that was closed after a full read also has no more input.
-        r <- liftIO $ try (SIO.hIsEOF SIO.stdin) :: Interp (Either IOException Bool)
-        alloc $ VBoolean (either (const True) id r)),
+        r <- liftIO $ try SIO.isEOF :: Interp (Either IOException Bool)
+        alloc $ VBoolean $ (either (const True) id r)),
       -- Everything that is left.  `Text` is strict, but the handle is read
       -- lazily; forcing the length reads the rest of the input before the
       -- value is handed back.  The text library closes the handle at end of

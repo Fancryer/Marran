@@ -141,10 +141,10 @@ stable name still ships with a migration note in `0.3` per chapter 14 §14.4.
 The native `File`, `Process` and `Time` modules are provisional for the rest
 of `0.3` because their operation prefixes were removed in `0.3.0.2`; the
 unprefixed names are normative for `0.3.0.2`.  `net`, `http`, `format`,
-`path`, `bytes` and `math` are stable from `0.3.0.3` on.  From `0.3.0.6` on
-the eight packages carry version `0.3.0.6` and the compiler range
-`>=0.3.0.6 <0.4.0`; the `0.3.0.4` and `0.2.9.5` packages remain older
-snapshots for their compilers.
+`path`, `bytes` and `math` are stable from `0.3.0.3` on.  From `0.3.0.9` on
+the eight packages carry version `0.3.0.9` and the compiler range
+`>=0.3.0.9 <0.4.0`; the `0.3.0.6`, `0.3.0.4` and `0.2.9.5` packages remain
+older snapshots for their compilers.
 
 ### Guide and manual examples
 

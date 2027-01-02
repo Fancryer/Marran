@@ -2,6 +2,8 @@
 
 Editor support for [Mårran](https://github.com/Fancryer/Marran): syntax
 highlighting for `.marr` files and a client for the Mårran language server.
+The extension and its `.marr` language icon use the compact Mårran emblem with
+the M formed by stars.
 
 ## Features
 
@@ -16,8 +18,9 @@ highlighting for `.marr` files and a client for the Mårran language server.
 - Structured hover for declarations, types, effects, enums, constructors,
   operations, fields, natives and built-ins: signature, `Defined in`,
   documentation, native examples and a clickable `Source` link, plus the type
-  of expressions, local bindings and syntax targets.  A name that shadows a
-  built-in describes itself, and the hover covers the exact name token.
+  of expressions, local bindings and syntax targets.  Type aliases in a
+  signature are clickable and expand one level in place.  A name that shadows
+  a built-in describes itself, and the hover covers the exact name token.
 - Go to definition for resolved names, selecting the declaration's name token.
 - References to a name, and rename of a value or type, across the whole
   checked program.

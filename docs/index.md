@@ -1,3 +1,8 @@
+<div class="hero" markdown>
+![Mårran](assets/logo/marran-wordmark-light.svg){ .hero-wordmark .hero-wordmark--light }
+![Mårran](assets/logo/marran-wordmark.svg){ .hero-wordmark .hero-wordmark--dark }
+</div>
+
 # Mårran
 
 Mårran is a statically typed programming language with effect rows,
@@ -22,7 +27,8 @@ under **Reference** describe the frozen surface and the configuration files.
 
 ## Status
 
-The site documents the `0.3.0` line.  It adds `foreign` effects and types,
+The site is versioned by release line; this is the `0.3.0` documentation.  It
+adds `foreign` effects and types,
 `opaque type`, `using` lifetimes, C scalar conversions and the `rec` and
 signed-literal surface to the `0.2` line, `0.3.0.2` adds the qualified-only
 import and package surface, `0.3.0.3` adds `module val` constants and
@@ -32,8 +38,10 @@ adds the `morko index check` compatibility patch, `0.3.0.6` adds the
 collection constructors, array comprehensions with multiple generators, finite
 range literals/functions and array spread, `0.3.0.7` adds structured hover,
 declaration documentation comments, `morko doc`/`morko docs` and documentation
-on the registry site, and `0.3.0.8` adds record patterns in `match` and
-qualified names in backticked infix positions.  The
+on the registry site, `0.3.0.8` adds record patterns in `match` and qualified
+names in backticked infix positions, and `0.3.0.9` is the release candidate
+with versioned documentation, formatted hover signatures, interactive VS Code
+alias expansion and the small standard-library refresh.  The
 English normative [reference manual](reference-manual.md) specifies the
 language, its file formats and its tools; known limitations and the deprecation
 status are in [Known limitations and deprecations](limitations.md), and every

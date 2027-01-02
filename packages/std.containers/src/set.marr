@@ -6,6 +6,7 @@ module Set [
   member
   delete
   size
+  is_empty
   to_array
   of_array
   union
@@ -84,6 +85,7 @@ funct insert [T] (t T) (s Set#[T]) : Set#[T] = #{s | ts = insert_in s@cmp t s@ts
 funct delete [T] (t T) (s Set#[T]) : Set#[T] = #{s | ts = delete_in s@cmp t s@ts}
 
 funct size [T] (s Set#[T]) : Int = length s@ts
+funct is_empty [T] (s Set#[T]) : Boolean = length s@ts `==` 0
 
 funct to_array [T] (s Set#[T]) : [T] = s@ts
 

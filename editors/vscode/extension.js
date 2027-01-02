@@ -20,6 +20,7 @@ const MANAGED_SETTINGS = [
   'serverChannel',
   'serverAutoUpdate',
 ];
+const HOVER_COMMANDS = ['marr.openSource', 'marr.expandAlias'];
 
 /** @type {LanguageClient | undefined} */
 let client;
@@ -29,6 +30,14 @@ let output;
 let runningCommand;
 /** @type {Promise<{command: string, manifest: object, updated: boolean}> | undefined} */
 let prepareInFlight;
+/** @type {Map<string, vscode.Range>} */
+const hoverRanges = new Map();
+/** @type {Map<string, boolean>} */
+const hoverAnchorAlternate = new Map();
+/** @type {vscode.TextEditorDecorationType | undefined} */
+let hoverDecorationType;
+/** @type {{uri: string, line: number, character: number, expires: number} | undefined} */
+let suppressedHover;
 
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
@@ -36,6 +45,57 @@ function messageOf(error) {
 
 function log(message) {
   output?.appendLine(`[server] ${message}`);
+}
+
+function hoverKey(uri, line, character) {
+  return `${uri}:${line}:${character}`;
+}
+
+function clearHoverState(uri) {
+  const prefix = `${uri}:`;
+  for (const key of Array.from(hoverRanges.keys())) {
+    if (key.startsWith(prefix)) hoverRanges.delete(key);
+  }
+  for (const key of Array.from(hoverAnchorAlternate.keys())) {
+    if (key.startsWith(prefix)) hoverAnchorAlternate.delete(key);
+  }
+  if (suppressedHover?.uri === uri) suppressedHover = undefined;
+}
+
+/** Consume the one-shot hover request belonging to an inline update. */
+function suppressedHoverAt(uri, position) {
+  const suppressed = suppressedHover;
+  if (!suppressed) return false;
+  if (suppressed.expires <= Date.now()) {
+    suppressedHover = undefined;
+    return false;
+  }
+  if (
+    suppressed.uri === uri &&
+    suppressed.line === position.line &&
+    suppressed.character === position.character
+  ) {
+    suppressedHover = undefined;
+    return true;
+  }
+  suppressedHover = undefined;
+  return false;
+}
+
+async function provideHoverWithAliases(document, position, token, next) {
+  const uri = document.uri.toString();
+  if (suppressedHoverAt(uri, position)) return undefined;
+  const hover = await next(document, position, token);
+  if (!hover) return hover;
+  if (hover.range) {
+    const key = hoverKey(uri, position.line, position.character);
+    hoverRanges.set(key, hover.range);
+    if (hoverRanges.size > 64) {
+      const oldest = hoverRanges.keys().next().value;
+      if (oldest !== undefined) hoverRanges.delete(oldest);
+    }
+  }
+  return hover;
 }
 
 function configuration() {
@@ -351,10 +411,15 @@ async function startClient(context, command) {
   };
   const clientOptions = {
     documentSelector: [{ scheme: 'file', language: 'marr' }],
-    // Structured hover renders its Source link as a command URI.  Only this
-    // extension command is allowed from hover Markdown.
+    initializationOptions: { interactiveHover: true },
+    // Structural hover renders its Source link and alias expanders as command
+    // URIs, and aliases as theme-coloured HTML spans.
     markdown: {
-      isTrusted: { enabledCommands: ['marr.openSource'] },
+      isTrusted: { enabledCommands: HOVER_COMMANDS },
+      supportHtml: true,
+    },
+    middleware: {
+      provideHover: provideHoverWithAliases,
     },
   };
 
@@ -460,15 +525,132 @@ async function openSource(file, line, column) {
   });
 }
 
+function aliasPosition(line, character) {
+  const lineNumber = Number(line);
+  const characterNumber = Number(character);
+  if (
+    !Number.isFinite(lineNumber) ||
+    !Number.isFinite(characterNumber) ||
+    lineNumber < 0 ||
+    characterNumber < 0
+  ) {
+    return undefined;
+  }
+  return new vscode.Position(Math.floor(lineNumber), Math.floor(characterNumber));
+}
+
+/** Toggle one alias occurrence in the current hover and update it in place. */
+async function expandAlias(uri, line, character, aliasId, expandedIds) {
+  if (typeof uri !== 'string' || typeof aliasId !== 'string' || !client) return;
+  const position = aliasPosition(line, character);
+  if (!position) return;
+  const current = new Set(
+    Array.isArray(expandedIds)
+      ? expandedIds.filter((id) => typeof id === 'string')
+      : [],
+  );
+  if (current.has(aliasId)) {
+    for (const id of Array.from(current)) {
+      if (id === aliasId || id.startsWith(`${aliasId}.`)) current.delete(id);
+    }
+  } else {
+    current.add(aliasId);
+  }
+  const expanded = Array.from(current).sort();
+
+  let markdown;
+  try {
+    markdown = await client.sendRequest('marr/interactiveHover', {
+      uri,
+      line: position.line,
+      character: position.character,
+      expanded,
+    });
+  } catch (error) {
+    log(`interactive hover failed: ${messageOf(error)}`);
+    return;
+  }
+  if (typeof markdown !== 'string' || !markdown) return;
+
+  const editor = vscode.window.visibleTextEditors.find(
+    (candidate) => candidate.document.uri.toString() === uri,
+  );
+  if (!editor || !hoverDecorationType) return;
+
+  const key = hoverKey(uri, position.line, position.character);
+  const range = hoverRanges.get(key);
+  let anchor = position;
+  if (range && range.start.line === position.line) {
+    const alternate = !hoverAnchorAlternate.get(key);
+    hoverAnchorAlternate.set(key, alternate);
+    const offset =
+      alternate &&
+      range.end.line === range.start.line &&
+      range.end.character > range.start.character
+        ? 1
+        : 0;
+    anchor = new vscode.Position(
+      position.line,
+      range.start.character + offset,
+    );
+  }
+
+  // The inline hover content is supplied synchronously as a decoration
+  // hover message: VS Code runs a synchronous hover pass before the LSP
+  // provider answers, and without a synchronous part it hides the old hover
+  // for a moment.  That gap lets a moving pointer cancel the update.  The
+  // pending LSP request for this anchor is suppressed so the decoration
+  // content is not duplicated.
+  const decorationRange = range ?? new vscode.Range(position, position);
+  const contents = new vscode.MarkdownString(markdown);
+  contents.isTrusted = { enabledCommands: HOVER_COMMANDS };
+  contents.supportHtml = true;
+  suppressedHover = {
+    uri,
+    line: anchor.line,
+    character: anchor.character,
+    expires: Date.now() + 2000,
+  };
+  editor.setDecorations(hoverDecorationType, [
+    { range: decorationRange, hoverMessage: contents },
+  ]);
+
+  const savedSelections = editor.selections;
+  editor.selection = new vscode.Selection(anchor, anchor);
+  try {
+    await vscode.commands.executeCommand('editor.action.showHover', {
+      focus: 'noAutoFocus',
+    });
+  } catch (error) {
+    suppressedHover = undefined;
+    log(`could not update hover: ${messageOf(error)}`);
+  } finally {
+    editor.selections = savedSelections;
+    editor.setDecorations(hoverDecorationType, []);
+  }
+}
+
 /**
  * @param {vscode.ExtensionContext} context
  */
 async function activate(context) {
   output = vscode.window.createOutputChannel('Mårran');
   context.subscriptions.push(output);
+  hoverDecorationType = vscode.window.createTextEditorDecorationType({});
+  context.subscriptions.push(hoverDecorationType);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('marr.openSource', openSource),
+    vscode.commands.registerCommand('marr.expandAlias', expandAlias),
+  );
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      clearHoverState(event.document.uri.toString());
+    }),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      clearHoverState(document.uri.toString());
+    }),
   );
 
   context.subscriptions.push(

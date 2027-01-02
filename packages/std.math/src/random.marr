@@ -3,10 +3,12 @@ module Random [random_float random_boolean random_string seed random_int choose 
 import @native Random [random_float random_boolean random_string random_seed]
 import @native Numbers [+ - >]
 import @native Conv [==]
-import array [length as array_length at]
+import @native Pairs [fst snd]
+import array [length as array_length at map as array_map]
 import @native Error [error]
-import list [List Nil Cons length reverse of_array to_array]
-import maybe [Maybe Some None]
+import list [List Nil Cons of_array to_array]
+import ordering [Ordering compare_float]
+import sort [sort_by]
 
 //| Seed the process-wide generator.  Every following draw comes from the
 //|   sequence that seed allocates, so a test can reproduce a run exactly.
@@ -24,30 +26,17 @@ funct choose [A] (xs [A]) : {Random; Error} A =
   else
     at xs $ Random::random_int 0 $ array_length xs `-` 1
 
-//| Remove the element at @i@, if there is one.  The shuffle only asks for an
-//| index that exists; the `Maybe` keeps the helper total without an `Error`.
-funct remove_at [A] (i Int) (l List#[A]) : Maybe#[A, List#[A]] =
-  match l to
-  | #Nil => None
-  | #Cons x xs =>
-    if i `==` 0 then
-      Some (x, xs)
-    else
-      match remove_at (i `-` 1) xs to
-      | #Some (y, ys) => Some (y, Cons x ys)
-      | #None => None
+//| Give each element an independent random key in @[0, 1]@.  Sorting by the
+//|   key is an O(n log n) shuffle instead of removing from a list at O(n) per
+//|   draw; equal keys keep their input order.
+funct keyed [A] (xs List#[A]) : {Random} List#[(Float, A)] =
+  match xs to
+  | #Nil => Nil
+  | #Cons x rest => (val key = Random::random_float (); Cons (key, x) $ keyed rest)
 
-funct shuffle_go [A] (acc List#[A]) (rest List#[A]) : {Random} List#[A] =
-  val n = length rest;
-  if n `==` 0 then
-    reverse acc
-  else
-    (val i = Random::random_int 0 $ n `-` 1;
-     match remove_at i rest to
-     | #Some (x, more) => shuffle_go (Cons x acc) more
-     | #None => reverse acc
-    )
+funct key_compare [A] (a (Float, A)) (b (Float, A)) : Ordering =
+  compare_float (fst a) (fst b)
 
-//| Fisher-Yates on an immutable list: each step removes the chosen element
-//| from the remaining list, so the cost is O(n²) in the worst case.
-funct shuffle [A] (xs [A]) : {Random} [A] = to_array $ shuffle_go Nil $ of_array xs
+funct shuffle [A] (xs [A]) : {Random} [A] =
+  val keyed_list = keyed (of_array xs);
+  array_map snd $ sort_by key_compare $ to_array keyed_list

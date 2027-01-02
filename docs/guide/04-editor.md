@@ -52,6 +52,7 @@ starts no language server and does not validate a schema.
 | Semantic tokens | names coloured by their resolved kind: types, enums, constructors, fields, parameters, variables, functions, effects and rows |
 | Document symbols | top-level declarations, with the name token as the selection |
 | Formatting | the whole document in the canonical layout of `marran fmt`; a document that does not parse is left alone |
+| Language icon | the Explorer and tabs show the compact Mårran emblem when the active file icon theme has no `.marr` icon |
 
 Unused-binding warnings are opt-in through `warnings.unused` in `marr.av`
 (see [the warning groups](../reference-manual/12-cli.md#125-unused-warnings)); the server reads
@@ -94,12 +95,34 @@ nothing to show:
    one-based line and column; a standard-library source is materialised from
    the server first, like go to definition.
 
+Signatures are laid out with explicit line breaks at the canonical width
+(90 columns), using the same break points as `marran fmt`, so long types and
+declarations do not rely on the editor's soft-wrap.
+
 The signature is the declaration's source spelling, so local type aliases
-stay named instead of being expanded; bound type parameters are printed bare
-while effect and row variables keep their backtick.  Project and package
-declarations, types, effects, row aliases, enumerations and their
-constructors, effect operations, record fields, module headers, native names
-and built-ins all use this structure.  A re-export shows the
+stay named instead of being expanded; this applies to declarations, record
+fields, enumeration constructors and effect operations.  Bound type
+parameters are printed bare while effect and row variables keep their
+backtick.  Project and package declarations, types, effects, row aliases,
+enumerations and their constructors, effect operations, record fields, module
+headers, native names and built-ins all use this structure.
+
+In VS Code, transparent type aliases in a signature are clickable.  Clicking
+an alias expands that occurrence by one level in place, substituting its type
+arguments and leaving every other alias collapsed; aliases inside the
+expansion are clickable too, and clicking an expanded alias collapses it.
+After every toggle the signature is reformatted with the same explicit line
+breaks at the canonical width, so the hover stays readable instead of
+scrolling horizontally, and the whole signature block shares one code
+background padded to a stable width so it does not shrink-wrap when aliases
+expand.  The update replaces the hover content in place instead of hiding and
+reopening it, so moving the mouse during the update does not dismiss the
+panel, and expansion state does not survive after the hover closes.  The
+extension sets the Marran language default `editor.hover.above` to `false`, so
+the panel opens below the line and grows downward in place instead of jumping
+sides when it expands; an explicit user setting still wins.  The interactive signature uses theme-coloured HTML spans
+instead of the grammar-highlighted fenced block, so its token colours follow
+the active theme.  Other editors keep the fenced `marr` block.  A re-export shows the
 declaring module and package, its documentation and its `Source` location, not
 the module that re-exported it.  A local binding or an ordinary expression
 stays a code-only type hover, without `Defined in`, documentation or links.

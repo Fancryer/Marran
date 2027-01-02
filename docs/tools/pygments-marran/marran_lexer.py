@@ -23,10 +23,10 @@ from pygments.token import (
 __all__ = ["MarranLexer"]
 
 _DECLARATIONS = (
-    "as effect enum funct imm import module row type val var with"
+    "as effect enum foreign funct imm import module opaque row type val var with"
 )
-_CONTROL = "else forall handle if in let match resume then to under"
-_RESERVED = "demands end ensures pattern unwinds"
+_CONTROL = "else end forall handle if in let match rec resume then to under using"
+_RESERVED = "demands ensures pattern unwinds"
 _CONSTANTS = "false true"
 
 
@@ -60,6 +60,18 @@ class MarranLexer(RegexLexer):
                 Number.Float,
             ),
             (r"\d[\d_]*", Number.Integer),
+            # A leading minus attached to digits is part of the literal;
+            # `- 1` remains the operator `-`.
+            (
+                r"-0[xX][0-9a-fA-F_]+(?:\.[0-9a-fA-F_]*)?[pP][+-]?\d[\d_]*",
+                Number.Float,
+            ),
+            (r"-0[xX][0-9a-fA-F_]+", Number.Hex),
+            (
+                r"-\d[\d_]*(?:\.[\d_]+(?:[eE][+-]?\d[\d_]*)?|[eE][+-]?\d[\d_]*)",
+                Number.Float,
+            ),
+            (r"-\d[\d_]*", Number.Integer),
             # Boolean literals and their Unicode aliases.
             (words(_CONSTANTS.split(), suffix=r"\b"), Keyword.Constant),
             (r"[⊤⊥]", Keyword.Constant),
@@ -75,8 +87,8 @@ class MarranLexer(RegexLexer):
             # effect or row variable.
             (r"`[^\s`]+`", Name.Function),
             (r"`[A-Za-z_][A-Za-z0-9_]*", Name.Variable),
-            # The module part of a qualified name.
-            (r"([A-Z][A-Za-z0-9_]*)(::)", bygroups(Name.Namespace, Operator)),
+            # The module or package part of a qualified name.
+            (r"([A-Za-z_][A-Za-z0-9_]*)(::)", bygroups(Name.Namespace, Operator)),
             # A constructor pattern, `#Some`.
             (r"(#)([A-Z][A-Za-z0-9_]*)", bygroups(Punctuation, Name.Class)),
             (r"#\{|#\[", Punctuation),

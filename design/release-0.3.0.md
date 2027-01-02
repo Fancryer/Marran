@@ -32,7 +32,7 @@ The split below records the settled scope; the decisions are in §3.
 | `0.3.0.6` | Collection constructors and literals | `array`/`list`/`iter` `init` and `make` constructors; array comprehension `[ expr | pattern1 in arr1 [if pred1] | ... ]`; finite range literal `[start, step; bound]` for `Int` and `Float`; array spread `...expr` in array literals.  No infinite arrays and no record spread. |
 | `0.3.0.7` | Hover and documentation comments | Structured hover for native and declared functions, effects, row aliases and types, plus control-flow/clause targets (`if`/`else`, `match`/`handle`, patterns, `=>`, `to`, handler operation/arguments): canonically formatted signature code block tagged `marr`, `Defined in`, full description, native `Examples`, `Source` link (`design/hover.md`); documentation comments attached to declarations, cases, operations, record fields and module headers, carried in the `ilyn` interface (version 4) and shown in hover (`design/doc-comments.md`); `morko doc` and the registry site consume the same structure; CI Stack caches keyed by toolchain. |
 | `0.3.0.8` | Record patterns and infix names | Record patterns in `match … to` clauses: field destructuring with nested patterns, matching/typing, exhaustiveness, interpreter and TROLL/BAMSE support, hover and documentation; qualified names as backticked infix names (`M::op`, `p::M::op`).  Exact grammar and semantics are settled before implementation. |
-| `0.3.0.9` | Release candidate and versioned documentation | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it, and hover signatures are formatted into lines with explicit breaks instead of relying on editor soft-wrap. |
+| `0.3.0.9` | Release candidate, versioned documentation and stdlib refresh | The release candidate for the `0.3.0` theme; documentation versioning is introduced with it, hover signatures are formatted into lines with explicit breaks instead of relying on editor soft-wrap, and a small standard-library refresh lands before the `0.3.1` graphics work (§3.10). |
 
 The fixed order after `0.3.0.x` remains `0.3.1` graphics, `0.3.2` opaque
 containers, `0.3.3` contracts, `0.3.4` protocols, `0.3.5` refactorings, then
@@ -452,18 +452,51 @@ for `0.3.1.1` after `0.3.1` (`design/tuutikki.md`).
   - Decided 2026-12-26: `0.3.0.4` adds a Release notes page to the
     documentation site, generated from `CHANGELOG.md` so the site and the
     GitHub release pages share one source.
-- [x] **Versioned documentation.**  Settled 2026-12-26.
+- [x] **Versioned documentation.**  Settled 2026-12-26; implemented
+  2027-01-02.
   - Decided 2026-12-26: documentation versioning is introduced in `0.3.0.9`
     together with the release candidate.  Versions follow the `0.x.y` line;
     finer `0.x.y.z` milestones update that line's documentation in place and
     receive their own documentation version only when an unexpected change
     requires it.
-- [ ] **Formatted hover signatures.**  Recorded 2027-01-01 for `0.3.0.9`.
-  Hover signatures must be laid out with explicit line breaks rather than
-  relying on the editor's soft-wrap.  The extension and compiler are released
-  together and `marran` runs beside the extension, so the formatting can live
-  in the server's hover response or in extension hover middleware; choose the
-  split when the milestone is scoped.
+  - Implemented with `mike`: the build derives the documentation version from
+    `package.yaml` (`0.x.y.z` becomes `0.x.y`), deploys it to the
+    `docs-archive` branch with the `latest` alias and a root redirect, and
+    assembles the GitHub Pages artifact from that branch.  Pull-request builds
+    run the strict site build without deploying; the Material version selector
+    reads `versions.json` from the archive.
+- [x] **Formatted hover signatures.**  Recorded 2027-01-01 for `0.3.0.9`;
+  implemented 2027-01-02.
+  - Decided 2027-01-02: hover signatures are laid out with explicit line
+    breaks in the language server's structured hover data, using canonical
+    width 90 and the formatter's type and declaration break rules.  The
+    extension does not post-process hover Markdown; LSP hover, `morko doc` and
+    the registry site receive the same formatted signatures.
+  - Decided 2027-01-02: declaration, record-field, enum-constructor and
+    effect-operation signatures use source spelling, so local type aliases stay
+    named instead of the elaborated record shape expanding in hover; the
+    elaborated fallback is used only when the source spelling is unavailable.
+  - Decided 2027-01-02: the VS Code extension opts into interactive aliases
+    through `initializationOptions.interactiveHover`.  The server then renders
+    a signature with transparent type-alias references as HTML using theme
+    colour variables (`--vscode-symbolIcon-*Foreground`) and
+    `marr.expandAlias` command links carrying the current expanded id list;
+    the extension fetches the next rendering and updates the hover in place,
+    supplying it through a one-shot decoration hover message so VS Code's
+    synchronous hover pass replaces the content without hiding the old hover
+    first; the matching asynchronous LSP request is suppressed.  One click
+    expands only that occurrence by one level, type arguments are substituted,
+    nested aliases stay clickable, and clicking an expanded alias collapses it.
+    After each toggle the whole signature is laid out again with the canonical
+    width and explicit line breaks, so the expanded hover does not become a
+    single horizontally scrolled line, and one inline-block code background
+    covers the whole signature block, padded to a stable width (at least 80
+    columns and at least the collapsed signature width) so it does not
+    shrink-wrap when aliases expand.  The Marran language default
+    @editor.hover.above = false@ opens hovers below the anchor so an expansion
+    grows downward in place instead of flipping from above to below; a user's
+    explicit setting still wins.  Other clients keep the fenced `marr` block,
+    and a signature without an expandable alias keeps it even in VS Code.
 
 - [x] **`0.3.0.5` morko index-check patch.**  Settled 2026-12-28.
   - Decided 2026-12-28: `morko index check --build` validates pages, tarballs and
@@ -623,3 +656,51 @@ The full decision record is [`design/doc-comments.md`](doc-comments.md).
   accept qualified references (`M::op`, `p::M::op`), matching ordinary
   qualified names and the future protocol member spellings.  Record-field
   paths as infix (`a `r@f` b`) are not part of `0.3.0.8`.
+
+### 3.10 For the standard library (`0.3.0.9`)
+
+- [x] **`time` validators and parsers.**  Settled 2027-01-02: `time`
+  (`std.system::time`) gains public validators `validate`, `validate_date`,
+  `validate_clock`, `is_leap` and `days_in_month` (which returns `Maybe[Int]`,
+  with `None` outside 1–12), and parsers `parse_iso8601` and `parse_rfc3339`
+  returning `Either[String; DateTime]`.  The parsers are strict inverses of
+  the formatters: ISO 8601 accepts `YYYY-MM-DDTHH:MM:SS.mmm` with optional
+  negative year and no zone; RFC 3339 accepts the same form followed by `Z` or
+  the formatter's signed `±HH:MM` offset.  Both validate the parsed fields;
+  `validate` also requires `offset_minutes` to lie in ±23:59 (RFC 3339).
+  `time` remains provisional until its `0.3.x` theme, and additions do not
+  change that classification.
+- [x] **Small module additions.**  Settled 2027-01-02 for `0.3.0.9`:
+  `bytes::ends_with`, `is_empty` for `array`, `map` and `set`,
+  `list::find_index` and `list::index_of`, and `file::copy` (bytes only,
+  replacing an existing target).  `random::shuffle` assigns independent random
+  keys and sorts them, replacing the O(n²) list-removal walk with O(n log n)
+  comparisons while keeping its signature.  `args` short options are not part
+  of `0.3.0.9`.
+- [x] **Numeric precision in `format`.**  Settled 2027-01-02: `format` gains
+  the builder `fixed : Int -> Float -> Builder`.  It writes a finite `Float`
+  with exactly `digits` decimal places, rounding halves away from zero; a
+  non-positive count means no fractional digits, and `NaN`, `Infinity` and
+  `-Infinity` keep their `show` spelling.  Template format specifiers such as
+  `{:.2}` are not part of `0.3.0.9`.  Because the standard library is split
+  into packages, affected `std.*` package versions and exact dependencies move
+  with the release, and the interface, documentation and tests are updated
+  together.
+
+### 3.11 For exact rational `Float` (`0.3.2.1`)
+
+- [ ] **Exact rational division and special values.**  Settled 2027-01-02 for
+  `0.3.2.1`, after `0.3.2` opaque containers and before `0.3.3` contracts.
+  Finite `Float` values keep exact decimal values and exact rational
+  quotients; `/.` no longer rounds finite quotients to fifteen decimal places,
+  so `(a /. b) *. b == a` holds for finite non-zero `b`.  Equality remains
+  exact: `1.0 /. 3.0` does not equal `0.333333333333333`.  Printing and JSON
+  serialization show at most 15 significant digits, rounded half away from
+  zero, with exponent notation for very small or large values; JSON uses the
+  same rounded decimal text.  Division special values are handled explicitly
+  rather than through `Double`, including the sign of a finite divisor
+  (`+Infinity /. -2.0 = -Infinity`); a finite value divided by an infinity is
+  zero, and `-0` is not represented.  `math` functions remain approximate
+  through `Double`; more accurate approximations may be added later in the
+  standard library.  Both engines, `format`, JSON, FFI conversions, tests and
+  documentation are updated together.

@@ -7,6 +7,7 @@ import Control.Monad (forM_)
 import Data.Either (isLeft)
 import qualified Data.Map.Strict as Map
 import Data.List (sort)
+import Data.Maybe (fromMaybe)
 import qualified Data.Text as T
 import qualified Data.Text.IO as TIO
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory,
@@ -21,6 +22,7 @@ import Version (mkVersion)
 import qualified StdlibSources
 import Suite (Frontend(..), FrontendFailure(..), elaborateProgramDiagnostics, frontendSource)
 import Lsp.Analysis
+import HoverInteractive (renderInteractiveHover)
 import Lsp.Position
 
 lspAnalysisSpec :: Spec
@@ -199,14 +201,14 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     sigAt (positionOf "r@f1@f2" nestedPathHoverSource)
       `shouldBe` Just "#{var f1 : #{var f2 : Int}}"
     sigAt (positionAfter "r@f1@f2" 2 nestedPathHoverSource)
-      `shouldBe` Just "#{var f2 : Int}"
+      `shouldBe` Just "Inner"
     docAt (positionAfter "r@f1@f2" 2 nestedPathHoverSource) `shouldBe` Just "F1 doc."
     sigAt (positionAfter "r@f1@f2" 5 nestedPathHoverSource) `shouldBe` Just "Int"
     docAt (positionAfter "r@f1@f2" 5 nestedPathHoverSource) `shouldBe` Just "F2 doc."
     sigAt (positionOf "r@f1@f2 :=" nestedPathHoverSource)
       `shouldBe` Just "#{var f1 : #{var f2 : Int}}"
     sigAt (positionAfter "r@f1@f2 :=" 2 nestedPathHoverSource)
-      `shouldBe` Just "#{var f2 : Int}"
+      `shouldBe` Just "Inner"
     docAt (positionAfter "r@f1@f2 :=" 2 nestedPathHoverSource) `shouldBe` Just "F1 doc."
     sigAt (positionAfter "r@f1@f2 :=" 5 nestedPathHoverSource) `shouldBe` Just "Int"
     docAt (positionAfter "r@f1@f2 :=" 5 nestedPathHoverSource) `shouldBe` Just "F2 doc."
@@ -252,11 +254,11 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     sigAt (positionOf "label;" recordPatternHoverSource) `shouldBe` Just "String"
     docAt (positionOf "label;" recordPatternHoverSource) `shouldBe` Just "Label text."
     sigAt (positionOf "inner = #{" recordPatternHoverSource) `shouldBe`
-      Just "#{var x : Int; val label : String}"
+      Just "Point"
     docAt (positionOf "inner = #{" recordPatternHoverSource) `shouldBe` Just "Inner box."
     sigAt (positionOf "x = m" recordPatternHoverSource) `shouldBe` Just "Int"
     docAt (positionOf "x = m" recordPatternHoverSource) `shouldBe` Just "X coord."
-    sigAt (positionOf "items = xs" recordPatternHoverSource) `shouldBe` Just "[Int]@{ | `R}"
+    sigAt (positionOf "items = xs" recordPatternHoverSource) `shouldBe` Just "[Int]@`R"
     docAt (positionOf "items = xs" recordPatternHoverSource) `shouldBe` Just "Items doc."
     sigAt (positionAfter "items = xs" 8 recordPatternHoverSource) `shouldBe` Just "[Int]@{ | `R}"
 
@@ -447,6 +449,129 @@ lspAnalysisSpec = describe "lsp analysis" $ do
     analysis <- successfulAnalysis aliasSignatureSource
     hoverTextOf analysis (positionAfter "funct parse" 6 aliasSignatureSource)
       `shouldBe` Just "Spec -> [String] -> Either#[String; Parsed]"
+
+  it "keeps local type aliases in record, field, constructor and operation signatures" $ do
+    analysis <- successfulAnalysis nestedAliasHoverSource
+    let signatureAt = hoverTextOf analysis
+    signatureAt (positionAfter "type DateTime" 5 nestedAliasHoverSource)
+      `shouldBe` Just "type DateTime = #{val date : Date; val clock : Clock; val offset_minutes : Int}"
+    signatureAt (positionAfter "funct use (dt " 14 nestedAliasHoverSource)
+      `shouldBe` Just "type DateTime = #{val date : Date; val clock : Clock; val offset_minutes : Int}"
+    signatureAt (positionOf "date Date" nestedAliasHoverSource) `shouldBe` Just "Date"
+    signatureAt (positionOf "start Date" nestedAliasHoverSource) `shouldBe` Just "Date"
+    signatureAt (positionOf "One (value DateTime)" nestedAliasHoverSource)
+      `shouldBe` Just "DateTime -> Wrapped"
+    signatureAt (positionOf "stamp :" nestedAliasHoverSource)
+      `shouldBe` Just "DateTime -> String"
+    signatureAt (positionAfter "dt@date" 3 nestedAliasHoverSource)
+      `shouldBe` Just "Date"
+
+  it "renders interactive alias links and expands one occurrence at a time" $ do
+    analysis <- successfulAnalysis nestedAliasHoverSource
+    let position = positionAfter "type DateTime" 5 nestedAliasHoverSource
+        interactive expanded = do
+          hover <- hoverAt analysis "main.marr" position
+          renderInteractiveHover analysis "file:///main.marr"
+            (posLine position) (posCharacter position) "main.marr" hover expanded
+        collapsed = fromMaybe "" (interactive [])
+        expandedDate = fromMaybe "" (interactive ["0"])
+        expandedBoth = fromMaybe "" (interactive ["0", "1"])
+    collapsed `shouldSatisfy` T.isInfixOf "<pre><span style="
+    collapsed `shouldSatisfy` T.isInfixOf "background-color:var(--vscode-textCodeBlock-background)"
+    collapsed `shouldSatisfy` T.isInfixOf "command:marr.expandAlias"
+    collapsed `shouldSatisfy` T.isInfixOf "Expand alias Date"
+    collapsed `shouldSatisfy` T.isInfixOf "Expand alias Clock"
+    expandedDate `shouldSatisfy` T.isInfixOf "Collapse alias Date"
+    expandedDate `shouldSatisfy` T.isInfixOf ">year</span>"
+    expandedDate `shouldSatisfy` T.isInfixOf ">month</span>"
+    expandedDate `shouldSatisfy` T.isInfixOf "Expand alias Clock"
+    -- The signature background is padded to a stable block width, so it spans
+    -- the whole block rather than shrink-wrapping each state.
+    let blockWidth markdown =
+          maximum (0 : map T.length (T.splitOn "\n" (rawVisibleSignature markdown)))
+    blockWidth collapsed `shouldBe` 80
+    blockWidth expandedDate `shouldBe` 80
+    blockWidth expandedBoth `shouldBe` 80
+    -- The expanded signature is reflowed with the same explicit breaks, so a
+    -- reopened hover does not grow a long horizontal line.
+    visibleSignature expandedDate `shouldBe` T.intercalate "\n"
+      [ "type DateTime = #{"
+      , "  val date : Date = #{val year : Int; val month : Int; val day : Int};"
+      , "  val clock : Clock;"
+      , "  val offset_minutes : Int"
+      , "}"
+      ]
+    visibleSignature expandedBoth `shouldBe` T.intercalate "\n"
+      [ "type DateTime = #{"
+      , "  val date : Date = #{val year : Int; val month : Int; val day : Int};"
+      , "  val clock : Clock = #{"
+      , "    val hour : Int;"
+      , "    val minute : Int;"
+      , "    val second : Int;"
+      , "    val millisecond : Int"
+      , "  };"
+      , "  val offset_minutes : Int"
+      , "}"
+      ]
+    -- A signature with no expandable alias keeps the ordinary fenced block.
+    let dateHover = hoverAt analysis "main.marr"
+          (positionAfter "type Date" 5 nestedAliasHoverSource)
+        dateInteractive = do
+          hover <- dateHover
+          renderInteractiveHover analysis "file:///main.marr" 0 0 "main.marr" hover []
+    dateInteractive `shouldBe` Nothing
+
+  it "substitutes type arguments and nests alias expansion ids" $ do
+    analysis <- successfulAnalysis parameterizedAliasSource
+    let position = positionAfter "type Holder" 5 parameterizedAliasSource
+        interactive expanded = do
+          hover <- hoverAt analysis "main.marr" position
+          renderInteractiveHover analysis "file:///main.marr"
+            (posLine position) (posCharacter position) "main.marr" hover expanded
+        collapsed = fromMaybe "" (interactive [])
+        expandedBox = fromMaybe "" (interactive ["0"])
+        expandedBoth = fromMaybe "" (interactive ["0", "0.0"])
+    collapsed `shouldSatisfy` T.isInfixOf "Expand alias Box"
+    expandedBox `shouldSatisfy` T.isInfixOf "Collapse alias Box"
+    expandedBox `shouldSatisfy` T.isInfixOf ">value</span>"
+    expandedBox `shouldSatisfy` T.isInfixOf "Expand alias Inner"
+    expandedBox `shouldSatisfy` (not . T.isInfixOf ">T</span>")
+    expandedBoth `shouldSatisfy` T.isInfixOf "Collapse alias Inner"
+    expandedBoth `shouldSatisfy` T.isInfixOf ">n</span>"
+    -- A function signature keeps the same alias links and argument substitution.
+    let functionPosition = positionAfter "funct take" 6 parameterizedAliasSource
+        functionHover = hoverAt analysis "main.marr" functionPosition
+        expandedFunction = do
+          hover <- functionHover
+          renderInteractiveHover analysis "file:///main.marr"
+            (posLine functionPosition) (posCharacter functionPosition)
+            "main.marr" hover ["0"]
+    fromMaybe "" expandedFunction `shouldSatisfy` T.isInfixOf "Collapse alias Box"
+    fromMaybe "" expandedFunction `shouldSatisfy` T.isInfixOf ">value</span>"
+
+  it "lays out hover signatures with explicit line breaks" $ do
+    analysis <- successfulAnalysis longHoverSource
+    hoverTextOf analysis (positionAfter "type Wide" 5 longHoverSource)
+      `shouldBe` Just (T.intercalate "\n"
+        [ "type Wide = #{"
+        , "  val alpha : Int;"
+        , "  val beta : Int;"
+        , "  val gamma : Int;"
+        , "  val delta : Int;"
+        , "  val epsilon : Int;"
+        , "  val zeta : Int;"
+        , "  val eta : Int;"
+        , "  val theta : Int"
+        , "}"
+        ])
+    hoverTextOf analysis (positionAfter "funct many" 6 longHoverSource)
+      `shouldBe` Just (T.intercalate "\n"
+        ("String" : replicate 10 "  -> String"))
+    case hoverAt analysis "main.marr" (positionAfter "type Wide" 5 longHoverSource) of
+      Nothing -> expectationFailure "no wide declaration hover"
+      Just hover ->
+        T.isInfixOf "type Wide = #{\n  val alpha : Int;" (hoverMarkdown hover)
+          `shouldBe` True
 
   it "prints enumeration type parameters without backticks" $ do
     analysis <- successfulAnalysis aliasSignatureSource
@@ -1400,6 +1525,52 @@ aliasSignatureSource = T.unlines
   , "funct show_maybe () : Maybe#[Int] = Some 1"
   ]
 
+nestedAliasHoverSource :: T.Text
+nestedAliasHoverSource = T.unlines
+  [ "module Main"
+  , ""
+  , "type Date = #{year Int; month Int; day Int}"
+  , "type Clock = #{hour Int; minute Int; second Int; millisecond Int}"
+  , "type DateTime = #{date Date; clock Clock; offset_minutes Int}"
+  , "type Span = #{start Date; stop Date}"
+  , ""
+  , "enum Wrapped"
+  , "| One (value DateTime)"
+  , "| Empty"
+  , ""
+  , "effect Stamp"
+  , "  stamp : DateTime -> String"
+  , "end"
+  , ""
+  , "funct use (dt DateTime) : DateTime = dt"
+  , ""
+  , "funct read_date (dt DateTime) : Date = dt@date"
+  , ""
+  , "funct wrap (dt DateTime) : Wrapped = One dt"
+  , ""
+  , "funct touch (dt DateTime) : {Stamp} String = stamp dt"
+  ]
+
+longHoverSource :: T.Text
+longHoverSource = T.unlines
+  [ "module Main"
+  , ""
+  , "type Wide = #{alpha Int; beta Int; gamma Int; delta Int; epsilon Int; zeta Int; eta Int; theta Int}"
+  , ""
+  , "funct many (alpha String) (beta String) (gamma String) (delta String) (epsilon String) (zeta String) (eta String) (theta String) (iota String) (kappa String) : String = alpha"
+  ]
+
+parameterizedAliasSource :: T.Text
+parameterizedAliasSource = T.unlines
+  [ "module Main"
+  , ""
+  , "type Inner = #{n Int}"
+  , "type Box [T] = #{inner Inner; value T}"
+  , "type Holder = #{box Box#[Int]}"
+  , ""
+  , "funct take (b Box#[Int]) : Int = b@value"
+  ]
+
 polymorphicSource :: T.Text
 polymorphicSource = T.unlines
   [ "module Either ["
@@ -1587,6 +1758,23 @@ rangeSpanning :: Range -> T.Text -> T.Text -> Range
 rangeSpanning (Range start _) needle src =
   let range = rangeOfText needle src
   in Range start (rangeEnd range)
+
+-- | The visible signature text of an interactive hover, with HTML tags
+--   removed and the trailing documentation sections dropped.
+visibleSignature :: T.Text -> T.Text
+visibleSignature =
+  T.intercalate "\n" . map T.stripEnd . T.splitOn "\n" . rawVisibleSignature
+
+rawVisibleSignature :: T.Text -> T.Text
+rawVisibleSignature markdown =
+  let html = fst (T.breakOn "\n\nDefined" markdown)
+      visible = T.replace "</code></pre>" "" (stripTags html)
+  in T.replace "<pre><code>" "" visible
+  where
+    stripTags text = case T.breakOn "<" text of
+      (before, rest)
+        | T.null rest -> before
+        | otherwise -> before <> stripTags (T.drop 1 (T.dropWhile (/= '>') rest))
 
 -- | The hover text with the surrounding whitespace removed.
 hoverTextOf :: Analysis -> Position -> Maybe T.Text

@@ -21,11 +21,15 @@ module Format (
     formatText
   , formatSource
   , canonicalWidth
+  , formatHoverType
+  , formatHoverCoreType
+  , formatHoverDeclaration
   ) where
 
 import Control.Monad (forM)
 import Control.Monad.State.Strict (StateT (..), get, modify', runStateT)
 import Data.Char (isSpace)
+import qualified Data.Map.Strict as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -33,6 +37,8 @@ import qualified Data.Vector as V
 import Text.Megaparsec.Pos (sourceColumn, sourceLine, unPos)
 
 import Ast
+import qualified Types
+import Utils (Pretty(..))
 import Lexer (Keyword (..), LToken (..), Token (TParenL, TParenR, TBraceL, TBraceR,
   TSquareL, TSquareR, TSharpBraceL, TSharpSquareL, TSharp, TUnderscore, TAssign, TRebind,
   TPipe, TSemi, TComma, TColon, TColonColon, TAt, TDollar, TEllipsis, TArrow,
@@ -2125,3 +2131,348 @@ docImportNames = \case
     gap2 <- slot False SoftZero
     c <- takeKind TSquareR
     pure $ Group $ Base (txt o <> gap1 <> txt u <> gap2 <> txt c)
+
+-- ---------------------------------------------------------------------------
+-- Hover signatures
+-- ---------------------------------------------------------------------------
+
+-- | Render a source type with the canonical width and explicit line breaks.
+--   The signature keeps its source spelling: type aliases stay named and the
+--   syntax is the same one the parser read.
+formatHoverType :: Typ -> Text
+formatHoverType = renderHover . astHoverTypeDoc
+
+-- | Render an elaborated type with the same explicit layout.  Used for local
+--   binders, expressions and syntax targets, which have no source spelling of
+--   their own.
+formatHoverCoreType :: Types.Typ -> Text
+formatHoverCoreType = renderHover . coreHoverTypeDoc
+
+-- | Render a declaration hover signature in source spelling.  Functions and
+--   constants have their own scheme presentation in the language server; the
+--   remaining declaration kinds are declarations as written.
+formatHoverDeclaration :: TopLevelStat -> Text
+formatHoverDeclaration = renderHover . astHoverDeclarationDoc
+
+renderHover :: Doc -> Text
+renderHover doc = finish (renderDoc canonicalWidth doc)
+
+hoverSep :: Text -> [Doc] -> Doc
+hoverSep _ [] = Empty
+hoverSep _ [d] = d
+hoverSep sep (d : ds) = d <> txt sep <> Soft <> hoverSep sep ds
+
+hoverSpaced :: [Doc] -> Doc
+hoverSpaced [] = Empty
+hoverSpaced [d] = d
+hoverSpaced (d : ds) = d <> Soft <> hoverSpaced ds
+
+hoverEnclosed :: Text -> Text -> [Doc] -> Doc
+hoverEnclosed open close items =
+  Group $ Base $
+    txt open
+      <> Nest 2 (SoftZero <> hoverSep ";" items)
+      <> SoftZero <> txt close
+
+astHoverTypeDoc :: Typ -> Doc
+astHoverTypeDoc = \case
+  TFlat n -> txt n
+  TCScalar c -> txt (pretty c)
+  TNil -> txt "()"
+  TArray t -> hoverEnclosed "[" "]" [astHoverTypeDoc t]
+  TParen t -> case flattenHoverPair t of
+    Just ts ->
+      Group $ txt "(" <> Nest 1 (hoverSep "," (map astHoverTypeDoc ts))
+        <> SoftZero <> txt ")"
+    Nothing -> txt "(" <> astHoverTypeDoc t <> txt ")"
+  TPair l r -> Group $ hoverSep "," [astHoverTypeDoc l, astHoverTypeDoc r]
+  t0@(TFunct _) -> astHoverFunctDoc t0
+  TRecord (RecordTyp ps) ->
+    hoverEnclosed "#{" "}" (map astHoverRecordPropDoc ps)
+  TPending t r -> astHoverTypeDoc t <> txt "@" <> astHoverRowDoc r
+  TForall tps eps t ->
+    let headDoc = txt "forall " <> astHoverTypeParams tps
+          <> astHoverEffParams eps <> txt " ==>"
+    in Group $ headDoc <> Soft <> astHoverTypeDoc t
+  TVar v -> txt v
+  TGenericAlias n apps -> txt n <> astHoverTypeApps apps
+
+flattenHoverPair :: Typ -> Maybe [Typ]
+flattenHoverPair = \case
+  TPair l r -> (l :) <$> flattenHoverPair r
+  _ -> Nothing
+
+astHoverFunctDoc :: Typ -> Doc
+astHoverFunctDoc t0 = Group $ first
+  <> Nest 2 (mconcat [Soft <> txt "-> " <> rowD <> d | (rowD, d) <- rest])
+  where
+    (first, rest) = collect t0
+
+    collect (TFunct (Funct i o r)) =
+      let (next, more) = collect o
+          rowD
+            | isEmptyHoverRow r = Empty
+            | otherwise = astHoverRowDoc r <> txt " "
+      in (astHoverTypeDoc i, (rowD, next) : more)
+    collect t = (astHoverTypeDoc t, [])
+
+isEmptyHoverRow :: EffRow -> Bool
+isEmptyHoverRow = \case
+  ERSugar [] Nothing -> True
+  _ -> False
+
+astHoverRecordPropDoc :: RecordTypProp -> Doc
+astHoverRecordPropDoc (RecordTypProp _ mq n t _) =
+  txt (maybe "val" pretty mq) <> txt " " <> txt n <> txt " : "
+    <> astHoverTypeDoc t
+
+astHoverTypeApps :: TypeApps -> Doc
+astHoverTypeApps (TypeApps []) = txt "#[]"
+astHoverTypeApps (TypeApps args) =
+  hoverEnclosed "#[" "]" (map astHoverTypeArgDoc args)
+
+astHoverTypeArgDoc :: TypeArg -> Doc
+astHoverTypeArgDoc = \case
+  TAFlat n -> txt n
+  TACScalar c -> txt (pretty c)
+  TANil -> txt "()"
+  TAArray t -> hoverEnclosed "[" "]" [astHoverTypeArgDoc t]
+  TAParen t -> txt "(" <> astHoverTypeArgDoc t <> txt ")"
+  TAPair l r -> Group $ hoverSep "," [astHoverTypeArgDoc l, astHoverTypeArgDoc r]
+  TAFunct i o ->
+    Group $ astHoverTypeArgDoc i
+      <> Nest 2 (Soft <> txt "-> " <> astHoverTypeArgDoc o)
+  TARecord (RecordTypeArg props) ->
+    hoverEnclosed "#{" "}"
+      [ txt (maybe "val" pretty mq) <> txt " " <> txt n <> txt " : "
+          <> astHoverTypeArgDoc t
+      | RecordTypeArgProp mq n t <- props
+      ]
+  TAMeta v -> txt v
+  TAGenericAlias n apps -> txt n <> astHoverTypeApps apps
+
+astHoverTypeParams :: TypeParams -> Doc
+astHoverTypeParams (TypeParams []) = Empty
+astHoverTypeParams (TypeParams ts) =
+  Group $ txt "[" <> Nest 2 (SoftZero <> hoverSpaced (map txt ts))
+    <> SoftZero <> txt "]"
+
+astHoverEffParams :: EffParams -> Doc
+astHoverEffParams (EffParams [] []) = Empty
+astHoverEffParams (EffParams es rs) =
+  txt "{" <> hoverSpaced (map txt es)
+    <> (if null rs then Empty else txt " | " <> hoverSpaced (map txt rs))
+    <> txt "}"
+
+astHoverRowDoc :: EffRow -> Doc
+astHoverRowDoc = \case
+  ERVar v -> txt ("`" <> v)
+  ERAlias n Nothing -> txt n
+  ERAlias n (Just apps) -> txt n <> astHoverTypeApps apps
+  ERSugar entries tailVar ->
+    let body = hoverSep ";" (map astHoverRowEntryDoc entries)
+        tailPart = case tailVar of
+          Nothing -> Empty
+          Just v
+            | null entries -> txt " | `" <> txt v
+            | otherwise -> Soft <> txt "| `" <> txt v
+    in Group $ Base $
+      txt "{" <> Nest 2 (SoftZero <> body <> tailPart) <> SoftZero <> txt "}"
+
+astHoverRowEntryDoc :: EffRowEntry -> Doc
+astHoverRowEntryDoc = \case
+  EREEffCons (EffCons (ECons n apps)) -> txt n <> maybe Empty astHoverTypeApps apps
+  EREEffCons (EVar v) -> txt ("`" <> v)
+  EREEffRow r -> txt "..." <> astHoverRowDoc r
+
+astHoverDeclarationDoc :: TopLevelStat -> Doc
+astHoverDeclarationDoc = \case
+  TypeDef _ n ts t _ ->
+    Group $ txt "type " <> txt n <> astHoverDeclParams ts
+      <> txt " = " <> astHoverTypeDoc t
+  OpaqueTypeDef _ n ts t _ ->
+    Group $ txt "opaque type " <> txt n <> astHoverDeclParams ts
+      <> txt " = " <> astHoverTypeDoc t
+  RowDef _ n ts row _ ->
+    Group $ txt "row " <> txt n <> astHoverDeclParams ts
+      <> txt " = " <> astHoverRowDoc row
+  EnumDef _ n ts cases _ ->
+    Group $ txt "enum " <> txt n <> astHoverEnumParams ts
+      <> mconcat [Soft <> astHoverEnumCaseDoc c | c <- cases]
+  EffectDef _ n ts ops _ ->
+    Group $ txt "effect " <> txt n <> astHoverDeclParams ts
+      <> Nest 2 (hoverOpsDoc [ txt opName <> txt " : " <> astHoverFunctDoc (TFunct f)
+                             | EffectOp _ opName f _ <- ops
+                             ])
+      <> Soft <> txt "end"
+  ForeignEffectDef _ lib n ops _ ->
+    Group $ txt "foreign '" <> txt lib <> txt "' effect " <> txt n
+      <> Nest 2 (hoverOpsDoc
+          [ txt "'" <> txt sym <> txt "' as " <> txt opName <> txt " : "
+              <> astHoverFunctDoc (TFunct f)
+          | ForeignOperation _ sym opName f _ <- ops
+          ])
+      <> Soft <> txt "end"
+  ForeignTypeDef _ lib n close _ ->
+    Group $ txt "foreign '" <> txt lib <> txt "'"
+      <> Soft <> txt "type " <> txt n <> txt " " <> txt close
+  stat@(FunctDef {}) -> txt (pretty stat)
+  ConstDef _ _ t _ _ -> astHoverTypeDoc t
+
+astHoverDeclParams :: TypeParams -> Doc
+astHoverDeclParams (TypeParams []) = Empty
+astHoverDeclParams (TypeParams ts) = txt " [" <> txt (T.unwords ts) <> txt "]"
+
+astHoverEnumParams :: TypeParams -> Doc
+astHoverEnumParams (TypeParams []) = Empty
+astHoverEnumParams (TypeParams ts) = txt "[" <> txt (T.unwords ts) <> txt "]"
+
+astHoverEnumCaseDoc :: EnumCase -> Doc
+astHoverEnumCaseDoc (EnumCase _ n fields _) =
+  Group $ txt "| " <> txt n
+    <> Nest 2 (mconcat [Soft <> astHoverEnumFieldDoc field | field <- fields])
+  where
+    astHoverEnumFieldDoc (mq, f, t) =
+      txt "(" <> txt (maybe "val" pretty mq) <> txt " " <> txt f
+        <> txt " : " <> astHoverTypeDoc t <> txt ")"
+
+hoverOpsDoc :: [Doc] -> Doc
+hoverOpsDoc [] = Empty
+hoverOpsDoc [d] = Soft <> d
+hoverOpsDoc (d : ds) = Soft <> d <> txt ";" <> hoverOpsDoc ds
+
+coreHoverTypeDoc :: Types.Typ -> Doc
+coreHoverTypeDoc = \case
+  Types.TInt -> txt "Int"
+  Types.TFloat -> txt "Float"
+  Types.TBoolean -> txt "Boolean"
+  Types.TString -> txt "String"
+  Types.TBytes -> txt "Bytes"
+  Types.TNil -> txt "()"
+  Types.TNothing -> txt "Nothing"
+  Types.TCScalar c -> txt (pretty c)
+  Types.TFlat n -> txt n
+  Types.TArray t r ->
+    hoverEnclosed "[" "]" [coreHoverTypeDoc t] <> coreHoverPending r
+  Types.TPair l r fx ->
+    Group (txt "(" <> Nest 1 (hoverSep "," [coreHoverTypeDoc l, coreHoverTypeDoc r])
+      <> SoftZero <> txt ")")
+      <> coreHoverPending fx
+  Types.TFunct f -> coreHoverFunctDoc f
+  Types.TRecord props r ->
+    coreHoverRecordDoc props <> coreHoverPending r
+  Types.TEnum n args -> coreHoverNamedType n args
+  Types.TOpaque _ n args -> coreHoverNamedType n args
+  Types.TForeign _ n -> txt n
+  Types.TForall ts es rs els rls t ->
+    let parts =
+          [ "forall "
+          , if null ts then "" else "[" <> T.unwords (map Types.tasteDisplay ts) <> "]"
+          , if null es && null rs then "" else T.concat
+              [ "{", T.unwords (map Types.tasteDisplay es)
+              , if null rs then "" else " | " <> T.unwords (map Types.tasteDisplay rs)
+              , "}"
+              ]
+          , case (Map.elems els, Map.elems rls) of
+              ([], []) -> ""
+              (els', []) -> T.concat [" to {", T.pack (show els'), "}"]
+              ([], rls') -> T.concat [" to {|", T.pack (show rls'), "}"]
+              (els', rls') -> T.concat [" to {|", T.pack (show els'), " | ", T.pack (show rls'), "}"]
+          , " ==>"
+          ]
+        headDoc = txt (T.concat parts)
+    in if null ts && null es && null rs && Map.null els && Map.null rls
+         then coreHoverTypeDoc t
+         else Group $ headDoc <> Soft <> coreHoverTypeDoc t
+  Types.TVar n -> txt (Types.tasteDisplay n)
+
+coreHoverNamedType :: Text -> [Types.TypeArg] -> Doc
+coreHoverNamedType n args
+  | null args = txt n
+  | otherwise = txt n <> hoverEnclosed "#[" "]" (map coreHoverTypeArgDoc args)
+
+coreHoverFunctDoc :: Types.Funct -> Doc
+coreHoverFunctDoc (Types.Funct i o r) =
+  Group $ coreHoverTypeDoc i
+    <> Nest 2 (Soft <> txt "-> " <> rowD <> next
+        <> mconcat [Soft <> txt "-> " <> moreRow <> d | (moreRow, d) <- rest])
+  where
+    rowD
+      | isEmptyCoreRow r = Empty
+      | otherwise = coreHoverRowDoc r <> txt " "
+    (next, rest) = collect o
+
+    collect (Types.TFunct (Types.Funct j k r2)) =
+      let (next', more) = collect k
+          rowD2
+            | isEmptyCoreRow r2 = Empty
+            | otherwise = coreHoverRowDoc r2 <> txt " "
+      in (coreHoverTypeDoc j, (rowD2, next') : more)
+    collect t = (coreHoverTypeDoc t, [])
+
+isEmptyCoreRow :: Types.EffRow -> Bool
+isEmptyCoreRow = \case
+  Types.RClosed [] -> True
+  _ -> False
+
+coreHoverRecordDoc :: [Types.TRecordProp] -> Doc
+coreHoverRecordDoc props =
+  hoverEnclosed "#{" "}"
+    [ txt (pretty m) <> txt " " <> txt n <> txt " : " <> coreHoverTypeDoc t
+    | Types.TRecordProp m n t _ _ <- props
+    ]
+
+coreHoverPending :: Types.EffRow -> Doc
+coreHoverPending = \case
+  Types.RClosed [] -> Empty
+  r -> txt "@" <> coreHoverRowDoc r
+
+coreHoverRowDoc :: Types.EffRow -> Doc
+coreHoverRowDoc = \case
+  Types.RClosed cons -> hoverBraces (map coreHoverEffConsDoc cons) Empty
+  Types.ROpen cons t ->
+    hoverBraces (map coreHoverEffConsDoc cons)
+      ((if null cons then txt " | `" else Soft <> txt "| `")
+        <> txt (Types.tasteDisplay t))
+  Types.RVar t -> txt ("`" <> Types.tasteDisplay t)
+
+hoverBraces :: [Doc] -> Doc -> Doc
+hoverBraces cons tailPart =
+  Group $ Base $
+    txt "{" <> Nest 2 (SoftZero <> hoverSep ";" cons <> tailPart)
+      <> SoftZero <> txt "}"
+
+coreHoverEffConsDoc :: Types.EffCons -> Doc
+coreHoverEffConsDoc = \case
+  Types.EffCons (Types.ECons n args)
+    | null args -> txt n
+    | otherwise -> txt n <> txt "[" <> hoverSep ";" (map coreHoverTypeArgDoc args) <> txt "]"
+  Types.EVar t -> txt ("`" <> Types.tasteDisplay t)
+
+coreHoverTypeArgDoc :: Types.TypeArg -> Doc
+coreHoverTypeArgDoc = \case
+  Types.TAInt -> txt "Int"
+  Types.TAFloat -> txt "Float"
+  Types.TABoolean -> txt "Boolean"
+  Types.TAString -> txt "String"
+  Types.TABytes -> txt "Bytes"
+  Types.TANil -> txt "()"
+  Types.TANothing -> txt "Nothing"
+  Types.TACScalar c -> txt (pretty c)
+  Types.TAFlat n -> txt n
+  Types.TAArray t -> hoverEnclosed "[" "]" [coreHoverTypeArgDoc t]
+  Types.TAPair l r ->
+    Group (txt "(" <> Nest 1 (hoverSep "," [coreHoverTypeArgDoc l, coreHoverTypeArgDoc r])
+      <> SoftZero <> txt ")")
+  Types.TAFunct i o ->
+    Group $ coreHoverTypeArgDoc i
+      <> Nest 2 (Soft <> txt "-> " <> coreHoverTypeArgDoc o)
+  Types.TARecord props ->
+    hoverEnclosed "#{" "}"
+      [ txt (pretty m) <> txt " " <> txt n <> txt " : " <> coreHoverTypeArgDoc t
+      | Types.TARecordProp m n t <- props
+      ]
+  Types.TAEnum n args -> coreHoverNamedType n args
+  Types.TAOpaque _ n args -> coreHoverNamedType n args
+  Types.TAForeign _ n -> txt n
+  Types.TAVar v -> txt (Types.tasteDisplay v)

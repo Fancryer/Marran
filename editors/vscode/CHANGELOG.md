@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.10 - 2027-01-02
+
+- Render hover signatures with theme-coloured HTML and make transparent type
+  aliases clickable: clicking one expands that occurrence by one level in
+  place, nested aliases stay clickable, and clicking again collapses it.  The
+  signature is reformatted with explicit line breaks after each expansion,
+  updates in place without a hide/reopen gap, and keeps its expanded state in
+  the command links instead of leaking it to later hovers.
+- Draw one code background around the whole signature block at a stable width
+  instead of a separate strip for every line or shrink-wrapping when aliases
+  expand.
+- Default `editor.hover.above` to `false` for Marran so an expanded hover
+  grows downward in place instead of jumping from above the line to below it.
+- Add the compact Mårran emblem as the extension icon and as the light/dark
+  default language icon for `.marr` files.
+
 ## 0.1.9 - 2027-01-01
 
 - Make the `Source` link in structured hover clickable: register the

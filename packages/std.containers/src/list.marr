@@ -21,6 +21,8 @@ module List [
   any
   all
   find
+  find_index
+  index_of
   elem
   to_array
   of_array
@@ -112,6 +114,16 @@ funct all [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R Boolean =
 
 funct find [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R Maybe#[A] =
   match l to | #Nil => None | #Cons x xs => if p x then Some x else find p xs
+
+funct find_index_go [A] {| R} (p A -> `R Boolean) (i Int) (l List#[A]) : `R Maybe#[Int] =
+  match l to
+  | #Nil => None
+  | #Cons x xs => if p x then Some i else find_index_go p (i `+` 1) xs
+
+funct find_index [A] {| R} (p A -> `R Boolean) (l List#[A]) : `R Maybe#[Int] =
+  find_index_go p 0 l
+
+funct index_of [A] (x A) (l List#[A]) : Maybe#[Int] = find_index (== x) l
 
 funct elem [A] (x A) (l List#[A]) : Boolean = any (== x) l
 

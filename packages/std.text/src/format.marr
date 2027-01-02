@@ -4,6 +4,7 @@ module Format [
   text
   int
   float
+  fixed
   boolean
   pad_left
   pad_right
@@ -17,7 +18,8 @@ module Format [
 
 import @native Output [say sayn]
 import @native Strings [++ join chars]
-import @native Numbers [+ -]
+import @native Numbers [+ - * < quot rem *. -. >=. <. abs. to_int to_float]
+import @native Booleans [||]
 import @native Conv [show ==]
 import @native Error [error]
 import array
@@ -34,6 +36,36 @@ funct text (s String) : Builder = [s]
 funct int (n Int) : Builder = [show n]
 
 funct float (x Float) : Builder = [show x]
+
+//| Format a finite Float with exactly @digits@ decimal places, rounding
+//|   halves away from zero; non-finite values keep their `show` spelling and a
+//|   non-positive count means no fractional digits.
+funct fixed (digits Int) (x Float) : Builder =
+  val rendered = show x;
+  if ((rendered `==` 'NaN') `||` (rendered `==` 'Infinity')) `||`
+    (rendered `==` '-Infinity')
+  then
+    [rendered]
+  else
+    (val places = if digits `<` 1 then 0 else digits;
+     val scale = pow10 places;
+     val negative = x `<.` 0.0;
+     val scaled = (abs. x) `*.` (to_float scale);
+     val whole = to_int scaled;
+     val fraction = scaled `-.` (to_float whole);
+     val rounded = if fraction `>=.` 0.5 then whole `+` 1 else whole;
+     val integer_part = quot rounded scale;
+     val fraction_part = rem rounded scale;
+     val sign = if negative then '-' else '';
+     val fraction_text =
+       if places `==` 0 then
+         ''
+       else
+         '.' `++` text::pad_left places '0' (show fraction_part);
+     [sign `++` show integer_part `++` fraction_text]
+    )
+
+funct pow10 (n Int) : Int = if n `<` 1 then 1 else 10 `*` pow10 (n `-` 1)
 
 funct boolean (b Boolean) : Builder = [show b]
 

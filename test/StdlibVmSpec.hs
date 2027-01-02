@@ -178,13 +178,15 @@ probes =
   , probe "array" (Just (stdlibUnit "array" "index_of"))
       [ "import array ["
       , "  last as array_last reverse as array_reverse"
-      , "  index_of as array_index_of"
+      , "  index_of as array_index_of is_empty as array_is_empty"
       , "]"
       ]
       [ "sayn (array_reverse [1, 2, 3]);"
       , "sayn (array_index_of 2 [1, 2, 3]);"
       , "sayn (array_index_of 9 [1, 2, 3]);"
       , "sayn (array_last [4, 5]);"
+      , "sayn (array_is_empty []);"
+      , "sayn (array_is_empty [1]);"
       , "()"
       ]
 
@@ -217,11 +219,13 @@ probes =
       [ "import bytes ["
       , "  of_array as bts_of_array to_array as bts_to_array"
       , "  check as bts_check compare as bts_compare"
+      , "  ends_with as bts_ends_with"
       , "]"
       ]
       [ "sayn (bts_to_array (bts_of_array [65, 66, 67]));"
       , "sayn (bts_compare (bts_of_array [1]) (bts_of_array [2]));"
       , "sayn (bts_check [1, 256]);"
+      , "sayn (bts_ends_with (bts_of_array [66, 67]) (bts_of_array [65, 66, 67]));"
       , "()"
       ]
 
@@ -276,11 +280,12 @@ probes =
   , probe "format" (Just (stdlibUnit "format" "format"))
       [ "import format ["
       , "  text as fmt_text pad_left as fmt_pad_left build as fmt_build"
-      , "  format as fmt"
+      , "  format as fmt fixed as fmt_fixed"
       , "]"
       ]
       [ "sayn (fmt '{} {}' ['a', 'b']);"
       , "sayn (fmt_build (fmt_pad_left 5 '.' (fmt_text 'ab')));"
+      , "sayn (fmt_build (fmt_fixed 2 3.14159));"
       , "()"
       ]
 
@@ -331,10 +336,15 @@ probes =
       [ "import list ["
       , "  of_array as list_of_array to_array as list_to_array"
       , "  reverse as list_reverse map as list_map"
+      , "  find_index as list_find_index index_of as list_index_of"
+      , "  is_empty as list_is_empty"
       , "]"
       ]
       [ "sayn (list_to_array (list_reverse (list_of_array [1, 2, 3])));"
       , "sayn (list_to_array (list_map {x = + x 1} (list_of_array [1, 2])));"
+      , "sayn (list_find_index {x = x `==` 2} (list_of_array [1, 2, 3]));"
+      , "sayn (list_index_of 3 (list_of_array [1, 2, 3]));"
+      , "sayn (list_is_empty (list_of_array []));"
       , "()"
       ]
 
@@ -355,6 +365,7 @@ probes =
       [ "import map ["
       , "  of_array as map_of_array to_array as map_to_array"
       , "  insert as map_insert lookup as map_lookup"
+      , "  is_empty as map_is_empty"
       , "]"
       , "import ordering [compare_int as ord_compare_int]"
       ]
@@ -363,6 +374,8 @@ probes =
       , "sayn (map_to_array m);"
       , "sayn (map_lookup 2 m);"
       , "sayn (map_lookup 9 m);"
+      , "sayn (map_is_empty m);"
+      , "sayn (map_is_empty (map_of_array ord_compare_int []));"
       , "()"
       ]
 
@@ -452,10 +465,14 @@ probes =
       ]
 
   , probe "random" (Just (stdlibUnit "random" "random_int"))
-      [ "import random [seed as rnd_seed random_int as rnd_int]" ]
+      [ "import random ["
+      , "  seed as rnd_seed random_int as rnd_int shuffle as rnd_shuffle"
+      , "]"
+      ]
       [ "sayn (rnd_seed 42);"
       , "sayn (rnd_int 0 1000000);"
       , "sayn (rnd_int 0 1000000);"
+      , "sayn (rnd_shuffle []);"
       , "()"
       ]
 
@@ -479,12 +496,15 @@ probes =
       [ "import set ["
       , "  of_array as set_of_array to_array as set_to_array"
       , "  insert as set_insert member as set_member"
+      , "  is_empty as set_is_empty"
       , "]"
       , "import ordering [compare_int as ord_compare_int]"
       ]
       [ "val s = set_insert 4 (set_of_array ord_compare_int [2, 1, 2, 3]);"
       , "sayn (set_to_array s);"
       , "sayn (set_member 2 s);"
+      , "sayn (set_is_empty s);"
+      , "sayn (set_is_empty (set_of_array ord_compare_int []));"
       , "()"
       ]
 
@@ -516,14 +536,22 @@ probes =
       ]
 
   , probe "time" (Just (stdlibUnit "time" "to_iso8601"))
-      [ "import time ["
+      [ "import either [Either Left Right]"
+      , "import time ["
       , "  DateTime of_unix_ms as time_from"
       , "  to_iso8601 as time_iso to_rfc3339 as time_rfc"
+      , "  parse_iso8601 as time_parse_iso days_in_month as time_days"
+      , "  validate as time_validate"
       , "]"
       ]
       [ "sayn (time_iso (time_from 0));"
       , "sayn (time_iso (time_from 1700000000123));"
       , "sayn (time_rfc (time_from 1700000000123));"
+      , "sayn (match (time_parse_iso (time_iso (time_from 0))) to"
+      , "  | #Left e => e"
+      , "  | #Right dt => time_iso dt);"
+      , "sayn (time_days 2024 2);"
+      , "sayn (time_validate (time_from 0));"
       , "()"
       ]
   ]

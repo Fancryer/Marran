@@ -198,7 +198,7 @@ body[data-md-color-scheme="slate"] ::selection {
    Reference manual title page and chapter pages.
    --------------------------------------------------------------------------- */
 
-.manual-hero {
+.hero {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -219,8 +219,8 @@ body[data-md-color-scheme="slate"] ::selection {
     inset 0 0 0 0.05rem rgba(255, 255, 255, 0.65);
 }
 
-.manual-hero::before,
-.manual-hero::after {
+.hero::before,
+.hero::after {
   content: "";
   position: absolute;
   width: 7.5rem;
@@ -230,17 +230,17 @@ body[data-md-color-scheme="slate"] ::selection {
   pointer-events: none;
 }
 
-.manual-hero::before {
+.hero::before {
   top: -4.6rem;
   left: -3.2rem;
 }
 
-.manual-hero::after {
+.hero::after {
   right: -3.2rem;
   bottom: -4.9rem;
 }
 
-body[data-md-color-scheme="slate"] .manual-hero {
+body[data-md-color-scheme="slate"] .hero {
   border-color: rgba(158, 217, 245, 0.24);
   background:
     radial-gradient(circle at 15% 20%, rgba(158, 217, 245, 0.22) 0, rgba(158, 217, 245, 0) 34%),
@@ -251,16 +251,16 @@ body[data-md-color-scheme="slate"] .manual-hero {
     inset 0 0 0 0.05rem rgba(158, 217, 245, 0.08);
 }
 
-body[data-md-color-scheme="slate"] .manual-hero::before,
-body[data-md-color-scheme="slate"] .manual-hero::after {
+body[data-md-color-scheme="slate"] .hero::before,
+body[data-md-color-scheme="slate"] .hero::after {
   border-color: rgba(158, 217, 245, 0.16);
 }
 
-.manual-hero p {
+.hero p {
   margin: 0;
 }
 
-.md-typeset .manual-hero img.manual-wordmark {
+.md-typeset .hero img.hero-wordmark {
   display: block;
   width: min(100%, 19rem);
   height: auto;
@@ -269,23 +269,23 @@ body[data-md-color-scheme="slate"] .manual-hero::after {
   background: none;
 }
 
-.md-typeset .manual-hero img.manual-wordmark--light {
+.md-typeset .hero img.hero-wordmark--light {
   display: block;
 }
 
-.md-typeset .manual-hero img.manual-wordmark--dark {
+.md-typeset .hero img.hero-wordmark--dark {
   display: none;
 }
 
-body[data-md-color-scheme="slate"] .md-typeset .manual-hero img.manual-wordmark--light {
+body[data-md-color-scheme="slate"] .md-typeset .hero img.hero-wordmark--light {
   display: none;
 }
 
-body[data-md-color-scheme="slate"] .md-typeset .manual-hero img.manual-wordmark--dark {
+body[data-md-color-scheme="slate"] .md-typeset .hero img.hero-wordmark--dark {
   display: block;
 }
 
-.manual-hero__kicker {
+.hero__kicker {
   color: #2f7596;
   font-size: 0.68rem;
   font-weight: 700;
@@ -294,12 +294,13 @@ body[data-md-color-scheme="slate"] .md-typeset .manual-hero img.manual-wordmark-
   text-transform: uppercase;
 }
 
-body[data-md-color-scheme="slate"] .manual-hero__kicker {
+body[data-md-color-scheme="slate"] .hero__kicker {
   color: #9ed9f5;
 }
 
 /* Shared content styles: the guide, reference pages and manual speak the same
-   visual language, while the hero and status badge stay manual-only. */
+   visual language; the home and manual title pages share the hero, while the
+   status badge stays manual-only. */
 
 .md-typeset h1 {
   color: #173a50;
@@ -572,11 +573,11 @@ body[data-md-color-scheme="slate"] .md-typeset .grid > .card:hover {
 }
 
 @media screen and (max-width: 44.9375em) {
-  .manual-hero {
+  .hero {
     padding: 1.55rem 1rem 1.25rem;
   }
 
-  .md-typeset .manual-hero img.manual-wordmark {
+  .md-typeset .hero img.hero-wordmark {
     width: min(100%, 14rem);
   }
 }

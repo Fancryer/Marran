@@ -22,6 +22,7 @@ module Array [
   ]
   init
   make
+  is_empty
   reverse
   last
   find
@@ -36,6 +37,8 @@ import @native Conv [==]
 import maybe [Maybe]
 
 funct last [A] (a [A]) : {Error} A = Arrays::at a $ Arrays::length a `-` 1
+
+funct is_empty [A] (a [A]) : Boolean = Arrays::empty a
 
 funct init [A] (n Int) (x A) : [A] = to_array $ list::init n x
 

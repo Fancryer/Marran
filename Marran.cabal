@@ -5,7 +5,7 @@ cabal-version: 2.2
 -- see: https://github.com/sol/hpack
 
 name:           Marran
-version:        0.3.0.8
+version:        0.3.0.9
 description:    Please see the README on GitHub at <https://github.com/Fancryer/Marran#readme>
 homepage:       https://fancryer.github.io/Marran/
 bug-reports:    https://github.com/Fancryer/Marran/issues
@@ -104,6 +104,7 @@ library
       ForeignPolicy
       Format
       FormatCli
+      HoverInteractive
       Ilyn
       Infer
       Interpreter
@@ -215,6 +216,7 @@ executable marran
       Marran
     , QuickCheck
     , SHA
+    , aeson
     , base >=4.7 && <5
     , bytestring
     , comonad

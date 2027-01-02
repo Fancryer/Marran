@@ -73,16 +73,16 @@ The source modules add types and functions that the natives do not provide:
 | `maybe` | `Maybe`, `map`, `and_then`, `or_else`, the unwraps and `to_array` |
 | `either` | `Either`, both-side maps, `and_then`/`or_else`, `swap`, the conversions to `Maybe` |
 | `prelude` | the types, their constructors and the unambiguous predicates in one import |
-| `array` | the native array functions plus `last`, `reverse`, `find`, `find_index`, `index_of`, `init` and `make` |
-| `list` | a linked `List`, its `init`/`make` constructors, folds and the usual list operations |
+| `array` | the native array functions plus `last`, `reverse`, `find`, `find_index`, `index_of`, `init`, `make` and `is_empty` |
+| `list` | a linked `List`, its `init`/`make` constructors, `find_index`/`index_of`, folds and the usual list operations |
 | `iter` | a lazy `Iter` stream: `init`/`make`, `take`, `drop`, `take_while`, `drop_while`, `map`, `filter`, `zip`, `chain`, `enumerate`, `iterate`, `cycle` and folds |
 | `map` | a key-value container that stores its key comparator |
 | `set` | the key-only counterpart of `map` |
 | `text` | code-point length, splitting, padding and comparison |
-| `bytes` | an opaque, contiguous byte string |
+| `bytes` | an opaque, contiguous byte string with `ends_with` |
 | `encoding` | UTF-8, hex and base64, with total decoders |
 | `parse` | `parse_text` and the concrete parsers built on it |
-| `format` | builders and `{}` templates |
+| `format` | builders, fixed-precision floats and `{}` templates |
 | `json` | the `Json` tree, its parser and typed accessors |
 | `csv` | RFC 4180 rows, with line and column errors |
 | `regex` | a Thompson NFA with `matches`, `find` and `replace` |
@@ -90,12 +90,12 @@ The source modules add types and functions that the natives do not provide:
 | `sort` | stable comparison and radix sorts |
 | `random` | checked bounds, choice and shuffle |
 | `io` | the standard streams, typed reads and EOF-aware line loops |
-| `file` | total `Either` wrappers over the native file and directory operations, plus `is_file`, `is_dir` and `walk` |
+| `file` | total `Either` wrappers over the native file and directory operations, plus `is_file`, `is_dir`, `walk` and `copy` |
 | `path` | lexical POSIX paths: join, split, normalize, basename, extension |
 | `args` | flags, options and positionals over `System.args` |
 | `env` | total `Maybe` access, removal and enumeration of the environment |
 | `process` | run a child directly, capture text or bytes, feed stdin and check its code |
-| `time` | the clocks, the local offset, civil dates and ISO 8601/RFC 3339 formatting |
+| `time` | the clocks, the local offset, civil dates, validation and ISO 8601/RFC 3339 formatting and parsing |
 | `test` | row-polymorphic cases, assertions, a runner and the `marran test` entry point |
 | `log` | four levels with a threshold and the `MARR_LOG_LEVEL` default |
 | `net` | `Either` wrappers over blocking TCP, including `recv_all` and `recv_line` |
@@ -175,7 +175,8 @@ child process and `time` for clocks and civil dates.
   `read_lines` and `read_all`, the typed reads, and `esay`/`esayn` for
   standard error.  The standard output is the native `say`/`sayn`.
 - `file` turns every host failure into a `Left` and keeps `exists` total.
-  `read_lines` and `write_lines` use `text.lines` and a trailing newline.
+  `read_lines` and `write_lines` use `text.lines` and a trailing newline;
+  `copy` copies bytes to a target and replaces it.
 - `path` is pure and lexical: `/` is the separator, `join` keeps an absolute
   second argument, and `normalize` resolves `.` and `..` without touching the
   filesystem.
@@ -183,8 +184,9 @@ child process and `time` for clocks and civil dates.
   it does not read `marr.av` itself.
 - `env` distinguishes an unset variable from an empty one on hosts that can,
   and `process` runs a command without a shell and captures both streams.
-- `time` converts milliseconds to civil dates in Mårran.  There is no IANA
-  time-zone database; `now` uses the host's current offset.
+- `time` converts milliseconds to civil dates in Mårran, validates dates,
+  clocks and offsets, and formats or parses ISO 8601 and RFC 3339.  There is
+  no IANA time-zone database; `now` uses the host's current offset.
 
 ### 2.4 Testing and logging
 
@@ -359,8 +361,8 @@ number draw the same sequence.
 
 `Time` gives the CPU time in milliseconds, a monotonic clock, wall-clock
 milliseconds since the epoch, the host's current offset and a microsecond
-`sleep`.  The source module `time` adds `sleep_ms`, civil dates and ISO 8601
-and RFC 3339 formatting.
+`sleep`.  The source module `time` adds `sleep_ms`, civil dates, validators and
+exact ISO 8601 and RFC 3339 formatting and parsing.
 
 `Env`, `File`, `Process` and `System` are the host interface: `get_env` returns
 the empty string for a missing variable, `env_has` tells "unset" from "set to

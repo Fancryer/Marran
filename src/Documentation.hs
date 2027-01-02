@@ -10,10 +10,14 @@ module Documentation
   , HoverSource(..)
   , plainHover
   , hoverMarkdown
+  , hoverMarkdownWithSignature
   , hoverHtml
   , escapeMarkdown
+  , escapeHtml
   , codeBlock
   , sourceUri
+  , commandUri
+  , jsonString
   ) where
 
 import Data.ByteString (ByteString)
@@ -64,7 +68,12 @@ plainHover signature = Hover
 --   the fixed order: signature, @Defined in@, documentation, examples and the
 --   @Source@ link.  Text that came from a package is escaped as plain text.
 hoverMarkdown :: Hover -> Text
-hoverMarkdown hover = T.intercalate "\n\n" (filter (not . T.null) sections)
+hoverMarkdown hover =
+  hoverMarkdownWithSignature (codeBlock (hoverSignature hover)) hover
+
+hoverMarkdownWithSignature :: Text -> Hover -> Text
+hoverMarkdownWithSignature signature hover =
+  T.intercalate "\n\n" (filter (not . T.null) sections)
   where
     sections =
       [ signatureSection hover
@@ -76,7 +85,7 @@ hoverMarkdown hover = T.intercalate "\n\n" (filter (not . T.null) sections)
 
     signatureSection h
       | T.null (hoverSignature h) = ""
-      | otherwise = codeBlock (hoverSignature h)
+      | otherwise = signature
 
     definedSection target = "Defined in " <> escapeMarkdown target
 
@@ -160,17 +169,18 @@ escapeHtml = T.concatMap escapeChar
 --   server resolves the file (including a materialised stdlib source) to an
 --   absolute path before rendering.
 sourceUri :: HoverSource -> Text
-sourceUri src =
-  "command:marr.openSource?" <> percentEncode (sourceArguments src)
-
-sourceArguments :: HoverSource -> Text
-sourceArguments src = T.concat [
-    "[",
-    jsonString (T.pack (hoverSourceFile src)),
-    ",", T.pack (show (hoverSourceLine src)),
-    ",", T.pack (show (hoverSourceColumn src)),
-    "]"
+sourceUri src = commandUri "marr.openSource"
+  [ jsonString (T.pack (hoverSourceFile src))
+  , T.pack (show (hoverSourceLine src))
+  , T.pack (show (hoverSourceColumn src))
   ]
+
+-- | A command URI whose arguments are JSON snippets in an array.  Numbers
+--   are given as their JSON spelling and strings through 'jsonString'.
+commandUri :: Text -> [Text] -> Text
+commandUri command arguments =
+  "command:" <> command <> "?"
+    <> percentEncode ("[" <> T.intercalate "," arguments <> "]")
 
 jsonString :: Text -> Text
 jsonString value = "\"" <> T.concatMap escape value <> "\""

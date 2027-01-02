@@ -7,6 +7,7 @@ module Map [
   member
   delete
   size
+  is_empty
   keys
   values
   to_array
@@ -104,6 +105,7 @@ funct delete_in [K V] (cmp K -> K -> Ordering) (k K) (ts [K, V]) : [K, V] =
     | #GT => concat [[(key, value)], delete_in cmp k rest]
 
 funct size [K V] (r Map#[K; V]) : Int = length r@m
+funct is_empty [K V] (r Map#[K; V]) : Boolean = length r@m `==` 0
 funct keys [K V] (r Map#[K; V]) : [K] = array::map fst r@m
 funct values [K V] (r Map#[K; V]) : [V] = array::map snd r@m
 

@@ -20,6 +20,9 @@ import Control.Concurrent.STM
 import Control.Exception (AsyncException, SomeException, fromException, throwIO, try)
 import Control.Monad (forM, forM_, join, void, when)
 import Control.Monad.IO.Class (liftIO)
+import qualified Data.Aeson as J
+import qualified Data.Aeson.Types as JT
+import Data.Proxy (Proxy(..))
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -41,6 +44,7 @@ import ForeignPolicy (ForeignPolicy, emptyForeignPolicy)
 import qualified Config as Cfg
 import qualified Format
 import qualified Lsp.Analysis as A
+import qualified HoverInteractive
 import qualified Lsp.Position as P
 import qualified Lsp.SemanticTokens as ST
 import qualified Lsp.StdlibCache as StdlibCache
@@ -74,6 +78,7 @@ data ServerConfig = ServerConfig
   , serverWarnings    :: TVar WarningSettings
   , serverForeign     :: TVar ForeignPolicy
   , serverCache       :: TVar (Map.Map FilePath CachedAnalysis)
+  , serverInteractive :: TVar Bool
   }
 
 -- | One whole-program result kept for a document whose text and imports have
@@ -108,8 +113,9 @@ runLanguageServer = do
   warnings <- newTVarIO allWarningsOff
   foreignPolicy <- newTVarIO emptyForeignPolicy
   cache <- newTVarIO Map.empty
+  interactive <- newTVarIO False
   runServer (definition
-    (ServerConfig docs jobs generations root modules warnings foreignPolicy cache))
+    (ServerConfig docs jobs generations root modules warnings foreignPolicy cache interactive))
 
 definition :: ServerConfig -> ServerDefinition ServerConfig
 definition config = ServerDefinition
@@ -136,12 +142,16 @@ definition config = ServerDefinition
 
 initialize :: LanguageContextEnv ServerConfig -> M.TMessage M.Method_Initialize
            -> IO (Either (M.TResponseError M.Method_Initialize) (LanguageContextEnv ServerConfig))
-initialize env _request = do
+initialize env request = do
+  config <- runLspT env getConfig
+  let interactive = case request of
+        M.TRequestMessage _ _ _ L.InitializeParams { L._initializationOptions = initOptions } ->
+          initializationInteractive initOptions
+  atomically $ writeTVar (serverInteractive config) interactive
   root <- runLspT env getRootPath
   case root of
     Nothing -> pure ()
     Just dir -> do
-      config <- runLspT env getConfig
       atomically $ writeTVar (serverRoot config) (Just dir)
       -- The loader looks for bundled modules and `marr.av` relative to the
       -- process, so the process should stand where the project is.
@@ -153,7 +163,22 @@ initialize env _request = do
         writeTVar (serverForeign config) foreignPolicy
   pure (Right env)
 
--- | The module directories and unused-warning settings from @marr.av@.  A
+newtype InitializationOptions = InitializationOptions
+  { ioInteractiveHover :: Bool
+  }
+
+instance J.FromJSON InitializationOptions where
+  parseJSON = J.withObject "initializationOptions" $ \o ->
+    InitializationOptions <$> o J..:? "interactiveHover" J..!= False
+
+initializationInteractive :: Maybe J.Value -> Bool
+initializationInteractive Nothing = False
+initializationInteractive (Just value) =
+  case J.fromJSON value of
+    JT.Success parsed -> ioInteractiveHover parsed
+    JT.Error _ -> False
+
+-- | The module directories and unused-warning settings from @marr@.  A
 --   missing or unreadable configuration means the root and warnings off,
 --   which the loader already searches; a broken configuration is reported by
 --   the command line, not by the editor.
@@ -202,6 +227,9 @@ handlers = mconcat
   , requestHandler M.SMethod_TextDocumentCodeAction codeActionHandler
   , requestHandler M.SMethod_TextDocumentFormatting formattingHandler
   , requestHandler M.SMethod_TextDocumentSemanticTokensFull semanticTokensHandler
+  , requestHandler
+      (M.SMethod_CustomMethod (Proxy :: Proxy "marr/interactiveHover"))
+      interactiveHoverHandler
   ]
 
 withNotification
@@ -471,21 +499,95 @@ hoverHandler
   -> LspM ServerConfig ()
 hoverHandler (M.TRequestMessage _ _ _ params) respond = do
   outcome <- trySync (hoverResult params)
+  config <- getConfig
+  interactive <- liftIO $ readTVarIO (serverInteractive config)
   case outcome of
-    Right (Just (analysis, hover)) -> do
+    Right (Just (path, analysis, hover)) -> do
       opened <- liftIO (StdlibCache.openableHover (A.sourceFor analysis) hover)
+      let markdown = fromMaybe (A.hoverMarkdown opened) $
+            if interactive
+              then HoverInteractive.renderInteractiveHover analysis
+                (documentUri params) (positionLine (positionOf params))
+                (positionCharacter (positionOf params))
+                (hoverAliasModule path hover) opened []
+              else Nothing
       respond . Right . L.InL $ L.Hover
-        { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown (A.hoverMarkdown opened))
+        { L._contents = L.InL (L.MarkupContent L.MarkupKind_Markdown markdown)
         , L._range = fmap toLspRange (A.hoverRange hover)
         }
     _ -> respond . Right $ L.InR L.Null
+  where
+    positionOf L.HoverParams { L._position = position } = position
+    documentUri L.HoverParams { L._textDocument = document } =
+      L.getUri (identifierUri document)
 
-hoverResult :: L.HoverParams -> LspM ServerConfig (Maybe (A.Analysis, A.Hover))
+hoverResult :: L.HoverParams -> LspM ServerConfig (Maybe (FilePath, A.Analysis, A.Hover))
 hoverResult params = case params of
   L.HoverParams { L._textDocument = document, L._position = position } ->
     join <$> withAnalysis document (\path analysis ->
-      pure $ fmap (\hover -> (analysis, hover))
+      pure $ fmap (\hover -> (path, analysis, hover))
         (A.hoverAt analysis path (toAnalysisPosition position)))
+
+hoverAliasModule :: FilePath -> A.Hover -> FilePath
+hoverAliasModule documentPath hover =
+  case A.hoverSource hover of
+    Just source -> normalise (A.hoverSourceFile source)
+    Nothing -> normalise documentPath
+
+type InteractiveHoverMethod =
+  M.Method_CustomMethod "marr/interactiveHover" :: M.Method M.ClientToServer M.Request
+
+-- | Re-render an interactive hover with a set of expanded alias occurrences.
+interactiveHoverHandler
+  :: M.TRequestMessage InteractiveHoverMethod
+  -> (Either (M.TResponseError InteractiveHoverMethod)
+        (M.MessageResult InteractiveHoverMethod)
+      -> LspM ServerConfig ())
+  -> LspM ServerConfig ()
+interactiveHoverHandler (M.TRequestMessage _ _ _ params) respond = do
+  outcome <- trySync (interactiveHoverResult params)
+  respond . Right $ case outcome of
+    Right (Just markdown) -> J.String markdown
+    _ -> J.Null
+
+data InteractiveHoverParams = InteractiveHoverParams
+  { ihpUri       :: Text
+  , ihpLine      :: Int
+  , ihpCharacter :: Int
+  , ihpExpanded  :: [Text]
+  }
+
+instance J.FromJSON InteractiveHoverParams where
+  parseJSON = J.withObject "marr/interactiveHover" $ \o ->
+    InteractiveHoverParams
+      <$> o J..: "uri"
+      <*> o J..: "line"
+      <*> o J..: "character"
+      <*> o J..:? "expanded" J..!= []
+
+interactiveHoverResult :: J.Value -> LspM ServerConfig (Maybe Text)
+interactiveHoverResult value = case J.fromJSON value of
+  JT.Error _ -> pure Nothing
+  JT.Success params -> do
+    config <- getConfig
+    interactive <- liftIO $ readTVarIO (serverInteractive config)
+    if not interactive
+      then pure Nothing
+      else do
+        let document = L.TextDocumentIdentifier (L.Uri (ihpUri params))
+            position = P.Position (ihpLine params) (ihpCharacter params)
+        result <- withAnalysis document $ \path analysis ->
+          case A.hoverAt analysis path position of
+            Nothing -> pure Nothing
+            Just hover -> do
+              opened <- liftIO (StdlibCache.openableHover (A.sourceFor analysis) hover)
+              let aliasModule = hoverAliasModule path hover
+                  markdown = fromMaybe (A.hoverMarkdown opened) $
+                    HoverInteractive.renderInteractiveHover analysis
+                      (ihpUri params) (ihpLine params) (ihpCharacter params)
+                      aliasModule opened (ihpExpanded params)
+              pure (Just markdown)
+        pure (join result)
 
 definitionHandler
   :: M.TRequestMessage M.Method_TextDocumentDefinition

@@ -61,6 +61,7 @@ import qualified Data.Text as T
 import System.FilePath (dropExtension, makeRelative, normalise, splitDirectories, takeDirectory, takeFileName)
 
 import Documentation (Hover(..), HoverBlock(..), HoverSource(..), plainHover, hoverMarkdown)
+import qualified Format
 import qualified Ast
 import qualified Parser as P
 import Lexer (LToken(..))
@@ -489,7 +490,7 @@ syntaxHover analysis file position = do
   ast <- either (const Nothing) Just (P.parseFromTextNamed file P.chunk src)
   let word = synText token
       exps = astExpressions ast
-      plain span' typ = (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src span') }
+      plain span' typ = (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src span') }
       typeOfExp e = do
         expr <- typedExprAt analysis file (Ast.expSpan e)
         either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
@@ -652,7 +653,7 @@ ifHover ast src token exps typeOfExp =
         , rangeStart (rangeOfSpan src sp) == synPos token
         ]
       typ <- typeOfExp e
-      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
+      pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
     guardIf = do
       guardExp <- pickEarliest (rangeStart . rangeOfSpan src . Ast.expSpan)
         [ g
@@ -661,7 +662,7 @@ ifHover ast src token exps typeOfExp =
         , posLine (synEnd token) == posLine (guardStart g)
         ]
       typ <- typeOfExp guardExp <|> Just Types.TBoolean
-      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan guardExp)) }
+      pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan guardExp)) }
     guardStart g = rangeStart (rangeOfSpan src (Ast.expSpan g))
 
 guardExpressions :: Ast.Chunk -> [Ast.Exp]
@@ -683,7 +684,7 @@ elseHover src token exps typeOfExp = do
     , synEnd token <= rangeStart (rangeOfSpan src (Ast.expSpan el))
     ]
   typ <- typeOfExp el
-  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan el)) }
+  pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan el)) }
 
 thenHover :: Analysis -> FilePath -> Text -> SynToken -> [Ast.Exp]
   -> (Ast.Exp -> Maybe Types.Typ) -> (Ast.Block -> Maybe Types.Typ) -> Maybe Hover
@@ -698,7 +699,7 @@ thenHover analysis file src token exps typeOfExp typeOfBlock =
         , synEnd token <= rangeStart (rangeOfSpan src (Ast.expSpan th))
         ]
       typ <- typeOfExp th
-      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan th)) }
+      pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan th)) }
     handlerThen = do
       (e, thenBlock) <- pickSmallest (\(exp, _) -> Ast.expSpan exp)
         [ (e, thenBlock)
@@ -716,7 +717,7 @@ thenHover analysis file src token exps typeOfExp typeOfBlock =
       let endRange = case nextTokenAfter file src (synEnd token) of
             Just binder -> Range (synPos token) (synEnd binder)
             Nothing -> synRange token
-      pure (plainHover (pretty typ)) { hoverRange = Just endRange }
+      pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just endRange }
 
 handlerThenType :: Analysis -> FilePath -> Ast.Exp -> Maybe Types.Typ
 handlerThenType analysis file (Ast.Exp sp (Ast.NUnder _)) = do
@@ -736,7 +737,7 @@ wholeLetUsing src token exps typeOfExp = do
     , withinPosition src (Ast.expSpan e) (synPos token)
     ]
   typ <- typeOfExp e
-  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
+  pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
 
 letUsingMatches :: SynToken -> Ast.ExpNode -> Bool
 letUsingMatches token = \case
@@ -752,7 +753,7 @@ underHover src token exps typeOfExp = do
     , withinPosition src (Ast.expSpan e) (synPos token)
     ]
   typ <- typeOfExp e
-  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
+  pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (Ast.expSpan e)) }
 
 underToHover :: Text -> SynToken -> [Ast.Exp] -> (Ast.Block -> Maybe Types.Typ) -> Maybe Hover
 underToHover src token exps typeOfBlock = do
@@ -763,7 +764,7 @@ underToHover src token exps typeOfBlock = do
     , synEnd token <= rangeStart (rangeOfSpan src (astBlockSpan block))
     ]
   typ <- typeOfBlock (snd block)
-  pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src (astBlockSpan (snd block))) }
+  pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src (astBlockSpan (snd block))) }
 
 arrowHover :: Text -> SynToken -> Ast.Chunk -> (Ast.Block -> Maybe Types.Typ) -> Maybe Hover
 arrowHover src token ast typeOfBlock =
@@ -774,7 +775,7 @@ arrowHover src token ast typeOfBlock =
     bodyBlock block = do
       let sp = astBlockSpan block
       typ <- typeOfBlock block
-      pure (plainHover (pretty typ)) { hoverRange = Just (rangeOfSpan src sp) }
+      pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (rangeOfSpan src sp) }
     matchArrow = do
       Ast.Exp _ (Ast.NMatch _ clauses) <- pickSmallest Ast.expSpan
         [ e | e@(Ast.Exp _ (Ast.NMatch _ _)) <- exps
@@ -850,11 +851,11 @@ handlerNameHover analysis file src token ast = do
   if any ((== here) . synPos) opToks
     then do
       funct <- lookupEffectOp analysis effName opName
-      pure (plainHover (pretty (Types.TFunct funct))) { hoverRange = Just (synRange token) }
+      pure (plainHover (Format.formatHoverCoreType (Types.TFunct funct))) { hoverRange = Just (synRange token) }
     else do
       index <- listToMaybe [ i | (i, t) <- zip [0 :: Int ..] argToks, synPos t == here ]
       typ <- typedHandlerArgType analysis file underSpan opName index
-      pure (plainHover (pretty typ)) { hoverRange = Just (synRange token) }
+      pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just (synRange token) }
   where
     pickLast p xs = case filter p xs of
       [] -> Nothing
@@ -914,7 +915,7 @@ patternHover analysis file src token ast =
           <> comprehensionPatternCandidates analysis file src toks m ast here
       allCandidates = typedCandidates <> astCandidates
   (range, typ) <- pickSmallestRange fst allCandidates
-  pure (plainHover (pretty typ)) { hoverRange = Just range }
+  pure (plainHover (Format.formatHoverCoreType typ)) { hoverRange = Just range }
   where
     matchPatternsInExpr expr = case TypedIR.teNode expr of
       TypedIR.TEMatchNode subject _ clauses ->
@@ -1010,7 +1011,7 @@ recordPatternFieldHover analysis file src token ast = do
   (fsp, prop) <- listToMaybe candidates
   let path = normalise (T.unpack (spanFile (Types.tSpan prop)))
   pure Hover
-    { hoverSignature = pretty (Types.tTyp prop)
+    { hoverSignature = sourceFieldSignature analysis path prop
     , hoverDefinedIn = definedInFor analysis path
     , hoverDoc = Types.tDoc prop
     , hoverExamples = []
@@ -1341,7 +1342,7 @@ hoverLocalOccurrence analysis file position occurrence =
               <|> binderLetType analysis binder
               <|> binderLambdaType analysis binder
             here' <- here
-            pure (plainHover (pretty typ)) {hoverRange = Just here'}
+            pure (plainHover (Format.formatHoverCoreType typ)) {hoverRange = Just here'}
       in if R.occurrenceDefinition occurrence
            then fromBinding <|> fromUse <|> typedHere
            else fromBinding <|> typedHere <|> fromUse
@@ -1523,7 +1524,7 @@ hoverTyped analysis file position = do
   m <- moduleAt typed file
   (expr, range) <- smallestContaining src position (typedExprs m)
   typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
-  pure (plainHover (pretty typ)) {hoverRange = Just range}
+  pure (plainHover (Format.formatHoverCoreType typ)) {hoverRange = Just range}
 
 -- | Hover for a name token nothing resolved, such as a record field or the
 --   operation of a handler clause.
@@ -1540,7 +1541,7 @@ typedNameAt analysis file position tokenRange = do
   m <- moduleAt typed file
   (expr, range) <- smallestContainingMatching src position (typedExprs m) ownsToken
   typ <- either (const Nothing) Just (TypedIR.typeOfTypedExpr expr)
-  pure (plainHover (pretty typ)) {hoverRange = Just range}
+  pure (plainHover (Format.formatHoverCoreType typ)) {hoverRange = Just range}
   where
     ownsToken expr range =
       rangeStart range == rangeStart tokenRange
@@ -1777,8 +1778,8 @@ textForDecl analysis file decl =
     fromMaybe fallback (sourceSignature analysis file decl)
   where
     fallback = case declKind decl of
-      KindFunct -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
-      KindVal -> maybe (declName decl) id (valueSchemeText (analysisElaborated analysis) file (declName decl))
+      KindFunct -> maybe (declName decl) id (valueHoverSchemeText (analysisElaborated analysis) file (declName decl))
+      KindVal -> maybe (declName decl) id (valueHoverSchemeText (analysisElaborated analysis) file (declName decl))
       KindType -> maybe ("type " <> declName decl) id (prettyDecl file)
       KindEffect -> maybe "effect" id (prettyDecl file)
       KindRow -> maybe "row" id (prettyDecl file)
@@ -1788,118 +1789,178 @@ textForDecl analysis file decl =
       stat <- find (declaresDecl decl) (modDecls m)
       pure (pretty stat)
 
+valueHoverSchemeText :: Program Types.TopLevelStat -> FilePath -> Text -> Maybe Text
+valueHoverSchemeText program file name = do
+  face <- interfaceAt program file
+  scheme <- Map.lookup name (inValues face)
+  pure (hoverSchemeText scheme)
+
+hoverSchemeText :: Types.TypeScheme -> Text
+hoverSchemeText (Types.Scheme ts es rs _ _ typ) =
+  Format.formatHoverCoreType (Types.TForall ts es rs Map.empty Map.empty typ)
+
+sourceChunkFor :: Analysis -> FilePath -> Maybe Ast.Chunk
+sourceChunkFor analysis file = do
+  src <- sourceFor analysis file
+  either (const Nothing) Just (P.parseFromTextNamed file P.chunk src)
+
 -- | The signature of a declaration in the source spelling, which keeps the
 --   local type aliases the elaborator has already expanded.  A function is
 --   printed as a type scheme: the quantifier comes from the elaborated scheme
 --   (including implicit variables) and the parameter/result types come from
---   the parsed source.  A value keeps its annotated type.
+--   the parsed source.  A value keeps its annotated type; every other
+--   declaration is its source declaration.
 sourceSignature :: Analysis -> FilePath -> Decl -> Maybe Text
 sourceSignature analysis file decl = do
-  src <- sourceFor analysis file
-  chunk <- either (const Nothing) Just (P.parseFromTextNamed file P.chunk src)
+  chunk <- sourceChunkFor analysis file
   let Module _ stats = chunk
   stat <- find (\s -> Ast.topLevelName s == declName decl
                     && Ast.declKindOf s == declKind decl) stats
   case stat of
     Ast.FunctDef _ name _ _ args row ret _ _ -> do
       scheme <- Map.lookup name . inValues =<< interfaceAt (analysisElaborated analysis) file
-      pure $ signaturePrefix scheme <> sourceFunctBody args row ret
-    Ast.ConstDef _ _ typ _ _ -> Just (sourceTypeText typ)
-    _ -> Nothing
+      pure (Format.formatHoverType (sourceSchemeType scheme args row ret))
+    Ast.ConstDef _ _ typ _ _ -> Just (Format.formatHoverType typ)
+    _ -> Just (Format.formatHoverDeclaration stat)
 
-signaturePrefix :: Types.TypeScheme -> Text
-signaturePrefix (Types.Scheme ts es rs _ _ _)
-  | null ts && null es && null rs = ""
-  | otherwise = T.concat [
-      "forall ",
-      if null ts then "" else "[" <> T.unwords (map Types.tasteDisplay ts) <> "]",
-      if null es && null rs then "" else T.concat [
-          "{", T.unwords (map Types.tasteDisplay es),
-          if null rs then "" else " | " <> T.unwords (map Types.tasteDisplay rs),
-          "}"
-        ],
-      " ==> "
+sourceSchemeType :: Types.TypeScheme -> [Ast.FunctArg] -> Maybe Ast.EffRow -> Ast.Typ -> Ast.Typ
+sourceSchemeType (Types.Scheme ts es rs _ _ _) args row ret =
+  let body = sourceFunctType args row ret
+      tps = Ast.TypeParams (map Types.tasteDisplay ts)
+      eps = Ast.EffParams (map Types.tasteDisplay es) (map Types.tasteDisplay rs)
+  in if null ts && null es && null rs
+       then body
+       else Ast.TForall tps eps body
+
+sourceFunctType :: [Ast.FunctArg] -> Maybe Ast.EffRow -> Ast.Typ -> Ast.Typ
+sourceFunctType args row ret = go (map argType args)
+  where
+    argType (Ast.NamedFunctArg _ t) = t
+    argType Ast.NilArg = Ast.TNil
+    rowEff = fromMaybe (Ast.ERSugar [] Nothing) row
+    go [] = ret
+    go [t] = Ast.TFunct (Ast.Funct t ret rowEff)
+    go (t : ts) = Ast.TFunct (Ast.Funct t (go ts) (Ast.ERSugar [] Nothing))
+
+-- | A constructor's source type: field types keep their aliases, while the
+--   result is the enumeration applied to its parameters.
+sourceConstructorType :: Types.EnumDef -> [Text] -> Ast.EnumCase -> Ast.Typ
+sourceConstructorType def ps (Ast.EnumCase _ _ fields _) =
+  go [t | (_, _, t) <- fields] result row
+  where
+    result = case ps of
+      [] -> Ast.TFlat (Types.enumName def)
+      _ -> Ast.TGenericAlias (Types.enumName def)
+             (Ast.TypeApps (map Ast.TAFlat ps))
+    createsCell = any (\(q, _, _) -> q == Just Ast.Var) fields
+    row = if createsCell
+      then Ast.ERSugar
+        [ Ast.EREEffCons (Ast.EffCons (Ast.ECons "Var" Nothing))
+        , Ast.EREEffCons (Ast.EffCons (Ast.ECons "Cell" Nothing))
+        ] Nothing
+      else Ast.ERSugar [] Nothing
+    go [] res _ = res
+    go [t] res r = Ast.TFunct (Ast.Funct t res r)
+    go (t : ts) res r =
+      Ast.TFunct (Ast.Funct t (go ts res r) (Ast.ERSugar [] Nothing))
+
+sourceConstructorSignature :: Analysis -> FilePath -> Types.EnumDef -> Types.EnumCase -> Maybe Text
+sourceConstructorSignature analysis path def c = do
+  chunk <- sourceChunkFor analysis path
+  let Module _ stats = chunk
+  (ps, cases) <- listToMaybe
+    [ (ps, cases)
+    | Ast.EnumDef _ n (Ast.TypeParams ps) cases _ <- stats
+    , n == Types.enumName def
     ]
+  astCase <- listToMaybe
+    [ cs | cs@(Ast.EnumCase _ cn _ _) <- cases
+         , cn == Types.enumCaseName c ]
+  pure (Format.formatHoverType (sourceConstructorType def ps astCase))
 
-sourceFunctBody :: [Ast.FunctArg] -> Maybe Ast.EffRow -> Ast.Typ -> Text
-sourceFunctBody args row ret =
-  T.intercalate " -> " (map sourceArg args <> [result])
+astRecordProps :: Ast.Chunk -> [Ast.RecordTypProp]
+astRecordProps (Module _ stats) = concatMap statProps stats
   where
-    sourceArg = \case
-      Ast.NamedFunctArg _ typ -> sourceTypeText typ
-      Ast.NilArg -> "()"
-    result = sourceRowResult row <> sourceTypeText ret
+    statProps = \case
+      Ast.TypeDef _ _ _ t _ -> typProps t
+      Ast.OpaqueTypeDef _ _ _ t _ -> typProps t
+      Ast.EnumDef _ _ _ cs _ ->
+        concat [typProps t | Ast.EnumCase _ _ fs _ <- cs, (_, _, t) <- fs]
+      Ast.EffectDef _ _ _ ops _ ->
+        concat [functProps f | Ast.EffectOp _ _ f _ <- ops]
+      Ast.ForeignEffectDef _ _ _ ops _ ->
+        concat [functProps f | Ast.ForeignOperation _ _ _ f _ <- ops]
+      Ast.FunctDef _ _ _ _ args row ret _ _ ->
+        concat [typProps t | Ast.NamedFunctArg _ t <- args]
+          <> maybe [] rowProps row
+          <> typProps ret
+      Ast.ConstDef _ _ t _ _ -> typProps t
+      _ -> []
 
--- | A source type with bound type parameters bare and local aliases kept.
---   Effect and row variables stay backticked, as the grammar requires.
-sourceTypeText :: Ast.Typ -> Text
-sourceTypeText = \case
-  Ast.TFlat n -> n
-  Ast.TCScalar c -> pretty c
-  Ast.TNil -> "()"
-  Ast.TArray t -> "[" <> sourceTypeText t <> "]"
-  Ast.TParen t -> "(" <> sourceTypeText t <> ")"
-  Ast.TPair l r -> sourceTypeText l <> ", " <> sourceTypeText r
-  Ast.TFunct (Ast.Funct i o r) ->
-    sourceTypeText i <> " -> " <> sourceRowResult (Just r) <> sourceTypeText o
-  Ast.TRecord (Ast.RecordTyp props) ->
-    "#{" <> T.intercalate "; " (map sourceRecordProp props) <> "}"
-  Ast.TPending t r -> sourceTypeText t <> "@" <> sourceRowBare r
-  Ast.TForall tps eps t ->
-    "forall " <> pretty tps <> pretty eps <> " ==> " <> sourceTypeText t
-  Ast.TVar v -> v
-  Ast.TGenericAlias n apps -> n <> sourceTypeApps apps
+    functProps (Ast.Funct i o r) = typProps i <> rowProps r <> typProps o
+
+    rowProps = \case
+      Ast.ERSugar entries _ -> concat [entryProps e | e <- entries]
+      _ -> []
+
+    entryProps = \case
+      Ast.EREEffRow r -> rowProps r
+      _ -> []
+
+    typProps = \case
+      Ast.TArray t -> typProps t
+      Ast.TParen t -> typProps t
+      Ast.TPair l r -> typProps l <> typProps r
+      Ast.TFunct f -> functProps f
+      Ast.TRecord (Ast.RecordTyp props) ->
+        props <> concat [typProps t | Ast.RecordTypProp _ _ _ t _ <- props]
+      Ast.TPending t row -> typProps t <> rowProps row
+      Ast.TForall _ _ t -> typProps t
+      _ -> []
+
+sourceRecordPropType :: Analysis -> FilePath -> Types.TRecordProp -> Maybe Text
+sourceRecordPropType analysis path prop = do
+  chunk <- sourceChunkFor analysis path
+  let props = astRecordProps chunk
+      matches = find matchSpan props
+        <|> find (\(Ast.RecordTypProp _ _ n _ _) -> n == Types.tName prop) props
+  Ast.RecordTypProp _ _ _ typ _ <- matches
+  pure (Format.formatHoverType typ)
   where
-    sourceRecordProp (Ast.RecordTypProp _ cq n t _) = T.concat [
-        maybe "" (\q -> pretty q <> " ") cq,
-        n, " : ", sourceTypeText t
-      ]
+    matchSpan (Ast.RecordTypProp sp _ _ _ _) =
+      not (isNoSpan (Types.tSpan prop)) && sameSpan sp (Types.tSpan prop)
 
-sourceTypeApps :: Ast.TypeApps -> Text
-sourceTypeApps (Ast.TypeApps args) =
-  "#[" <> T.intercalate "; " (map sourceTypeArg args) <> "]"
+sourceFieldSignature :: Analysis -> FilePath -> Types.TRecordProp -> Text
+sourceFieldSignature analysis path prop =
+  fromMaybe (Format.formatHoverCoreType (Types.tTyp prop))
+    (sourceRecordPropType analysis path prop)
 
-sourceTypeArg :: Ast.TypeArg -> Text
-sourceTypeArg = \case
-  Ast.TAFlat n -> n
-  Ast.TACScalar c -> pretty c
-  Ast.TANil -> "()"
-  Ast.TAArray t -> "[" <> sourceTypeArg t <> "]"
-  Ast.TAParen t -> "(" <> sourceTypeArg t <> ")"
-  Ast.TAPair l r -> sourceTypeArg l <> ", " <> sourceTypeArg r
-  Ast.TAFunct i o -> sourceTypeArg i <> " -> " <> sourceTypeArg o
-  Ast.TARecord (Ast.RecordTypeArg props) ->
-    "#{" <> T.intercalate "; " (map sourceRecordTypeArgProp props) <> "}"
-  Ast.TAMeta v -> v
-  Ast.TAGenericAlias n apps -> n <> sourceTypeApps apps
-  where
-    sourceRecordTypeArgProp (Ast.RecordTypeArgProp cq n t) = T.concat [
-        maybe "" (\q -> pretty q <> " ") cq,
-        n, " : ", sourceTypeArg t
-      ]
+sourceEffectOpSignature :: Analysis -> FilePath -> Text -> Text -> Maybe Text
+sourceEffectOpSignature analysis path effectName opName = do
+  chunk <- sourceChunkFor analysis path
+  let Module _ stats = chunk
+      functs =
+        [ f
+        | stat <- stats
+        , f <- case stat of
+            Ast.EffectDef _ n _ ops _ | n == effectName ->
+              [ f | Ast.EffectOp _ on f _ <- ops, on == opName ]
+            Ast.ForeignEffectDef _ _ n ops _ | n == effectName ->
+              [ f | Ast.ForeignOperation _ _ on f _ <- ops, on == opName ]
+            _ -> []
+        ]
+  f <- listToMaybe functs
+  pure (Format.formatHoverType (Ast.TFunct f))
 
-sourceRowResult :: Maybe Ast.EffRow -> Text
-sourceRowResult Nothing = ""
-sourceRowResult (Just r) = case r of
-  Ast.ERSugar [] Nothing -> ""
-  _ -> sourceRowBare r <> " "
+effectOpSignature :: Analysis -> FilePath -> Text -> Text -> Types.Funct -> Text
+effectOpSignature analysis path effectName opName funct =
+  fromMaybe (Format.formatHoverCoreType (Types.TFunct funct))
+    (sourceEffectOpSignature analysis path effectName opName)
 
-sourceRowBare :: Ast.EffRow -> Text
-sourceRowBare = \case
-  Ast.ERVar v -> "`" <> v
-  Ast.ERAlias n apps -> n <> maybe "" sourceTypeApps apps
-  Ast.ERSugar entries tailVar -> T.concat [
-      "{",
-      T.intercalate "; " (map sourceRowEntry entries),
-      maybe "" (\v -> " | `" <> v) tailVar,
-      "}"
-    ]
-
-sourceRowEntry :: Ast.EffRowEntry -> Text
-sourceRowEntry = \case
-  Ast.EREEffCons (Ast.EffCons (Ast.ECons n apps)) -> n <> maybe "" sourceTypeApps apps
-  Ast.EREEffCons (Ast.EVar v) -> "`" <> v
-  Ast.EREEffRow r -> "..." <> sourceRowBare r
+constructorSignature :: Analysis -> FilePath -> Types.EnumDef -> Types.EnumCase -> Text
+constructorSignature analysis path def c =
+  fromMaybe (Format.formatHoverCoreType (Types.constructorTyp def c))
+    (sourceConstructorSignature analysis path def c)
 
 declDoc :: Analysis -> FilePath -> Decl -> Maybe Text
 declDoc analysis file decl = do
@@ -1935,7 +1996,7 @@ hoverConstructor analysis path name = do
     , Types.enumCaseName c == name
     ]
   pure Hover
-    { hoverSignature = pretty (Types.constructorTyp def c)
+    { hoverSignature = constructorSignature analysis path def c
     , hoverDefinedIn = definedInFor analysis path
     , hoverDoc = Types.enumCaseDoc c
     , hoverExamples = []
@@ -1953,7 +2014,7 @@ hoverField analysis path shape name = do
         <|> listToMaybe [ p | ps <- groups, p <- ps, Types.tName p == name ]
   p <- chosen
   pure Hover
-    { hoverSignature = pretty (Types.tTyp p)
+    { hoverSignature = sourceFieldSignature analysis path p
     , hoverDefinedIn = definedInFor analysis path
     , hoverDoc = Types.tDoc p
     , hoverExamples = []
@@ -2011,7 +2072,7 @@ hoverEffectOp analysis path effectName opName = do
              , Map.lookup opName (Types.foreignEffectOpSpans def) )
   (funct, doc, span') <- local <|> foreignOp
   pure Hover
-    { hoverSignature = pretty funct
+    { hoverSignature = effectOpSignature analysis path effectName opName funct
     , hoverDefinedIn = definedInFor analysis path
     , hoverDoc = doc
     , hoverExamples = []
@@ -2022,7 +2083,7 @@ hoverEffectOp analysis path effectName opName = do
 hoverOrigin :: Analysis -> ImportOrigin -> Text -> Maybe Hover
 hoverOrigin analysis source name = case source of
   FromNative moduleName -> Just Hover
-    { hoverSignature = maybe name schemeText
+    { hoverSignature = maybe name hoverSchemeText
         (Map.lookup (moduleName, name) nativeSchemes)
     , hoverDefinedIn = Just ("@native " <> moduleName)
     , hoverDoc = NativeDocs.description name
@@ -2114,7 +2175,7 @@ documentationByName analysis rawName = do
       let Types.EffDef _ _ ops _ docs _ = def
           funct = maybe (Types.Funct Types.TNil Types.TNil (Types.RClosed [])) id (lookup opName ops)
       in Hover
-        { hoverSignature = pretty funct
+        { hoverSignature = effectOpSignature ana path (Types.effName def) opName funct
         , hoverDefinedIn = definedInFor ana path
         , hoverDoc = Map.findWithDefault Nothing opName docs
         , hoverExamples = []
@@ -2126,7 +2187,7 @@ documentationByName analysis rawName = do
       let funct = maybe (Types.Funct Types.TNil Types.TNil (Types.RClosed [])) (\(_, _, f) -> f)
             (listToMaybe [ op | op@(n, _, _) <- Types.foreignEffectOps def, n == opName ])
       in Hover
-        { hoverSignature = pretty funct
+        { hoverSignature = effectOpSignature ana path (Types.foreignEffectName def) opName funct
         , hoverDefinedIn = definedInFor ana path
         , hoverDoc = Map.findWithDefault Nothing opName (Types.foreignEffectOpDocs def)
         , hoverExamples = []
@@ -2135,7 +2196,7 @@ documentationByName analysis rawName = do
         }
 
     constructorHover ana path def c = Hover
-      { hoverSignature = pretty (Types.constructorTyp def c)
+      { hoverSignature = constructorSignature ana path def c
       , hoverDefinedIn = definedInFor ana path
       , hoverDoc = Types.enumCaseDoc c
       , hoverExamples = []
@@ -2144,7 +2205,7 @@ documentationByName analysis rawName = do
       }
 
     fieldHover ana path prop = Hover
-      { hoverSignature = pretty (Types.tTyp prop)
+      { hoverSignature = sourceFieldSignature ana path prop
       , hoverDefinedIn = definedInFor ana path
       , hoverDoc = Types.tDoc prop
       , hoverExamples = []

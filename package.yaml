@@ -1,5 +1,5 @@
 name:                Marran
-version:             0.3.0.8
+version:             0.3.0.9
 github:              "Fancryer/Marran"
 homepage:            https://fancryer.github.io/Marran/
 license:             BSD-3-Clause
@@ -87,6 +87,7 @@ executables:
     - -with-rtsopts=-N
     dependencies:
     - Marran
+    - aeson
     - lsp
     - lsp-types
     - stm

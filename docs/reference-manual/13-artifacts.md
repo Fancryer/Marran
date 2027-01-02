@@ -123,7 +123,7 @@ A write failure is `E0023`.
 {
   format: "ilyn"
   formatVersion: 4
-  compilerVersion: "0.3.0.8"
+  compilerVersion: "0.3.0.9"
   index: [ ... ]?
   units: [ ... ]?
 }
@@ -894,7 +894,7 @@ bytes.
 {
   format: "bamse"
   formatVersion: 1
-  compilerVersion: "0.3.0.8"
+  compilerVersion: "0.3.0.9"
   builtinVersion: 3
   units: [
     {

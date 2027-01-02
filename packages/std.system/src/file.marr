@@ -12,6 +12,7 @@ module File [
   is_dir
   delete
   rename
+  copy
   list
   walk
   make_directory
@@ -85,6 +86,13 @@ funct delete (path String) : {File} Either#[String; ()] =
 
 funct rename (source String) (target String) : {File} Either#[String; ()] =
   try {File::rename_file source target; Right ()} Left
+
+//| Copy the bytes of @source@ to @target@.  The target is replaced if it
+//|   already exists; metadata is not copied.
+funct copy (source String) (target String) : {File} Either#[String; ()] =
+  match read_bytes source to
+  | #Left message => Left message
+  | #Right bytes => write_bytes target bytes
 
 funct list (path String) : {File} Either#[String; [String]] =
   try {force $ Right $ File::list_directory path} Left

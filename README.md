@@ -29,9 +29,12 @@ index-check patch in `morko`, the `0.3.0.6` collection constructors and
 literals (`init`/`make`, array comprehensions with multiple generators, range
 literals and functions, and array spread), the `0.3.0.7` structured hover and
 declaration documentation comments (`morko doc`, `morko docs` and site
-documentation), and the `0.3.0.8` record patterns in `match` and qualified
-backticked infix names.  The compiler version is declared in `package.yaml`
-and `Marran.cabal`; the release history is in `CHANGELOG.md`.
+documentation), the `0.3.0.8` record patterns in `match` and qualified
+backticked infix names, and the `0.3.0.9` release candidate with versioned
+documentation, formatted hover signatures with interactive VS Code alias
+expansion, and the small standard-library refresh.  The compiler version is
+declared in `package.yaml` and `Marran.cabal`; the release history is in
+`CHANGELOG.md`.
 
 ## Documentation
 

@@ -1,8 +1,8 @@
-<div class="manual-hero" markdown>
-![Mårran](assets/logo/marran-wordmark-light.svg){ .manual-wordmark .manual-wordmark--light }
-![Mårran](assets/logo/marran-wordmark.svg){ .manual-wordmark .manual-wordmark--dark }
+<div class="hero" markdown>
+![Mårran](assets/logo/marran-wordmark-light.svg){ .hero-wordmark .hero-wordmark--light }
+![Mårran](assets/logo/marran-wordmark.svg){ .hero-wordmark .hero-wordmark--dark }
 
-<p class="manual-hero__kicker">Reference manual · Release 0.3.0</p>
+<p class="hero__kicker">Reference manual · Release 0.3.0</p>
 </div>
 
 # The Mårran reference manual

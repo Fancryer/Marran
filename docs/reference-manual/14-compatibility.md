@@ -103,8 +103,14 @@ infix positions (`M::op`, `p::M::op`).  The BAMSE `formatVersion` becomes 4
 because `PAT ` gains the record kind and `FIELDGET` gains the `.box` flag, so
 an archive or index built for an earlier compiler is stale;
 `builtinVersion` stays 3, and the `ilyn`, `morko.lock` and documentation
-format versions are unchanged.  The standard-library packages remain at
-`0.3.0.6`, whose compiler range admits `0.3.0.8`.  In particular, the
+format versions are unchanged.  `0.3.0.9` is the release candidate: hover
+signatures are formatted with explicit line breaks, the VS Code extension
+expands clickable type aliases in place, documentation is versioned by
+`0.x.y` line, and the standard library gains `time` validators and parsers
+plus small container, string, file, format and random helpers.  The artifact
+format versions stay unchanged; `compilerVersion` is `0.3.0.9`, and the eight
+standard-library packages move to `0.3.0.9` with compiler range
+`>=0.3.0.9 <0.4.0` and exact `=0.3.0.9` dependency pins.  In particular, the
 transparent `Map` and `Set` representation of `0.2` is temporary: `0.3.2`
 makes the containers opaque and makes `map::show`/`map::equal` and
 `set::show`/`set::equal` the only interface, with a migration note for code
@@ -161,6 +167,13 @@ The language work after `0.2.9.9` is fixed as follows.
   and native `Arrays::range`/`Arrays::range.` build finite inclusive arrays
   with catchable `Error` checks; and array literals accept shallow spread
   `...expr`.  Infinite arrays and record spread remain out of scope.
+- **`0.3.0.9` — release candidate.**  Adds formatted hover signatures with
+  interactive VS Code alias expansion, versioned documentation, `time`
+  validators and strict ISO 8601/RFC 3339 parsers, and small standard-library
+  additions (`bytes::ends_with`, `is_empty`, `list::find_index`/`index_of`,
+  `file::copy`, `format::fixed`, O(n log n) `random::shuffle`).  The eight
+  standard-library packages move to `0.3.0.9` with compiler range
+  `>=0.3.0.9 <0.4.0`; no artifact format version changes.
 - **`0.3.1` — graphics on FFI.**  The `graphics` package through SDL2, the test
   of FFI on a real task, and the first package with a native artifact that Mörkö
   distributes.

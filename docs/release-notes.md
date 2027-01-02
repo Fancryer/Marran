@@ -4,6 +4,55 @@ This page is generated from [`CHANGELOG.md`](https://github.com/Fancryer/Marran/
 by `docs/tools/release_notes.py`, so the site and the GitHub release pages share
 one source.  Each release heading below corresponds to one published release.
 
+## 0.3.0.9 - 2027-01-02
+
+Release candidate for the `0.3.0` line: versioned documentation, formatted and
+interactive hover, and a small standard-library refresh.
+
+- Documentation is versioned from this release.  `mike` deploys each `0.x.y`
+  line to the `docs-archive` branch with the `latest` alias and a root
+  redirect; the documentation workflow derives the line from `package.yaml`,
+  checks pull requests with `mkdocs build --strict`, and assembles the Pages
+  artifact from the archive branch.  `0.x.y.z` milestones update their line in
+  place and receive a separate version only for an unexpected change.
+- Structured hover signatures are formatted by the language server with
+  explicit line breaks at canonical width 90 and the formatter's break rules,
+  shared by LSP hover, `morko doc` and the registry site.  Declarations,
+  record fields, constructors and effect operations keep source-spelling type
+  aliases instead of elaborating them.
+- The VS Code extension (0.1.10) renders a signature with expandable
+  transparent type aliases as theme-coloured HTML.  Clicking an alias expands
+  that occurrence by one level with type-argument substitution, nested aliases
+  stay clickable, and clicking an expanded alias collapses it.  The expanded
+  signature is reflowed with explicit breaks, its single code background keeps
+  a stable width, and the hover content is replaced in place without a
+  hide/reopen gap, so moving the pointer during an update does not dismiss it.
+  The extension defaults `editor.hover.above` to `false` for Marran; other
+  clients and signatures without aliases keep the fenced `marr` block.
+- `time` exposes public validators `validate`, `validate_date`,
+  `validate_clock`, `is_leap` and `days_in_month` (returning `Maybe[Int]`) and
+  strict ISO 8601/RFC 3339 parsers `parse_iso8601` and `parse_rfc3339`;
+  `validate` rejects offsets outside `-23:59..+23:59` with
+  `offset_minutes is not in -23:59..+23:59`.
+- The standard library adds `bytes::ends_with`, `is_empty` for `array`, `map`
+  and `set`, `list::find_index` and `list::index_of`, `file::copy` (bytes
+  only, replacing the target), and `format::fixed : Int -> Float -> Builder`
+  (exact decimal places, halves away from zero, `NaN`/`Infinity` as `show`).
+  `random::shuffle` assigns independent random keys and sorts them, giving
+  O(n log n) comparisons while keeping its signature.  Template specifiers and
+  `args` short options remain out of scope.
+- The eight standard-library packages move to version `0.3.0.9` with compiler
+  range `>=0.3.0.9 <0.4.0` and exact `=0.3.0.9` dependency pins.  The `ilyn`
+  format version 4, BAMSE `formatVersion` 4 and `builtinVersion` 3,
+  `morko.lock` version 2 and docs version 1 are unchanged; `compilerVersion`
+  is `0.3.0.9`, so artifacts from earlier compilers are stale.
+- The documentation site gains a shared wordmark hero on the home and manual
+  pages, the VS Code extension gains its emblem and light/dark language icon
+  for `.marr` files, and the Pygments lexer recognises the current keywords,
+  negative numeric literals and package/module qualifiers.  Guide chapter 4,
+  chapter 16, the standard-library reference, the reference manual, the hover
+  and release design records and the extension changelog cover the release.
+
 ## 0.3.0.8 - 2027-01-01
 
 Record patterns in `match` and qualified infix names.

@@ -900,7 +900,7 @@ meaning, with `as` when two of them meet.
 ### Array
 
 ```marr
-import array [last reverse find find_index index_of init make range range.]
+import array [last reverse find find_index index_of init make is_empty range range.]
 ```
 
 `array` is a facade over the native `Arrays` module.  It re-exports `length`,
@@ -911,6 +911,7 @@ import array [last reverse find find_index index_of init make range range.]
 ```marr
 last       : [A] -> {Error} A
 reverse    : [A] -> [A]
+is_empty   : [A] -> Boolean
 find       : (A -> `R Boolean) -> [A] -> `R Maybe[A]
 find_index : (A -> `R Boolean) -> [A] -> `R Maybe[Int]
 index_of   : A -> [A] -> Maybe[Int]
@@ -920,6 +921,7 @@ make       : Int -> (Int -> `R A) -> `R [A]
 
 `last xs` is ``at xs (len xs `-` 1)``, so an empty array performs `Error`.
 `reverse` reverses in linear time through the list representation.
+`is_empty` is the `empty` predicate under the list-compatible name.
 `find` returns the first element that satisfies the predicate and stops
 there; `find_index` returns its index; `index_of x xs` uses structural `==`.
 The predicate's row is the row of the call, and a match stops the walk, so a
@@ -971,8 +973,10 @@ zip  : List[A] -> List[B] -> List[(A, B)]
 
 any  : (A -> `R Boolean) -> List[A] -> `R Boolean
 all  : (A -> `R Boolean) -> List[A] -> `R Boolean
-find : (A -> `R Boolean) -> List[A] -> `R Maybe[A]
-elem : A -> List[A] -> Boolean
+find       : (A -> `R Boolean) -> List[A] -> `R Maybe[A]
+find_index : (A -> `R Boolean) -> List[A] -> `R Maybe[Int]
+index_of   : A -> List[A] -> Maybe[Int]
+elem       : A -> List[A] -> Boolean
 
 to_array : List[A] -> [A]
 of_array : [A] -> List[A]
@@ -991,8 +995,9 @@ Neither constructor introduces `Error`.
 
 `take n` with `n <= 0` is `Nil`, and `drop n` with `n <= 0` is the original
 list; `iter` follows the same convention.  `zip` stops at the shorter list.
-`elem` compares with structural `==`; use `set` when membership should follow
-a comparator.
+`find_index` returns the position of the first matching element, and
+`index_of x l` uses structural `==`; `elem` compares with structural `==`; use
+`set` when membership should follow a comparator.
 
 `filter` visits the elements from left to right, so the effects of the
 predicate happen in that order.  `foldl` associates to the left and `foldr` to
@@ -1099,8 +1104,9 @@ lookup : K -> Map[K; V] -> Maybe[V]
 member : K -> Map[K; V] -> Boolean
 delete : K -> Map[K; V] -> Map[K; V]
 
-size   : Map[K; V] -> Int
-keys   : Map[K; V] -> [K]
+size     : Map[K; V] -> Int
+is_empty : Map[K; V] -> Boolean
+keys     : Map[K; V] -> [K]
 values : Map[K; V] -> [V]
 
 to_array : Map[K; V] -> [(K, V)]
@@ -1119,7 +1125,8 @@ equal : Map[K; V] -> Map[K; V] -> Boolean
 `empty`, `singleton` and `of_array` take the comparator; the other operations
 read it from the value.  `insert` replaces the value of an existing key and
 keeps the array sorted; `lookup` returns `Some v` or `None`, and `member` is
-`is_some (lookup k m)`.  `delete` is a no-op for a missing key.  `keys`,
+`is_some (lookup k m)`.  `delete` is a no-op for a missing key.  `is_empty` is `size` equal to zero.
+`keys`,
 `values`, `to_array` and `fold` visit entries in ascending key order.
 
 `of_array cmp pairs` sorts the pairs once and keeps the last value written for
@@ -1179,6 +1186,7 @@ member : T -> Set[T] -> Boolean
 delete : T -> Set[T] -> Set[T]
 
 size     : Set[T] -> Int
+is_empty : Set[T] -> Boolean
 to_array : Set[T] -> [T]
 of_array : (T -> T -> Ordering) -> [T] -> Set[T]
 
@@ -1195,7 +1203,8 @@ show  : Set[T] -> String
 equal : Set[T] -> Set[T] -> Boolean
 ```
 
-`insert` ignores a value that is already present.  `of_array` sorts once and
+`insert` ignores a value that is already present.  `is_empty` is `size` equal
+to zero.  `of_array` sorts once and
 collapses adjacent duplicates; the first occurrence wins, matching `insert`.
 `union a b` starts from `a` and inserts every element of `b`, so the result
 keeps `a`'s comparator.  `intersection a b` and `difference a b`
@@ -1335,6 +1344,7 @@ import bytes [
   is_byte
   check
   compare
+  ends_with
 ]
 ```
 
@@ -1358,6 +1368,7 @@ to_array : Bytes -> [Int]
 is_byte : Int -> Boolean
 check : [Int] -> Either[String; Bytes]
 compare : Bytes -> Bytes -> Ordering
+ends_with : Bytes -> Bytes -> Boolean
 ```
 
 `Bytes` is opaque and immutable, backed by one contiguous buffer.  `of_array`
@@ -1397,7 +1408,7 @@ UTF-8 first.
 `is_byte n` tests one integer.  `check xs` returns the first element outside
 0–255 as `Left "byte at index i is not in 0..255"`, and otherwise calls
 `of_array`.  `compare` is lexicographic over unsigned bytes with the shorter
-prefix first.  `check` is the boundary to use for integers that come from
+prefix first.  `ends_with suffix hay` tests whether `hay` ends with `suffix`.  `check` is the boundary to use for integers that come from
 outside; `encoding` returns valid bytes by construction.
 
 ### Encoding
@@ -1488,6 +1499,7 @@ import format [
   text
   int
   float
+  fixed
   boolean
   pad_left
   pad_right
@@ -1509,6 +1521,7 @@ empty : Builder
 text : String -> Builder
 int : Int -> Builder
 float : Float -> Builder
+fixed : Int -> Float -> Builder
 boolean : Boolean -> Builder
 
 pad_left : Int -> String -> Builder -> Builder
@@ -1527,6 +1540,9 @@ sayfn : String -> [String] -> {Output; Error} ()
 joins them once in linear time.  `empty` is a module constant of type
 `Builder`.
 `int`, `float` and `boolean` use `show`, so a builder and `show` agree.
+`fixed digits x` writes a finite `Float` with exactly `digits` decimal places,
+rounding halves away from zero; a non-positive count means no fractional
+digits, and `NaN`, `Infinity` and `-Infinity` keep their `show` spelling.
 `pad_left width fill b` builds `b` first, then pads the text on the left to
 `width` code points, repeating and truncating `fill` like `text.pad_left`;
 `pad_right` is the mirror.
@@ -1543,7 +1559,7 @@ literal `{` and `}}` with a literal `}`.  Too few or too many arguments, and a
 lone brace, are `Error` with the position.  `sayf` is `format` followed by
 `say`, and `sayfn` uses `sayn`.
 
-There is no date or numeric-precision formatting in this release.
+There is no date formatting in this release.
 
 ### Json
 
@@ -1821,8 +1837,9 @@ effect, force or print a drawn value before reseeding if the test needs the
 old sequence to be consumed.
 
 `choose xs` picks a uniformly random element; an empty array is `Error`.
-`shuffle xs` is a Fisher–Yates shuffle over the immutable array, so it removes
-the chosen element from a list at each step and is O(n²) in the worst case.
+`shuffle xs` assigns each element an independent random key in `[0, 1]` and
+sorts by that key, so it is O(n log n) comparisons rather than the earlier
+O(n²) list removal; equal keys keep their input order.
 
 The source module's `random_int` checks the bounds and calls the native
 `Random::random_int`; the native module's unchecked operation is reachable
@@ -1865,7 +1882,7 @@ streams, not to hide `Input`/`Output`.
 import file [read_text write_text append_text]
 import file [read_bytes write_bytes append_bytes]
 import file [read_lines write_lines]
-import file [exists is_file is_dir delete rename list walk]
+import file [exists is_file is_dir delete rename copy list walk]
 import file [make_directory make_directory_all remove_directory]
 import file [size modified_ms]
 ```
@@ -1887,6 +1904,7 @@ is_file      : String -> {File} Boolean
 is_dir       : String -> {File} Boolean
 delete       : String -> {File} Either[String; ()]
 rename       : String -> String -> {File} Either[String; ()]
+copy         : String -> String -> {File} Either[String; ()]
 list         : String -> {File} Either[String; [String]]
 walk         : String -> {File} Either[String; [String]]
 
@@ -1910,6 +1928,9 @@ in bytes and `modified_ms` is milliseconds since the Unix epoch.
 sorted order, with `root` as the path prefix.  A symbolic link to a file is
 reported as a file, a symbolic link to a directory is skipped, and the walk
 never descends into a link, so a link cycle cannot hang it.
+
+`copy source target` copies the bytes of `source` to `target`, replacing an
+existing target; it does not copy metadata.
 
 Text is UTF-8: `read_text` and `write_text` decode and encode it strictly, not
 through the host locale.  Use `read_bytes`/`write_bytes` for data that is not
@@ -2069,6 +2090,13 @@ import time [
   to_unix_ms
   to_iso8601
   to_rfc3339
+  validate
+  validate_date
+  validate_clock
+  is_leap
+  days_in_month
+  parse_iso8601
+  parse_rfc3339
 ]
 ```
 
@@ -2095,6 +2123,15 @@ to_unix_ms   : DateTime -> Either[String; Int]
 
 to_iso8601   : DateTime -> String
 to_rfc3339   : DateTime -> String
+
+validate      : DateTime -> Maybe[String]
+validate_date : Date -> Maybe[String]
+validate_clock : Clock -> Maybe[String]
+is_leap       : Int -> Boolean
+days_in_month : Int -> Int -> Maybe[Int]
+
+parse_iso8601 : String -> Either[String; DateTime]
+parse_rfc3339 : String -> Either[String; DateTime]
 ```
 
 `cpu_ms` is the native `ms`; `monotonic_ms` and `unix_ms` are the new
@@ -2104,10 +2141,27 @@ native clocks.  `sleep_ms n` sleeps for `n` milliseconds and does nothing for
 `of_unix_ms` converts to UTC (`offset_minutes` 0) and handles negative times
 with floor division, so dates before 1970 are correct.  `to_unix_ms` validates
 the fields (month 1–12, a real day in that month, hour 0–23, minute and second
-0–59, millisecond 0–999) and returns `Left` for an invalid date.
+0–59, millisecond 0–999, offset −23:59 to +23:59) and returns `Left` for an
+invalid date.
 `to_iso8601` writes `YYYY-MM-DDTHH:MM:SS.mmm` without a zone; `to_rfc3339`
 appends `Z` for offset 0 and `±HH:MM` otherwise.  `now` uses `unix_ms` and
 `local_offset_minutes`.
+
+`validate` checks the date, clock and offset fields and returns `None` when
+they are valid or `Some message` naming the first field outside its range.
+`offset_minutes` is in minutes east of UTC and must lie in −1439..1439, the
+RFC 3339 range ±23:59.  `validate_date` and `validate_clock` check the two
+other parts separately.  `is_leap` applies the Gregorian rule, and
+`days_in_month` returns `Some days` for a month in 1–12 and `None` otherwise.
+
+`parse_iso8601` is the strict inverse of `to_iso8601`: it accepts exactly
+`YYYY-MM-DDTHH:MM:SS.mmm` with an optional leading `-` on the year and no zone
+suffix.  `parse_rfc3339` is the strict inverse of `to_rfc3339`: it accepts the
+same form followed by `Z` or the formatter's signed `±HH:MM` offset within
+±23:59.  Both validate the parsed fields, return the validation message on
+invalid fields, and use their exact-format message on malformed syntax; zero
+offset is only spelled `Z`, and wider fields must have the formatter's
+canonical spelling.
 
 There is no IANA time-zone database: a program gets the host's current offset,
 not the offset of a historical or future date.
@@ -2490,16 +2544,16 @@ Mårran modules:
 | `maybe` | `Maybe`, maps, chaining, the unwraps, `to_array` | `unwrap`/`expect` perform `Error` |
 | `either` | `Either`, both-side maps, chaining, `either`, `bimap`, `swap`, the unwraps, the `Maybe` conversions | `unwrap_*`/`expect_*` perform `Error` |
 | `prelude` | the three types, their constructors and the unambiguous eliminators | none of its own |
-| `array` | the native `Arrays` names (including `length`, `range` and `range.`) plus `last`, `reverse`, `find`, `find_index`, `index_of`, `init` and `make` | `last`, `at`, `range` and `range.` may perform `Error`; `find*` carry the predicate's row |
-| `list` | `List`, its constructors, `init`/`make`, folds, conversions and the usual operations | callbacks carry their row |
+| `array` | the native `Arrays` names (including `length`, `range` and `range.`) plus `last`, `reverse`, `find`, `find_index`, `index_of`, `init`, `make` and `is_empty` | `last`, `at`, `range` and `range.` may perform `Error`; `find*` carry the predicate's row |
+| `list` | `List`, its constructors, `init`/`make`, folds, `find_index`/`index_of`, conversions and the usual operations | callbacks carry their row |
 | `iter` | `Iter`, `of_array`, `repeat`, `init`/`make`, `iterate`, `cycle`, `enumerate`, `take_while`, `drop_while`, `chain` and the productive stream operations | callbacks carry their row |
-| `map` | `Map` with the key comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
-| `set` | `Set` with the comparator stored in the value | `map`/`filter`/`fold` carry the callback's row |
+| `map` | `Map` with the key comparator stored in the value, plus `is_empty` | `map`/`filter`/`fold` carry the callback's row |
+| `set` | `Set` with the comparator stored in the value, plus `is_empty` | `map`/`filter`/`fold` carry the callback's row |
 | `text` | code-point operations, splitting, padding and comparison | none |
-| `bytes` | the opaque `Bytes` type, construction, slicing and comparison | `at` and `of_array` may perform `Error` |
+| `bytes` | the opaque `Bytes` type, construction, slicing, comparison and `ends_with` | `at` and `of_array` may perform `Error` |
 | `encoding` | UTF-8, hex and base64 | none; the decoders return `Either` |
 | `parse` | the type-directed `parse_text`, the concrete parsers and `parse_or` | the parsers perform `Error`; `parse_or` does not |
-| `format` | builders and `{}` templates | `format` may perform `Error`; `sayf`/`sayfn` also `Output` |
+| `format` | builders, `fixed`-precision floats and `{}` templates | `format` may perform `Error`; `sayf`/`sayfn` also `Output` |
 | `json` | the `Json` tree, its parser, accessors and printer | none; errors are `Either` |
 | `csv` | RFC 4180 rows | none; errors are `Either` |
 | `regex` | a Thompson NFA | none; `compile` returns `Either` |
@@ -2507,12 +2561,12 @@ Mårran modules:
 | `sort` | stable radix and comparison sorts | the comparator's row |
 | `random` | bounds, choice and shuffle | `Random`, and `Error` for a bad range or an empty choice |
 | `io` | the standard streams, typed reads and EOF-aware line loops | `Input` and `Output` |
-| `file` | total `Either` wrappers over the native file and directory operations | `File`; failures are `Left` |
+| `file` | total `Either` wrappers over the native file and directory operations, plus `copy` | `File`; failures are `Left` |
 | `path` | lexical POSIX paths: join, split, normalize, basename, extension | none |
 | `args` | flags, options and positionals over the strings `System.args` returns | none |
 | `env` | total `Maybe` access, removal and enumeration of the environment | `Env` |
 | `process` | run a child directly, capture both streams and check its code | `Process`; a spawn failure is `Left` |
-| `time` | the clocks, the local offset, civil dates and ISO 8601/RFC 3339 formatting | `Time` |
+| `time` | the clocks, the local offset, civil dates, validation and ISO 8601/RFC 3339 formatting/parsing | `Time` |
 | `test` | cases, assertions, a runner and the `marran test` entry point | `Output`; `run_main` also `System` |
 | `log` | four levels, a threshold and the `MARR_LOG_LEVEL` default | `Env` and `Output` |
 | `net` | `Either` wrappers over blocking TCP | `Net`; failures are `Left` |

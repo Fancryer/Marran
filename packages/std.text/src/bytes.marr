@@ -17,13 +17,14 @@ module Bytes [
   is_byte
   check
   compare
+  ends_with
 ]
 
 import @native Bytes
-import @native Numbers [+ < <= >]
+import @native Numbers [+ - < <= >]
 import @native Booleans [not &&]
 import @native Strings [++]
-import @native Conv [show]
+import @native Conv [show ==]
 import @native Error [try]
 import either [Either Left Right]
 import maybe [Maybe Some None]
@@ -51,3 +52,9 @@ funct check (xs [Int]) : Either#[String; Bytes] =
 
 funct compare (a Bytes) (b Bytes) : Ordering =
   val n = Bytes::compare a b; if n `<` 0 then LT else if n `>` 0 then GT else EQ
+
+//| Whether @hay@ ends with @suffix@.
+funct ends_with (suffix Bytes) (hay Bytes) : Boolean =
+  val n = Bytes::length hay;
+  val m = Bytes::length suffix;
+  if m `>` n then false else Bytes::slice (n `-` m) m hay `==` suffix

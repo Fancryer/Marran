@@ -78,6 +78,36 @@ class MarranLexerTest(unittest.TestCase):
                 if value.strip() and token is not Name.Class
             ],
         )
+        self.assertEqual(
+            [
+                (Name.Namespace, "p"),
+                (Operator, "::"),
+                (Name.Namespace, "M"),
+                (Operator, "::"),
+                (Name, "op"),
+            ],
+            [
+                (token, value)
+                for token, value in tokens("p::M::op")
+                if value.strip() and token is not Name.Class
+            ],
+        )
+
+    def test_current_keywords(self):
+        for word in ("foreign", "opaque"):
+            self.assertIn((Keyword.Declaration, word), tokens(word))
+        for word in ("rec", "using", "end"):
+            self.assertIn((Keyword, word), tokens(word))
+        for word in ("pattern", "demands", "ensures", "unwinds"):
+            self.assertIn((Keyword.Reserved, word), tokens(word))
+
+    def test_signed_literals(self):
+        self.assertIn((Number.Integer, "-1"), tokens("-1"))
+        self.assertIn((Number.Float, "-3.5"), tokens("-3.5"))
+        self.assertIn((Number.Hex, "-0x10"), tokens("-0x10"))
+        self.assertEqual(
+            [(Operator, "-"), (Number.Integer, "1")], tokens("- 1")
+        )
 
 
 if __name__ == "__main__":
